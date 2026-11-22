@@ -3,11 +3,21 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 #include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
 
+#include <chrono>
+
 using namespace CPS;
+
+namespace {
+Bool gfmModelUpdateProfilingEnabled() {
+  static const Bool enabled = std::getenv("DPSIM_PROFILE_SSN_GFM") != nullptr;
+  return enabled;
+}
+} // namespace
 
 EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
     : TwoTerminalVTypeVariableSSNComp(uid, name, logLevel), mLf(0.0), mCf(0.0),
@@ -799,6 +809,10 @@ void EMT::Ph3::SSN_GFM::buildStateSpaceModel(const Matrix &x, const Matrix &u,
 }
 
 Bool EMT::Ph3::SSN_GFM::updateComponentParameters() {
+  const Bool profileModelUpdate = gfmModelUpdateProfilingEnabled();
+  const auto updateStart = profileModelUpdate
+                               ? std::chrono::steady_clock::now()
+                               : std::chrono::steady_clock::time_point{};
   const Matrix &linearizationState =
       mImplicitNewtonActive ? mNewtonGuessState : **mX;
   const Matrix &linearizationVoltage =
@@ -823,7 +837,21 @@ Bool EMT::Ph3::SSN_GFM::updateComponentParameters() {
   // The dq/abc transformations and nonlinear GFM controls make the local
   // state-space model time varying. The SSN equivalent must therefore be
   // recomputed every simulation step.
+  if (profileModelUpdate) {
+    mModelUpdateNanoseconds += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - updateStart)
+            .count());
+    ++mModelUpdateCalls;
+  }
   return true;
+}
+
+void EMT::Ph3::SSN_GFM::mnaWriteProfile(std::ostream &profile) const {
+  VTypeVariableSSNComp::mnaWriteProfile(profile);
+  profile << "ssn_gfm_model_update_ns,0,0,0,0," << mModelUpdateNanoseconds
+          << '\n';
+  profile << "ssn_gfm_model_update_calls,0,0,0,0," << mModelUpdateCalls << '\n';
 }
 
 void EMT::Ph3::SSN_GFM::updateLogAttributes(const Matrix &u) const {

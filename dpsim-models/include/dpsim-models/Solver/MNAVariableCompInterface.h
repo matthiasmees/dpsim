@@ -23,6 +23,12 @@ public:
   /// Returns true if one of the element paramters has changed
   virtual Bool hasParameterChanged() = 0;
 
+  /// Populate variable matrix coordinates after MNA node indices have been
+  /// assigned and before the solver builds its sparse matrix pattern.
+  virtual Bool mnaInitializeVariableSystemMatrixEntries() {
+    return !mVariableSystemMatrixEntries.empty();
+  }
+
   virtual Bool hasContinuouslyChangingSystemMatrix() const { return false; }
 };
 } // namespace CPS

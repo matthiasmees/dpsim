@@ -59,8 +59,18 @@ class KLUAdapter : public DirectLinearSolver {
   /// value-index map for coefficient-only updates.
   CPS::SparseMatrix mKluMatrix;
   std::vector<Int> mRowToKluValueIndex;
+  std::vector<Int> mVariableRowValueIndex;
+  std::vector<Int> mVariableKluValueIndex;
+  Bool mProfileEnabled = false;
+  std::uint64_t mVariableSyncNanoseconds = 0;
+  std::uint64_t mPartialNumericNanoseconds = 0;
+  std::uint64_t mFallbackFactorizationNanoseconds = 0;
+  std::uint64_t mVariableSyncCalls = 0;
+  std::uint64_t mPartialNumericCalls = 0;
+  std::uint64_t mFallbackFactorizationCalls = 0;
 
   void syncKluValues(const SparseMatrix &systemMatrix);
+  void syncKluVariableValues(const SparseMatrix &systemMatrix);
 
 public:
   /// Destructor
@@ -93,6 +103,9 @@ public:
 
   /// Solve into caller-owned storage to avoid per-step matrix allocation.
   void solveInto(Matrix &rightSideVector, Matrix &solution) override;
+
+  void setProfileEnabled(Bool enabled) override { mProfileEnabled = enabled; }
+  void writeProfile(std::ostream &profile) const override;
 
 protected:
   /// Function to print matrix in MatrixMarket's coo format

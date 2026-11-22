@@ -75,8 +75,14 @@ public:
 #ifdef WITH_SPARSE
         DirectLinearSolverImpl::SparseLU,
 #endif // WITH_SPARSE
+#ifdef WITH_SUPERLU
+        DirectLinearSolverImpl::SuperLU,
+#endif
+#ifdef WITH_PARDISO
+        DirectLinearSolverImpl::PARDISO,
+#endif
 #ifdef WITH_KLU
-        DirectLinearSolverImpl::KLU
+        DirectLinearSolverImpl::KLU,
 #endif // WITH_KLU
     };
     return ret;
@@ -131,6 +137,26 @@ public:
       kluSolver->setDirectLinearSolverImplementation(
           DirectLinearSolverImpl::KLU);
       return kluSolver;
+    }
+#endif
+#ifdef WITH_SUPERLU
+    case DirectLinearSolverImpl::SuperLU: {
+      SPDLOG_LOGGER_INFO(log, "creating SuperLUAdapter solver implementation");
+      auto solver =
+          std::make_shared<MnaSolverDirect<VarType>>(name, domain, logLevel);
+      solver->setDirectLinearSolverImplementation(
+          DirectLinearSolverImpl::SuperLU);
+      return solver;
+    }
+#endif
+#ifdef WITH_PARDISO
+    case DirectLinearSolverImpl::PARDISO: {
+      SPDLOG_LOGGER_INFO(log, "creating PardisoAdapter solver implementation");
+      auto solver =
+          std::make_shared<MnaSolverDirect<VarType>>(name, domain, logLevel);
+      solver->setDirectLinearSolverImplementation(
+          DirectLinearSolverImpl::PARDISO);
+      return solver;
     }
 #endif
 #ifdef WITH_CUDA

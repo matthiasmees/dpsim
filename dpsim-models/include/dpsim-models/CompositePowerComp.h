@@ -96,6 +96,11 @@ public:
     return mRightVectorStampIndicesInitialized;
   }
   void mnaAddCompactRightSideVectorStamp(Matrix &rightVector) override;
+  const std::vector<UInt> *
+  mnaCompactRightSideVectorStampIndices() const override {
+    return mRightVectorStampIndicesInitialized ? &mRightVectorAffectedIndices
+                                               : nullptr;
+  }
   /// MNA pre step operations
   void mnaCompPreStep(Real time, Int timeStepCount) override;
   /// MNA post step operations

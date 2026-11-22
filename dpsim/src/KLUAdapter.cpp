@@ -8,6 +8,8 @@
 
 #include <dpsim/KLUAdapter.h>
 
+#include <chrono>
+
 using namespace DPsim;
 
 namespace DPsim {
@@ -62,15 +64,35 @@ void KLUAdapter::preprocessing(
   }
   mRowToKluValueIndex.clear();
   mRowToKluValueIndex.reserve(systemMatrix.nonZeros());
+  std::unordered_map<std::uint64_t, Int> rowValueIndices;
+  rowValueIndices.reserve(systemMatrix.nonZeros());
   for (Int row = 0; row < systemMatrix.outerSize(); ++row) {
     for (SparseMatrix::InnerIterator it(systemMatrix, row); it; ++it) {
       const std::uint64_t key = (static_cast<std::uint64_t>(it.row()) << 32) |
                                 static_cast<std::uint64_t>(it.col());
+      const auto rowValueIndex =
+          static_cast<Int>(&it.valueRef() - systemMatrix.valuePtr());
+      rowValueIndices.emplace(key, rowValueIndex);
       const auto cscIt = cscValueIndices.find(key);
       if (cscIt == cscValueIndices.end())
         throw std::runtime_error("KLU CSC conversion lost a matrix entry");
       mRowToKluValueIndex.push_back(cscIt->second);
     }
+  }
+  mVariableRowValueIndex.clear();
+  mVariableKluValueIndex.clear();
+  mVariableRowValueIndex.reserve(listVariableSystemMatrixEntries.size());
+  mVariableKluValueIndex.reserve(listVariableSystemMatrixEntries.size());
+  for (const auto &entry : listVariableSystemMatrixEntries) {
+    const std::uint64_t key = (static_cast<std::uint64_t>(entry.first) << 32) |
+                              static_cast<std::uint64_t>(entry.second);
+    const auto rowIt = rowValueIndices.find(key);
+    const auto cscIt = cscValueIndices.find(key);
+    if (rowIt == rowValueIndices.end() || cscIt == cscValueIndices.end())
+      throw std::runtime_error(
+          "KLU variable matrix entry is missing from the sparse pattern");
+    mVariableRowValueIndex.push_back(rowIt->second);
+    mVariableKluValueIndex.push_back(cscIt->second);
   }
   syncKluValues(systemMatrix);
 
@@ -167,10 +189,38 @@ void KLUAdapter::partialRefactorize(
     factorize(systemMatrix);
   } else if (mPartialRefactorizationMethod !=
                  PARTIAL_REFACTORIZATION_METHOD::NO_PARTIAL_REFACTORIZATION &&
-             (mVaryingColumns.empty() || mVaryingRows.empty())) {
+             (listVariableSystemMatrixEntries.empty() ||
+              mVaryingColumns.empty() || mVaryingRows.empty())) {
+    const auto start = mProfileEnabled
+                           ? std::chrono::steady_clock::now()
+                           : std::chrono::steady_clock::time_point{};
     factorize(systemMatrix);
+    if (mProfileEnabled) {
+      mFallbackFactorizationNanoseconds += static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - start)
+              .count());
+      ++mFallbackFactorizationCalls;
+    }
   } else {
-    syncKluValues(systemMatrix);
+    const auto syncStart = mProfileEnabled
+                               ? std::chrono::steady_clock::now()
+                               : std::chrono::steady_clock::time_point{};
+    if (mPartialRefactorizationMethod ==
+        PARTIAL_REFACTORIZATION_METHOD::NO_PARTIAL_REFACTORIZATION)
+      syncKluValues(systemMatrix);
+    else
+      syncKluVariableValues(systemMatrix);
+    const auto numericStart = mProfileEnabled
+                                  ? std::chrono::steady_clock::now()
+                                  : std::chrono::steady_clock::time_point{};
+    if (mProfileEnabled) {
+      mVariableSyncNanoseconds += static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(numericStart -
+                                                               syncStart)
+              .count());
+      ++mVariableSyncCalls;
+    }
     auto Ap = Eigen::internal::convert_index<Int *>(mKluMatrix.outerIndexPtr());
     auto Ai = Eigen::internal::convert_index<Int *>(mKluMatrix.innerIndexPtr());
     auto Ax = Eigen::internal::convert_index<Real *>(mKluMatrix.valuePtr());
@@ -185,6 +235,13 @@ void KLUAdapter::partialRefactorize(
     } else {
       klu_refactor(Ap, Ai, Ax, mSymbolic, mNumeric, &mCommon);
     }
+    if (mProfileEnabled) {
+      mPartialNumericNanoseconds += static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - numericStart)
+              .count());
+      ++mPartialNumericCalls;
+    }
 
     if (mCommon.status == KLU_PIVOT_FAULT) {
       /* pivot became too small => fully factorize again */
@@ -192,6 +249,19 @@ void KLUAdapter::partialRefactorize(
       factorize(systemMatrix);
     }
   }
+}
+
+void KLUAdapter::writeProfile(std::ostream &profile) const {
+  profile << "klu_value_sync_ns,0,0,0,0," << mVariableSyncNanoseconds << '\n';
+  profile << "klu_value_sync_calls,0,0,0,0," << mVariableSyncCalls << '\n';
+  profile << "klu_partial_numeric_ns,0,0,0,0," << mPartialNumericNanoseconds
+          << '\n';
+  profile << "klu_partial_numeric_calls,0,0,0,0," << mPartialNumericCalls
+          << '\n';
+  profile << "klu_fallback_factorization_ns,0,0,0,0,"
+          << mFallbackFactorizationNanoseconds << '\n';
+  profile << "klu_fallback_factorization_calls,0,0,0,0,"
+          << mFallbackFactorizationCalls << '\n';
 }
 
 Matrix KLUAdapter::solve(Matrix &rightSideVector) {
@@ -224,6 +294,20 @@ void KLUAdapter::syncKluValues(const SparseMatrix &systemMatrix) {
   Real *destination = mKluMatrix.valuePtr();
   for (std::size_t i = 0; i < mRowToKluValueIndex.size(); ++i)
     destination[mRowToKluValueIndex[i]] = source[i];
+}
+
+void KLUAdapter::syncKluVariableValues(const SparseMatrix &systemMatrix) {
+  if (mVariableRowValueIndex.size() != mVariableKluValueIndex.size())
+    throw std::runtime_error("KLU variable value map is inconsistent");
+  if (static_cast<std::size_t>(systemMatrix.nonZeros()) !=
+      mRowToKluValueIndex.size())
+    throw std::runtime_error(
+        "KLU matrix pattern changed without preprocessing");
+
+  const Real *source = systemMatrix.valuePtr();
+  Real *destination = mKluMatrix.valuePtr();
+  for (std::size_t i = 0; i < mVariableRowValueIndex.size(); ++i)
+    destination[mVariableKluValueIndex[i]] = source[mVariableRowValueIndex[i]];
 }
 
 void KLUAdapter::printMatrixMarket(SparseMatrix &matrix, int counter) const {

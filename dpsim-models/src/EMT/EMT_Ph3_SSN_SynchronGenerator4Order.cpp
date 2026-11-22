@@ -86,11 +86,9 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::evaluate(
   f(kTheta, 0) = mOmega * x(kOmega, 0);
 }
 
-void EMT::Ph3::SSN::SynchronGenerator4Order::linearize(const Matrix &x,
-                                                       const Matrix &u,
-                                                       Matrix &A, Matrix &B,
-                                                       Matrix &C,
-                                                       Matrix &D) const {
+void EMT::Ph3::SSN::SynchronGenerator4Order::linearize(
+    const Matrix &x, const Matrix &u, Matrix &A, Matrix &B, Matrix &C,
+    Matrix &D, MatrixFixedSize<4, 1> *f, MatrixFixedSize<3, 1> *y) const {
   // This model used to be linearized with 14 finite-difference evaluations of
   // evaluate() per timestep and generator.  Besides the repeated arithmetic,
   // that path rebuilt the Park transforms and several temporary Eigen
@@ -166,11 +164,25 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::linearize(const Matrix &x,
       D(p, j) = mBaseI * (rD * idU + rQ * iqU);
     }
   }
+
+  // The timestep update needs both the nonlinear operating-point values and
+  // the Jacobian. Reuse the phase transforms and dq currents already computed
+  // above instead of evaluating the same trigonometric terms a second time.
+  if (f && y) {
+    (*f)(kEd, 0) = (-(x(kEd, 0) - mEd0) - (mXq - mXqp) * (iq - mIq0)) / mTq0p;
+    (*f)(kEq, 0) = (-(x(kEq, 0) - mEq0) + (mXd - mXdp) * (id - mId0)) / mTd0p;
+    const Real electricalPower = vd * id + vq * iq;
+    (*f)(kOmega, 0) =
+        (mPm + electricalPower - mDamping * (x(kOmega, 0) - 1.)) / (2. * mH);
+    (*f)(kTheta, 0) = mOmega * x(kOmega, 0);
+
+    for (Int p = 0; p < 3; ++p)
+      (*y)(p, 0) = mBaseI * (cosPhase[p] * id - sinPhase[p] * iq);
+  }
 }
 
 Bool EMT::Ph3::SSN::SynchronGenerator4Order::updateComponentParameters() {
-  linearize(**mX, **mIntfVoltage, mA, mB, mC, mD);
-  evaluate(**mX, **mIntfVoltage, mEvaluationF, mEvaluationY);
+  linearize(**mX, **mIntfVoltage, mA, mB, mC, mD, &mEvaluationF, &mEvaluationY);
   mStateOffset = mEvaluationF;
   mStateOffset.noalias() -= mA * (**mX);
   mStateOffset.noalias() -= mB * (**mIntfVoltage);

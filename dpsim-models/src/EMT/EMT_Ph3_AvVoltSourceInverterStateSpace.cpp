@@ -9,8 +9,10 @@
 using namespace CPS;
 
 namespace {
-void buildParkTransformPair(Real theta, Matrix &parkTransform,
-                            Matrix &inverseParkTransform) {
+using RowVector3 = Eigen::Matrix<Real, 1, 3, Eigen::RowMajor>;
+
+void buildParkTransformPair(Real theta, MatrixFixedSize<2, 3> &parkTransform,
+                            MatrixFixedSize<3, 2> &inverseParkTransform) {
   const Real k = std::sqrt(2.0 / 3.0);
   const Real angles[3] = {theta, theta - 2.0 * PI / 3.0,
                           theta + 2.0 * PI / 3.0};
@@ -310,22 +312,22 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::buildStateSpaceModel(
   const Real phiQ0 = x(PhiQ, 0);
   const Real gammaD0 = x(GammaD, 0);
   const Real gammaQ0 = x(GammaQ, 0);
-  const Matrix vcAbc0 = x.block(VcA, 0, 3, 1);
+  const MatrixFixedSize<3, 1> vcAbc0 = x.block(VcA, 0, 3, 1);
 
-  const Matrix identity3 = Matrix::Identity(3, 3);
+  const MatrixFixedSize<3, 3> identity3 = MatrixFixedSize<3, 3>::Identity();
 
-  Matrix parkTransform(2, 3);
-  Matrix inverseParkTransform(3, 2);
+  MatrixFixedSize<2, 3> parkTransform;
+  MatrixFixedSize<3, 2> inverseParkTransform;
   buildParkTransformPair(theta0, parkTransform, inverseParkTransform);
-  const Matrix tD = parkTransform.row(0);
-  const Matrix tQ = parkTransform.row(1);
-  const Matrix sD = inverseParkTransform.col(0);
-  const Matrix sQ = inverseParkTransform.col(1);
+  const RowVector3 tD = parkTransform.row(0);
+  const RowVector3 tQ = parkTransform.row(1);
+  const MatrixFixedSize<3, 1> sD = inverseParkTransform.col(0);
+  const MatrixFixedSize<3, 1> sQ = inverseParkTransform.col(1);
 
-  const Matrix dTdTheta = tQ;
-  const Matrix dTqTheta = -tD;
-  const Matrix dSdTheta = sQ;
-  const Matrix dSqTheta = -sD;
+  const RowVector3 dTdTheta = tQ;
+  const RowVector3 dTqTheta = -tD;
+  const MatrixFixedSize<3, 1> dSdTheta = sQ;
+  const MatrixFixedSize<3, 1> dSqTheta = -sD;
 
   // -------------------------------------------------------------------------
   // 2) PLL measurement equation
@@ -337,7 +339,7 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::buildStateSpaceModel(
   // -------------------------------------------------------------------------
   const Real vq0 = (tQ * vcAbc0)(0, 0);
   const Real aThetaPLL = (dTqTheta * vcAbc0)(0, 0);
-  const Matrix aVPLL = tQ;
+  const RowVector3 aVPLL = tQ;
   const Real bVq = vq0 - aThetaPLL * theta0 - (aVPLL * vcAbc0)(0, 0);
 
   // -------------------------------------------------------------------------
@@ -351,19 +353,19 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::buildStateSpaceModel(
   //
   // y = (u - Vc) / Rc
   // -------------------------------------------------------------------------
-  const Matrix iInjAbc0 = (vcAbc0 - u) / mRc;
+  const MatrixFixedSize<3, 1> iInjAbc0 = (vcAbc0 - u) / mRc;
 
   const Real vcD0 = (tD * vcAbc0)(0, 0);
   const Real vcQ0 = (tQ * vcAbc0)(0, 0);
   const Real ircD0 = (tD * iInjAbc0)(0, 0);
   const Real ircQ0 = (tQ * iInjAbc0)(0, 0);
 
-  const Matrix dVcDByVc = tD;
-  const Matrix dVcQByVc = tQ;
-  const Matrix dIrcDByVc = tD / mRc;
-  const Matrix dIrcQByVc = tQ / mRc;
-  const Matrix dIrcDByU = -tD / mRc;
-  const Matrix dIrcQByU = -tQ / mRc;
+  const RowVector3 dVcDByVc = tD;
+  const RowVector3 dVcQByVc = tQ;
+  const RowVector3 dIrcDByVc = tD / mRc;
+  const RowVector3 dIrcQByVc = tQ / mRc;
+  const RowVector3 dIrcDByU = -tD / mRc;
+  const RowVector3 dIrcQByU = -tQ / mRc;
 
   const Real dVcDByTheta = (dTdTheta * vcAbc0)(0, 0);
   const Real dVcQByTheta = (dTqTheta * vcAbc0)(0, 0);
@@ -388,18 +390,18 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::buildStateSpaceModel(
   const Real p0 = vcD0 * ircD0 + vcQ0 * ircQ0;
   const Real dPByTheta = ircD0 * dVcDByTheta + vcD0 * dIrcDByTheta +
                          ircQ0 * dVcQByTheta + vcQ0 * dIrcQByTheta;
-  const Matrix dPByVc =
+  const RowVector3 dPByVc =
       ircD0 * dVcDByVc + vcD0 * dIrcDByVc + ircQ0 * dVcQByVc + vcQ0 * dIrcQByVc;
-  const Matrix dPByU = vcD0 * dIrcDByU + vcQ0 * dIrcQByU;
+  const RowVector3 dPByU = vcD0 * dIrcDByU + vcQ0 * dIrcQByU;
   const Real bP =
       p0 - dPByTheta * theta0 - (dPByVc * vcAbc0)(0, 0) - (dPByU * u)(0, 0);
 
   const Real q0 = -vcD0 * ircQ0 + vcQ0 * ircD0;
   const Real dQByTheta = -ircQ0 * dVcDByTheta - vcD0 * dIrcQByTheta +
                          ircD0 * dVcQByTheta + vcQ0 * dIrcDByTheta;
-  const Matrix dQByVc = -ircQ0 * dVcDByVc - vcD0 * dIrcQByVc +
-                        ircD0 * dVcQByVc + vcQ0 * dIrcDByVc;
-  const Matrix dQByU = -vcD0 * dIrcQByU + vcQ0 * dIrcDByU;
+  const RowVector3 dQByVc = -ircQ0 * dVcDByVc - vcD0 * dIrcQByVc +
+                            ircD0 * dVcQByVc + vcQ0 * dIrcDByVc;
+  const RowVector3 dQByU = -vcD0 * dIrcQByU + vcQ0 * dIrcDByU;
   const Real bQ =
       q0 - dQByTheta * theta0 - (dQByVc * vcAbc0)(0, 0) - (dQByU * u)(0, 0);
 
@@ -433,18 +435,18 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::buildStateSpaceModel(
   const Real vRefQ0 =
       -mKpCurrCtrl * ircQ0 + mKiCurrCtrl * gammaQ0 + mKpCurrCtrl * iRefQ0;
 
-  const Matrix vRefAbc0 = sD * vRefD0 + sQ * vRefQ0;
+  const MatrixFixedSize<3, 1> vRefAbc0 = sD * vRefD0 + sQ * vRefQ0;
 
   const Real dVRefDByTheta = -mKpCurrCtrl * dIrcDByTheta;
-  const Matrix dVRefDByVc = -mKpCurrCtrl * dIrcDByVc;
-  const Matrix dVRefDByU = -mKpCurrCtrl * dIrcDByU;
+  const RowVector3 dVRefDByVc = -mKpCurrCtrl * dIrcDByVc;
+  const RowVector3 dVRefDByU = -mKpCurrCtrl * dIrcDByU;
 
   const Real dVRefQByTheta = -mKpCurrCtrl * dIrcQByTheta;
-  const Matrix dVRefQByVc = -mKpCurrCtrl * dIrcQByVc;
-  const Matrix dVRefQByU = -mKpCurrCtrl * dIrcQByU;
+  const RowVector3 dVRefQByVc = -mKpCurrCtrl * dIrcQByVc;
+  const RowVector3 dVRefQByU = -mKpCurrCtrl * dIrcQByU;
 
   Matrix dVRefAbcByX = Matrix::Zero(3, mStateSize);
-  Matrix dVRefAbcByU = Matrix::Zero(3, 3);
+  MatrixFixedSize<3, 3> dVRefAbcByU = MatrixFixedSize<3, 3>::Zero();
 
   dVRefAbcByX.col(ThetaPLL) = dSdTheta * vRefD0 + dSqTheta * vRefQ0 +
                               sD * dVRefDByTheta + sQ * dVRefQByTheta;
@@ -461,7 +463,8 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::buildStateSpaceModel(
 
   dVRefAbcByU = sD * dVRefDByU + sQ * dVRefQByU;
 
-  const Matrix vRefAbcOffset = vRefAbc0 - dVRefAbcByX * x - dVRefAbcByU * u;
+  const MatrixFixedSize<3, 1> vRefAbcOffset =
+      vRefAbc0 - dVRefAbcByX * x - dVRefAbcByU * u;
 
   // -------------------------------------------------------------------------
   // 7) Initialize affine state-space matrices

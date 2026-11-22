@@ -40,6 +40,16 @@ public:
   /// Add this component's current RHS contribution to the global vector.
   /// Only called when mnaHasCompactRightSideVectorStamp() is true.
   virtual void mnaAddCompactRightSideVectorStamp(Matrix &) {}
+  /// Return the stable rows touched by a compact real-valued RHS stamp.
+  /// The direct solver caches the stamp data pointer and these rows to avoid a
+  /// per-step virtual call, so the stamp matrix must keep its dimensions and
+  /// allocation for the duration of the run. Return nullptr when the component
+  /// needs custom accumulation semantics (for example, a multi-frequency
+  /// complex stamp).
+  virtual const std::vector<UInt> *
+  mnaCompactRightSideVectorStampIndices() const {
+    return nullptr;
+  }
   /// Write optional component-internal timing rows into the solver profile.
   virtual void mnaWriteProfile(std::ostream &) const {}
   /// Update interface voltage from MNA system result

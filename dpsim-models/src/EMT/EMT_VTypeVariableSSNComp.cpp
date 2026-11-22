@@ -3,6 +3,8 @@
 
 #include <dpsim-models/EMT/EMT_VTypeVariableSSNComp.h>
 
+#include <chrono>
+
 using namespace CPS;
 
 EMT::VTypeVariableSSNComp::VTypeVariableSSNComp(String uid, String name,
@@ -13,11 +15,23 @@ EMT::VTypeVariableSSNComp::VTypeVariableSSNComp(String uid, String name,
       mF(Matrix::Zero(outputSize, 1)) {}
 
 void EMT::VTypeVariableSSNComp::calculateHistoryVector(Matrix &history) const {
-  mHistoryState.noalias() = mdA * stateValue();
+  const Bool profile = SSNComp::isSsnProfilingEnabled();
+  const auto start = profile ? std::chrono::steady_clock::now()
+                             : std::chrono::steady_clock::time_point{};
+  mHistoryState.setZero();
+  mHistoryState.noalias() += mdA * stateValue();
   mHistoryState.noalias() += mdB * inputValue();
   mHistoryState += mdE;
-  history.noalias() = mC * mHistoryState;
+  history.setZero();
+  history.noalias() += mC * mHistoryState;
   history += mF;
+  if (profile) {
+    mProfileMatVecNanoseconds += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start)
+            .count());
+    ++mProfileMatVecCalls;
+  }
 }
 
 MatrixComp EMT::VTypeVariableSSNComp::calculateSteadyStateStateFromInput(
@@ -37,18 +51,51 @@ MatrixComp EMT::VTypeVariableSSNComp::calculateSteadyStateOutputFromInput(
 
 void EMT::VTypeVariableSSNComp::updateState(const Matrix &uOld,
                                             const Matrix &uNew) {
+  const Bool profile = SSNComp::isSsnProfilingEnabled();
   mUpdateInput = uNew;
   mUpdateInput += uOld;
-  mHistoryState.noalias() = mdA * mX->get();
+  const auto start = profile ? std::chrono::steady_clock::now()
+                             : std::chrono::steady_clock::time_point{};
+  mHistoryState.setZero();
+  mHistoryState.noalias() += mdA * mX->get();
   mHistoryState.noalias() += mdB * mUpdateInput;
   mHistoryState += mdE;
+  if (profile) {
+    mProfileMatVecNanoseconds += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start)
+            .count());
+    ++mProfileMatVecCalls;
+  }
   mX->get() = mHistoryState;
 }
 
 void EMT::VTypeVariableSSNComp::recomputeDiscreteModel() {
-  Math::calculateStateSpaceTrapezoidalMatrices(mA, mB, mE, mTimeStep, mdA, mdB,
-                                               mdE);
-  mW = mC * mdB + mD;
+  const Eigen::Index states = mA.rows();
+  const Eigen::Index inputs = mB.cols();
+  const Eigen::Index offsets = mE.cols();
+  const Real halfTimeStep = mTimeStep / 2.0;
+
+  mTrapezoidalF2.resize(states, states);
+  mTrapezoidalF2.noalias() = -halfTimeStep * mA;
+  mTrapezoidalF2.diagonal().array() += 1.0;
+
+  mTrapezoidalRhs.resize(states, states + inputs + offsets);
+  mTrapezoidalRhs.leftCols(states).noalias() = halfTimeStep * mA;
+  mTrapezoidalRhs.leftCols(states).diagonal().array() += 1.0;
+  mTrapezoidalRhs.middleCols(states, inputs).noalias() = halfTimeStep * mB;
+  mTrapezoidalRhs.rightCols(offsets).noalias() = mTimeStep * mE;
+
+  mTrapezoidalLu.compute(mTrapezoidalF2);
+  mTrapezoidalSolution.resize(states, states + inputs + offsets);
+  mTrapezoidalSolution.noalias() = mTrapezoidalLu.solve(mTrapezoidalRhs);
+
+  mdA = mTrapezoidalSolution.leftCols(states);
+  mdB = mTrapezoidalSolution.middleCols(states, inputs);
+  mdE = mTrapezoidalSolution.rightCols(offsets);
+
+  mW.noalias() = mC * mdB;
+  mW += mD;
 }
 
 const Matrix &EMT::VTypeVariableSSNComp::stateOffset() const { return mE; }
@@ -94,14 +141,50 @@ void EMT::VTypeVariableSSNComp::setParameters(const Matrix &A, const Matrix &B,
 }
 
 void EMT::VTypeVariableSSNComp::updateStateSpaceModel() {
+  const Bool profile = SSNComp::isSsnProfilingEnabled();
+  const auto modelUpdateStart = profile
+                                    ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
   mParameterChanged = updateComponentParameters();
+  if (profile) {
+    mProfileModelUpdateNanoseconds += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - modelUpdateStart)
+            .count());
+    ++mProfileModelUpdateCalls;
+  }
 
-  if (mParameterChanged)
+  if (mParameterChanged) {
+    const auto discretizationStart =
+        profile ? std::chrono::steady_clock::now()
+                : std::chrono::steady_clock::time_point{};
     recomputeDiscreteModel();
+    if (profile) {
+      mProfileDiscretizationNanoseconds += static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - discretizationStart)
+              .count());
+      ++mProfileDiscretizationCalls;
+    }
+  }
 }
 
 Bool EMT::VTypeVariableSSNComp::hasParameterChanged() {
   return mParameterChanged;
+}
+
+void EMT::VTypeVariableSSNComp::mnaWriteProfile(std::ostream &profile) const {
+  SSNComp::mnaWriteProfile(profile);
+  profile << "ssn_model_update_ns,0,0,0,0," << mProfileModelUpdateNanoseconds
+          << '\n';
+  profile << "ssn_model_update_calls,0,0,0,0," << mProfileModelUpdateCalls
+          << '\n';
+  profile << "ssn_discretization_ns,0,0,0,0,"
+          << mProfileDiscretizationNanoseconds << '\n';
+  profile << "ssn_discretization_calls,0,0,0,0," << mProfileDiscretizationCalls
+          << '\n';
+  profile << "ssn_matvec_ns,0,0,0,0," << mProfileMatVecNanoseconds << '\n';
+  profile << "ssn_matvec_calls,0,0,0,0," << mProfileMatVecCalls << '\n';
 }
 
 void EMT::VTypeVariableSSNComp::initializeFromNodesAndTerminals(

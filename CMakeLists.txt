@@ -277,6 +277,10 @@ cmake_dependent_option(WITH_GRAPHVIZ        "Enable Graphviz Graphs"            
 cmake_dependent_option(WITH_GSL     				"Enable GSL features"           				ON  "GSL_FOUND" 				  OFF)
 cmake_dependent_option(WITH_JSON            "Enable JSON library support"           ON  "nlohmann_json_FOUND" OFF)
 cmake_dependent_option(WITH_KLU             "Enable KLU factorization"              ON  "SuiteSparse_FOUND;WITH_SPARSE"   OFF)
+option(WITH_SUPERLU "Enable SuperLU sparse factorization" OFF)
+option(WITH_PARDISO "Enable Intel oneMKL PARDISO factorization" OFF)
+set(SUPERLU_ROOT "" CACHE PATH "Root of the SuperLU installation")
+set(PARDISO_ROOT "" CACHE PATH "Root of the oneMKL installation")
 cmake_dependent_option(WITH_MAGMA           "Enable MAGMA features"                 ON  "MAGMA_FOUND"         OFF)
 cmake_dependent_option(WITH_METAL           "Enable Apple Metal dense solver"       OFF "APPLE"               OFF)
 cmake_dependent_option(WITH_MNASOLVERPLUGIN "Enable MNASolver Plugins"              ON  "NOT WIN32"           OFF)
@@ -285,6 +289,27 @@ cmake_dependent_option(WITH_PYBIND          "Enable pybind support"             
 cmake_dependent_option(WITH_RT              "Enable real-time features"             ON  "Linux_FOUND"         OFF)
 cmake_dependent_option(WITH_SUNDIALS        "Enable Sundials solver suite"          ON  "Sundials_FOUND"      OFF)
 cmake_dependent_option(WITH_VILLAS          "Enable VILLASnode interface"           ON  "VILLASnode_FOUND"    OFF)
+
+if(WITH_SUPERLU)
+	find_path(SUPERLU_INCLUDE_DIR slu_ddefs.h
+		HINTS "${SUPERLU_ROOT}/include" "${SUPERLU_ROOT}/include/SuperLU"
+		PATH_SUFFIXES SuperLU)
+	find_library(SUPERLU_LIBRARY NAMES superlu
+		HINTS "${SUPERLU_ROOT}/lib" "${SUPERLU_ROOT}/lib64" "${SUPERLU_ROOT}/lib/intel64")
+	if(NOT SUPERLU_INCLUDE_DIR OR NOT SUPERLU_LIBRARY)
+		message(FATAL_ERROR "WITH_SUPERLU requires SuperLU headers and library; set SUPERLU_ROOT")
+	endif()
+endif()
+
+if(WITH_PARDISO)
+	find_path(PARDISO_INCLUDE_DIR mkl_pardiso.h
+		HINTS "${PARDISO_ROOT}/include" "$ENV{MKLROOT}/include")
+	find_library(PARDISO_LIBRARY NAMES mkl_rt
+		HINTS "${PARDISO_ROOT}/lib" "${PARDISO_ROOT}/lib/intel64" "$ENV{MKLROOT}/lib" "$ENV{MKLROOT}/lib/intel64")
+	if(NOT PARDISO_INCLUDE_DIR OR NOT PARDISO_LIBRARY)
+		message(FATAL_ERROR "WITH_PARDISO requires oneMKL PARDISO headers and mkl_rt; set PARDISO_ROOT or MKLROOT")
+	endif()
+endif()
 
 if(WITH_CUDA)
 	# BEGIN OF WORKAROUND - enable CUDA dynamic linking.
@@ -358,6 +383,8 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
 	add_feature_info(JSON            WITH_JSON            "JSON parsing")
 	add_feature_info(Sparse          WITH_SPARSE          "Use sparse matrices in MNA solver")
 	add_feature_info(KLU             WITH_KLU             "Use sparse KLU factorization")
+	add_feature_info(SuperLU         WITH_SUPERLU         "SuperLU sparse factorization")
+	add_feature_info(PARDISO         WITH_PARDISO         "oneMKL PARDISO sparse factorization")
 	add_feature_info(MAGMA           WITH_MAGMA           "MAGMA features")
 	add_feature_info(Metal           WITH_METAL           "Apple Metal dense solver")
 	add_feature_info(MNASolverPlugin WITH_MNASOLVERPLUGIN "MNASolver Plugins")

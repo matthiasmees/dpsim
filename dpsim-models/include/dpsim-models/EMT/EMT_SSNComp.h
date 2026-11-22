@@ -4,6 +4,8 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <ostream>
 #include <vector>
 
 #include <dpsim-models/MNASimPowerComp.h>
@@ -50,6 +52,10 @@ protected:
   const Matrix *mInputValue = nullptr;
   /// Reused storage for the previous SSN input during post-step updates.
   Matrix mPreviousInput;
+  std::uint64_t mProfileHistoryNanoseconds = 0;
+  std::uint64_t mProfileStateUpdateNanoseconds = 0;
+  /// Scratch storage for trapezoidal input and state updates.
+  Matrix mUpdateInput;
   std::vector<UInt> mRightVectorAffectedIndices;
 
   const Matrix &stateValue() const { return *mXValue; }
@@ -118,6 +124,9 @@ public:
   /// Get continuous-time output matrix of the SSN model.
   const Matrix &getC() const;
 
+  static Bool isSsnProfilingEnabled();
+  void mnaWriteProfile(std::ostream &profile) const override;
+
   void setParameters(const Matrix &A, const Matrix &B, const Matrix &C,
                      const Matrix &D, const Matrix &D1 = Matrix());
 
@@ -134,6 +143,10 @@ public:
   Bool mnaHasCompactRightSideVectorStamp() const override final { return true; }
 
   void mnaAddCompactRightSideVectorStamp(Matrix &rightVector) override final;
+  const std::vector<UInt> *
+  mnaCompactRightSideVectorStampIndices() const override final {
+    return &mRightVectorAffectedIndices;
+  }
 
   void mnaCompAddPostStepDependencies(
       AttributeBase::List &prevStepDependencies,

@@ -32,6 +32,7 @@ private:
   CPS::Signal::SignalGenerator::Ptr mSrcSig;
   ///
   Real mTimeStep;
+  std::vector<UInt> mCompactRightSideVectorStampIndices;
 
 protected:
   // Updates voltage according to reference phasor and frequency
@@ -70,6 +71,12 @@ public:
   void mnaCompApplySystemMatrixStamp(SparseMatrixRow &systemMatrix) override;
   /// Stamps right side (source) vector
   void mnaCompApplyRightSideVectorStamp(Matrix &rightVector) override;
+  Bool mnaHasCompactRightSideVectorStamp() const override { return true; }
+  void mnaAddCompactRightSideVectorStamp(Matrix &rightVector) override;
+  const std::vector<UInt> *
+  mnaCompactRightSideVectorStampIndices() const override {
+    return &mCompactRightSideVectorStampIndices;
+  }
   /// Returns current through the component
   void mnaCompUpdateCurrent(const Matrix &leftVector) override;
   /// MNA pre step operations

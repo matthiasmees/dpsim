@@ -60,6 +60,7 @@ protected:
   UInt mNumTotalMatrixNodeIndices = 0;
   /// List of index pairs of varying matrix entries
   std::vector<std::pair<UInt, UInt>> mListVariableSystemMatrixEntries;
+  Bool mVariableSystemMatrixEntriesComplete = true;
 
   /// System topology
   CPS::SystemTopology mSystem;

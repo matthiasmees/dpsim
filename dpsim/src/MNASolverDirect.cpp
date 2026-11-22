@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cctype>
 #include <numeric>
+#include <type_traits>
 #include <unordered_set>
 
 using namespace DPsim;
@@ -114,6 +115,8 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
 
   this->mDirectLinearSolverVariableSystemMatrix =
       createDirectSolverImplementation(mSLog);
+  this->mDirectLinearSolverVariableSystemMatrix->setProfileEnabled(
+      Solver::mLogSolveTimes);
   // TODO: a direct linear solver configuration is only applied if system matrix recomputation is used
   this->mDirectLinearSolverVariableSystemMatrix->setConfiguration(
       mConfigurationInUse);
@@ -144,14 +147,12 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
     // including entries that are zero in the initial operating point. The
     // pattern must remain fixed when the value cache is used during EMT steps.
     CPS::Math::ScopedZeroSkipping zeroSkippingScope(false);
+    for (const auto &entry : mListVariableSystemMatrixEntries)
+      mVariableSystemMatrix.coeffRef(entry.first, entry.second) += 0.;
+    mVariableSystemMatrix.makeCompressed();
     for (auto varElem : mMNAIntfVariableComps)
       varElem->mnaApplySystemMatrixStamp(mVariableSystemMatrix);
   }
-
-  // Keep structural slots for entries that can change later, even if their
-  // initial stamp is zero and zero skipping is enabled.
-  for (const auto &entry : mListVariableSystemMatrixEntries)
-    mVariableSystemMatrix.coeffRef(entry.first, entry.second) += 0.;
 
   // Keep the reset matrix on exactly the same sparse pattern and in the same
   // coefficient order as the variable matrix. Variable-only entries must be
@@ -163,14 +164,46 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
   for (auto statElem : mMNAComponents)
     statElem->mnaApplySystemMatrixStamp(mBaseSystemMatrix);
 
+  // Cache the compressed-row coefficient offsets touched by variable
+  // components. Their values are the only ones that need resetting each step;
+  // the static part of the matrix remains unchanged.
+  mVariableSystemMatrixValueIndices.clear();
+  mVariableSystemMatrixValueIndices.reserve(
+      mListVariableSystemMatrixEntries.size());
+  for (const auto &entry : mListVariableSystemMatrixEntries) {
+    bool found = false;
+    for (SparseMatrix::InnerIterator it(mVariableSystemMatrix, entry.first); it;
+         ++it) {
+      if (it.col() == entry.second) {
+        mVariableSystemMatrixValueIndices.push_back(
+            &it.valueRef() - mVariableSystemMatrix.valuePtr());
+        found = true;
+        break;
+      }
+    }
+    if (!found)
+      throw SystemError("Variable matrix entry is missing from the sparse "
+                        "matrix pattern");
+  }
+  std::sort(mVariableSystemMatrixValueIndices.begin(),
+            mVariableSystemMatrixValueIndices.end());
+  mVariableSystemMatrixValueIndices.erase(
+      std::unique(mVariableSystemMatrixValueIndices.begin(),
+                  mVariableSystemMatrixValueIndices.end()),
+      mVariableSystemMatrixValueIndices.end());
+
   SPDLOG_LOGGER_INFO(mSLog, "Initial system matrix with variable elements {}",
                      Logger::matrixToString(mVariableSystemMatrix));
   /* TODO: find replacement for flush() */
   mSLog->flush();
 
   // Calculate factorization of current matrix
+  std::vector<std::pair<UInt, UInt>> noVariableEntries;
+  auto &refactorizationEntries = mVariableSystemMatrixEntriesComplete
+                                     ? mListVariableSystemMatrixEntries
+                                     : noVariableEntries;
   mDirectLinearSolverVariableSystemMatrix->preprocessing(
-      mVariableSystemMatrix, mListVariableSystemMatrixEntries);
+      mVariableSystemMatrix, refactorizationEntries);
   CPS::Math::prepareSparseMatrixValueCache(mVariableSystemMatrix);
 
   auto start = std::chrono::steady_clock::now();
@@ -327,13 +360,30 @@ void MnaSolverDirect<VarType>::recomputeSystemMatrix(Real time) {
   // The sparse structure is fixed after initialization. Reset only the
   // coefficient values instead of copying/reallocating the full sparse
   // matrix on every timestep.
-  std::copy_n(mBaseSystemMatrix.valuePtr(), mBaseSystemMatrix.nonZeros(),
-              mVariableSystemMatrix.valuePtr());
+  if (!mVariableSystemMatrixEntriesComplete ||
+      mVariableSystemMatrixValueIndices.empty()) {
+    std::copy_n(mBaseSystemMatrix.valuePtr(), mBaseSystemMatrix.nonZeros(),
+                mVariableSystemMatrix.valuePtr());
+  } else {
+    const Real *baseValues = mBaseSystemMatrix.valuePtr();
+    Real *variableValues = mVariableSystemMatrix.valuePtr();
+    for (Eigen::Index valueIndex : mVariableSystemMatrixValueIndices)
+      variableValues[valueIndex] = baseValues[valueIndex];
+  }
+
+  const auto matrixResetEnd = std::chrono::steady_clock::now();
+  if (Solver::mLogSolveTimes)
+    recordProfileMeasurement("matrix_value_reset", profileStart,
+                             matrixResetEnd);
 
   // Now stamp variable elements and switches into matrix
+  const auto variableStampStart = std::chrono::steady_clock::now();
   for (auto comp : mMNAIntfVariableComps)
     comp->mnaApplySystemMatrixStamp(mVariableSystemMatrix);
   const auto profileEnd = std::chrono::steady_clock::now();
+  if (Solver::mLogSolveTimes)
+    recordProfileMeasurement("variable_component_matrix_stamping",
+                             variableStampStart, profileEnd);
   if (Solver::mLogSolveTimes)
     recordProfileMeasurement("matrix_reset_and_variable_stamping", profileStart,
                              profileEnd);
@@ -341,8 +391,12 @@ void MnaSolverDirect<VarType>::recomputeSystemMatrix(Real time) {
   // Refactorization of matrix assuming that structure remained
   // constant by omitting analyzePattern
   auto start = std::chrono::steady_clock::now();
+  std::vector<std::pair<UInt, UInt>> noVariableEntries;
+  auto &refactorizationEntries = mVariableSystemMatrixEntriesComplete
+                                     ? mListVariableSystemMatrixEntries
+                                     : noVariableEntries;
   mDirectLinearSolverVariableSystemMatrix->partialRefactorize(
-      mVariableSystemMatrix, mListVariableSystemMatrixEntries);
+      mVariableSystemMatrix, refactorizationEntries);
   auto end = std::chrono::steady_clock::now();
   std::chrono::duration<Real> diff = end - start;
   mRecomputationTimes.push_back(diff.count());
@@ -534,13 +588,66 @@ void MnaSolverDirect<VarType>::prepareCompactRightVectorStamps() {
   // this ordered list directly instead of hashing every RHS stamp each step.
   mRightVectorStampOperations.clear();
   mRightVectorStampOperations.reserve(mRightVectorStamps.size());
+  mCompactRightVectorEntries.clear();
+  mCompactRightVectorStampCount = 0;
+  Bool canBatchCompactStamps = std::is_same_v<VarType, Real>;
   for (const auto &stamp : mRightVectorStamps) {
     const Matrix *stampMatrix = &stamp->get();
     const auto compact = compactStamps.find(stampMatrix);
-    if (compact != compactStamps.end())
+    if (compact != compactStamps.end()) {
       mRightVectorStampOperations.push_back({nullptr, compact->second});
-    else
+      ++mCompactRightVectorStampCount;
+      const auto *indices =
+          compact->second->mnaCompactRightSideVectorStampIndices();
+      if (!indices) {
+        canBatchCompactStamps = false;
+      } else {
+        for (UInt row : *indices)
+          mCompactRightVectorEntries.push_back({stampMatrix->data(), row});
+      }
+    } else {
       mRightVectorStampOperations.push_back({stampMatrix, nullptr});
+      canBatchCompactStamps = false;
+    }
+  }
+
+  // For small systems the extra row grouping does not repay its setup and
+  // memory traffic. These cutoffs keep smaller RHS workloads on the simpler
+  // callback path while enabling the measured IEEE-118 workload.
+  constexpr std::size_t minCompactStampCount = 128;
+  constexpr std::size_t minCompactEntryCount = 1024;
+  mUseBatchedCompactRightVectorStamps =
+      canBatchCompactStamps &&
+      mRightVectorStampOperations.size() >= minCompactStampCount &&
+      mCompactRightVectorEntries.size() >= minCompactEntryCount;
+  if (mUseBatchedCompactRightVectorStamps) {
+    // Stable sorting groups contributions by destination while retaining the
+    // original component-stamp order within each row.
+    std::stable_sort(
+        mCompactRightVectorEntries.begin(), mCompactRightVectorEntries.end(),
+        [](const CompactRightVectorEntry &lhs,
+           const CompactRightVectorEntry &rhs) { return lhs.row < rhs.row; });
+    mCompactRightVectorRowOffsets.assign(
+        static_cast<std::size_t>(mRightSideVector.rows()) + 1, 0);
+    for (const auto &entry : mCompactRightVectorEntries) {
+      if (entry.row >= static_cast<UInt>(mRightSideVector.rows())) {
+        mUseBatchedCompactRightVectorStamps = false;
+        break;
+      }
+      ++mCompactRightVectorRowOffsets[entry.row + 1];
+    }
+    if (mUseBatchedCompactRightVectorStamps) {
+      std::partial_sum(mCompactRightVectorRowOffsets.begin(),
+                       mCompactRightVectorRowOffsets.end(),
+                       mCompactRightVectorRowOffsets.begin());
+      // Parallel row assembly is enabled only for larger systems. The
+      // threshold avoids paying an OpenMP launch for small networks.
+#ifdef _OPENMP
+      mParallelizeCompactRightVectorStamps = mRightSideVector.rows() >= 4096;
+#else
+      mParallelizeCompactRightVectorStamps = false;
+#endif
+    }
   }
 }
 
@@ -549,6 +656,40 @@ void MnaSolverDirect<VarType>::addRightVectorStamps(Matrix &rightVector) {
   using Clock = std::chrono::steady_clock;
   const bool profile = Solver::mLogSolveTimes;
   const auto start = profile ? Clock::now() : Clock::time_point{};
+  if (mUseBatchedCompactRightVectorStamps) {
+    const Eigen::Index numRows = rightVector.rows();
+    Real *rhs = rightVector.data();
+    auto accumulateRow = [this, rhs](Eigen::Index row) {
+      Real value = 0.0;
+      for (std::size_t entryIndex = mCompactRightVectorRowOffsets[row];
+           entryIndex < mCompactRightVectorRowOffsets[row + 1]; ++entryIndex) {
+        const auto &entry = mCompactRightVectorEntries[entryIndex];
+        value += entry.stampValues[entry.row];
+      }
+      rhs[row] += value;
+    };
+    if (mParallelizeCompactRightVectorStamps) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+      for (Eigen::Index row = 0; row < numRows; ++row)
+        accumulateRow(row);
+#else
+      for (Eigen::Index row = 0; row < numRows; ++row)
+        accumulateRow(row);
+#endif
+    } else {
+      // Entries are stable-sorted by row, preserving the old component order
+      // for every destination while avoiding empty-row scans and callbacks.
+      for (const auto &entry : mCompactRightVectorEntries)
+        rhs[entry.row] += entry.stampValues[entry.row];
+    }
+    mCompactRightVectorStampCalls += mCompactRightVectorStampCount;
+    if (profile)
+      recordProfileMeasurement("rhs_batched_compact_accumulation", start,
+                               Clock::now());
+    return;
+  }
+
   std::chrono::nanoseconds compactTime{};
   for (const auto &operation : mRightVectorStampOperations) {
     if (operation.compact) {
@@ -829,6 +970,7 @@ template <typename VarType> void MnaSolverDirect<VarType>::logLUTimes() {
   if (auto dense = std::dynamic_pointer_cast<DenseLUAdapter>(
           mDirectLinearSolverVariableSystemMatrix))
     dense->writeDetailedProfile(phaseFile);
+  mDirectLinearSolverVariableSystemMatrix->writeProfile(phaseFile);
   if (auto dense = std::dynamic_pointer_cast<DenseLUAdapter>(
           mDirectLinearSolverVariableSystemMatrix)) {
     std::ofstream diagnostics(CPS::Logger::logDir() + "/" + safeName +
@@ -945,6 +1087,14 @@ MnaSolverDirect<VarType>::createDirectSolverImplementation(
 #ifdef WITH_KLU
   case DirectLinearSolverImpl::KLU:
     return std::make_shared<KLUAdapter>(mSLog);
+#endif
+#ifdef WITH_SUPERLU
+  case DirectLinearSolverImpl::SuperLU:
+    return std::make_shared<SuperLUAdapter>(mSLog);
+#endif
+#ifdef WITH_PARDISO
+  case DirectLinearSolverImpl::PARDISO:
+    return std::make_shared<PardisoAdapter>(mSLog);
 #endif
 #ifdef WITH_CUDA
   case DirectLinearSolverImpl::CUDADense:

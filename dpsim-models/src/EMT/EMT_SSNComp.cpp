@@ -4,6 +4,8 @@
 #include <dpsim-models/EMT/EMT_SSNComp.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 
 using namespace CPS;
 
@@ -36,6 +38,19 @@ const Matrix &EMT::SSNComp::getDiscreteB() const { return mdB; }
 
 const Matrix &EMT::SSNComp::getC() const { return mC; }
 
+Bool EMT::SSNComp::isSsnProfilingEnabled() {
+  static const Bool enabled =
+      std::getenv("DPSIM_PROFILE_SSN_COMPONENTS") != nullptr;
+  return enabled;
+}
+
+void EMT::SSNComp::mnaWriteProfile(std::ostream &profile) const {
+  profile << "ssn_history_update_ns,0,0,0,0," << mProfileHistoryNanoseconds
+          << '\n';
+  profile << "ssn_state_update_ns,0,0,0,0," << mProfileStateUpdateNanoseconds
+          << '\n';
+}
+
 void EMT::SSNComp::setParameters(const Matrix &A, const Matrix &B,
                                  const Matrix &C, const Matrix &D,
                                  const Matrix &D1) {
@@ -65,6 +80,8 @@ void EMT::SSNComp::setParameters(const Matrix &A, const Matrix &B,
 
   mdA = Matrix::Zero(mA.rows(), mA.cols());
   mdB = Matrix::Zero(mB.rows(), mB.cols());
+  mHistoryState.resize(mA.rows(), 1);
+  mUpdateInput.resize(mB.cols(), 1);
 
   mW = Matrix::Zero(mOutputSize, mInputSize);
   mYHist = Matrix::Zero(mOutputSize, 1);
@@ -109,7 +126,11 @@ void EMT::SSNComp::updateState(const Matrix &uOld, const Matrix &uNew) {
   if (mA.rows() == 0)
     return;
 
-  **mX = mdA * (**mX) + mdB * (uNew + uOld);
+  mUpdateInput = uNew;
+  mUpdateInput += uOld;
+  mHistoryState.noalias() = mdA * (**mX);
+  mHistoryState.noalias() += mdB * mUpdateInput;
+  **mX = mHistoryState;
 }
 
 void EMT::SSNComp::updateLogAttributes(const Matrix &) const {
@@ -179,7 +200,15 @@ void EMT::SSNComp::mnaCompAddPreStepDependencies(
 
 void EMT::SSNComp::mnaCompPreStep(Real time, Int timeStepCount) {
   updateStateSpaceModel();
+  const Bool profile = isSsnProfilingEnabled();
+  const auto historyStart = profile ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
   calculateHistoryVector(mYHist);
+  if (profile)
+    mProfileHistoryNanoseconds += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - historyStart)
+            .count());
   mnaCompApplyRightSideVectorStamp(*mRightVectorValue);
 }
 

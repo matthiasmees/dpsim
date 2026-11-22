@@ -381,9 +381,15 @@ template <typename VarType>
 void MnaSolver<VarType>::initializeSystemWithVariableMatrix() {
 
   // Collect index pairs of varying matrix entries from components
-  for (auto varElem : mVariableComps)
+  mListVariableSystemMatrixEntries.clear();
+  mVariableSystemMatrixEntriesComplete = true;
+  for (auto varElem : mVariableComps) {
+    mVariableSystemMatrixEntriesComplete =
+        varElem->mnaInitializeVariableSystemMatrixEntries() &&
+        mVariableSystemMatrixEntriesComplete;
     for (auto varEntry : varElem->mVariableSystemMatrixEntries)
       mListVariableSystemMatrixEntries.push_back(varEntry);
+  }
   SPDLOG_LOGGER_INFO(mSLog, "List of index pairs of varying matrix entries: ");
   for (auto indexPair : mListVariableSystemMatrixEntries)
     SPDLOG_LOGGER_INFO(mSLog, "({}, {})", indexPair.first, indexPair.second);

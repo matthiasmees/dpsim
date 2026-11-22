@@ -50,7 +50,8 @@ CommandLineArgs::CommandLineArgs(int argc, char *argv[], String nm, Real dt,
           {"solver-type", required_argument, 0, 'T', "(NRP|MNA)",
            "Type of solver"},
           {"linear-solver-impl", required_argument, 0, 'U',
-           "(DenseLU|SparseLU|KLU|CUDADense|CUDASparse|MetalDense|"
+           "(DenseLU|SparseLU|KLU|SuperLU|PARDISO|CUDADense|CUDASparse|"
+           "MetalDense|"
            "MetalSparseBiCGSTAB)",
            "Type of direct linear solver implementation"},
           {"option", required_argument, 0, 'o', "KEY=VALUE",
@@ -217,6 +218,10 @@ void CommandLineArgs::parseArguments(int argc, char *argv[]) {
         directImpl = DirectLinearSolverImpl::SparseLU;
       } else if (arg == "KLU") {
         directImpl = DirectLinearSolverImpl::KLU;
+      } else if (arg == "SuperLU") {
+        directImpl = DirectLinearSolverImpl::SuperLU;
+      } else if (arg == "PARDISO") {
+        directImpl = DirectLinearSolverImpl::PARDISO;
       } else if (arg == "CUDADense") {
         directImpl = DirectLinearSolverImpl::CUDADense;
       } else if (arg == "CUDASparse") {

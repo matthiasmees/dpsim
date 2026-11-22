@@ -115,6 +115,10 @@ SimPowerComp<Real>::Ptr EMT::Ph3::VoltageSource::clone(String name) {
 void EMT::Ph3::VoltageSource::mnaCompInitialize(
     Real omega, Real timeStep, Attribute<Matrix>::Ptr leftVector) {
   updateMatrixNodeIndices();
+  mCompactRightSideVectorStampIndices = {
+      mVirtualNodes[0]->matrixNodeIndex(PhaseType::A),
+      mVirtualNodes[0]->matrixNodeIndex(PhaseType::B),
+      mVirtualNodes[0]->matrixNodeIndex(PhaseType::C)};
 
   mTimeStep = timeStep;
 }
@@ -187,6 +191,13 @@ void EMT::Ph3::VoltageSource::mnaCompApplyRightSideVectorStamp(
   Math::setVectorElement(rightVector,
                          mVirtualNodes[0]->matrixNodeIndex(PhaseType::C),
                          (**mIntfVoltage)(2, 0));
+}
+
+void EMT::Ph3::VoltageSource::mnaAddCompactRightSideVectorStamp(
+    Matrix &rightVector) {
+  const Matrix &stamp = **mRightVector;
+  for (UInt row : mCompactRightSideVectorStampIndices)
+    Math::addToVectorElement(rightVector, row, stamp(row, 0));
 }
 
 void EMT::Ph3::VoltageSource::updateVoltage(Real time) {

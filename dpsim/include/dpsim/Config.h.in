@@ -31,6 +31,8 @@
 #cmakedefine WITH_MAGMA
 #cmakedefine WITH_METAL
 #cmakedefine WITH_KLU
+#cmakedefine WITH_SUPERLU
+#cmakedefine WITH_PARDISO
 #cmakedefine WITH_MNASOLVERPLUGIN
 #cmakedefine WITH_JSON
 #cmakedefine CGMES_BUILD

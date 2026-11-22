@@ -70,6 +70,9 @@ public:
     solution = solve(rightSideVector);
   }
 
+  virtual void setProfileEnabled(Bool) {}
+  virtual void writeProfile(std::ostream &) const {}
+
   virtual void
   setConfiguration(DirectLinearSolverConfiguration &configuration) {
     mConfiguration = configuration;

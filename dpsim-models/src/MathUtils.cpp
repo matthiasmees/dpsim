@@ -27,13 +27,19 @@ std::uint64_t sparseKey(Eigen::Index row, Eigen::Index column) {
          static_cast<std::uint64_t>(column);
 }
 
-Real *cachedSparseValue(CPS::SparseMatrixRow &mat, Eigen::Index row,
-                        Eigen::Index column) {
+const SparseCache *sparseValueCache(const CPS::SparseMatrixRow &mat) {
   auto cacheIt = gSparseMatrixValueCaches.find(&mat);
   if (cacheIt == gSparseMatrixValueCaches.end())
     return nullptr;
-  auto valueIt = cacheIt->second.find(sparseKey(row, column));
-  if (valueIt == cacheIt->second.end())
+  return &cacheIt->second;
+}
+
+Real *cachedSparseValue(CPS::SparseMatrixRow &mat, const SparseCache *cache,
+                        Eigen::Index row, Eigen::Index column) {
+  if (!cache)
+    return nullptr;
+  auto valueIt = cache->find(sparseKey(row, column));
+  if (valueIt == cache->end())
     return nullptr;
   return mat.valuePtr() + valueIt->second;
 }
@@ -165,10 +171,11 @@ void Math::setMatrixElement(SparseMatrixRow &mat, Matrix::Index row,
   Eigen::Index harmRow = row + harmonicOffset * freqIdx;
   Eigen::Index harmCol = column + harmonicOffset * freqIdx;
 
-  auto set = [&mat](Eigen::Index r, Eigen::Index c, Real v) {
+  const SparseCache *cache = sparseValueCache(mat);
+  auto set = [&mat, cache](Eigen::Index r, Eigen::Index c, Real v) {
     if (zeroSkippingEnabled() && v == 0. && mat.coeff(r, c) == 0.)
       return;
-    if (Real *cached = cachedSparseValue(mat, r, c))
+    if (Real *cached = cachedSparseValue(mat, cache, r, c))
       *cached = v;
     else
       mat.coeffRef(r, c) = v;
@@ -188,10 +195,11 @@ void Math::addToMatrixElement(SparseMatrixRow &mat, Matrix::Index row,
   Eigen::Index harmRow = row + harmonicOffset * freqIdx;
   Eigen::Index harmCol = column + harmonicOffset * freqIdx;
 
-  auto add = [&mat](Eigen::Index r, Eigen::Index c, Real v) {
+  const SparseCache *cache = sparseValueCache(mat);
+  auto add = [&mat, cache](Eigen::Index r, Eigen::Index c, Real v) {
     if (zeroSkippingEnabled() && v == 0.)
       return;
-    if (Real *cached = cachedSparseValue(mat, r, c))
+    if (Real *cached = cachedSparseValue(mat, cache, r, c))
       *cached += v;
     else
       mat.coeffRef(r, c) += v;
@@ -211,10 +219,11 @@ void Math::addToMatrixElement(SparseMatrixRow &mat, Matrix::Index row,
   Eigen::Index harmRow = row + harmonicOffset * freqIdx;
   Eigen::Index harmCol = column + harmonicOffset * freqIdx;
 
-  auto add = [&mat](Eigen::Index r, Eigen::Index c, Real v) {
+  const SparseCache *cache = sparseValueCache(mat);
+  auto add = [&mat, cache](Eigen::Index r, Eigen::Index c, Real v) {
     if (zeroSkippingEnabled() && v == 0.)
       return;
-    if (Real *cached = cachedSparseValue(mat, r, c))
+    if (Real *cached = cachedSparseValue(mat, cache, r, c))
       *cached += v;
     else
       mat.coeffRef(r, c) += v;
@@ -229,7 +238,7 @@ void Math::setMatrixElement(SparseMatrixRow &mat, Matrix::Index row,
                             Matrix::Index column, Real value) {
   if (zeroSkippingEnabled() && value == 0. && mat.coeff(row, column) == 0.)
     return;
-  if (Real *cached = cachedSparseValue(mat, row, column))
+  if (Real *cached = cachedSparseValue(mat, sparseValueCache(mat), row, column))
     *cached = value;
   else
     mat.coeffRef(row, column) = value;
@@ -245,7 +254,7 @@ void Math::addToMatrixElement(SparseMatrixRow &mat, Matrix::Index row,
                               Matrix::Index column, Real value) {
   if (zeroSkippingEnabled() && value == 0.)
     return;
-  if (Real *cached = cachedSparseValue(mat, row, column))
+  if (Real *cached = cachedSparseValue(mat, sparseValueCache(mat), row, column))
     *cached += value;
   else
     mat.coeffRef(row, column) = mat.coeff(row, column) + value;
@@ -479,15 +488,21 @@ void Math::calculateStateSpaceTrapezoidalMatrices(const Matrix &A,
                                                   const Real &dt, Matrix &Ad,
                                                   Matrix &Bd, Matrix &Cd) {
   Matrix::Index n = A.rows();
-  Matrix I = Matrix::Identity(n, n);
+  const Real halfDt = dt / 2.;
+  Matrix F2 = -halfDt * A;
+  F2.diagonal().array() += 1.;
 
-  Matrix F1 = I + (dt / 2.) * A;
-  Matrix F2 = I - (dt / 2.) * A;
-  Matrix F2inv = F2.inverse();
+  Matrix rhs(n, n + B.cols() + C.cols());
+  rhs.leftCols(n) = halfDt * A;
+  rhs.leftCols(n).diagonal().array() += 1.;
+  rhs.middleCols(n, B.cols()) = halfDt * B;
+  rhs.rightCols(C.cols()) = dt * C;
 
-  Ad = F2inv * F1;
-  Bd = F2inv * (dt / 2.) * B;
-  Cd = F2inv * dt * C;
+  Eigen::PartialPivLU<Matrix> lu(F2);
+  const Matrix solution = lu.solve(rhs);
+  Ad = solution.leftCols(n);
+  Bd = solution.middleCols(n, B.cols());
+  Cd = solution.rightCols(C.cols());
 }
 
 void Math::calculateStateSpaceTrapezoidalMatrices(const Matrix &A,
@@ -495,14 +510,19 @@ void Math::calculateStateSpaceTrapezoidalMatrices(const Matrix &A,
                                                   const Real &dt, Matrix &Ad,
                                                   Matrix &Bd) {
   Matrix::Index n = A.rows();
-  Matrix I = Matrix::Identity(n, n);
+  const Real halfDt = dt / 2.;
+  Matrix F2 = -halfDt * A;
+  F2.diagonal().array() += 1.;
 
-  Matrix F1 = I + (dt / 2.) * A;
-  Matrix F2 = I - (dt / 2.) * A;
-  Matrix F2inv = F2.inverse();
+  Matrix rhs(n, n + B.cols());
+  rhs.leftCols(n) = halfDt * A;
+  rhs.leftCols(n).diagonal().array() += 1.;
+  rhs.rightCols(B.cols()) = halfDt * B;
 
-  Ad = F2inv * F1;
-  Bd = F2inv * (dt / 2.) * B;
+  Eigen::PartialPivLU<Matrix> lu(F2);
+  const Matrix solution = lu.solve(rhs);
+  Ad = solution.leftCols(n);
+  Bd = solution.rightCols(B.cols());
 }
 
 Matrix Math::applyStateSpaceTrapezoidalMatrices(const Matrix &Ad,

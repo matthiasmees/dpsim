@@ -14,7 +14,7 @@ namespace DPsim {
 DirectLinearSolverConfiguration::DirectLinearSolverConfiguration() {
   mScalingMethod = SCALING_METHOD::MAX_SCALING;
   mPartialRefactorizationMethod =
-      PARTIAL_REFACTORIZATION_METHOD::NO_PARTIAL_REFACTORIZATION;
+      PARTIAL_REFACTORIZATION_METHOD::FACTORIZATION_PATH;
   mUseBTF = USE_BTF::DO_BTF;
   mFillInReductionMethod = FILL_IN_REDUCTION_METHOD::AMD;
   mUseStaticPreconditioner = false;

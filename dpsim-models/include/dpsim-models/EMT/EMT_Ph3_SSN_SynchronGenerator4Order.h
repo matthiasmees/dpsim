@@ -45,7 +45,9 @@ private:
   void evaluate(const Matrix &x, const Matrix &u, MatrixFixedSize<4, 1> &f,
                 MatrixFixedSize<3, 1> &y) const;
   void linearize(const Matrix &x, const Matrix &u, Matrix &A, Matrix &B,
-                 Matrix &C, Matrix &D) const;
+                 Matrix &C, Matrix &D,
+                 MatrixFixedSize<4, 1> *stateDerivative = nullptr,
+                 MatrixFixedSize<3, 1> *output = nullptr) const;
   void initializeState(const Matrix &phaseVoltage);
 
   Real mNominalPower = 0., mNominalVoltage = 0., mFrequency = 0.;

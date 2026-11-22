@@ -3,6 +3,8 @@
 
 #include <dpsim-models/EMT/EMT_VTypeSSNComp.h>
 
+#include <chrono>
+
 using namespace CPS;
 
 EMT::VTypeSSNComp::VTypeSSNComp(String uid, String name, Int inputSize,
@@ -63,6 +65,15 @@ void EMT::VTypeSSNComp::mnaCompPostStep(Real, Int,
   mPreviousInput = *mIntfVoltageValue;
   mnaCompUpdateVoltage(**leftVector);
   mnaCompUpdateCurrent(**leftVector);
+  const Bool profile = SSNComp::isSsnProfilingEnabled();
+  const auto stateUpdateStart = profile
+                                    ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
   updateState(mPreviousInput, *mIntfVoltageValue);
+  if (profile)
+    mProfileStateUpdateNanoseconds += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - stateUpdateStart)
+            .count());
   updateLogAttributes(*mIntfVoltageValue);
 }

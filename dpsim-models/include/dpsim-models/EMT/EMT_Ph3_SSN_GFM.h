@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include <dpsim-models/EMT/EMT_Ph3_TwoTerminalVTypeVariableSSNComp.h>
@@ -151,6 +152,8 @@ private:
   Matrix mNewtonBaseDerivative;
   Matrix mNewtonGuessState;
   Matrix mNewtonGuessVoltage;
+  std::uint64_t mModelUpdateNanoseconds = 0;
+  std::uint64_t mModelUpdateCalls = 0;
 
   MatrixFixedSize<2, 3> getParkTransformMatrix(Real theta) const;
 
@@ -196,6 +199,7 @@ public:
   void endImplicitNewtonStep();
   std::vector<SSNComp::LocalAbcStateBlock>
   getLocalAbcStateBlocks() const override final;
+  void mnaWriteProfile(std::ostream &profile) const override;
 
   /// \brief Configure the GFM model.
   ///

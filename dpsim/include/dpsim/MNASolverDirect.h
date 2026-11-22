@@ -38,6 +38,12 @@
 #ifdef WITH_KLU
 #include <dpsim/KLUAdapter.h>
 #endif
+#ifdef WITH_SUPERLU
+#include <dpsim/SuperLUAdapter.h>
+#endif
+#ifdef WITH_PARDISO
+#include <dpsim/PardisoAdapter.h>
+#endif
 #ifdef WITH_CUDA
 #include <dpsim/GpuDenseAdapter.h>
 #ifdef WITH_CUDA_SPARSE
@@ -74,7 +80,9 @@ enum DirectLinearSolverImpl {
   HIPDense,
   HIPSparseBiCGStab,
   HIPSparseLURefactor,
-  HIPSparseQR
+  HIPSparseQR,
+  SuperLU,
+  PARDISO
 };
 
 /// Solver class using Modified Nodal Analysis (MNA).
@@ -95,7 +103,16 @@ protected:
     const Matrix *dense = nullptr;
     CPS::MNAInterface *compact = nullptr;
   };
+  struct CompactRightVectorEntry {
+    const Real *stampValues = nullptr;
+    UInt row = 0;
+  };
   std::vector<RightVectorStamp> mRightVectorStampOperations;
+  std::vector<CompactRightVectorEntry> mCompactRightVectorEntries;
+  std::vector<std::size_t> mCompactRightVectorRowOffsets;
+  std::size_t mCompactRightVectorStampCount = 0;
+  Bool mUseBatchedCompactRightVectorStamps = false;
+  Bool mParallelizeCompactRightVectorStamps = false;
   std::size_t mDenseRightVectorStampCalls = 0;
   std::size_t mCompactRightVectorStampCalls = 0;
 
@@ -104,6 +121,8 @@ protected:
   SparseMatrix mBaseSystemMatrix;
   /// System matrix including stamp of static and variable elements
   SparseMatrix mVariableSystemMatrix;
+  /// Compressed-row coefficient offsets touched by variable components.
+  std::vector<Eigen::Index> mVariableSystemMatrixValueIndices;
   /// LU factorization of variable system matrix
   std::shared_ptr<DirectLinearSolver> mDirectLinearSolverVariableSystemMatrix;
   /// LU factorization indicator
@@ -142,6 +161,7 @@ protected:
   using MnaSolver<VarType>::mSolveTimes;
   using MnaSolver<VarType>::mRecomputationTimes;
   using MnaSolver<VarType>::mListVariableSystemMatrixEntries;
+  using MnaSolver<VarType>::mVariableSystemMatrixEntriesComplete;
   using MnaSolver<VarType>::mStateSpaceExtraction;
   using MnaSolver<VarType>::mStateSpaceExtractor;
 

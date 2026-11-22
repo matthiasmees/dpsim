@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+
 #include <dpsim-models/EMT/EMT_VTypeVariableSSNComp.h>
 
 namespace CPS {
@@ -18,6 +20,12 @@ namespace Ph3 {
 /// - right-side history current stamp
 /// - interface voltage update from the MNA solution
 class TwoTerminalVTypeVariableSSNComp : public VTypeVariableSSNComp {
+private:
+  std::array<Eigen::Index, 36> mStampValueIndices{};
+  const SparseMatrixRow *mCachedStampMatrix = nullptr;
+  Real *mCachedStampValues = nullptr;
+  Bool mStampValueIndicesCached = false;
+
 protected:
   TwoTerminalVTypeVariableSSNComp(String uid, String name,
                                   Logger::Level logLevel = Logger::Level::off);
@@ -25,6 +33,7 @@ protected:
   MatrixComp buildInitialInputFromNodes(Real frequency) override final;
 
 public:
+  Bool mnaInitializeVariableSystemMatrixEntries() override;
   void
   mnaCompApplySystemMatrixStamp(SparseMatrixRow &systemMatrix) override final;
   void mnaCompApplyRightSideVectorStamp(Matrix &rightVector) override final;

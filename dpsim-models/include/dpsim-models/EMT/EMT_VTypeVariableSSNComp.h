@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <Eigen/LU>
+#include <cstdint>
+
 #include <dpsim-models/EMT/EMT_VTypeSSNComp.h>
 #include <dpsim-models/Solver/MNAVariableCompInterface.h>
 
@@ -28,6 +31,17 @@ private:
   Matrix mF;
   /// Reused input-sum workspace for the per-step state recurrence.
   Matrix mUpdateInput;
+  /// Reused trapezoidal discretization buffers for variable SSN models.
+  Matrix mTrapezoidalF2;
+  Matrix mTrapezoidalRhs;
+  Matrix mTrapezoidalSolution;
+  Eigen::PartialPivLU<Matrix> mTrapezoidalLu;
+  std::uint64_t mProfileModelUpdateNanoseconds = 0;
+  std::uint64_t mProfileDiscretizationNanoseconds = 0;
+  std::uint64_t mProfileModelUpdateCalls = 0;
+  std::uint64_t mProfileDiscretizationCalls = 0;
+  mutable std::uint64_t mProfileMatVecNanoseconds = 0;
+  mutable std::uint64_t mProfileMatVecCalls = 0;
 
 protected:
   static constexpr Int mInitializationMaxIterations = 10;
@@ -65,6 +79,7 @@ protected:
 
 public:
   Bool hasParameterChanged() override final;
+  void mnaWriteProfile(std::ostream &profile) const override;
 
   void initializeFromNodesAndTerminals(Real frequency) override;
 };
