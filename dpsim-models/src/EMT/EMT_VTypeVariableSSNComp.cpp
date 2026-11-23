@@ -76,6 +76,33 @@ void EMT::VTypeVariableSSNComp::recomputeDiscreteModel() {
   const Eigen::Index offsets = mE.cols();
   const Real halfTimeStep = mTimeStep / 2.0;
 
+  // The three-phase GFL uses a fixed 14-state, 3-input model. Keeping this
+  // small factorization in compile-time-sized Eigen objects avoids dynamic
+  // matrix dispatch and heap-backed LU workspaces in its per-step update.
+  if (states == 14 && inputs == 3 && offsets == 1) {
+    using FixedF2 = Eigen::Matrix<Real, 14, 14>;
+    using FixedRhs = Eigen::Matrix<Real, 14, 18>;
+
+    FixedF2 f2;
+    f2.noalias() = -halfTimeStep * mA;
+    f2.diagonal().array() += 1.0;
+
+    FixedRhs rhs;
+    rhs.leftCols<14>().noalias() = halfTimeStep * mA;
+    rhs.leftCols<14>().diagonal().array() += 1.0;
+    rhs.middleCols<3>(14).noalias() = halfTimeStep * mB;
+    rhs.rightCols<1>().noalias() = mTimeStep * mE;
+
+    Eigen::PartialPivLU<FixedF2> lu(f2);
+    const FixedRhs solution = lu.solve(rhs);
+    mdA = solution.leftCols<14>();
+    mdB = solution.middleCols<3>(14);
+    mdE = solution.rightCols<1>();
+    mW.noalias() = mC * mdB;
+    mW += mD;
+    return;
+  }
+
   mTrapezoidalF2.resize(states, states);
   mTrapezoidalF2.noalias() = -halfTimeStep * mA;
   mTrapezoidalF2.diagonal().array() += 1.0;

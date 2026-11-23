@@ -61,7 +61,8 @@ void PardisoAdapter::preprocessing(
 
 void PardisoAdapter::call(MKL_INT phase, Matrix *rightHandSide,
                           Matrix *solution) {
-  void *b = rightHandSide ? static_cast<void *>(rightHandSide->data()) : nullptr;
+  void *b =
+      rightHandSide ? static_cast<void *>(rightHandSide->data()) : nullptr;
   void *x = solution ? static_cast<void *>(solution->data()) : nullptr;
   pardiso(mPt, &mMaxfct, &mMnum, &mMatrixType, &phase, &mN, mValues.data(),
           mRowPointers.data(), mColumnIndices.data(), nullptr, &mNrhs, mIparm,

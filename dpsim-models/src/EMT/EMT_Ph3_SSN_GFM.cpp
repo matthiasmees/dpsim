@@ -282,6 +282,27 @@ EMT::Ph3::SSN_GFM::getInverseParkTransformMatrix(Real theta) const {
   return transform;
 }
 
+EMT::Ph3::SSN_GFM::GfmEvaluationContext
+EMT::Ph3::SSN_GFM::makeEvaluationContext(const Matrix &x,
+                                         const Matrix &u) const {
+  if (x.rows() != mStateSize || x.cols() != 1 || u.rows() != mInputSize ||
+      u.cols() != 1)
+    throw std::invalid_argument(
+        "SSN_GFM evaluation input has an invalid dimension.");
+
+  GfmEvaluationContext context;
+  context.parkTransform = getParkTransformMatrix(x(Theta, 0));
+  context.inverseParkTransform = getInverseParkTransformMatrix(x(Theta, 0));
+  context.capacitorVoltageAbc = x.block(VcA, 0, 3, 1);
+  context.filterCurrentAbc = x.block(IfA, 0, 3, 1);
+  context.gridCurrentAbc = (context.capacitorVoltageAbc - u) / mRc;
+  context.capacitorVoltageDq =
+      context.parkTransform * context.capacitorVoltageAbc;
+  context.filterCurrentDq = context.parkTransform * context.filterCurrentAbc;
+  context.gridCurrentDq = context.parkTransform * context.gridCurrentAbc;
+  return context;
+}
+
 Real EMT::Ph3::SSN_GFM::regularizedOmega(Real omega) const {
   constexpr Real minimumOmega = 1.0;
 
@@ -294,6 +315,13 @@ Real EMT::Ph3::SSN_GFM::regularizedOmega(Real omega) const {
 void EMT::Ph3::SSN_GFM::evaluateStateDerivative(const Matrix &x,
                                                 const Matrix &u,
                                                 Matrix &stateDerivative) const {
+  const auto context = makeEvaluationContext(x, u);
+  evaluateStateDerivativeWithContext(x, u, stateDerivative, context);
+}
+
+void EMT::Ph3::SSN_GFM::evaluateStateDerivativeWithContext(
+    const Matrix &x, const Matrix &u, Matrix &stateDerivative,
+    const GfmEvaluationContext &context) const {
 
   if (x.rows() != mStateSize || x.cols() != 1)
     throw std::invalid_argument(
@@ -320,28 +348,20 @@ void EMT::Ph3::SSN_GFM::evaluateStateDerivative(const Matrix &x,
   const Real delayVoltageD = x(DelayVoltageD, 0);
   const Real delayVoltageQ = x(DelayVoltageQ, 0);
 
-  const MatrixFixedSize<3, 1> vcAbc = x.block(VcA, 0, 3, 1);
-  const MatrixFixedSize<3, 1> ifAbc = x.block(IfA, 0, 3, 1);
-
-  const MatrixFixedSize<2, 3> parkTransform = getParkTransformMatrix(theta);
-  const MatrixFixedSize<3, 2> inverseParkTransform =
-      getInverseParkTransformMatrix(theta);
-
   // Positive physical grid current means inverter injection into the grid.
-  const MatrixFixedSize<3, 1> iGridAbc = (vcAbc - u) / mRc;
+  const MatrixFixedSize<3, 1> &vcAbc = context.capacitorVoltageAbc;
+  const MatrixFixedSize<3, 1> &ifAbc = context.filterCurrentAbc;
+  const MatrixFixedSize<3, 1> &iGridAbc = context.gridCurrentAbc;
+  const MatrixFixedSize<2, 3> &parkTransform = context.parkTransform;
+  const MatrixFixedSize<3, 2> &inverseParkTransform =
+      context.inverseParkTransform;
 
-  const MatrixFixedSize<2, 1> vcDq = parkTransform * vcAbc;
-  const MatrixFixedSize<2, 1> ifDq = parkTransform * ifAbc;
-  const MatrixFixedSize<2, 1> iGridDq = parkTransform * iGridAbc;
-
-  const Real vcD = vcDq(0, 0);
-  const Real vcQ = vcDq(1, 0);
-
-  const Real ifD = ifDq(0, 0);
-  const Real ifQ = ifDq(1, 0);
-
-  const Real iGridD = iGridDq(0, 0);
-  const Real iGridQ = iGridDq(1, 0);
+  const Real vcD = context.capacitorVoltageDq(0, 0);
+  const Real vcQ = context.capacitorVoltageDq(1, 0);
+  const Real ifD = context.filterCurrentDq(0, 0);
+  const Real ifQ = context.filterCurrentDq(1, 0);
+  const Real iGridD = context.gridCurrentDq(0, 0);
+  const Real iGridQ = context.gridCurrentDq(1, 0);
 
   // Capacitor current.
   const Real iCapD = ifD - iGridD;
@@ -518,6 +538,13 @@ void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobians(const Matrix &x,
                                                      const Matrix &u, Matrix &A,
                                                      Matrix &B, Matrix &C,
                                                      Matrix &D) const {
+  const auto context = makeEvaluationContext(x, u);
+  calculateAnalyticalJacobiansWithContext(x, u, A, B, C, D, context);
+}
+
+void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobiansWithContext(
+    const Matrix &x, const Matrix &u, Matrix &A, Matrix &B, Matrix &C,
+    Matrix &D, const GfmEvaluationContext &context) const {
 
   if (x.rows() != mStateSize || x.cols() != 1)
     throw std::invalid_argument(
@@ -533,12 +560,12 @@ void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobians(const Matrix &x,
   const Real delayVoltageD = x(DelayVoltageD, 0);
   const Real delayVoltageQ = x(DelayVoltageQ, 0);
 
-  const MatrixFixedSize<3, 1> vcAbc = x.block(VcA, 0, 3, 1);
-  const MatrixFixedSize<3, 1> ifAbc = x.block(IfA, 0, 3, 1);
-
-  const MatrixFixedSize<2, 3> parkTransform = getParkTransformMatrix(theta);
-  const MatrixFixedSize<3, 2> inverseParkTransform =
-      getInverseParkTransformMatrix(theta);
+  const MatrixFixedSize<3, 1> &vcAbc = context.capacitorVoltageAbc;
+  const MatrixFixedSize<3, 1> &ifAbc = context.filterCurrentAbc;
+  const MatrixFixedSize<3, 1> &iGridAbc = context.gridCurrentAbc;
+  const MatrixFixedSize<2, 3> &parkTransform = context.parkTransform;
+  const MatrixFixedSize<3, 2> &inverseParkTransform =
+      context.inverseParkTransform;
 
   using ThreePhaseRow = Eigen::Matrix<Real, 1, 3, Eigen::RowMajor>;
   const ThreePhaseRow tD = parkTransform.row(0);
@@ -546,14 +573,12 @@ void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobians(const Matrix &x,
   const MatrixFixedSize<3, 1> sD = inverseParkTransform.col(0);
   const MatrixFixedSize<3, 1> sQ = inverseParkTransform.col(1);
 
-  const MatrixFixedSize<3, 1> iGridAbc = (vcAbc - u) / mRc;
-
-  const Real vcD = (tD * vcAbc)(0, 0);
-  const Real vcQ = (tQ * vcAbc)(0, 0);
-  const Real ifD = (tD * ifAbc)(0, 0);
-  const Real ifQ = (tQ * ifAbc)(0, 0);
-  const Real iGridD = (tD * iGridAbc)(0, 0);
-  const Real iGridQ = (tQ * iGridAbc)(0, 0);
+  const Real vcD = context.capacitorVoltageDq(0, 0);
+  const Real vcQ = context.capacitorVoltageDq(1, 0);
+  const Real ifD = context.filterCurrentDq(0, 0);
+  const Real ifQ = context.filterCurrentDq(1, 0);
+  const Real iGridD = context.gridCurrentDq(0, 0);
+  const Real iGridQ = context.gridCurrentDq(1, 0);
 
   using StateRow = Eigen::Matrix<Real, 1, mStateSize, Eigen::RowMajor>;
   using InputRow = Eigen::Matrix<Real, 1, mInputSize, Eigen::RowMajor>;
@@ -790,10 +815,11 @@ void EMT::Ph3::SSN_GFM::calculateNumericalJacobians(const Matrix &x,
 void EMT::Ph3::SSN_GFM::buildStateSpaceModel(const Matrix &x, const Matrix &u,
                                              Matrix &A, Matrix &B, Matrix &C,
                                              Matrix &D, Matrix &E, Matrix &F) {
+  const auto context = makeEvaluationContext(x, u);
 
-  calculateAnalyticalJacobians(x, u, A, B, C, D);
+  calculateAnalyticalJacobiansWithContext(x, u, A, B, C, D, context);
 
-  evaluateStateDerivative(x, u, mStateDerivativeWorkspace);
+  evaluateStateDerivativeWithContext(x, u, mStateDerivativeWorkspace, context);
   evaluateOutput(x, u, mOutputWorkspace);
 
   // Local affine offsets:

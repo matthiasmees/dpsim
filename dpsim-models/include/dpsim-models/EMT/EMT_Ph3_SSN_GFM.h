@@ -69,6 +69,17 @@ private:
     IfC = 16
   };
 
+  struct GfmEvaluationContext {
+    MatrixFixedSize<2, 3> parkTransform;
+    MatrixFixedSize<3, 2> inverseParkTransform;
+    MatrixFixedSize<3, 1> capacitorVoltageAbc;
+    MatrixFixedSize<3, 1> filterCurrentAbc;
+    MatrixFixedSize<3, 1> gridCurrentAbc;
+    MatrixFixedSize<2, 1> capacitorVoltageDq;
+    MatrixFixedSize<2, 1> filterCurrentDq;
+    MatrixFixedSize<2, 1> gridCurrentDq;
+  };
+
   // Electrical parameters
   Real mLf;
   Real mCf;
@@ -158,10 +169,19 @@ private:
   MatrixFixedSize<2, 3> getParkTransformMatrix(Real theta) const;
 
   MatrixFixedSize<3, 2> getInverseParkTransformMatrix(Real theta) const;
+  GfmEvaluationContext makeEvaluationContext(const Matrix &x,
+                                             const Matrix &u) const;
 
   /// \brief Evaluate the nonlinear state derivative x_dot = f(x,u).
   void evaluateStateDerivative(const Matrix &x, const Matrix &u,
                                Matrix &stateDerivative) const;
+  void
+  evaluateStateDerivativeWithContext(const Matrix &x, const Matrix &u,
+                                     Matrix &stateDerivative,
+                                     const GfmEvaluationContext &context) const;
+  void calculateAnalyticalJacobiansWithContext(
+      const Matrix &x, const Matrix &u, Matrix &A, Matrix &B, Matrix &C,
+      Matrix &D, const GfmEvaluationContext &context) const;
 
   /// \brief Evaluate the nonlinear output y = g(x,u).
   void evaluateOutput(const Matrix &x, const Matrix &u, Matrix &output) const;

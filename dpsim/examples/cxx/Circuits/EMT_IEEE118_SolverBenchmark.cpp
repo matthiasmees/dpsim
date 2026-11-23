@@ -5,10 +5,10 @@
 #ifdef WITH_OPENMP
 #include <dpsim/OpenMPLevelScheduler.h>
 #endif
-#include <dpsim/SequentialScheduler.h>
 #include <dpsim-models/EMT/EMT_Ph3_AvVoltSourceInverterStateSpace.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim/SequentialScheduler.h>
 
 #include "IEEE118Data.h"
 
@@ -45,7 +45,8 @@ int main(int argc, char **argv) {
   // Usage: EMT_IEEE118_SolverBenchmark [KLU|SparseLU|DenseLU|SuperLU|PARDISO]
   //        [duration seconds] [time step seconds]
   //        [--profile|--deep-profile] [--ssn-count=N|--gfl-count=N|--sync-count=N]
-  //        [--klu-refactor=path|restart|full] [--threads=N]
+  //        [--klu-refactor=path|restart|full] [--klu-order=amd|amd-nv|amd-ra]
+  //        [--klu-btf=on|off] [--klu-scaling=max|sum|none] [--threads=N]
   //        [final voltage output path]
   const std::string solverName = argc > 1 ? argv[1] : "KLU";
   const Real finalTime = argc > 2 ? std::stod(argv[2]) : 0.01;
@@ -53,6 +54,9 @@ int main(int argc, char **argv) {
   std::string profileMode;
   std::string voltageOutputPath;
   std::string kluRefactorMode;
+  std::string kluOrdering;
+  std::string kluBtf;
+  std::string kluScaling;
   std::size_t gfmCount = 0;
   std::size_t gflCount = 0;
   std::size_t syncCount = 0;
@@ -71,6 +75,12 @@ int main(int argc, char **argv) {
       syncCount = std::stoul(option.substr(13));
     } else if (option.rfind("--klu-refactor=", 0) == 0) {
       kluRefactorMode = option.substr(15);
+    } else if (option.rfind("--klu-order=", 0) == 0) {
+      kluOrdering = option.substr(12);
+    } else if (option.rfind("--klu-btf=", 0) == 0) {
+      kluBtf = option.substr(10);
+    } else if (option.rfind("--klu-scaling=", 0) == 0) {
+      kluScaling = option.substr(14);
     } else if (option.rfind("--threads=", 0) == 0) {
       schedulerThreads = std::stoi(option.substr(10));
       if (schedulerThreads < 1)
@@ -111,8 +121,8 @@ int main(int argc, char **argv) {
   CPS::SimNode<Real>::List nodes;
   nodes.reserve(IEEE118::buses.size());
   for (std::size_t bus = 0; bus < IEEE118::buses.size(); ++bus) {
-    nodes.push_back(SimNode<Real>::make("bus" + std::to_string(bus + 1),
-                                        PhaseType::ABC));
+    nodes.push_back(
+        SimNode<Real>::make("bus" + std::to_string(bus + 1), PhaseType::ABC));
     nodes.back()->setInitialVoltage(initialVoltage);
   }
 
@@ -121,8 +131,9 @@ int main(int argc, char **argv) {
                      totalSsnCount);
 
   auto source = EMT::Ph3::VoltageSource::make("slack_source");
-  source->setParameters(Math::singlePhaseVariableToThreePhase(
-      Complex(phaseVoltagePeak, 0.0)), frequency);
+  source->setParameters(
+      Math::singlePhaseVariableToThreePhase(Complex(phaseVoltagePeak, 0.0)),
+      frequency);
   source->connect({SimNode<Real>::GND, nodes.front()});
   components.push_back(source);
 
@@ -171,8 +182,8 @@ int main(int argc, char **argv) {
     throw std::invalid_argument("SSN count exceeds available load buses");
 
   constexpr Real referenceBaseVoltage = 18e3;
-  const Real impedanceRebase = baseImpedance /
-      (referenceBaseVoltage * referenceBaseVoltage / baseMVA);
+  const Real impedanceRebase =
+      baseImpedance / (referenceBaseVoltage * referenceBaseVoltage / baseMVA);
   constexpr Real referenceLf = 6.694215e-4;
   constexpr Real referenceCf = 6.224280e-5;
   constexpr Real referenceRf = 1.338843e-2;
@@ -184,10 +195,10 @@ int main(int argc, char **argv) {
   const Real converterRf = referenceRf * impedanceRebase;
   const Real kpCurrent = converterLf * currentBandwidth;
   const Real kiCurrent = converterRf * currentBandwidth;
-  const Real kpVoltage = 2.0 * voltageDamping * voltageNaturalFrequency *
-                         converterCf;
-  const Real kiVoltage = voltageNaturalFrequency * voltageNaturalFrequency *
-                         converterCf;
+  const Real kpVoltage =
+      2.0 * voltageDamping * voltageNaturalFrequency * converterCf;
+  const Real kiVoltage =
+      voltageNaturalFrequency * voltageNaturalFrequency * converterCf;
   for (std::size_t index = 0; index < gfmCount; ++index) {
     const std::size_t bus = converterBuses[index];
     auto inverter = EMT::Ph3::SSN_GFM::make(
@@ -195,9 +206,8 @@ int main(int argc, char **argv) {
     inverter->setNumericalLinearizationParameters(1e-6, 1e-8);
     inverter->setParameters(
         converterLf, converterCf, converterRf, converterRf, phaseVoltagePeak,
-        omega, 1.0e6, 0.0, 1157.407407, 3.0e6, 1.0 / 15.0,
-        1.700559e-3, kpVoltage, kiVoltage, kpCurrent, kiCurrent, 0.0, 100.0,
-        20e3 / 1.5);
+        omega, 1.0e6, 0.0, 1157.407407, 3.0e6, 1.0 / 15.0, 1.700559e-3,
+        kpVoltage, kiVoltage, kpCurrent, kiCurrent, 0.0, 100.0, 20e3 / 1.5);
     inverter->setGridCurrentFeedforward(0.0);
     inverter->setReactivePowerDroop(1.0e-5, 100.0);
     inverter->connect({SimNode<Real>::GND, nodes[bus]});
@@ -228,8 +238,7 @@ int main(int argc, char **argv) {
         gflRf * gflImpedanceRatio, gflRf * gflImpedanceRatio, omega,
         gflKpPll / gflVoltageRatio, gflKiPll / gflVoltageRatio, omega, 1.0e6,
         0.0, gflKpPower / gflVoltageRatio, gflKiPower / gflVoltageRatio,
-        gflKpCurrent * gflImpedanceRatio,
-        gflKiCurrent * gflImpedanceRatio);
+        gflKpCurrent * gflImpedanceRatio, gflKiCurrent * gflImpedanceRatio);
     inverter->connect({SimNode<Real>::GND, nodes[bus]});
     components.push_back(inverter);
   }
@@ -260,12 +269,13 @@ int main(int argc, char **argv) {
   simulation.setTimeStep(timeStep);
   simulation.setFinalTime(finalTime);
   simulation.setDirectLinearSolverImplementation(solverFromName(solverName));
-  if (!kluRefactorMode.empty()) {
+  if (!kluRefactorMode.empty() || !kluOrdering.empty() || !kluBtf.empty() ||
+      !kluScaling.empty()) {
     if (solverName != "KLU")
       throw std::invalid_argument(
-          "--klu-refactor can only be used with the KLU solver");
+          "--klu-* options can only be used with the KLU solver");
     DirectLinearSolverConfiguration configuration;
-    if (kluRefactorMode == "path") {
+    if (kluRefactorMode.empty() || kluRefactorMode == "path") {
       configuration.setPartialRefactorizationMethod(
           PARTIAL_REFACTORIZATION_METHOD::FACTORIZATION_PATH);
     } else if (kluRefactorMode == "restart") {
@@ -278,6 +288,31 @@ int main(int argc, char **argv) {
       throw std::invalid_argument(
           "--klu-refactor must be path, restart, or full");
     }
+    if (kluOrdering == "amd")
+      configuration.setFillInReductionMethod(FILL_IN_REDUCTION_METHOD::AMD);
+    else if (kluOrdering == "amd-nv")
+      configuration.setFillInReductionMethod(FILL_IN_REDUCTION_METHOD::AMD_NV);
+    else if (kluOrdering == "amd-ra")
+      configuration.setFillInReductionMethod(FILL_IN_REDUCTION_METHOD::AMD_RA);
+    else if (!kluOrdering.empty())
+      throw std::invalid_argument("--klu-order must be amd, amd-nv, or amd-ra");
+
+    if (kluBtf == "on")
+      configuration.setBTF(USE_BTF::DO_BTF);
+    else if (kluBtf == "off")
+      configuration.setBTF(USE_BTF::NO_BTF);
+    else if (!kluBtf.empty())
+      throw std::invalid_argument("--klu-btf must be on or off");
+
+    if (kluScaling == "max")
+      configuration.setScalingMethod(SCALING_METHOD::MAX_SCALING);
+    else if (kluScaling == "sum")
+      configuration.setScalingMethod(SCALING_METHOD::SUM_SCALING);
+    else if (kluScaling == "none")
+      configuration.setScalingMethod(SCALING_METHOD::NO_SCALING);
+    else if (!kluScaling.empty())
+      throw std::invalid_argument("--klu-scaling must be max, sum, or none");
+
     simulation.setDirectLinearSolverConfiguration(configuration);
   }
   simulation.setLogStepTimes(enableDeepProfile);
@@ -290,8 +325,7 @@ int main(int argc, char **argv) {
     simulation.setScheduler(std::make_shared<OpenMPLevelScheduler>(
         schedulerThreads, taskTimingFile));
 #else
-    throw std::runtime_error(
-        "--threads requires a build with OpenMP enabled");
+    throw std::runtime_error("--threads requires a build with OpenMP enabled");
 #endif
   } else if (enableTaskProfile) {
     simulation.setScheduler(std::make_shared<SequentialScheduler>(
@@ -326,14 +360,16 @@ int main(int argc, char **argv) {
     }
   }
   std::cout << "solver=" << solverName << " buses=" << nodes.size()
-            << " branches=" << IEEE118::branches.size()
-            << " steps=" << static_cast<long long>(std::ceil(finalTime / timeStep))
+            << " branches=" << IEEE118::branches.size() << " steps="
+            << static_cast<long long>(std::ceil(finalTime / timeStep))
             << " wall_seconds=" << elapsed.count()
             << " nonlinear_gfm_count=" << gfmCount
             << " nonlinear_gfl_count=" << gflCount
-            << " nonlinear_sync_count=" << syncCount
-            << " klu_refactor_mode="
+            << " nonlinear_sync_count=" << syncCount << " klu_refactor_mode="
             << (kluRefactorMode.empty() ? "default" : kluRefactorMode)
+            << " klu_order=" << (kluOrdering.empty() ? "default" : kluOrdering)
+            << " klu_btf=" << (kluBtf.empty() ? "default" : kluBtf)
+            << " klu_scaling=" << (kluScaling.empty() ? "default" : kluScaling)
             << " scheduler_threads=" << schedulerThreads
             << " final_voltage_norm=" << finalVoltage.norm()
             << " task_profile=" << enableTaskProfile

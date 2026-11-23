@@ -34,9 +34,9 @@ public:
   using DirectLinearSolver::DirectLinearSolver;
   ~PardisoAdapter() override;
 
-  void preprocessing(SparseMatrix &systemMatrix,
-                     std::vector<std::pair<UInt, UInt>> &variableEntries)
-      override;
+  void
+  preprocessing(SparseMatrix &systemMatrix,
+                std::vector<std::pair<UInt, UInt>> &variableEntries) override;
   void factorize(SparseMatrix &systemMatrix) override;
   void refactorize(SparseMatrix &systemMatrix) override;
   void partialRefactorize(

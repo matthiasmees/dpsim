@@ -49,21 +49,23 @@ struct SuperLUAdapter::Impl {
     for (int_t column = 0; column <= n; ++column) {
       if (static_cast<int_t>(columnMatrix.outerIndexPtr()[column]) !=
           rowPointers[static_cast<std::size_t>(column)])
-        throw std::runtime_error("SuperLU matrix pattern changed after analysis");
+        throw std::runtime_error(
+            "SuperLU matrix pattern changed after analysis");
     }
     for (Eigen::Index entry = 0; entry < columnMatrix.nonZeros(); ++entry) {
       if (static_cast<int_t>(columnMatrix.innerIndexPtr()[entry]) !=
           columnIndices[static_cast<std::size_t>(entry)])
-        throw std::runtime_error("SuperLU matrix pattern changed after analysis");
+        throw std::runtime_error(
+            "SuperLU matrix pattern changed after analysis");
       values[static_cast<std::size_t>(entry)] = columnMatrix.valuePtr()[entry];
     }
   }
 
   void run(SuperMatrix *rightHandSide, SuperMatrix *solution, fact_t fact) {
     SuperMatrix matrix{};
-    dCreate_CompCol_Matrix(
-        &matrix, n, n, static_cast<int_t>(values.size()), values.data(),
-        columnIndices.data(), rowPointers.data(), SLU_NC, SLU_D, SLU_GE);
+    dCreate_CompCol_Matrix(&matrix, n, n, static_cast<int_t>(values.size()),
+                           values.data(), columnIndices.data(),
+                           rowPointers.data(), SLU_NC, SLU_D, SLU_GE);
     options.Fact = fact;
     SuperLUStat_t statistics;
     StatInit(&statistics);
@@ -72,11 +74,12 @@ struct SuperLUAdapter::Impl {
     double forwardError = 0.0;
     double backwardError = 0.0;
     int_t info = 0;
-    dgssvx(&options, &matrix, permC.data(), permR.data(), eliminationTree.data(),
-           &equilibration, rowScale.data(), columnScale.data(), &lower, &upper,
-           nullptr, 0, rightHandSide, solution, &reciprocalPivotGrowth,
-           &reciprocalCondition, &forwardError, &backwardError, &globalLU,
-           &memoryUsage, &statistics, &info);
+    dgssvx(&options, &matrix, permC.data(), permR.data(),
+           eliminationTree.data(), &equilibration, rowScale.data(),
+           columnScale.data(), &lower, &upper, nullptr, 0, rightHandSide,
+           solution, &reciprocalPivotGrowth, &reciprocalCondition,
+           &forwardError, &backwardError, &globalLU, &memoryUsage, &statistics,
+           &info);
     StatFree(&statistics);
     Destroy_SuperMatrix_Store(&matrix);
     // SuperLU reports n + 1 when its reciprocal-condition estimate is below
@@ -116,7 +119,8 @@ void SuperLUAdapter::preprocessing(
   for (int_t entry = 0; entry < columnMatrix.nonZeros(); ++entry) {
     impl.columnIndices[static_cast<std::size_t>(entry)] =
         static_cast<int_t>(columnMatrix.innerIndexPtr()[entry]);
-    impl.values[static_cast<std::size_t>(entry)] = columnMatrix.valuePtr()[entry];
+    impl.values[static_cast<std::size_t>(entry)] =
+        columnMatrix.valuePtr()[entry];
   }
   impl.permC.resize(static_cast<std::size_t>(impl.n));
   impl.permR.resize(static_cast<std::size_t>(impl.n));
