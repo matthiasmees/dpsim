@@ -27,6 +27,7 @@
 #include <dpsim-models/SP/SP_Ph1_Transformer.h>
 
 #include <QDir>
+#include <QSet>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -77,6 +78,7 @@ struct GeneratorSpec {
   QString id, bus;
   Real ratedPower = 100e3;
   Real activePower = 30e3;
+  Real reactivePower = 0.0;
   Real voltage = 400.0;
 };
 struct TransformerSpec {
@@ -246,8 +248,21 @@ CaseSpec parseCase(const QVariantMap &config) {
       spec.generators.push_back(
           {map.value(QStringLiteral("id")).toString(),
            map.value(QStringLiteral("bus")).toString(),
-           map.value(QStringLiteral("ratedPowerVA"), 100e3).toDouble(),
-           map.value(QStringLiteral("activePowerW"), 30e3).toDouble(),
+           map.value(
+                  QStringLiteral("ratedPowerVA"),
+                  map.value(QStringLiteral("ratedPowerKVA"), 100.0).toDouble() *
+                      1000.0)
+               .toDouble(),
+           map.value(
+                  QStringLiteral("activePowerW"),
+                  map.value(QStringLiteral("activePowerKw"), 30.0).toDouble() *
+                      1000.0)
+               .toDouble(),
+           map.value(QStringLiteral("reactivePowerVar"),
+                     map.value(QStringLiteral("reactivePowerKvar"), 0.0)
+                             .toDouble() *
+                         1000.0)
+               .toDouble(),
            map.value(QStringLiteral("voltageV"), spec.voltage).toDouble()});
     }
     for (const QVariant &value :
@@ -309,12 +324,18 @@ CaseSpec parseCase(const QVariantMap &config) {
     }
   }
 
-  if (spec.buses.size() < 2 || spec.buses.size() > 20 || spec.lines.empty() ||
-      spec.lines.size() > 32 ||
+  const std::size_t branchCount =
+      spec.lines.size() + spec.transformers.size() + spec.resistors.size();
+  const std::size_t equipmentCount =
+      spec.loads.size() + spec.currentSources.size() + spec.generators.size() +
+      spec.switches.size() + spec.passives.size() + spec.shunts.size();
+  if (spec.buses.size() < 2 || spec.buses.size() > 200 || branchCount == 0 ||
+      branchCount > 500 || equipmentCount > 500 ||
       spec.loads.size() + spec.currentSources.size() + spec.generators.size() >
-          32)
+          500)
     throw std::invalid_argument(
-        "A runnable case needs 2–20 buses, 1–32 lines, and up to 32 loads.");
+        "A runnable case supports up to 200 buses and 500 branches or devices; "
+        "it also needs at least one connected branch.");
   if (!std::isfinite(spec.voltage) || spec.voltage <= 0 || spec.voltage > 1e6 ||
       !std::isfinite(spec.frequency) || spec.frequency <= 0 ||
       !std::isfinite(spec.duration) || spec.duration <= 0 ||
@@ -369,11 +390,6 @@ CaseSpec parseCase(const QVariantMap &config) {
         transformer.secondaryVoltage <= 0 ||
         !std::isfinite(transformer.ratedPower) || transformer.ratedPower <= 0 ||
         !std::isfinite(transformer.ratio) || transformer.ratio <= 0 ||
-        std::abs(transformer.ratio -
-                 transformer.primaryVoltage / transformer.secondaryVoltage) >
-            std::max(1e-6, (transformer.primaryVoltage /
-                            transformer.secondaryVoltage) *
-                               1e-6) ||
         !std::isfinite(transformer.phase) ||
         !std::isfinite(transformer.resistance) || transformer.resistance < 0 ||
         !std::isfinite(transformer.inductance) || transformer.inductance < 0 ||
@@ -459,11 +475,12 @@ CaseSpec parseCase(const QVariantMap &config) {
       graph[to].push_back(from);
     }
   }
-  if (spec.buses[busIndex.at(spec.sourceBus)].nominalVoltage > 0 &&
-      std::abs(spec.buses[busIndex.at(spec.sourceBus)].nominalVoltage -
-               spec.voltage) > std::max(1e-6, spec.voltage * 1e-6))
+  const Real slackBaseVoltage =
+      spec.buses[busIndex.at(spec.sourceBus)].nominalVoltage;
+  if (slackBaseVoltage > 0 && (spec.voltage / slackBaseVoltage < 0.5 ||
+                               spec.voltage / slackBaseVoltage > 1.5))
     throw std::invalid_argument(
-        "Slack source voltage does not match its bus voltage level.");
+        "Slack source voltage is outside 0.5–1.5 per unit of its bus base.");
   for (auto &bus : spec.buses) {
     if (bus.nominalVoltage <= 0)
       bus.nominalVoltage = spec.voltage;
@@ -505,11 +522,14 @@ CaseSpec parseCase(const QVariantMap &config) {
   for (const auto &load : spec.loads) {
     if (load.id.isEmpty() || componentIds.count(load.id) ||
         !busIndex.count(load.bus) || !std::isfinite(load.activePower) ||
-        std::abs(load.activePower) > 1e9 ||
+        std::abs(load.activePower) > 1e10 ||
         !std::isfinite(load.reactivePower) ||
-        std::abs(load.reactivePower) > 1e9)
-      throw std::invalid_argument("Every load/injection needs a unique ID, an "
-                                  "existing bus, and finite P/Q within range.");
+        std::abs(load.reactivePower) > 1e10)
+      throw std::invalid_argument(
+          QStringLiteral("Load/injection '%1' needs a unique ID, an existing "
+                         "bus, and finite P/Q within range.")
+              .arg(load.id)
+              .toStdString());
     componentIds.insert(load.id);
   }
   for (const auto &currentSource : spec.currentSources) {
@@ -530,6 +550,8 @@ CaseSpec parseCase(const QVariantMap &config) {
         !std::isfinite(generator.ratedPower) || generator.ratedPower <= 0 ||
         !std::isfinite(generator.activePower) || generator.activePower < 0 ||
         generator.activePower > generator.ratedPower ||
+        !std::isfinite(generator.reactivePower) ||
+        std::abs(generator.reactivePower) > 1e9 ||
         !std::isfinite(generator.voltage) || generator.voltage <= 0)
       throw std::invalid_argument(
           "Every PV generator needs a unique ID, an existing non-source bus, "
@@ -626,6 +648,70 @@ QVariantList readColumns(const CsvRows &rows,
   return result;
 }
 
+QVariantList loggedPlotSeries(const CsvRows &rows,
+                              const std::vector<std::string> &headers) {
+  QVariantList times;
+  times.reserve(static_cast<qsizetype>(rows.size()));
+  for (const auto &row : rows)
+    times.push_back(row.front());
+
+  QVariantList series;
+  QSet<QString> consumed;
+  for (std::size_t column = 1; column < headers.size(); ++column) {
+    const QString name = QString::fromStdString(headers[column]);
+    if (consumed.contains(name))
+      continue;
+    QString label = name;
+    QString unit;
+    bool magnitude = false;
+    QString otherName;
+    if (name.endsWith(QStringLiteral(".re"))) {
+      otherName = name.left(name.size() - 3) + QStringLiteral(".im");
+      const auto found =
+          std::find(headers.begin(), headers.end(), otherName.toStdString());
+      if (found != headers.end()) {
+        magnitude = true;
+        consumed.insert(otherName);
+        label = name.left(name.size() - 3) + QStringLiteral(" magnitude");
+      }
+    } else if (name.endsWith(QStringLiteral(".im")) &&
+               std::find(headers.begin(), headers.end(),
+                         (name.left(name.size() - 3) + QStringLiteral(".re"))
+                             .toStdString()) != headers.end()) {
+      continue;
+    }
+    if (name.startsWith(QStringLiteral("v_")) ||
+        name.startsWith(QStringLiteral("voltage")))
+      unit = QStringLiteral("V");
+    else if (name.startsWith(QStringLiteral("i_")) ||
+             name.startsWith(QStringLiteral("current")))
+      unit = QStringLiteral("A");
+    else if (name.startsWith(QStringLiteral("p_")))
+      unit = QStringLiteral("W");
+    else if (name.startsWith(QStringLiteral("q_")))
+      unit = QStringLiteral("var");
+    QVariantList values;
+    values.reserve(static_cast<qsizetype>(rows.size()));
+    const auto other =
+        magnitude
+            ? static_cast<std::size_t>(std::distance(
+                  headers.begin(), std::find(headers.begin(), headers.end(),
+                                             otherName.toStdString())))
+            : column;
+    for (const auto &row : rows) {
+      const double value =
+          magnitude ? std::hypot(row[column], row[other]) : row[column];
+      values.push_back(value);
+    }
+    consumed.insert(name);
+    series.push_back(QVariantMap{{QStringLiteral("name"), label},
+                                 {QStringLiteral("unit"), unit},
+                                 {QStringLiteral("times"), times},
+                                 {QStringLiteral("values"), values}});
+  }
+  return series;
+}
+
 std::size_t indexFor(const CaseSpec &spec, const QString &id) {
   for (std::size_t i = 0; i < spec.buses.size(); ++i)
     if (spec.buses[i].id == id)
@@ -643,7 +729,7 @@ SystemTopology makePowerFlow(const CaseSpec &spec,
     nodes.push_back(SP::SimNode::make(bus.id.toStdString(), PhaseType::Single));
   auto source = SP::Ph1::NetworkInjection::make("Slack", Logger::Level::off);
   source->setParameters(spec.voltage);
-  source->setBaseVoltage(spec.voltage);
+  source->setBaseVoltage(voltageForBus(spec, spec.sourceBus));
   source->modifyPowerFlowBusType(PowerflowBusType::VD);
   source->connect({nodes[indexFor(spec, spec.sourceBus)]});
   SystemComponentList components{source};
@@ -730,15 +816,16 @@ SystemTopology makePowerFlow(const CaseSpec &spec,
   }
   for (const auto &generator : spec.generators) {
     const Real baseVoltage = voltageForBus(spec, generator.bus);
-    if (std::abs(generator.voltage - baseVoltage) >
-        std::max(1e-6, baseVoltage * 1e-6))
+    if (generator.voltage / baseVoltage < 0.5 ||
+        generator.voltage / baseVoltage > 1.5)
       throw std::invalid_argument(
-          "A PV generator voltage setpoint must match its bus voltage level.");
+          "A PV generator voltage setpoint must be between 0.5 and 1.5 per "
+          "unit of its bus base.");
     auto component = SP::Ph1::SynchronGenerator::make(
         generator.id.toStdString(), Logger::Level::off);
     component->setParameters(generator.ratedPower, baseVoltage,
                              generator.activePower, generator.voltage,
-                             PowerflowBusType::PV);
+                             PowerflowBusType::PV, generator.reactivePower);
     component->setBaseVoltage(baseVoltage);
     component->modifyPowerFlowBusType(PowerflowBusType::PV);
     component->connect({nodes[indexFor(spec, generator.bus)]});
@@ -978,6 +1065,12 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     auto logger = DataLogger::make(name.toStdString());
     const auto plotIndex = indexFor(spec, spec.plotBus);
     logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+    for (std::size_t i = 0; i < nodes.size(); ++i)
+      logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
+                           nodes[i]->attribute("v"));
+    for (const auto &component : components)
+      logger->logAttribute("i_" + component->name(),
+                           component->attribute("i_intf"));
     const auto plotLineIndex = static_cast<std::size_t>(std::distance(
         spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
                                          [&](const LineSpec &line) {
@@ -1136,6 +1229,12 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     auto logger = DataLogger::make(name.toStdString());
     const auto plotIndex = indexFor(spec, spec.plotBus);
     logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+    for (std::size_t i = 0; i < nodes.size(); ++i)
+      logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
+                           nodes[i]->attribute("v"));
+    for (const auto &component : components)
+      logger->logAttribute("i_" + component->name(),
+                           component->attribute("i_intf"));
     const auto plotLineIndex = static_cast<std::size_t>(std::distance(
         spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
                                          [&](const LineSpec &line) {
@@ -1211,6 +1310,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   return {{"mode", mode},
           {"caseName", "Editable DPsim network"},
           {"time", times},
+          {"plotSeries", loggedPlotSeries(rows, headers)},
           {"voltage", voltage},
           {"current", current},
           {"activePower", active},

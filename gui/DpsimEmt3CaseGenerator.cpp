@@ -2929,6 +2929,11 @@ int main() {
     code +=
         QStringLiteral("  logger->logAttribute(%1, %2EMT->attribute(\"v\"));\n")
             .arg(cppString(QStringLiteral("v_") + bus.id), bus.variable);
+  if (!sources.empty())
+    code +=
+        QStringLiteral(
+            "  logger->logAttribute(%1, sourceEMT->attribute(\"i_intf\"));\n")
+            .arg(cppString(QStringLiteral("i_") + sources.front().id));
   for (const Component &line : lines) {
     code +=
         QStringLiteral(

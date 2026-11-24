@@ -1,0 +1,3419 @@
+{
+  "baseMVA": 100.0,
+  "frequencyHz": 60.0,
+  "sourceBus": "bus69",
+  "sourceVoltageKv": 142.82999999999998,
+  "buses": [
+    {
+      "id": "bus1",
+      "name": "Bus 1",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5,
+      "y": 0.08000000000000002
+    },
+    {
+      "id": "bus2",
+      "name": "Bus 2",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5234177569305586,
+      "y": 0.08059526781575999
+    },
+    {
+      "id": "bus3",
+      "name": "Bus 3",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5467691336848408,
+      "y": 0.08237938391174243
+    },
+    {
+      "id": "bus4",
+      "name": "Bus 4",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5699879382483917,
+      "y": 0.08534729101703531
+    },
+    {
+      "id": "bus5",
+      "name": "Bus 5",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5930083543970347,
+      "y": 0.08949057627649604
+    },
+    {
+      "id": "bus6",
+      "name": "Bus 6",
+      "nominalVoltageV": 138000.0,
+      "x": 0.6157651282601093,
+      "y": 0.0947974950979033
+    },
+    {
+      "id": "bus7",
+      "name": "Bus 7",
+      "nominalVoltageV": 138000.0,
+      "x": 0.6381937532896574,
+      "y": 0.10125300444327989
+    },
+    {
+      "id": "bus8",
+      "name": "Bus 8",
+      "nominalVoltageV": 345000.0,
+      "x": 0.6602306531112418,
+      "y": 0.1088388054700179
+    },
+    {
+      "id": "bus9",
+      "name": "Bus 9",
+      "nominalVoltageV": 345000.0,
+      "x": 0.6818133617380864,
+      "y": 0.11753339540093649
+    },
+    {
+      "id": "bus10",
+      "name": "Bus 10",
+      "nominalVoltageV": 345000.0,
+      "x": 0.7028807006377034,
+      "y": 0.12731212847623996
+    },
+    {
+      "id": "bus11",
+      "name": "Bus 11",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7233729521490896,
+      "y": 0.13814728581460145
+    },
+    {
+      "id": "bus12",
+      "name": "Bus 12",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7432320287589251,
+      "y": 0.15000815398534373
+    },
+    {
+      "id": "bus13",
+      "name": "Bus 13",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7624016377569407,
+      "y": 0.16286111206899528
+    },
+    {
+      "id": "bus14",
+      "name": "Bus 14",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7808274408037208,
+      "y": 0.17666972695943944
+    },
+    {
+      "id": "bus15",
+      "name": "Bus 15",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7984572079586311,
+      "y": 0.19139485663751177
+    },
+    {
+      "id": "bus16",
+      "name": "Bus 16",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8152409657312587,
+      "y": 0.20699476112330645
+    },
+    {
+      "id": "bus17",
+      "name": "Bus 17",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8311311387367009,
+      "y": 0.2234252207926838
+    },
+    {
+      "id": "bus18",
+      "name": "Bus 18",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8460826845531627,
+      "y": 0.24063966172259943
+    },
+    {
+      "id": "bus19",
+      "name": "Bus 19",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8600532213995944,
+      "y": 0.25858928770994916
+    },
+    {
+      "id": "bus20",
+      "name": "Bus 20",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8730031482714552,
+      "y": 0.2772232185897082
+    },
+    {
+      "id": "bus21",
+      "name": "Bus 21",
+      "nominalVoltageV": 138000.0,
+      "x": 0.884895757194063,
+      "y": 0.29648863446028695
+    },
+    {
+      "id": "bus22",
+      "name": "Bus 22",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8956973372753365,
+      "y": 0.31633092540728075
+    },
+    {
+      "id": "bus23",
+      "name": "Bus 23",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9053772702629816,
+      "y": 0.33669384630120536
+    },
+    {
+      "id": "bus24",
+      "name": "Bus 24",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9139081173352546,
+      "y": 0.35751967623042724
+    },
+    {
+      "id": "bus25",
+      "name": "Bus 25",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9212656968792824,
+      "y": 0.37874938211735915
+    },
+    {
+      "id": "bus26",
+      "name": "Bus 26",
+      "nominalVoltageV": 345000.0,
+      "x": 0.9274291530364724,
+      "y": 0.40032278605413185
+    },
+    {
+      "id": "bus27",
+      "name": "Bus 27",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9323810148207092,
+      "y": 0.42217873588341204
+    },
+    {
+      "id": "bus28",
+      "name": "Bus 28",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9361072456417632,
+      "y": 0.4442552785408367
+    },
+    {
+      "id": "bus29",
+      "name": "Bus 29",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9385972830935301,
+      "y": 0.46648983566770513
+    },
+    {
+      "id": "bus30",
+      "name": "Bus 30",
+      "nominalVoltageV": 345000.0,
+      "x": 0.9398440688943192,
+      "y": 0.4888193809961346
+    },
+    {
+      "id": "bus31",
+      "name": "Bus 31",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9398440688943192,
+      "y": 0.5111806190038654
+    },
+    {
+      "id": "bus32",
+      "name": "Bus 32",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9385972830935301,
+      "y": 0.5335101643322949
+    },
+    {
+      "id": "bus33",
+      "name": "Bus 33",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9361072456417632,
+      "y": 0.5557447214591632
+    },
+    {
+      "id": "bus34",
+      "name": "Bus 34",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9323810148207092,
+      "y": 0.5778212641165881
+    },
+    {
+      "id": "bus35",
+      "name": "Bus 35",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9274291530364724,
+      "y": 0.5996772139458683
+    },
+    {
+      "id": "bus36",
+      "name": "Bus 36",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9212656968792825,
+      "y": 0.6212506178826408
+    },
+    {
+      "id": "bus37",
+      "name": "Bus 37",
+      "nominalVoltageV": 138000.0,
+      "x": 0.9139081173352546,
+      "y": 0.6424803237695728
+    },
+    {
+      "id": "bus38",
+      "name": "Bus 38",
+      "nominalVoltageV": 345000.0,
+      "x": 0.9053772702629816,
+      "y": 0.6633061536987946
+    },
+    {
+      "id": "bus39",
+      "name": "Bus 39",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8956973372753365,
+      "y": 0.6836690745927192
+    },
+    {
+      "id": "bus40",
+      "name": "Bus 40",
+      "nominalVoltageV": 138000.0,
+      "x": 0.884895757194063,
+      "y": 0.703511365539713
+    },
+    {
+      "id": "bus41",
+      "name": "Bus 41",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8730031482714552,
+      "y": 0.7227767814102918
+    },
+    {
+      "id": "bus42",
+      "name": "Bus 42",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8600532213995944,
+      "y": 0.7414107122900508
+    },
+    {
+      "id": "bus43",
+      "name": "Bus 43",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8460826845531627,
+      "y": 0.7593603382774006
+    },
+    {
+      "id": "bus44",
+      "name": "Bus 44",
+      "nominalVoltageV": 138000.0,
+      "x": 0.831131138736701,
+      "y": 0.7765747792073161
+    },
+    {
+      "id": "bus45",
+      "name": "Bus 45",
+      "nominalVoltageV": 138000.0,
+      "x": 0.8152409657312587,
+      "y": 0.7930052388766935
+    },
+    {
+      "id": "bus46",
+      "name": "Bus 46",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7984572079586312,
+      "y": 0.8086051433624882
+    },
+    {
+      "id": "bus47",
+      "name": "Bus 47",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7808274408037209,
+      "y": 0.8233302730405605
+    },
+    {
+      "id": "bus48",
+      "name": "Bus 48",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7624016377569405,
+      "y": 0.8371388879310048
+    },
+    {
+      "id": "bus49",
+      "name": "Bus 49",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7432320287589251,
+      "y": 0.8499918460146563
+    },
+    {
+      "id": "bus50",
+      "name": "Bus 50",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7233729521490897,
+      "y": 0.8618527141853984
+    },
+    {
+      "id": "bus51",
+      "name": "Bus 51",
+      "nominalVoltageV": 138000.0,
+      "x": 0.7028807006377034,
+      "y": 0.87268787152376
+    },
+    {
+      "id": "bus52",
+      "name": "Bus 52",
+      "nominalVoltageV": 138000.0,
+      "x": 0.6818133617380866,
+      "y": 0.8824666045990635
+    },
+    {
+      "id": "bus53",
+      "name": "Bus 53",
+      "nominalVoltageV": 138000.0,
+      "x": 0.6602306531112417,
+      "y": 0.8911611945299821
+    },
+    {
+      "id": "bus54",
+      "name": "Bus 54",
+      "nominalVoltageV": 138000.0,
+      "x": 0.6381937532896574,
+      "y": 0.8987469955567201
+    },
+    {
+      "id": "bus55",
+      "name": "Bus 55",
+      "nominalVoltageV": 138000.0,
+      "x": 0.6157651282601095,
+      "y": 0.9052025049020966
+    },
+    {
+      "id": "bus56",
+      "name": "Bus 56",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5930083543970347,
+      "y": 0.910509423723504
+    },
+    {
+      "id": "bus57",
+      "name": "Bus 57",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5699879382483917,
+      "y": 0.9146527089829647
+    },
+    {
+      "id": "bus58",
+      "name": "Bus 58",
+      "nominalVoltageV": 138000.0,
+      "x": 0.546769133684841,
+      "y": 0.9176206160882576
+    },
+    {
+      "id": "bus59",
+      "name": "Bus 59",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5234177569305586,
+      "y": 0.91940473218424
+    },
+    {
+      "id": "bus60",
+      "name": "Bus 60",
+      "nominalVoltageV": 138000.0,
+      "x": 0.5,
+      "y": 0.9199999999999999
+    },
+    {
+      "id": "bus61",
+      "name": "Bus 61",
+      "nominalVoltageV": 138000.0,
+      "x": 0.4765822430694414,
+      "y": 0.91940473218424
+    },
+    {
+      "id": "bus62",
+      "name": "Bus 62",
+      "nominalVoltageV": 138000.0,
+      "x": 0.4532308663151593,
+      "y": 0.9176206160882576
+    },
+    {
+      "id": "bus63",
+      "name": "Bus 63",
+      "nominalVoltageV": 345000.0,
+      "x": 0.43001206175160833,
+      "y": 0.9146527089829647
+    },
+    {
+      "id": "bus64",
+      "name": "Bus 64",
+      "nominalVoltageV": 345000.0,
+      "x": 0.4069916456029652,
+      "y": 0.910509423723504
+    },
+    {
+      "id": "bus65",
+      "name": "Bus 65",
+      "nominalVoltageV": 345000.0,
+      "x": 0.38423487173989074,
+      "y": 0.9052025049020966
+    },
+    {
+      "id": "bus66",
+      "name": "Bus 66",
+      "nominalVoltageV": 138000.0,
+      "x": 0.3618062467103426,
+      "y": 0.8987469955567202
+    },
+    {
+      "id": "bus67",
+      "name": "Bus 67",
+      "nominalVoltageV": 138000.0,
+      "x": 0.33976934688875815,
+      "y": 0.8911611945299821
+    },
+    {
+      "id": "bus68",
+      "name": "Bus 68",
+      "nominalVoltageV": 345000.0,
+      "x": 0.31818663826191373,
+      "y": 0.8824666045990636
+    },
+    {
+      "id": "bus69",
+      "name": "Bus 69",
+      "nominalVoltageV": 138000.0,
+      "x": 0.29711929936229653,
+      "y": 0.87268787152376
+    },
+    {
+      "id": "bus70",
+      "name": "Bus 70",
+      "nominalVoltageV": 138000.0,
+      "x": 0.27662704785091036,
+      "y": 0.8618527141853985
+    },
+    {
+      "id": "bus71",
+      "name": "Bus 71",
+      "nominalVoltageV": 138000.0,
+      "x": 0.25676797124107503,
+      "y": 0.8499918460146564
+    },
+    {
+      "id": "bus72",
+      "name": "Bus 72",
+      "nominalVoltageV": 138000.0,
+      "x": 0.2375983622430593,
+      "y": 0.8371388879310047
+    },
+    {
+      "id": "bus73",
+      "name": "Bus 73",
+      "nominalVoltageV": 138000.0,
+      "x": 0.21917255919627915,
+      "y": 0.8233302730405605
+    },
+    {
+      "id": "bus74",
+      "name": "Bus 74",
+      "nominalVoltageV": 138000.0,
+      "x": 0.20154279204136905,
+      "y": 0.8086051433624883
+    },
+    {
+      "id": "bus75",
+      "name": "Bus 75",
+      "nominalVoltageV": 138000.0,
+      "x": 0.1847590342687413,
+      "y": 0.7930052388766935
+    },
+    {
+      "id": "bus76",
+      "name": "Bus 76",
+      "nominalVoltageV": 138000.0,
+      "x": 0.16886886126329909,
+      "y": 0.7765747792073162
+    },
+    {
+      "id": "bus77",
+      "name": "Bus 77",
+      "nominalVoltageV": 138000.0,
+      "x": 0.1539173154468373,
+      "y": 0.7593603382774006
+    },
+    {
+      "id": "bus78",
+      "name": "Bus 78",
+      "nominalVoltageV": 138000.0,
+      "x": 0.13994677860040555,
+      "y": 0.7414107122900507
+    },
+    {
+      "id": "bus79",
+      "name": "Bus 79",
+      "nominalVoltageV": 138000.0,
+      "x": 0.1269968517285448,
+      "y": 0.7227767814102919
+    },
+    {
+      "id": "bus80",
+      "name": "Bus 80",
+      "nominalVoltageV": 138000.0,
+      "x": 0.11510424280593695,
+      "y": 0.7035113655397129
+    },
+    {
+      "id": "bus81",
+      "name": "Bus 81",
+      "nominalVoltageV": 345000.0,
+      "x": 0.1043026627246636,
+      "y": 0.6836690745927193
+    },
+    {
+      "id": "bus82",
+      "name": "Bus 82",
+      "nominalVoltageV": 138000.0,
+      "x": 0.09462272973701841,
+      "y": 0.6633061536987949
+    },
+    {
+      "id": "bus83",
+      "name": "Bus 83",
+      "nominalVoltageV": 138000.0,
+      "x": 0.08609188266474538,
+      "y": 0.6424803237695728
+    },
+    {
+      "id": "bus84",
+      "name": "Bus 84",
+      "nominalVoltageV": 138000.0,
+      "x": 0.07873430312071755,
+      "y": 0.6212506178826407
+    },
+    {
+      "id": "bus85",
+      "name": "Bus 85",
+      "nominalVoltageV": 138000.0,
+      "x": 0.07257084696352767,
+      "y": 0.5996772139458684
+    },
+    {
+      "id": "bus86",
+      "name": "Bus 86",
+      "nominalVoltageV": 138000.0,
+      "x": 0.06761898517929077,
+      "y": 0.577821264116588
+    },
+    {
+      "id": "bus87",
+      "name": "Bus 87",
+      "nominalVoltageV": 161000.0,
+      "x": 0.06389275435823688,
+      "y": 0.5557447214591633
+    },
+    {
+      "id": "bus88",
+      "name": "Bus 88",
+      "nominalVoltageV": 138000.0,
+      "x": 0.06140271690646992,
+      "y": 0.5335101643322953
+    },
+    {
+      "id": "bus89",
+      "name": "Bus 89",
+      "nominalVoltageV": 138000.0,
+      "x": 0.060155931105680904,
+      "y": 0.5111806190038656
+    },
+    {
+      "id": "bus90",
+      "name": "Bus 90",
+      "nominalVoltageV": 138000.0,
+      "x": 0.06015593110568085,
+      "y": 0.48881938099613453
+    },
+    {
+      "id": "bus91",
+      "name": "Bus 91",
+      "nominalVoltageV": 138000.0,
+      "x": 0.06140271690646992,
+      "y": 0.46648983566770524
+    },
+    {
+      "id": "bus92",
+      "name": "Bus 92",
+      "nominalVoltageV": 138000.0,
+      "x": 0.06389275435823683,
+      "y": 0.44425527854083674
+    },
+    {
+      "id": "bus93",
+      "name": "Bus 93",
+      "nominalVoltageV": 138000.0,
+      "x": 0.06761898517929077,
+      "y": 0.42217873588341215
+    },
+    {
+      "id": "bus94",
+      "name": "Bus 94",
+      "nominalVoltageV": 138000.0,
+      "x": 0.0725708469635275,
+      "y": 0.4003227860541322
+    },
+    {
+      "id": "bus95",
+      "name": "Bus 95",
+      "nominalVoltageV": 138000.0,
+      "x": 0.07873430312071766,
+      "y": 0.37874938211735903
+    },
+    {
+      "id": "bus96",
+      "name": "Bus 96",
+      "nominalVoltageV": 138000.0,
+      "x": 0.08609188266474532,
+      "y": 0.35751967623042735
+    },
+    {
+      "id": "bus97",
+      "name": "Bus 97",
+      "nominalVoltageV": 138000.0,
+      "x": 0.09462272973701819,
+      "y": 0.3366938463012056
+    },
+    {
+      "id": "bus98",
+      "name": "Bus 98",
+      "nominalVoltageV": 138000.0,
+      "x": 0.10430266272466354,
+      "y": 0.3163309254072808
+    },
+    {
+      "id": "bus99",
+      "name": "Bus 99",
+      "nominalVoltageV": 138000.0,
+      "x": 0.1151042428059369,
+      "y": 0.29648863446028717
+    },
+    {
+      "id": "bus100",
+      "name": "Bus 100",
+      "nominalVoltageV": 138000.0,
+      "x": 0.12699685172854475,
+      "y": 0.2772232185897082
+    },
+    {
+      "id": "bus101",
+      "name": "Bus 101",
+      "nominalVoltageV": 138000.0,
+      "x": 0.13994677860040566,
+      "y": 0.25858928770994905
+    },
+    {
+      "id": "bus102",
+      "name": "Bus 102",
+      "nominalVoltageV": 138000.0,
+      "x": 0.1539173154468373,
+      "y": 0.24063966172259948
+    },
+    {
+      "id": "bus103",
+      "name": "Bus 103",
+      "nominalVoltageV": 138000.0,
+      "x": 0.16886886126329886,
+      "y": 0.223425220792684
+    },
+    {
+      "id": "bus104",
+      "name": "Bus 104",
+      "nominalVoltageV": 138000.0,
+      "x": 0.18475903426874124,
+      "y": 0.2069947611233065
+    },
+    {
+      "id": "bus105",
+      "name": "Bus 105",
+      "nominalVoltageV": 138000.0,
+      "x": 0.20154279204136893,
+      "y": 0.1913948566375117
+    },
+    {
+      "id": "bus106",
+      "name": "Bus 106",
+      "nominalVoltageV": 138000.0,
+      "x": 0.21917255919627937,
+      "y": 0.17666972695943922
+    },
+    {
+      "id": "bus107",
+      "name": "Bus 107",
+      "nominalVoltageV": 138000.0,
+      "x": 0.2375983622430594,
+      "y": 0.16286111206899523
+    },
+    {
+      "id": "bus108",
+      "name": "Bus 108",
+      "nominalVoltageV": 138000.0,
+      "x": 0.2567679712410748,
+      "y": 0.15000815398534384
+    },
+    {
+      "id": "bus109",
+      "name": "Bus 109",
+      "nominalVoltageV": 138000.0,
+      "x": 0.2766270478509101,
+      "y": 0.13814728581460162
+    },
+    {
+      "id": "bus110",
+      "name": "Bus 110",
+      "nominalVoltageV": 138000.0,
+      "x": 0.2971192993622964,
+      "y": 0.12731212847624002
+    },
+    {
+      "id": "bus111",
+      "name": "Bus 111",
+      "nominalVoltageV": 138000.0,
+      "x": 0.3181866382619136,
+      "y": 0.11753339540093644
+    },
+    {
+      "id": "bus112",
+      "name": "Bus 112",
+      "nominalVoltageV": 138000.0,
+      "x": 0.33976934688875843,
+      "y": 0.10883880547001784
+    },
+    {
+      "id": "bus113",
+      "name": "Bus 113",
+      "nominalVoltageV": 138000.0,
+      "x": 0.3618062467103425,
+      "y": 0.10125300444327989
+    },
+    {
+      "id": "bus114",
+      "name": "Bus 114",
+      "nominalVoltageV": 138000.0,
+      "x": 0.3842348717398904,
+      "y": 0.09479749509790336
+    },
+    {
+      "id": "bus115",
+      "name": "Bus 115",
+      "nominalVoltageV": 138000.0,
+      "x": 0.40699164560296486,
+      "y": 0.08949057627649609
+    },
+    {
+      "id": "bus116",
+      "name": "Bus 116",
+      "nominalVoltageV": 138000.0,
+      "x": 0.43001206175160844,
+      "y": 0.08534729101703525
+    },
+    {
+      "id": "bus117",
+      "name": "Bus 117",
+      "nominalVoltageV": 138000.0,
+      "x": 0.4532308663151592,
+      "y": 0.08237938391174243
+    },
+    {
+      "id": "bus118",
+      "name": "Bus 118",
+      "nominalVoltageV": 138000.0,
+      "x": 0.4765822430694415,
+      "y": 0.08059526781575999
+    }
+  ],
+  "lines": [
+    {
+      "id": "line1",
+      "from": "bus1",
+      "to": "bus2",
+      "resistanceOhm": 5.770332,
+      "inductanceH": 0.05046526315843022,
+      "capacitanceF": 3.5378908094711735e-07
+    },
+    {
+      "id": "line2",
+      "from": "bus1",
+      "to": "bus3",
+      "resistanceOhm": 2.456676,
+      "inductanceH": 0.021418690269443853,
+      "capacitanceF": 1.5070857700188227e-07
+    },
+    {
+      "id": "line3",
+      "from": "bus4",
+      "to": "bus5",
+      "resistanceOhm": 0.3351744,
+      "inductanceH": 0.004031159159201933,
+      "capacitanceF": 2.9250278346021515e-08
+    },
+    {
+      "id": "line4",
+      "from": "bus3",
+      "to": "bus5",
+      "resistanceOhm": 4.589604,
+      "inductanceH": 0.05455704125235699,
+      "capacitanceF": 3.955751928700053e-07
+    },
+    {
+      "id": "line5",
+      "from": "bus5",
+      "to": "bus6",
+      "resistanceOhm": 2.266236,
+      "inductanceH": 0.027278520626178495,
+      "capacitanceF": 1.986233186734604e-07
+    },
+    {
+      "id": "line6",
+      "from": "bus6",
+      "to": "bus7",
+      "resistanceOhm": 0.8741196000000001,
+      "inductanceH": 0.010507282018972457,
+      "capacitanceF": 7.660787185862777e-08
+    },
+    {
+      "id": "line7",
+      "from": "bus8",
+      "to": "bus9",
+      "resistanceOhm": 2.90421,
+      "inductanceH": 0.09629570359935696,
+      "capacitanceF": 2.5896246429011045e-06
+    },
+    {
+      "id": "line9",
+      "from": "bus9",
+      "to": "bus10",
+      "resistanceOhm": 3.070845,
+      "inductanceH": 0.10166300511145226,
+      "capacitanceF": 2.741168942141445e-06
+    },
+    {
+      "id": "line10",
+      "from": "bus4",
+      "to": "bus11",
+      "resistanceOhm": 3.980196,
+      "inductanceH": 0.034754855908908894,
+      "capacitanceF": 2.434737454706934e-07
+    },
+    {
+      "id": "line11",
+      "from": "bus5",
+      "to": "bus11",
+      "resistanceOhm": 3.8659319999999995,
+      "inductanceH": 0.03445176123528469,
+      "capacitanceF": 2.4208087507326375e-07
+    },
+    {
+      "id": "line12",
+      "from": "bus11",
+      "to": "bus12",
+      "resistanceOhm": 1.133118,
+      "inductanceH": 0.009901092671724046,
+      "capacitanceF": 6.992209395096572e-08
+    },
+    {
+      "id": "line13",
+      "from": "bus2",
+      "to": "bus12",
+      "resistanceOhm": 3.5612280000000003,
+      "inductanceH": 0.031117719825418434,
+      "capacitanceF": 2.1895922647593248e-07
+    },
+    {
+      "id": "line14",
+      "from": "bus3",
+      "to": "bus12",
+      "resistanceOhm": 9.217296,
+      "inductanceH": 0.08082524629978814,
+      "capacitanceF": 5.65505381356416e-07
+    },
+    {
+      "id": "line15",
+      "from": "bus7",
+      "to": "bus12",
+      "resistanceOhm": 1.6415927999999997,
+      "inductanceH": 0.01717536483870498,
+      "capacitanceF": 1.217368727353467e-07
+    },
+    {
+      "id": "line16",
+      "from": "bus11",
+      "to": "bus13",
+      "resistanceOhm": 4.23729,
+      "inductanceH": 0.0369270344032157,
+      "capacitanceF": 2.613024865577922e-07
+    },
+    {
+      "id": "line17",
+      "from": "bus12",
+      "to": "bus14",
+      "resistanceOhm": 4.09446,
+      "inductanceH": 0.03571465570871888,
+      "capacitanceF": 2.529452641732146e-07
+    },
+    {
+      "id": "line18",
+      "from": "bus13",
+      "to": "bus15",
+      "resistanceOhm": 14.168735999999999,
+      "inductanceH": 0.12346056372292638,
+      "capacitanceF": 8.730511651088707e-07
+    },
+    {
+      "id": "line19",
+      "from": "bus14",
+      "to": "bus15",
+      "resistanceOhm": 11.33118,
+      "inductanceH": 0.0985057689278668,
+      "capacitanceF": 6.992209395096571e-07
+    },
+    {
+      "id": "line20",
+      "from": "bus12",
+      "to": "bus16",
+      "resistanceOhm": 4.037328,
+      "inductanceH": 0.04213015963376457,
+      "capacitanceF": 2.9807426504993353e-07
+    },
+    {
+      "id": "line21",
+      "from": "bus15",
+      "to": "bus17",
+      "resistanceOhm": 2.513808,
+      "inductanceH": 0.022075395395629638,
+      "capacitanceF": 6.184344564587407e-07
+    },
+    {
+      "id": "line22",
+      "from": "bus16",
+      "to": "bus17",
+      "resistanceOhm": 8.645976000000001,
+      "inductanceH": 0.09097891786619904,
+      "capacitanceF": 6.490776052021918e-07
+    },
+    {
+      "id": "line23",
+      "from": "bus17",
+      "to": "bus18",
+      "resistanceOhm": 2.342412,
+      "inductanceH": 0.02551046836337063,
+      "capacitanceF": 1.8079457758636155e-07
+    },
+    {
+      "id": "line24",
+      "from": "bus18",
+      "to": "bus19",
+      "resistanceOhm": 2.1310236000000002,
+      "inductanceH": 0.024904279016122216,
+      "capacitanceF": 1.5906579938645986e-07
+    },
+    {
+      "id": "line25",
+      "from": "bus19",
+      "to": "bus20",
+      "resistanceOhm": 4.799088,
+      "inductanceH": 0.05910346135672008,
+      "capacitanceF": 4.1507537843401963e-07
+    },
+    {
+      "id": "line26",
+      "from": "bus15",
+      "to": "bus19",
+      "resistanceOhm": 2.28528,
+      "inductanceH": 0.019903216901322827,
+      "capacitanceF": 1.4067991014038918e-07
+    },
+    {
+      "id": "line27",
+      "from": "bus20",
+      "to": "bus21",
+      "resistanceOhm": 3.485052,
+      "inductanceH": 0.04288789631782508,
+      "capacitanceF": 3.0086000584479273e-07
+    },
+    {
+      "id": "line28",
+      "from": "bus21",
+      "to": "bus22",
+      "resistanceOhm": 3.980196,
+      "inductanceH": 0.04900030556924656,
+      "capacitanceF": 3.4264611776768064e-07
+    },
+    {
+      "id": "line29",
+      "from": "bus22",
+      "to": "bus23",
+      "resistanceOhm": 6.513048,
+      "inductanceH": 0.08032008851041446,
+      "capacitanceF": 5.627196405615567e-07
+    },
+    {
+      "id": "line30",
+      "from": "bus23",
+      "to": "bus24",
+      "resistanceOhm": 2.57094,
+      "inductanceH": 0.024853763237184853,
+      "capacitanceF": 6.936494579199388e-07
+    },
+    {
+      "id": "line31",
+      "from": "bus23",
+      "to": "bus25",
+      "resistanceOhm": 2.9708639999999997,
+      "inductanceH": 0.04041262314989407,
+      "capacitanceF": 1.203440023379171e-06
+    },
+    {
+      "id": "line33",
+      "from": "bus25",
+      "to": "bus27",
+      "resistanceOhm": 6.055992000000001,
+      "inductanceH": 0.08234071966790917,
+      "capacitanceF": 2.457023381065807e-06
+    },
+    {
+      "id": "line34",
+      "from": "bus27",
+      "to": "bus28",
+      "resistanceOhm": 3.6431172000000003,
+      "inductanceH": 0.04319099099144929,
+      "capacitanceF": 3.0086000584479273e-07
+    },
+    {
+      "id": "line35",
+      "from": "bus28",
+      "to": "bus29",
+      "resistanceOhm": 4.513427999999999,
+      "inductanceH": 0.04763637953793763,
+      "capacitanceF": 3.315031545882439e-07
+    },
+    {
+      "id": "line37",
+      "from": "bus8",
+      "to": "bus30",
+      "resistanceOhm": 5.1299775,
+      "inductanceH": 0.1591247036527079,
+      "capacitanceF": 1.1454966148460996e-06
+    },
+    {
+      "id": "line38",
+      "from": "bus26",
+      "to": "bus30",
+      "resistanceOhm": 9.5100975,
+      "inductanceH": 0.27152231178835073,
+      "capacitanceF": 2.023562113385717e-06
+    },
+    {
+      "id": "line39",
+      "from": "bus17",
+      "to": "bus31",
+      "resistanceOhm": 9.026855999999999,
+      "inductanceH": 0.07895616247910553,
+      "capacitanceF": 5.557552885744088e-07
+    },
+    {
+      "id": "line40",
+      "from": "bus29",
+      "to": "bus31",
+      "resistanceOhm": 2.056752,
+      "inductanceH": 0.01672072282826867,
+      "capacitanceF": 1.1560824298665646e-07
+    },
+    {
+      "id": "line41",
+      "from": "bus23",
+      "to": "bus32",
+      "resistanceOhm": 6.036948,
+      "inductanceH": 0.05824469311478483,
+      "capacitanceF": 1.633836976184916e-06
+    },
+    {
+      "id": "line42",
+      "from": "bus31",
+      "to": "bus32",
+      "resistanceOhm": 5.675112,
+      "inductanceH": 0.04975804225330707,
+      "capacitanceF": 3.4961046975482857e-07
+    },
+    {
+      "id": "line43",
+      "from": "bus27",
+      "to": "bus32",
+      "resistanceOhm": 4.361076,
+      "inductanceH": 0.03813941309771252,
+      "capacitanceF": 2.6826683854494015e-07
+    },
+    {
+      "id": "line44",
+      "from": "bus15",
+      "to": "bus33",
+      "resistanceOhm": 7.23672,
+      "inductanceH": 0.06284162899808526,
+      "capacitanceF": 4.44882804939013e-07
+    },
+    {
+      "id": "line45",
+      "from": "bus19",
+      "to": "bus34",
+      "resistanceOhm": 14.321088,
+      "inductanceH": 0.12477397397529794,
+      "capacitanceF": 8.802940911755048e-07
+    },
+    {
+      "id": "line46",
+      "from": "bus35",
+      "to": "bus36",
+      "resistanceOhm": 0.42658559999999995,
+      "inductanceH": 0.0051526094516114946,
+      "capacitanceF": 3.7328926651113174e-08
+    },
+    {
+      "id": "line47",
+      "from": "bus35",
+      "to": "bus37",
+      "resistanceOhm": 2.09484,
+      "inductanceH": 0.02510634213187169,
+      "capacitanceF": 1.8358031838122075e-07
+    },
+    {
+      "id": "line48",
+      "from": "bus33",
+      "to": "bus37",
+      "resistanceOhm": 7.90326,
+      "inductanceH": 0.07173240609106196,
+      "capacitanceF": 5.097905654592321e-07
+    },
+    {
+      "id": "line49",
+      "from": "bus34",
+      "to": "bus36",
+      "resistanceOhm": 1.6587324,
+      "inductanceH": 0.013538228755214514,
+      "capacitanceF": 7.911503857400106e-08
+    },
+    {
+      "id": "line50",
+      "from": "bus34",
+      "to": "bus37",
+      "resistanceOhm": 0.4875264,
+      "inductanceH": 0.004748483220112553,
+      "capacitanceF": 1.3705844710707223e-07
+    },
+    {
+      "id": "line52",
+      "from": "bus37",
+      "to": "bus39",
+      "resistanceOhm": 6.113123999999999,
+      "inductanceH": 0.053546725673609644,
+      "capacitanceF": 3.760750073059909e-07
+    },
+    {
+      "id": "line53",
+      "from": "bus37",
+      "to": "bus40",
+      "resistanceOhm": 11.293092,
+      "inductanceH": 0.08486650861477756,
+      "capacitanceF": 5.850055669204303e-07
+    },
+    {
+      "id": "line54",
+      "from": "bus30",
+      "to": "bus38",
+      "resistanceOhm": 5.52276,
+      "inductanceH": 0.1704907539136156,
+      "capacitanceF": 9.404660923444632e-07
+    },
+    {
+      "id": "line55",
+      "from": "bus39",
+      "to": "bus40",
+      "resistanceOhm": 3.504096,
+      "inductanceH": 0.030562046257107386,
+      "capacitanceF": 2.161734856810733e-07
+    },
+    {
+      "id": "line56",
+      "from": "bus40",
+      "to": "bus41",
+      "resistanceOhm": 2.76138,
+      "inductanceH": 0.024601184342498014,
+      "capacitanceF": 1.7020876256589665e-07
+    },
+    {
+      "id": "line57",
+      "from": "bus40",
+      "to": "bus42",
+      "resistanceOhm": 10.56942,
+      "inductanceH": 0.09244387545538267,
+      "capacitanceF": 6.490776052021918e-07
+    },
+    {
+      "id": "line58",
+      "from": "bus41",
+      "to": "bus42",
+      "resistanceOhm": 7.80804,
+      "inductanceH": 0.06819630156544625,
+      "capacitanceF": 4.79147416715781e-07
+    },
+    {
+      "id": "line59",
+      "from": "bus43",
+      "to": "bus44",
+      "resistanceOhm": 11.578752,
+      "inductanceH": 0.12396572151230005,
+      "capacitanceF": 8.451937571602788e-07
+    },
+    {
+      "id": "line60",
+      "from": "bus34",
+      "to": "bus43",
+      "resistanceOhm": 7.865172,
+      "inductanceH": 0.0849170243937149,
+      "capacitanceF": 5.886270299537473e-07
+    },
+    {
+      "id": "line61",
+      "from": "bus44",
+      "to": "bus45",
+      "resistanceOhm": 4.265856,
+      "inductanceH": 0.04551471682256819,
+      "capacitanceF": 3.120029690242295e-07
+    },
+    {
+      "id": "line62",
+      "from": "bus45",
+      "to": "bus46",
+      "resistanceOhm": 7.6176,
+      "inductanceH": 0.06849939623907045,
+      "capacitanceF": 4.6243297194662583e-07
+    },
+    {
+      "id": "line63",
+      "from": "bus46",
+      "to": "bus47",
+      "resistanceOhm": 7.23672,
+      "inductanceH": 0.06415503925045683,
+      "capacitanceF": 4.401470455877524e-07
+    },
+    {
+      "id": "line64",
+      "from": "bus46",
+      "to": "bus48",
+      "resistanceOhm": 11.445444,
+      "inductanceH": 0.09547482219162474,
+      "capacitanceF": 6.574348275867692e-07
+    },
+    {
+      "id": "line65",
+      "from": "bus47",
+      "to": "bus49",
+      "resistanceOhm": 3.6374039999999996,
+      "inductanceH": 0.03157236183585474,
+      "capacitanceF": 2.234164117477072e-07
+    },
+    {
+      "id": "line66",
+      "from": "bus42",
+      "to": "bus49",
+      "resistanceOhm": 13.616459999999998,
+      "inductanceH": 0.1631659659676973,
+      "capacitanceF": 1.1978685417894524e-06
+    },
+    {
+      "id": "line67",
+      "from": "bus42",
+      "to": "bus49",
+      "resistanceOhm": 13.616459999999998,
+      "inductanceH": 0.1631659659676973,
+      "capacitanceF": 1.1978685417894524e-06
+    },
+    {
+      "id": "line68",
+      "from": "bus45",
+      "to": "bus49",
+      "resistanceOhm": 13.026096,
+      "inductanceH": 0.0939593488235037,
+      "capacitanceF": 6.184344564587407e-07
+    },
+    {
+      "id": "line69",
+      "from": "bus48",
+      "to": "bus49",
+      "resistanceOhm": 3.408876,
+      "inductanceH": 0.02551046836337063,
+      "capacitanceF": 1.7522309599664314e-07
+    },
+    {
+      "id": "line70",
+      "from": "bus49",
+      "to": "bus50",
+      "resistanceOhm": 5.084748,
+      "inductanceH": 0.03798786576090042,
+      "capacitanceF": 2.6102391247830626e-07
+    },
+    {
+      "id": "line71",
+      "from": "bus49",
+      "to": "bus51",
+      "resistanceOhm": 9.255384,
+      "inductanceH": 0.0692066171441936,
+      "capacitanceF": 4.7636167592092185e-07
+    },
+    {
+      "id": "line72",
+      "from": "bus51",
+      "to": "bus52",
+      "resistanceOhm": 3.8659319999999995,
+      "inductanceH": 0.02970327801517214,
+      "capacitanceF": 1.9444470748117159e-07
+    },
+    {
+      "id": "line73",
+      "from": "bus52",
+      "to": "bus53",
+      "resistanceOhm": 7.71282,
+      "inductanceH": 0.082593298562596,
+      "capacitanceF": 5.652268072769301e-07
+    },
+    {
+      "id": "line74",
+      "from": "bus53",
+      "to": "bus54",
+      "resistanceOhm": 5.008572,
+      "inductanceH": 0.061629250303588456,
+      "capacitanceF": 4.3178982320317475e-07
+    },
+    {
+      "id": "line75",
+      "from": "bus49",
+      "to": "bus54",
+      "resistanceOhm": 13.902119999999998,
+      "inductanceH": 0.14599060112899231,
+      "capacitanceF": 1.027938353303042e-06
+    },
+    {
+      "id": "line76",
+      "from": "bus49",
+      "to": "bus54",
+      "resistanceOhm": 16.549236,
+      "inductanceH": 0.14700091670773965,
+      "capacitanceF": 1.016795390123605e-06
+    },
+    {
+      "id": "line77",
+      "from": "bus54",
+      "to": "bus55",
+      "resistanceOhm": 3.2184359999999996,
+      "inductanceH": 0.03571465570871888,
+      "capacitanceF": 2.8135982028077835e-07
+    },
+    {
+      "id": "line78",
+      "from": "bus54",
+      "to": "bus56",
+      "resistanceOhm": 0.52371,
+      "inductanceH": 0.004824256888518604,
+      "capacitanceF": 1.0195811309184643e-07
+    },
+    {
+      "id": "line79",
+      "from": "bus55",
+      "to": "bus56",
+      "resistanceOhm": 0.9293471999999999,
+      "inductanceH": 0.007627882619542505,
+      "capacitanceF": 5.209335286386689e-08
+    },
+    {
+      "id": "line80",
+      "from": "bus56",
+      "to": "bus57",
+      "resistanceOhm": 6.532092,
+      "inductanceH": 0.048798242453497086,
+      "capacitanceF": 3.3707463617796223e-07
+    },
+    {
+      "id": "line81",
+      "from": "bus50",
+      "to": "bus57",
+      "resistanceOhm": 9.026855999999999,
+      "inductanceH": 0.06769114377607256,
+      "capacitanceF": 4.6243297194662583e-07
+    },
+    {
+      "id": "line82",
+      "from": "bus56",
+      "to": "bus58",
+      "resistanceOhm": 6.532092,
+      "inductanceH": 0.048798242453497086,
+      "capacitanceF": 3.3707463617796223e-07
+    },
+    {
+      "id": "line83",
+      "from": "bus51",
+      "to": "bus58",
+      "resistanceOhm": 4.8562199999999995,
+      "inductanceH": 0.0363208450559673,
+      "capacitanceF": 2.490452270604118e-07
+    },
+    {
+      "id": "line84",
+      "from": "bus54",
+      "to": "bus59",
+      "resistanceOhm": 9.579132,
+      "inductanceH": 0.11583268110338388,
+      "capacitanceF": 8.329364976628983e-07
+    },
+    {
+      "id": "line85",
+      "from": "bus56",
+      "to": "bus59",
+      "resistanceOhm": 15.711300000000001,
+      "inductanceH": 0.12679460513279264,
+      "capacitanceF": 7.925432561374401e-07
+    },
+    {
+      "id": "line86",
+      "from": "bus56",
+      "to": "bus59",
+      "resistanceOhm": 15.292331999999998,
+      "inductanceH": 0.12073271166030851,
+      "capacitanceF": 7.465785330222636e-07
+    },
+    {
+      "id": "line87",
+      "from": "bus55",
+      "to": "bus59",
+      "resistanceOhm": 9.0249516,
+      "inductanceH": 0.10901305094683923,
+      "capacitanceF": 7.8641462638875e-07
+    },
+    {
+      "id": "line88",
+      "from": "bus59",
+      "to": "bus60",
+      "resistanceOhm": 6.036948,
+      "inductanceH": 0.073247879459183,
+      "capacitanceF": 5.237192694335281e-07
+    },
+    {
+      "id": "line89",
+      "from": "bus59",
+      "to": "bus61",
+      "resistanceOhm": 6.246432,
+      "inductanceH": 0.07577366840605138,
+      "capacitanceF": 5.404337142026832e-07
+    },
+    {
+      "id": "line90",
+      "from": "bus60",
+      "to": "bus61",
+      "resistanceOhm": 0.5027616,
+      "inductanceH": 0.006819630156544624,
+      "capacitanceF": 2.0280192986574917e-07
+    },
+    {
+      "id": "line91",
+      "from": "bus60",
+      "to": "bus62",
+      "resistanceOhm": 2.342412,
+      "inductanceH": 0.028339351983863215,
+      "capacitanceF": 2.044733743426647e-07
+    },
+    {
+      "id": "line92",
+      "from": "bus61",
+      "to": "bus62",
+      "resistanceOhm": 1.5692256000000002,
+      "inductanceH": 0.01899393288045021,
+      "capacitanceF": 1.365012989481004e-07
+    },
+    {
+      "id": "line94",
+      "from": "bus63",
+      "to": "bus64",
+      "resistanceOhm": 2.04723,
+      "inductanceH": 0.06314472367170948,
+      "capacitanceF": 4.813760093516683e-07
+    },
+    {
+      "id": "line96",
+      "from": "bus38",
+      "to": "bus65",
+      "resistanceOhm": 10.7241525,
+      "inductanceH": 0.3113034877015277,
+      "capacitanceF": 2.331107897138172e-06
+    },
+    {
+      "id": "line97",
+      "from": "bus64",
+      "to": "bus65",
+      "resistanceOhm": 3.2017725,
+      "inductanceH": 0.09534853274428133,
+      "capacitanceF": 8.468652016371944e-07
+    },
+    {
+      "id": "line98",
+      "from": "bus49",
+      "to": "bus66",
+      "resistanceOhm": 3.42792,
+      "inductanceH": 0.0464240008434408,
+      "capacitanceF": 3.4543185856253984e-07
+    },
+    {
+      "id": "line99",
+      "from": "bus49",
+      "to": "bus66",
+      "resistanceOhm": 3.42792,
+      "inductanceH": 0.0464240008434408,
+      "capacitanceF": 3.4543185856253984e-07
+    },
+    {
+      "id": "line100",
+      "from": "bus62",
+      "to": "bus66",
+      "resistanceOhm": 9.179208,
+      "inductanceH": 0.11012439808346133,
+      "capacitanceF": 8.050790897143065e-07
+    },
+    {
+      "id": "line101",
+      "from": "bus62",
+      "to": "bus67",
+      "resistanceOhm": 4.913352,
+      "inductanceH": 0.05910346135672008,
+      "capacitanceF": 4.3178982320317475e-07
+    },
+    {
+      "id": "line103",
+      "from": "bus66",
+      "to": "bus67",
+      "resistanceOhm": 4.265856,
+      "inductanceH": 0.0512735156214281,
+      "capacitanceF": 3.735678405906177e-07
+    },
+    {
+      "id": "line104",
+      "from": "bus65",
+      "to": "bus68",
+      "resistanceOhm": 1.642545,
+      "inductanceH": 0.050515778937367584,
+      "capacitanceF": 1.4218421016961317e-06
+    },
+    {
+      "id": "line105",
+      "from": "bus47",
+      "to": "bus69",
+      "resistanceOhm": 16.073136,
+      "inductanceH": 0.14033283388800716,
+      "capacitanceF": 9.878236858570694e-07
+    },
+    {
+      "id": "line106",
+      "from": "bus49",
+      "to": "bus69",
+      "resistanceOhm": 18.75834,
+      "inductanceH": 0.16367112375707096,
+      "capacitanceF": 1.1532966890717056e-06
+    },
+    {
+      "id": "line108",
+      "from": "bus69",
+      "to": "bus70",
+      "resistanceOhm": 5.7132,
+      "inductanceH": 0.06415503925045683,
+      "capacitanceF": 1.699301884864107e-06
+    },
+    {
+      "id": "line109",
+      "from": "bus24",
+      "to": "bus70",
+      "resistanceOhm": 0.42087240000000004,
+      "inductanceH": 0.2078724303272676,
+      "capacitanceF": 1.4204492312987019e-06
+    },
+    {
+      "id": "line110",
+      "from": "bus70",
+      "to": "bus71",
+      "resistanceOhm": 1.6796807999999999,
+      "inductanceH": 0.01793310152276549,
+      "capacitanceF": 1.2229402089431852e-07
+    },
+    {
+      "id": "line111",
+      "from": "bus24",
+      "to": "bus72",
+      "resistanceOhm": 9.293472000000001,
+      "inductanceH": 0.09901092671724046,
+      "capacitanceF": 6.797207539456429e-07
+    },
+    {
+      "id": "line112",
+      "from": "bus71",
+      "to": "bus72",
+      "resistanceOhm": 8.493624,
+      "inductanceH": 0.09092840208726165,
+      "capacitanceF": 6.189916046177125e-07
+    },
+    {
+      "id": "line113",
+      "from": "bus71",
+      "to": "bus73",
+      "resistanceOhm": 1.6492103999999999,
+      "inductanceH": 0.022934163637564887,
+      "capacitanceF": 1.6408013281720643e-07
+    },
+    {
+      "id": "line114",
+      "from": "bus70",
+      "to": "bus74",
+      "resistanceOhm": 7.6366439999999995,
+      "inductanceH": 0.06683237553413732,
+      "capacitanceF": 4.6911874985428797e-07
+    },
+    {
+      "id": "line115",
+      "from": "bus70",
+      "to": "bus75",
+      "resistanceOhm": 8.150832,
+      "inductanceH": 0.07122724830168829,
+      "capacitanceF": 5.014333430746545e-07
+    },
+    {
+      "id": "line116",
+      "from": "bus69",
+      "to": "bus75",
+      "resistanceOhm": 7.71282,
+      "inductanceH": 0.061629250303588456,
+      "capacitanceF": 1.727159292812699e-06
+    },
+    {
+      "id": "line117",
+      "from": "bus74",
+      "to": "bus75",
+      "resistanceOhm": 2.342412,
+      "inductanceH": 0.020509406248571237,
+      "capacitanceF": 1.4402279909422022e-07
+    },
+    {
+      "id": "line118",
+      "from": "bus76",
+      "to": "bus77",
+      "resistanceOhm": 8.455536,
+      "inductanceH": 0.07476335282730402,
+      "capacitanceF": 5.125763062540914e-07
+    },
+    {
+      "id": "line119",
+      "from": "bus69",
+      "to": "bus77",
+      "resistanceOhm": 5.884596,
+      "inductanceH": 0.05102093672674126,
+      "capacitanceF": 1.4457994725319206e-06
+    },
+    {
+      "id": "line120",
+      "from": "bus75",
+      "to": "bus77",
+      "resistanceOhm": 11.445444,
+      "inductanceH": 0.10098104209579781,
+      "capacitanceF": 6.933708838404528e-07
+    },
+    {
+      "id": "line121",
+      "from": "bus77",
+      "to": "bus78",
+      "resistanceOhm": 0.7160544,
+      "inductanceH": 0.006263956588233581,
+      "capacitanceF": 1.7605881823510093e-07
+    },
+    {
+      "id": "line122",
+      "from": "bus78",
+      "to": "bus79",
+      "resistanceOhm": 1.0398024,
+      "inductanceH": 0.012325850060717692,
+      "capacitanceF": 9.025800175343781e-08
+    },
+    {
+      "id": "line123",
+      "from": "bus77",
+      "to": "bus80",
+      "resistanceOhm": 3.23748,
+      "inductanceH": 0.02450015278462328,
+      "capacitanceF": 6.574348275867692e-07
+    },
+    {
+      "id": "line124",
+      "from": "bus77",
+      "to": "bus80",
+      "resistanceOhm": 5.598936,
+      "inductanceH": 0.05304156788423596,
+      "capacitanceF": 3.175744506139479e-07
+    },
+    {
+      "id": "line125",
+      "from": "bus79",
+      "to": "bus80",
+      "resistanceOhm": 2.9708639999999997,
+      "inductanceH": 0.03556310837190678,
+      "capacitanceF": 2.6046676431933446e-07
+    },
+    {
+      "id": "line126",
+      "from": "bus68",
+      "to": "bus81",
+      "resistanceOhm": 2.0829375,
+      "inductanceH": 0.06377617090842656,
+      "capacitanceF": 1.8007028497969816e-06
+    },
+    {
+      "id": "line128",
+      "from": "bus77",
+      "to": "bus82",
+      "resistanceOhm": 5.675112,
+      "inductanceH": 0.04308995943357455,
+      "capacitanceF": 1.1385322628589517e-06
+    },
+    {
+      "id": "line129",
+      "from": "bus82",
+      "to": "bus83",
+      "resistanceOhm": 2.132928,
+      "inductanceH": 0.01851403298054522,
+      "capacitanceF": 5.287336028642747e-07
+    },
+    {
+      "id": "line130",
+      "from": "bus83",
+      "to": "bus84",
+      "resistanceOhm": 11.9025,
+      "inductanceH": 0.06668082819732522,
+      "capacitanceF": 3.5936056253683575e-07
+    },
+    {
+      "id": "line131",
+      "from": "bus83",
+      "to": "bus85",
+      "resistanceOhm": 8.18892,
+      "inductanceH": 0.07476335282730402,
+      "capacitanceF": 4.847188983054994e-07
+    },
+    {
+      "id": "line132",
+      "from": "bus84",
+      "to": "bus85",
+      "resistanceOhm": 5.751288,
+      "inductanceH": 0.032380614298852625,
+      "capacitanceF": 1.7188020704281213e-07
+    },
+    {
+      "id": "line133",
+      "from": "bus85",
+      "to": "bus86",
+      "resistanceOhm": 6.665400000000001,
+      "inductanceH": 0.062134408092962126,
+      "capacitanceF": 3.844322296905685e-07
+    },
+    {
+      "id": "line135",
+      "from": "bus85",
+      "to": "bus88",
+      "resistanceOhm": 3.8088,
+      "inductanceH": 0.05152609451611493,
+      "capacitanceF": 3.844322296905685e-07
+    },
+    {
+      "id": "line136",
+      "from": "bus85",
+      "to": "bus89",
+      "resistanceOhm": 4.551516,
+      "inductanceH": 0.08739229756164592,
+      "capacitanceF": 6.546490867919101e-07
+    },
+    {
+      "id": "line137",
+      "from": "bus88",
+      "to": "bus89",
+      "resistanceOhm": 2.647116,
+      "inductanceH": 0.035967234603405715,
+      "capacitanceF": 2.693811348628839e-07
+    },
+    {
+      "id": "line138",
+      "from": "bus89",
+      "to": "bus90",
+      "resistanceOhm": 9.864792,
+      "inductanceH": 0.09496966440225106,
+      "capacitanceF": 7.354355698428267e-07
+    },
+    {
+      "id": "line139",
+      "from": "bus89",
+      "to": "bus90",
+      "resistanceOhm": 4.532472,
+      "inductanceH": 0.050364231600555476,
+      "capacitanceF": 1.4764426212753716e-06
+    },
+    {
+      "id": "line140",
+      "from": "bus90",
+      "to": "bus91",
+      "resistanceOhm": 4.8371759999999995,
+      "inductanceH": 0.0422311911916393,
+      "capacitanceF": 2.9807426504993353e-07
+    },
+    {
+      "id": "line141",
+      "from": "bus89",
+      "to": "bus92",
+      "resistanceOhm": 1.885356,
+      "inductanceH": 0.02551046836337063,
+      "capacitanceF": 7.632929777914186e-07
+    },
+    {
+      "id": "line142",
+      "from": "bus89",
+      "to": "bus92",
+      "resistanceOhm": 7.484292,
+      "inductanceH": 0.07986544649997815,
+      "capacitanceF": 5.766483445358528e-07
+    },
+    {
+      "id": "line143",
+      "from": "bus91",
+      "to": "bus92",
+      "resistanceOhm": 7.370028,
+      "inductanceH": 0.06425607080833158,
+      "capacitanceF": 4.5519004587999194e-07
+    },
+    {
+      "id": "line144",
+      "from": "bus92",
+      "to": "bus93",
+      "resistanceOhm": 4.913352,
+      "inductanceH": 0.04283738053888771,
+      "capacitanceF": 3.0364574663965193e-07
+    },
+    {
+      "id": "line145",
+      "from": "bus92",
+      "to": "bus94",
+      "resistanceOhm": 9.160164,
+      "inductanceH": 0.07981493072104079,
+      "capacitanceF": 5.65505381356416e-07
+    },
+    {
+      "id": "line146",
+      "from": "bus93",
+      "to": "bus94",
+      "resistanceOhm": 4.246812,
+      "inductanceH": 0.036977550182153075,
+      "capacitanceF": 2.613024865577922e-07
+    },
+    {
+      "id": "line147",
+      "from": "bus94",
+      "to": "bus95",
+      "resistanceOhm": 2.513808,
+      "inductanceH": 0.02192384805881753,
+      "capacitanceF": 1.5460861411468517e-07
+    },
+    {
+      "id": "line148",
+      "from": "bus80",
+      "to": "bus96",
+      "resistanceOhm": 6.7796639999999995,
+      "inductanceH": 0.091938717666009,
+      "capacitanceF": 6.880779763302204e-07
+    },
+    {
+      "id": "line149",
+      "from": "bus82",
+      "to": "bus96",
+      "resistanceOhm": 3.0851279999999996,
+      "inductanceH": 0.026773362836804822,
+      "capacitanceF": 7.577214962017002e-07
+    },
+    {
+      "id": "line150",
+      "from": "bus94",
+      "to": "bus96",
+      "resistanceOhm": 5.122836,
+      "inductanceH": 0.043898211896572434,
+      "capacitanceF": 3.2036019140880705e-07
+    },
+    {
+      "id": "line151",
+      "from": "bus80",
+      "to": "bus97",
+      "resistanceOhm": 3.485052,
+      "inductanceH": 0.04718173752750132,
+      "capacitanceF": 3.5378908094711735e-07
+    },
+    {
+      "id": "line152",
+      "from": "bus80",
+      "to": "bus98",
+      "resistanceOhm": 4.532472,
+      "inductanceH": 0.05455704125235699,
+      "capacitanceF": 3.9836093366486445e-07
+    },
+    {
+      "id": "line153",
+      "from": "bus80",
+      "to": "bus99",
+      "resistanceOhm": 8.645976000000001,
+      "inductanceH": 0.10406250461097721,
+      "capacitanceF": 7.605072369965594e-07
+    },
+    {
+      "id": "line154",
+      "from": "bus92",
+      "to": "bus100",
+      "resistanceOhm": 12.340511999999999,
+      "inductanceH": 0.14902154786523436,
+      "capacitanceF": 6.574348275867692e-07
+    },
+    {
+      "id": "line155",
+      "from": "bus94",
+      "to": "bus100",
+      "resistanceOhm": 3.3898319999999997,
+      "inductanceH": 0.029299151783673198,
+      "capacitanceF": 8.41293720047476e-07
+    },
+    {
+      "id": "line156",
+      "from": "bus95",
+      "to": "bus96",
+      "resistanceOhm": 3.256524,
+      "inductanceH": 0.02763213107874007,
+      "capacitanceF": 2.0530909658112244e-07
+    },
+    {
+      "id": "line157",
+      "from": "bus96",
+      "to": "bus97",
+      "resistanceOhm": 3.294612,
+      "inductanceH": 0.044706464359570305,
+      "capacitanceF": 3.34288895383103e-07
+    },
+    {
+      "id": "line158",
+      "from": "bus98",
+      "to": "bus100",
+      "resistanceOhm": 7.560468,
+      "inductanceH": 0.09042324429788798,
+      "capacitanceF": 6.630063091764878e-07
+    },
+    {
+      "id": "line159",
+      "from": "bus99",
+      "to": "bus100",
+      "resistanceOhm": 3.42792,
+      "inductanceH": 0.04106932827607984,
+      "capacitanceF": 3.0086000584479273e-07
+    },
+    {
+      "id": "line160",
+      "from": "bus100",
+      "to": "bus101",
+      "resistanceOhm": 5.275188,
+      "inductanceH": 0.0637509130189579,
+      "capacitanceF": 4.5686149035690753e-07
+    },
+    {
+      "id": "line161",
+      "from": "bus92",
+      "to": "bus102",
+      "resistanceOhm": 2.342412,
+      "inductanceH": 0.028238320425988478,
+      "capacitanceF": 2.0391622618369287e-07
+    },
+    {
+      "id": "line162",
+      "from": "bus101",
+      "to": "bus102",
+      "resistanceOhm": 4.684824,
+      "inductanceH": 0.0565776724098517,
+      "capacitanceF": 4.095038968443012e-07
+    },
+    {
+      "id": "line163",
+      "from": "bus100",
+      "to": "bus103",
+      "resistanceOhm": 3.04704,
+      "inductanceH": 0.02652078394211798,
+      "capacitanceF": 7.465785330222636e-07
+    },
+    {
+      "id": "line164",
+      "from": "bus100",
+      "to": "bus104",
+      "resistanceOhm": 8.588844,
+      "inductanceH": 0.10305218903222986,
+      "capacitanceF": 7.535428850094115e-07
+    },
+    {
+      "id": "line165",
+      "from": "bus103",
+      "to": "bus104",
+      "resistanceOhm": 8.874504,
+      "inductanceH": 0.08001699383679026,
+      "capacitanceF": 5.668982517538456e-07
+    },
+    {
+      "id": "line166",
+      "from": "bus103",
+      "to": "bus105",
+      "resistanceOhm": 10.18854,
+      "inductanceH": 0.08208814077322232,
+      "capacitanceF": 5.682911221512752e-07
+    },
+    {
+      "id": "line167",
+      "from": "bus100",
+      "to": "bus106",
+      "resistanceOhm": 11.521619999999999,
+      "inductanceH": 0.11568113376657177,
+      "capacitanceF": 8.635796464063495e-07
+    },
+    {
+      "id": "line168",
+      "from": "bus104",
+      "to": "bus105",
+      "resistanceOhm": 1.8929736,
+      "inductanceH": 0.019094964438324948,
+      "capacitanceF": 1.3733702118655816e-07
+    },
+    {
+      "id": "line169",
+      "from": "bus105",
+      "to": "bus106",
+      "resistanceOhm": 2.66616,
+      "inductanceH": 0.02763213107874007,
+      "capacitanceF": 1.9973761499140406e-07
+    },
+    {
+      "id": "line170",
+      "from": "bus105",
+      "to": "bus107",
+      "resistanceOhm": 10.09332,
+      "inductanceH": 0.09244387545538267,
+      "capacitanceF": 6.574348275867692e-07
+    },
+    {
+      "id": "line171",
+      "from": "bus105",
+      "to": "bus108",
+      "resistanceOhm": 4.970484,
+      "inductanceH": 0.03551259259296941,
+      "capacitanceF": 2.568453012860175e-07
+    },
+    {
+      "id": "line172",
+      "from": "bus106",
+      "to": "bus107",
+      "resistanceOhm": 10.09332,
+      "inductanceH": 0.09244387545538267,
+      "capacitanceF": 6.574348275867692e-07
+    },
+    {
+      "id": "line173",
+      "from": "bus108",
+      "to": "bus109",
+      "resistanceOhm": 1.9996200000000002,
+      "inductanceH": 0.014548544333961863,
+      "capacitanceF": 1.058581502046493e-07
+    },
+    {
+      "id": "line174",
+      "from": "bus103",
+      "to": "bus110",
+      "resistanceOhm": 7.438586399999999,
+      "inductanceH": 0.09158510721344741,
+      "capacitanceF": 6.421132532150437e-07
+    },
+    {
+      "id": "line175",
+      "from": "bus109",
+      "to": "bus110",
+      "resistanceOhm": 5.294232,
+      "inductanceH": 0.0384930235502741,
+      "capacitanceF": 2.8135982028077835e-07
+    },
+    {
+      "id": "line176",
+      "from": "bus110",
+      "to": "bus111",
+      "resistanceOhm": 4.18968,
+      "inductanceH": 0.03813941309771252,
+      "capacitanceF": 2.785740794859192e-07
+    },
+    {
+      "id": "line177",
+      "from": "bus110",
+      "to": "bus112",
+      "resistanceOhm": 4.703868,
+      "inductanceH": 0.03233009851991525,
+      "capacitanceF": 8.635796464063495e-07
+    },
+    {
+      "id": "line178",
+      "from": "bus17",
+      "to": "bus113",
+      "resistanceOhm": 1.7387171999999997,
+      "inductanceH": 0.015205249460147643,
+      "capacitanceF": 1.0697244652259297e-07
+    },
+    {
+      "id": "line179",
+      "from": "bus32",
+      "to": "bus113",
+      "resistanceOhm": 11.71206,
+      "inductanceH": 0.1025470312428562,
+      "capacitanceF": 7.215068658685307e-07
+    },
+    {
+      "id": "line180",
+      "from": "bus32",
+      "to": "bus114",
+      "resistanceOhm": 2.57094,
+      "inductanceH": 0.030915656709668962,
+      "capacitanceF": 2.267593007015382e-07
+    },
+    {
+      "id": "line181",
+      "from": "bus27",
+      "to": "bus115",
+      "resistanceOhm": 3.123216,
+      "inductanceH": 0.03743219219258938,
+      "capacitanceF": 2.7467404237311633e-07
+    },
+    {
+      "id": "line182",
+      "from": "bus114",
+      "to": "bus115",
+      "resistanceOhm": 0.438012,
+      "inductanceH": 0.0052536410094862285,
+      "capacitanceF": 3.8443222969056845e-08
+    },
+    {
+      "id": "line184",
+      "from": "bus12",
+      "to": "bus117",
+      "resistanceOhm": 6.265476,
+      "inductanceH": 0.07072209051231462,
+      "capacitanceF": 4.986476022797954e-07
+    },
+    {
+      "id": "line185",
+      "from": "bus75",
+      "to": "bus118",
+      "resistanceOhm": 2.76138,
+      "inductanceH": 0.02429808966887381,
+      "capacitanceF": 1.6686587361206558e-07
+    },
+    {
+      "id": "line186",
+      "from": "bus76",
+      "to": "bus118",
+      "resistanceOhm": 3.123216,
+      "inductanceH": 0.027480583741927966,
+      "capacitanceF": 1.8887322589145323e-07
+    }
+  ],
+  "transformers": [
+    {
+      "id": "transformer8",
+      "from": "bus8",
+      "to": "bus5",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.4625,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.08429820610173216,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer32",
+      "from": "bus26",
+      "to": "bus25",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.4,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.1206064222129651,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer36",
+      "from": "bus30",
+      "to": "bus17",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.4,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.12250076392311639,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer51",
+      "from": "bus38",
+      "to": "bus37",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.3375000000000004,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.11839635688445528,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer93",
+      "from": "bus63",
+      "to": "bus59",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.4,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.12186931668639932,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer95",
+      "from": "bus64",
+      "to": "bus61",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.4625,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.08461392972009071,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer102",
+      "from": "bus65",
+      "to": "bus66",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.3375000000000004,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.11681773879266252,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer107",
+      "from": "bus68",
+      "to": "bus69",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.3375000000000004,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.11681773879266252,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer127",
+      "from": "bus81",
+      "to": "bus80",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.3375000000000004,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 1e-09,
+      "inductanceH": 0.11681773879266252,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer134",
+      "from": "bus86",
+      "to": "bus87",
+      "nominalVoltagePrimaryV": 138000.0,
+      "nominalVoltageSecondaryV": 161000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 0.8571428571428571,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 5.3856432,
+      "inductanceH": 0.10476972551610038,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    },
+    {
+      "id": "transformer183",
+      "from": "bus68",
+      "to": "bus116",
+      "nominalVoltagePrimaryV": 345000.0,
+      "nominalVoltageSecondaryV": 138000.0,
+      "ratedPowerVA": 100000000.0,
+      "ratioAbs": 2.5,
+      "phaseShiftRad": 0.0,
+      "resistanceOhm": 0.404685,
+      "inductanceH": 0.012786806543521169,
+      "noLoadCurrentPu": 0.001,
+      "noLoadLossPu": 0.0001
+    }
+  ],
+  "loads": [
+    {
+      "id": "load_bus1",
+      "bus": "bus1",
+      "activePowerKw": 51000.0,
+      "reactivePowerKvar": 27000.0
+    },
+    {
+      "id": "load_bus2",
+      "bus": "bus2",
+      "activePowerKw": 20000.0,
+      "reactivePowerKvar": 9000.0
+    },
+    {
+      "id": "load_bus3",
+      "bus": "bus3",
+      "activePowerKw": 39000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus4",
+      "bus": "bus4",
+      "activePowerKw": 39000.0,
+      "reactivePowerKvar": 12000.0
+    },
+    {
+      "id": "load_bus6",
+      "bus": "bus6",
+      "activePowerKw": 52000.0,
+      "reactivePowerKvar": 22000.0
+    },
+    {
+      "id": "load_bus7",
+      "bus": "bus7",
+      "activePowerKw": 19000.0,
+      "reactivePowerKvar": 2000.0
+    },
+    {
+      "id": "load_bus8",
+      "bus": "bus8",
+      "activePowerKw": 28000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus11",
+      "bus": "bus11",
+      "activePowerKw": 70000.0,
+      "reactivePowerKvar": 23000.0
+    },
+    {
+      "id": "load_bus12",
+      "bus": "bus12",
+      "activePowerKw": 47000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus13",
+      "bus": "bus13",
+      "activePowerKw": 34000.0,
+      "reactivePowerKvar": 16000.0
+    },
+    {
+      "id": "load_bus14",
+      "bus": "bus14",
+      "activePowerKw": 14000.0,
+      "reactivePowerKvar": 1000.0
+    },
+    {
+      "id": "load_bus15",
+      "bus": "bus15",
+      "activePowerKw": 90000.0,
+      "reactivePowerKvar": 30000.0
+    },
+    {
+      "id": "load_bus16",
+      "bus": "bus16",
+      "activePowerKw": 25000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus17",
+      "bus": "bus17",
+      "activePowerKw": 11000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus18",
+      "bus": "bus18",
+      "activePowerKw": 60000.0,
+      "reactivePowerKvar": 34000.0
+    },
+    {
+      "id": "load_bus19",
+      "bus": "bus19",
+      "activePowerKw": 45000.0,
+      "reactivePowerKvar": 25000.0
+    },
+    {
+      "id": "load_bus20",
+      "bus": "bus20",
+      "activePowerKw": 18000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus21",
+      "bus": "bus21",
+      "activePowerKw": 14000.0,
+      "reactivePowerKvar": 8000.0
+    },
+    {
+      "id": "load_bus22",
+      "bus": "bus22",
+      "activePowerKw": 10000.0,
+      "reactivePowerKvar": 5000.0
+    },
+    {
+      "id": "load_bus23",
+      "bus": "bus23",
+      "activePowerKw": 7000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus24",
+      "bus": "bus24",
+      "activePowerKw": 13000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus27",
+      "bus": "bus27",
+      "activePowerKw": 71000.0,
+      "reactivePowerKvar": 13000.0
+    },
+    {
+      "id": "load_bus28",
+      "bus": "bus28",
+      "activePowerKw": 17000.0,
+      "reactivePowerKvar": 7000.0
+    },
+    {
+      "id": "load_bus29",
+      "bus": "bus29",
+      "activePowerKw": 24000.0,
+      "reactivePowerKvar": 4000.0
+    },
+    {
+      "id": "load_bus31",
+      "bus": "bus31",
+      "activePowerKw": 43000.0,
+      "reactivePowerKvar": 27000.0
+    },
+    {
+      "id": "load_bus32",
+      "bus": "bus32",
+      "activePowerKw": 59000.0,
+      "reactivePowerKvar": 23000.0
+    },
+    {
+      "id": "load_bus33",
+      "bus": "bus33",
+      "activePowerKw": 23000.0,
+      "reactivePowerKvar": 9000.0
+    },
+    {
+      "id": "load_bus34",
+      "bus": "bus34",
+      "activePowerKw": 59000.0,
+      "reactivePowerKvar": 26000.0
+    },
+    {
+      "id": "load_bus35",
+      "bus": "bus35",
+      "activePowerKw": 33000.0,
+      "reactivePowerKvar": 9000.0
+    },
+    {
+      "id": "load_bus36",
+      "bus": "bus36",
+      "activePowerKw": 31000.0,
+      "reactivePowerKvar": 17000.0
+    },
+    {
+      "id": "load_bus39",
+      "bus": "bus39",
+      "activePowerKw": 27000.0,
+      "reactivePowerKvar": 11000.0
+    },
+    {
+      "id": "load_bus40",
+      "bus": "bus40",
+      "activePowerKw": 66000.0,
+      "reactivePowerKvar": 23000.0
+    },
+    {
+      "id": "load_bus41",
+      "bus": "bus41",
+      "activePowerKw": 37000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus42",
+      "bus": "bus42",
+      "activePowerKw": 96000.0,
+      "reactivePowerKvar": 23000.0
+    },
+    {
+      "id": "load_bus43",
+      "bus": "bus43",
+      "activePowerKw": 18000.0,
+      "reactivePowerKvar": 7000.0
+    },
+    {
+      "id": "load_bus44",
+      "bus": "bus44",
+      "activePowerKw": 16000.0,
+      "reactivePowerKvar": 8000.0
+    },
+    {
+      "id": "load_bus45",
+      "bus": "bus45",
+      "activePowerKw": 53000.0,
+      "reactivePowerKvar": 22000.0
+    },
+    {
+      "id": "load_bus46",
+      "bus": "bus46",
+      "activePowerKw": 28000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus47",
+      "bus": "bus47",
+      "activePowerKw": 34000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus48",
+      "bus": "bus48",
+      "activePowerKw": 20000.0,
+      "reactivePowerKvar": 11000.0
+    },
+    {
+      "id": "load_bus49",
+      "bus": "bus49",
+      "activePowerKw": 87000.0,
+      "reactivePowerKvar": 30000.0
+    },
+    {
+      "id": "load_bus50",
+      "bus": "bus50",
+      "activePowerKw": 17000.0,
+      "reactivePowerKvar": 4000.0
+    },
+    {
+      "id": "load_bus51",
+      "bus": "bus51",
+      "activePowerKw": 17000.0,
+      "reactivePowerKvar": 8000.0
+    },
+    {
+      "id": "load_bus52",
+      "bus": "bus52",
+      "activePowerKw": 18000.0,
+      "reactivePowerKvar": 5000.0
+    },
+    {
+      "id": "load_bus53",
+      "bus": "bus53",
+      "activePowerKw": 23000.0,
+      "reactivePowerKvar": 11000.0
+    },
+    {
+      "id": "load_bus54",
+      "bus": "bus54",
+      "activePowerKw": 113000.0,
+      "reactivePowerKvar": 32000.0
+    },
+    {
+      "id": "load_bus55",
+      "bus": "bus55",
+      "activePowerKw": 63000.0,
+      "reactivePowerKvar": 22000.0
+    },
+    {
+      "id": "load_bus56",
+      "bus": "bus56",
+      "activePowerKw": 84000.0,
+      "reactivePowerKvar": 18000.0
+    },
+    {
+      "id": "load_bus57",
+      "bus": "bus57",
+      "activePowerKw": 12000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus58",
+      "bus": "bus58",
+      "activePowerKw": 12000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus59",
+      "bus": "bus59",
+      "activePowerKw": 277000.0,
+      "reactivePowerKvar": 113000.0
+    },
+    {
+      "id": "load_bus60",
+      "bus": "bus60",
+      "activePowerKw": 78000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus62",
+      "bus": "bus62",
+      "activePowerKw": 77000.0,
+      "reactivePowerKvar": 14000.0
+    },
+    {
+      "id": "load_bus66",
+      "bus": "bus66",
+      "activePowerKw": 39000.0,
+      "reactivePowerKvar": 18000.0
+    },
+    {
+      "id": "load_bus67",
+      "bus": "bus67",
+      "activePowerKw": 28000.0,
+      "reactivePowerKvar": 7000.0
+    },
+    {
+      "id": "load_bus70",
+      "bus": "bus70",
+      "activePowerKw": 66000.0,
+      "reactivePowerKvar": 20000.0
+    },
+    {
+      "id": "load_bus72",
+      "bus": "bus72",
+      "activePowerKw": 12000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus73",
+      "bus": "bus73",
+      "activePowerKw": 6000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus74",
+      "bus": "bus74",
+      "activePowerKw": 68000.0,
+      "reactivePowerKvar": 27000.0
+    },
+    {
+      "id": "load_bus75",
+      "bus": "bus75",
+      "activePowerKw": 47000.0,
+      "reactivePowerKvar": 11000.0
+    },
+    {
+      "id": "load_bus76",
+      "bus": "bus76",
+      "activePowerKw": 68000.0,
+      "reactivePowerKvar": 36000.0
+    },
+    {
+      "id": "load_bus77",
+      "bus": "bus77",
+      "activePowerKw": 61000.0,
+      "reactivePowerKvar": 28000.0
+    },
+    {
+      "id": "load_bus78",
+      "bus": "bus78",
+      "activePowerKw": 71000.0,
+      "reactivePowerKvar": 26000.0
+    },
+    {
+      "id": "load_bus79",
+      "bus": "bus79",
+      "activePowerKw": 39000.0,
+      "reactivePowerKvar": 32000.0
+    },
+    {
+      "id": "load_bus80",
+      "bus": "bus80",
+      "activePowerKw": 130000.0,
+      "reactivePowerKvar": 26000.0
+    },
+    {
+      "id": "load_bus82",
+      "bus": "bus82",
+      "activePowerKw": 54000.0,
+      "reactivePowerKvar": 27000.0
+    },
+    {
+      "id": "load_bus83",
+      "bus": "bus83",
+      "activePowerKw": 20000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus84",
+      "bus": "bus84",
+      "activePowerKw": 11000.0,
+      "reactivePowerKvar": 7000.0
+    },
+    {
+      "id": "load_bus85",
+      "bus": "bus85",
+      "activePowerKw": 24000.0,
+      "reactivePowerKvar": 15000.0
+    },
+    {
+      "id": "load_bus86",
+      "bus": "bus86",
+      "activePowerKw": 21000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus88",
+      "bus": "bus88",
+      "activePowerKw": 48000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus90",
+      "bus": "bus90",
+      "activePowerKw": 163000.0,
+      "reactivePowerKvar": 42000.0
+    },
+    {
+      "id": "load_bus91",
+      "bus": "bus91",
+      "activePowerKw": 10000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus92",
+      "bus": "bus92",
+      "activePowerKw": 65000.0,
+      "reactivePowerKvar": 10000.0
+    },
+    {
+      "id": "load_bus93",
+      "bus": "bus93",
+      "activePowerKw": 12000.0,
+      "reactivePowerKvar": 7000.0
+    },
+    {
+      "id": "load_bus94",
+      "bus": "bus94",
+      "activePowerKw": 30000.0,
+      "reactivePowerKvar": 16000.0
+    },
+    {
+      "id": "load_bus95",
+      "bus": "bus95",
+      "activePowerKw": 42000.0,
+      "reactivePowerKvar": 31000.0
+    },
+    {
+      "id": "load_bus96",
+      "bus": "bus96",
+      "activePowerKw": 38000.0,
+      "reactivePowerKvar": 15000.0
+    },
+    {
+      "id": "load_bus97",
+      "bus": "bus97",
+      "activePowerKw": 15000.0,
+      "reactivePowerKvar": 9000.0
+    },
+    {
+      "id": "load_bus98",
+      "bus": "bus98",
+      "activePowerKw": 34000.0,
+      "reactivePowerKvar": 8000.0
+    },
+    {
+      "id": "load_bus99",
+      "bus": "bus99",
+      "activePowerKw": 42000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus100",
+      "bus": "bus100",
+      "activePowerKw": 37000.0,
+      "reactivePowerKvar": 18000.0
+    },
+    {
+      "id": "load_bus101",
+      "bus": "bus101",
+      "activePowerKw": 22000.0,
+      "reactivePowerKvar": 15000.0
+    },
+    {
+      "id": "load_bus102",
+      "bus": "bus102",
+      "activePowerKw": 5000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus103",
+      "bus": "bus103",
+      "activePowerKw": 23000.0,
+      "reactivePowerKvar": 16000.0
+    },
+    {
+      "id": "load_bus104",
+      "bus": "bus104",
+      "activePowerKw": 38000.0,
+      "reactivePowerKvar": 25000.0
+    },
+    {
+      "id": "load_bus105",
+      "bus": "bus105",
+      "activePowerKw": 31000.0,
+      "reactivePowerKvar": 26000.0
+    },
+    {
+      "id": "load_bus106",
+      "bus": "bus106",
+      "activePowerKw": 43000.0,
+      "reactivePowerKvar": 16000.0
+    },
+    {
+      "id": "load_bus107",
+      "bus": "bus107",
+      "activePowerKw": 50000.0,
+      "reactivePowerKvar": 12000.0
+    },
+    {
+      "id": "load_bus108",
+      "bus": "bus108",
+      "activePowerKw": 2000.0,
+      "reactivePowerKvar": 1000.0
+    },
+    {
+      "id": "load_bus109",
+      "bus": "bus109",
+      "activePowerKw": 8000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus110",
+      "bus": "bus110",
+      "activePowerKw": 39000.0,
+      "reactivePowerKvar": 30000.0
+    },
+    {
+      "id": "load_bus112",
+      "bus": "bus112",
+      "activePowerKw": 68000.0,
+      "reactivePowerKvar": 13000.0
+    },
+    {
+      "id": "load_bus113",
+      "bus": "bus113",
+      "activePowerKw": 6000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus114",
+      "bus": "bus114",
+      "activePowerKw": 8000.0,
+      "reactivePowerKvar": 3000.0
+    },
+    {
+      "id": "load_bus115",
+      "bus": "bus115",
+      "activePowerKw": 22000.0,
+      "reactivePowerKvar": 7000.0
+    },
+    {
+      "id": "load_bus116",
+      "bus": "bus116",
+      "activePowerKw": 184000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "load_bus117",
+      "bus": "bus117",
+      "activePowerKw": 20000.0,
+      "reactivePowerKvar": 8000.0
+    },
+    {
+      "id": "load_bus118",
+      "bus": "bus118",
+      "activePowerKw": 33000.0,
+      "reactivePowerKvar": 15000.0
+    }
+  ],
+  "generators": [
+    {
+      "id": "generator1",
+      "bus": "bus1",
+      "voltageV": 131790.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator2",
+      "bus": "bus4",
+      "voltageV": 137724.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator3",
+      "bus": "bus6",
+      "voltageV": 136620.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator4",
+      "bus": "bus8",
+      "voltageV": 350174.99999999994,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator5",
+      "bus": "bus10",
+      "voltageV": 362250.0,
+      "ratedPowerKVA": 550000.0,
+      "activePowerKw": 450000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator6",
+      "bus": "bus12",
+      "voltageV": 136620.0,
+      "ratedPowerKVA": 185000.0,
+      "activePowerKw": 85000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator7",
+      "bus": "bus15",
+      "voltageV": 133859.99999999997,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator8",
+      "bus": "bus18",
+      "voltageV": 134274.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator9",
+      "bus": "bus19",
+      "voltageV": 132756.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator10",
+      "bus": "bus24",
+      "voltageV": 136896.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator11",
+      "bus": "bus25",
+      "voltageV": 144900.0,
+      "ratedPowerKVA": 320000.0,
+      "activePowerKw": 220000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator12",
+      "bus": "bus26",
+      "voltageV": 350174.99999999994,
+      "ratedPowerKVA": 414000.0,
+      "activePowerKw": 314000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator13",
+      "bus": "bus27",
+      "voltageV": 133584.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator14",
+      "bus": "bus31",
+      "voltageV": 133446.0,
+      "ratedPowerKVA": 107000.0,
+      "activePowerKw": 7000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator15",
+      "bus": "bus32",
+      "voltageV": 132894.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator16",
+      "bus": "bus34",
+      "voltageV": 135792.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator17",
+      "bus": "bus36",
+      "voltageV": 135240.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator18",
+      "bus": "bus40",
+      "voltageV": 133859.99999999997,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator19",
+      "bus": "bus42",
+      "voltageV": 135930.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator20",
+      "bus": "bus46",
+      "voltageV": 138690.0,
+      "ratedPowerKVA": 119000.0,
+      "activePowerKw": 19000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator21",
+      "bus": "bus49",
+      "voltageV": 141450.0,
+      "ratedPowerKVA": 304000.0,
+      "activePowerKw": 204000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator22",
+      "bus": "bus54",
+      "voltageV": 131790.0,
+      "ratedPowerKVA": 148000.0,
+      "activePowerKw": 48000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator23",
+      "bus": "bus55",
+      "voltageV": 131376.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator24",
+      "bus": "bus56",
+      "voltageV": 131652.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator25",
+      "bus": "bus59",
+      "voltageV": 135930.0,
+      "ratedPowerKVA": 255000.0,
+      "activePowerKw": 155000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator26",
+      "bus": "bus61",
+      "voltageV": 137310.0,
+      "ratedPowerKVA": 260000.0,
+      "activePowerKw": 160000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator27",
+      "bus": "bus62",
+      "voltageV": 137724.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator28",
+      "bus": "bus65",
+      "voltageV": 346724.99999999994,
+      "ratedPowerKVA": 491000.0,
+      "activePowerKw": 391000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator29",
+      "bus": "bus66",
+      "voltageV": 144900.0,
+      "ratedPowerKVA": 492000.0,
+      "activePowerKw": 392000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator31",
+      "bus": "bus70",
+      "voltageV": 135792.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator32",
+      "bus": "bus72",
+      "voltageV": 135240.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator33",
+      "bus": "bus73",
+      "voltageV": 136758.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator34",
+      "bus": "bus74",
+      "voltageV": 132204.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator35",
+      "bus": "bus76",
+      "voltageV": 130133.99999999999,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator36",
+      "bus": "bus77",
+      "voltageV": 138828.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator37",
+      "bus": "bus80",
+      "voltageV": 143520.0,
+      "ratedPowerKVA": 577000.0,
+      "activePowerKw": 477000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator38",
+      "bus": "bus85",
+      "voltageV": 135930.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator39",
+      "bus": "bus87",
+      "voltageV": 163415.0,
+      "ratedPowerKVA": 104000.0,
+      "activePowerKw": 4000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator40",
+      "bus": "bus89",
+      "voltageV": 138690.0,
+      "ratedPowerKVA": 707000.0,
+      "activePowerKw": 607000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator41",
+      "bus": "bus90",
+      "voltageV": 135930.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator42",
+      "bus": "bus91",
+      "voltageV": 135240.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator43",
+      "bus": "bus92",
+      "voltageV": 136620.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator44",
+      "bus": "bus99",
+      "voltageV": 139380.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator45",
+      "bus": "bus100",
+      "voltageV": 140345.99999999997,
+      "ratedPowerKVA": 352000.0,
+      "activePowerKw": 252000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator46",
+      "bus": "bus103",
+      "voltageV": 139380.0,
+      "ratedPowerKVA": 140000.0,
+      "activePowerKw": 40000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator47",
+      "bus": "bus104",
+      "voltageV": 133998.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator48",
+      "bus": "bus105",
+      "voltageV": 133170.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator49",
+      "bus": "bus107",
+      "voltageV": 131376.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator50",
+      "bus": "bus110",
+      "voltageV": 134274.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator51",
+      "bus": "bus111",
+      "voltageV": 135240.0,
+      "ratedPowerKVA": 136000.0,
+      "activePowerKw": 36000.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator52",
+      "bus": "bus112",
+      "voltageV": 134549.99999999997,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator53",
+      "bus": "bus113",
+      "voltageV": 137034.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    },
+    {
+      "id": "generator54",
+      "bus": "bus116",
+      "voltageV": 138690.0,
+      "ratedPowerKVA": 100000.0,
+      "activePowerKw": 0.0,
+      "reactivePowerKvar": 0.0
+    }
+  ],
+  "plotBus": "bus69",
+  "plotLine": "line1",
+  "simulationTimeSeconds": 0.01,
+  "benchmarkCase": "case118",
+  "benchmarkSource": "MATPOWER case data (MATPOWER/matpower)"
+}

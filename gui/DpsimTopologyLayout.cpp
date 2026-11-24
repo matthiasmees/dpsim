@@ -3,6 +3,7 @@
 #include "DpsimTopologyLayout.h"
 
 #include <DPsim.h>
+#include <dpsim-models/SP/SP_Ph1_Transformer.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -51,12 +52,15 @@ SystemTopology buildEditableSystem(const QVariantMap &config) {
   std::vector<SP::SimNode::Ptr> nodes;
   nodes.reserve(static_cast<std::size_t>(busValues.size()));
   std::map<QString, std::size_t> busIndex;
+  std::map<QString, Real> busVoltage;
   for (const QVariant &value : busValues) {
     const QVariantMap bus = value.toMap();
     const QString id = bus.value(QStringLiteral("id")).toString();
     if (id.isEmpty() || busIndex.count(id))
       throw std::invalid_argument("Editable network bus IDs must be unique.");
     busIndex[id] = nodes.size();
+    busVoltage[id] =
+        bus.value(QStringLiteral("nominalVoltageV"), 20e3).toDouble();
     nodes.push_back(SP::SimNode::make(id.toStdString(), PhaseType::Single));
   }
   auto nodeFor = [&](const QString &id) -> SP::SimNode::Ptr {
@@ -92,6 +96,34 @@ SystemTopology buildEditableSystem(const QVariantMap &config) {
         line.value(QStringLiteral("resistanceOhm"), 0.05).toDouble(),
         line.value(QStringLiteral("inductanceH"), 0.1).toDouble(),
         line.value(QStringLiteral("capacitanceF"), 0.1e-6).toDouble(), 1e-6);
+    component->connect({from, to});
+    components.push_back(component);
+  }
+  for (const QVariant &value :
+       config.value(QStringLiteral("transformers")).toList()) {
+    const QVariantMap spec = value.toMap();
+    const QString fromId = spec.value(QStringLiteral("from")).toString();
+    const QString toId = spec.value(QStringLiteral("to")).toString();
+    const auto from = nodeFor(fromId), to = nodeFor(toId);
+    if (!from || !to || from == to)
+      continue;
+    const Real primary =
+        spec.value(QStringLiteral("nominalVoltagePrimaryV"), busVoltage[fromId])
+            .toDouble();
+    const Real secondary =
+        spec.value(QStringLiteral("nominalVoltageSecondaryV"), busVoltage[toId])
+            .toDouble();
+    auto component = SP::Ph1::Transformer::make(
+        spec.value(QStringLiteral("id")).toString().toStdString(),
+        Logger::Level::off);
+    component->setParameters(
+        primary, secondary,
+        spec.value(QStringLiteral("ratedPowerVA"), 100e6).toDouble(),
+        spec.value(QStringLiteral("ratioAbs"), 1.0).toDouble(),
+        spec.value(QStringLiteral("phaseShiftRad"), 0.0).toDouble(),
+        spec.value(QStringLiteral("resistanceOhm"), 0.01).toDouble(),
+        spec.value(QStringLiteral("inductanceH"), 1e-3).toDouble());
+    component->setBaseVoltage(primary);
     component->connect({from, to});
     components.push_back(component);
   }

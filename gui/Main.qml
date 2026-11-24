@@ -56,7 +56,12 @@ ApplicationWindow {
 
 	Connections {
 		target: guiController
-		function onResultsChanged() { rootWindow.chooseDefaultGenericPlots() }
+		function onResultsChanged() {
+			if (rootWindow.genericSeriesList().length > 0) {
+				rootWindow.chooseDefaultGenericPlots()
+				if (!guiController.running) rootWindow.resultsExpanded = true
+			}
+		}
 	}
 
 	Shortcut {
@@ -210,7 +215,7 @@ ApplicationWindow {
 					bus: item.bus || "", fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
 					toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
 					busPort: item.busPort === undefined ? -1 : item.busPort,
-					title: kind === "line" ? "PiLine" : (kind === "transformer" ? "Transformer" : "PQ Load"), removable: true, editable: true})
+					title: item.name || (kind === "line" ? "PiLine" : (kind === "transformer" ? "Transformer" : (kind === "source" ? "Generator" : "PQ Load"))), locked: kind === "source", removable: kind !== "source", editable: kind !== "source"})
 			}
 		}
 		function addLineBlock(id, from, to, kind, title, offsetX, offsetY, fromPort, toPort) {
@@ -243,6 +248,8 @@ ApplicationWindow {
 		} else {
 			var sourceBus = busById(config.sourceBus)
 			if (sourceBus) blocks.push({kind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
+			append(config.transformers || [], "transformer")
+			append(config.generators || [], "source")
 		}
 		append(isIeee9 ? (config.extraLoads || []) : (config.loads || []), "load")
 		var overrides = config.diagramPositions || {}
@@ -285,6 +292,7 @@ ApplicationWindow {
 			var nativeBuses = config.buses || [], nativeComponents = config.emt3Components || []
 			return nativeBuses.length > 0 && nativeComponents.length > 0
 		}
+		if (guiController.templateId === "ieee39" || guiController.templateId === "ieee118" || guiController.templateId === "cim-import") return true
 		var isIeee9 = guiController.templateId === "ieee9-pf"
 		var loads = isIeee9 ? (config.extraLoads || []) : (config.loads || [])
 		var lines = isIeee9 ? (config.extraLines || []) : (config.lines || [])
@@ -483,6 +491,7 @@ ApplicationWindow {
 	}
 
 	function genericSeriesList() { return guiController.results.plotSeries || [] }
+	function usesLoggedSignalPlots() { return isGenericCxxExample() || genericSeriesList().length > 0 }
 	function genericSeriesLabels() {
 		var list = genericSeriesList(), labels = []
 		for (var i = 0; i < list.length; i++) labels.push(list[i].name)
@@ -544,6 +553,7 @@ ApplicationWindow {
 						MenuItem { text: "New guided starter circuit"; onTriggered: { guiController.createStarterModel(); selectedComponentId = ""; selectedBusId = "" } }
 						MenuSeparator {}
 						MenuItem { text: "Open model…"; onTriggered: openCaseDialog.open() }
+						MenuItem { text: "Import CIM network…"; onTriggered: importCimDialog.open() }
 						MenuItem { text: "Save model…"; onTriggered: saveCaseDialog.open() }
 					}
 				}
@@ -1827,33 +1837,33 @@ ApplicationWindow {
 						Button { text: rootWindow.resultsExpanded ? "Hide" : "Show"; onClicked: rootWindow.resultsExpanded = !rootWindow.resultsExpanded }
 						Label { text: rootWindow.compact ? "RESULTS" : "RESULTS & LOGS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
 						Rectangle { visible: rootWindow.resultsExpanded; width: 1; height: 16; color: rootWindow.colorLine }
-						Label { visible: rootWindow.resultsExpanded && !rootWindow.isGenericCxxExample(); text: "Voltage"; color: rootWindow.colorText; font.pixelSize: 10 }
-						Label { visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample(); text: "Plot 1"; color: rootWindow.colorText; font.pixelSize: 10 }
+						Label { visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots(); text: "Voltage"; color: rootWindow.colorText; font.pixelSize: 10 }
+						Label { visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots(); text: "Plot 1"; color: rootWindow.colorText; font.pixelSize: 10 }
 						ComboBox {
-							visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample()
+							visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 190; Layout.preferredHeight: 30
 							model: rootWindow.genericSeriesLabels()
 							currentIndex: Math.min(rootWindow.genericPrimaryIndex, Math.max(0, model.length - 1))
 							onActivated: rootWindow.genericPrimaryIndex = currentIndex
 						}
-						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact && !rootWindow.isGenericCxxExample(); text: "Second plot"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact && !rootWindow.usesLoggedSignalPlots(); text: "Second plot"; color: rootWindow.colorMuted; font.pixelSize: 9 }
 						ComboBox {
-							visible: rootWindow.resultsExpanded && !rootWindow.isGenericCxxExample()
+							visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 145; Layout.preferredHeight: 30
 							model: guiController.mode === "PF" ? ["Active power", "Reactive power"] : ["Current", "Active power", "Reactive power", "Frequency"]
 							currentIndex: Math.max(0, model.indexOf(rootWindow.resultMetric))
 							onActivated: rootWindow.resultMetric = currentText
 						}
-						Label { visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample(); text: "Plot 2"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+						Label { visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots(); text: "Plot 2"; color: rootWindow.colorMuted; font.pixelSize: 9 }
 						ComboBox {
-							visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample()
+							visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 190; Layout.preferredHeight: 30
 							model: rootWindow.genericSeriesLabels()
 							currentIndex: Math.min(rootWindow.genericSecondaryIndex, Math.max(0, model.length - 1))
 							onActivated: rootWindow.genericSecondaryIndex = currentIndex
 						}
 						ComboBox {
-							visible: rootWindow.resultsExpanded && !rootWindow.isGenericCxxExample() && guiController.mode !== "PF" && rootWindow.resultMetric === "Current"
+							visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots() && guiController.mode !== "PF" && rootWindow.resultMetric === "Current"
 							Layout.preferredWidth: rootWindow.compact ? 105 : 175; Layout.preferredHeight: 30
 							model: rootWindow.lineChoices()
 							textRole: "label"
@@ -1877,18 +1887,18 @@ ApplicationWindow {
 						Layout.fillWidth: true; Layout.fillHeight: true; spacing: rootWindow.compact ? 6 : 14
 						ResultPlot {
 							Layout.fillWidth: true; Layout.fillHeight: true
-							title: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).name : (guiController.mode === "PF" ? "Voltage magnitude" : "Voltage · " + (guiController.results.plotBusName || "selected bus")); unit: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit : (guiController.mode === "PF" ? "pu" : (guiController.mode === "EMT" ? "V" : "V rms"))
-							values: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).values : (guiController.mode === "PF" ? (guiController.results.voltagePu || []) : (guiController.results.voltage || []))
-			times: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"
-							emptyMessage: rootWindow.isGenericCxxExample() ? "No time-series CSV was produced by this example" : "Run a case to calculate results"
-							mode: guiController.mode; barProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"; plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+							title: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).name : (guiController.mode === "PF" ? "Voltage magnitude" : "Voltage · " + (guiController.results.plotBusName || "selected bus")); unit: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit : (guiController.mode === "PF" ? "pu" : (guiController.mode === "EMT" ? "V" : "V rms"))
+							values: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).values : (guiController.mode === "PF" ? (guiController.results.voltagePu || []) : (guiController.results.voltage || []))
+			times: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"
+							emptyMessage: rootWindow.usesLoggedSignalPlots() ? "No time-series CSV was produced by this example" : "Run a case to calculate results"
+							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
 						}
 						ResultPlot {
 							Layout.fillWidth: true; Layout.fillHeight: true
-							title: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).name : (rootWindow.resultMetric === "Current" && guiController.results.plotLineName ? "Current · " + guiController.results.plotLineName : rootWindow.resultMetric); unit: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit : rootWindow.secondaryUnit(); values: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).values : rootWindow.secondarySeries()
-			times: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"
-							emptyMessage: rootWindow.isGenericCxxExample() ? "Choose a logged signal to plot" : "Run a case to calculate results"
-							mode: guiController.mode; barProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"; plotColor: rootWindow.colorBlue; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+							title: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).name : (rootWindow.resultMetric === "Current" && guiController.results.plotLineName ? "Current · " + guiController.results.plotLineName : rootWindow.resultMetric); unit: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit : rootWindow.secondaryUnit(); values: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).values : rootWindow.secondarySeries()
+			times: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"
+							emptyMessage: rootWindow.usesLoggedSignalPlots() ? "Choose a logged signal to plot" : "Run a case to calculate results"
+							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorBlue; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
 						}
 						Rectangle {
 							Layout.preferredWidth: rootWindow.compact ? 180 : 300; Layout.fillHeight: true; radius: 7; color: rootWindow.colorCanvas; border.color: rootWindow.colorLine
@@ -2038,6 +2048,13 @@ ApplicationWindow {
 		fileMode: FileDialog.OpenFile
 		nameFilters: ["DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
 		onAccepted: guiController.loadCase(selectedFile)
+	}
+	FileDialog {
+		id: importCimDialog
+		title: "Import CIM / CGMES network"
+		fileMode: FileDialog.OpenFile
+		nameFilters: ["CIM RDF/XML (*.xml *.rdf)", "XML files (*.xml)", "All files (*)"]
+		onAccepted: guiController.importCim(selectedFile)
 	}
 	FileDialog {
 		id: saveCaseDialog

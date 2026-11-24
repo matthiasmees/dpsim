@@ -7,6 +7,7 @@
 #include <dpsim-models/Config.h>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QFont>
@@ -57,6 +58,94 @@ int main(int argc, char *argv[]) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral("DPsim GUI"));
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
+  if (app.arguments().contains(QStringLiteral("--verify-cim-import"))) {
+    try {
+      GuiController controller;
+      const QString fixture = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                                  .filePath(QStringLiteral("test-cim.xml"));
+      controller.importCim(QUrl::fromLocalFile(fixture));
+      const QVariantMap configuration = controller.configuration();
+      if (controller.templateId() != QStringLiteral("cim-import") ||
+          configuration.value(QStringLiteral("buses")).toList().size() != 2 ||
+          configuration.value(QStringLiteral("lines")).toList().size() != 1 ||
+          configuration.value(QStringLiteral("loads")).toList().size() != 1)
+        throw std::runtime_error(
+            "CIM fixture did not produce the expected network.");
+      DpsimSimulationAdapter adapter;
+      for (const QString &mode : {QStringLiteral("PF"), QStringLiteral("DP")}) {
+        const QVariantMap result =
+            adapter.run(mode, controller.templateId(), configuration);
+        const bool hasResults =
+            mode == QStringLiteral("PF")
+                ? !result.value(QStringLiteral("voltagePu")).toList().isEmpty()
+                : !result.value(QStringLiteral("plotSeries"))
+                       .toList()
+                       .isEmpty();
+        if (!hasResults)
+          throw std::runtime_error(
+              ("CIM import produced no " + mode.toStdString() + " plot data.")
+                  .c_str());
+        std::cout << "CIM " << mode.toStdString() << ": "
+                  << result.value(QStringLiteral("sampleCount")).toInt()
+                  << " samples\n";
+      }
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "CIM import verification failed: " << error.what() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-network-benchmarks"))) {
+    DpsimSimulationAdapter adapter;
+    try {
+      for (const QString &templateId :
+           {QStringLiteral("ieee39"), QStringLiteral("ieee118")}) {
+        QVariantMap configuration;
+        for (const QVariant &value : adapter.templates()) {
+          const QVariantMap entry = value.toMap();
+          if (entry.value(QStringLiteral("id")).toString() == templateId) {
+            configuration =
+                entry.value(QStringLiteral("initialConfiguration")).toMap();
+            break;
+          }
+        }
+        if (configuration.isEmpty())
+          throw std::runtime_error(("Could not load benchmark configuration: " +
+                                    templateId.toStdString())
+                                       .c_str());
+        configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
+        configuration.insert(QStringLiteral("simulationTimeSeconds"), 2e-4);
+        for (const QString &mode : {QStringLiteral("PF"), QStringLiteral("DP"),
+                                    QStringLiteral("EMT")}) {
+          const QVariantMap result =
+              adapter.run(mode, templateId, configuration);
+          const bool hasResults =
+              mode == QStringLiteral("PF")
+                  ? !result.value(QStringLiteral("voltagePu"))
+                         .toList()
+                         .isEmpty()
+                  : !result.value(QStringLiteral("plotSeries"))
+                         .toList()
+                         .isEmpty();
+          if (!hasResults)
+            throw std::runtime_error((templateId + QLatin1Char(' ') + mode +
+                                      QStringLiteral(" returned no plot data."))
+                                         .toStdString());
+          std::cout
+              << templateId.toStdString() << ' ' << mode.toStdString() << ": "
+              << result.value(QStringLiteral("sampleCount")).toInt()
+              << " samples, "
+              << result.value(QStringLiteral("plotSeries")).toList().size()
+              << " time-series signals\n";
+        }
+      }
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "Network benchmark verification failed: " << error.what()
+                << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (app.arguments().contains(QStringLiteral("--run-ieee9-timing-smoke"))) {
     DpsimIeee9Runner runner;
     const QVariantMap configuration{

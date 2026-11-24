@@ -105,6 +105,7 @@ public:
                                    const QString &componentId);
   Q_INVOKABLE void saveCase(const QUrl &fileUrl);
   Q_INVOKABLE void loadCase(const QUrl &fileUrl);
+  Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void stopPreview();
   Q_INVOKABLE void appendLog(const QString &message);
   Q_INVOKABLE void reportError(const QString &title, const QString &details,

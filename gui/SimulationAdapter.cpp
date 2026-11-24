@@ -59,6 +59,22 @@ QString preferredExamplesManifestPath() {
   return candidates.first();
 }
 
+QString guiDataPath(const QString &fileName) {
+  return QDir(QStringLiteral(DPSIM_GUI_DATA_DIR)).filePath(fileName);
+}
+
+QVariantMap readNetworkTemplate(const QString &fileName) {
+  QFile file(guiDataPath(fileName));
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  QJsonParseError error{};
+  const QJsonDocument document =
+      QJsonDocument::fromJson(file.readAll(), &error);
+  return error.error == QJsonParseError::NoError && document.isObject()
+             ? document.object().toVariantMap()
+             : QVariantMap{};
+}
+
 QString installedExecutablePath(const QVariantMap &entry) {
   const QString relativePath =
       entry.value(QStringLiteral("installedExecutable")).toString();
@@ -258,6 +274,8 @@ CsvSamples loadTimeSeriesCsvs(const QString &directory) {
 } // namespace
 
 QVariantList DpsimSimulationAdapter::templates() const {
+  QVariantMap ieee39 = readNetworkTemplate(QStringLiteral("ieee39.json"));
+  QVariantMap ieee118 = readNetworkTemplate(QStringLiteral("ieee118.json"));
   QVariantList result{
       QVariantMap{{"id", "emt3-canvas"},
                   {"name", "New 3-phase EMT case"},
@@ -273,7 +291,22 @@ QVariantList DpsimSimulationAdapter::templates() const {
                   {"name", "Editable slack + PiLine + PQ network"},
                   {"source", "dpsim/examples/cxx/Circuits/"
                              "DP_Slack_PiLine_PQLoad_with_PF_Init.cpp"},
-                  {"modes", QStringList{"PF", "DP", "EMT"}}}};
+                  {"modes", QStringList{"PF", "DP", "EMT"}}},
+      QVariantMap{{"id", "ieee39"},
+                  {"name", "IEEE 39-bus benchmark"},
+                  {"source", "MATPOWER case39 · PF / DP / EMT"},
+                  {"modes", QStringList{"PF", "DP", "EMT"}},
+                  {"initialConfiguration", ieee39}},
+      QVariantMap{{"id", "ieee118"},
+                  {"name", "IEEE 118-bus benchmark"},
+                  {"source", "MATPOWER case118 · PF / DP / EMT"},
+                  {"modes", QStringList{"PF", "DP", "EMT"}},
+                  {"initialConfiguration", ieee118}},
+      QVariantMap{{"id", "cim-import"},
+                  {"name", "Imported CIM network"},
+                  {"source", "Imported CIM / CGMES XML"},
+                  {"modes", QStringList{"PF", "DP", "EMT"}},
+                  {"pickerVisible", false}}};
   QFile manifest(preferredExamplesManifestPath());
   if (!manifest.open(QIODevice::ReadOnly))
     return result;
@@ -680,6 +713,10 @@ QVariantMap DpsimSimulationAdapter::run(
     results.insert(QStringLiteral("labels"), labels);
     return results;
   }
+  if (templateId == QStringLiteral("ieee39") ||
+      templateId == QStringLiteral("ieee118") ||
+      templateId == QStringLiteral("cim-import"))
+    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
   if (templateId == QStringLiteral("slack-piline-load"))
     return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
   throw std::invalid_argument("Choose a supported C++ simulation template.");
