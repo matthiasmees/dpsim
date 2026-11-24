@@ -219,6 +219,45 @@ ApplicationWindow {
 		return storedDiagramBuses()
 	}
 
+	function centerCanvasPoint(x, y) {
+		var targetX = canvasScene.x + x * networkCanvas.width * networkCanvas.scaleFactor
+		var targetY = canvasScene.y + y * networkCanvas.height * networkCanvas.scaleFactor
+		canvasViewport.contentX = Math.max(0, Math.min(canvasViewport.contentWidth - canvasViewport.width,
+			targetX - canvasViewport.width / 2))
+		canvasViewport.contentY = Math.max(0, Math.min(canvasViewport.contentHeight - canvasViewport.height,
+			targetY - canvasViewport.height / 2))
+	}
+
+	function findCanvasComponent(query) {
+		var needle = String(query || "").trim().toLowerCase()
+		if (!needle) return false
+		var buses = diagramBuses()
+		for (var i = 0; i < buses.length; i++) {
+			var bus = buses[i]
+			if (String(bus.id || "").toLowerCase().indexOf(needle) >= 0 ||
+				String(bus.name || "").toLowerCase().indexOf(needle) >= 0) {
+				selectNode(bus.id, bus.name || bus.id)
+				centerCanvasPoint(Number(bus.x), Number(bus.y))
+				networkCanvas.requestPaint()
+				return true
+			}
+		}
+		var blocks = componentBlocks()
+		for (var j = 0; j < blocks.length; j++) {
+			var block = blocks[j]
+			if (String(block.id || "").toLowerCase().indexOf(needle) >= 0 ||
+				String(block.title || "").toLowerCase().indexOf(needle) >= 0 ||
+				String(block.kind || "").toLowerCase().indexOf(needle) >= 0) {
+				selectComponent(block)
+				centerCanvasPoint(Number(block.x), Number(block.y))
+				networkCanvas.requestPaint()
+				return true
+			}
+		}
+		guiController.appendLog("No bus or component matches ‘" + query + "’.")
+		return false
+	}
+
 	function applyDragPreview(items, kind) {
 		var preview = dragPreview
 		if (!preview || preview.kind !== kind) return items
@@ -521,6 +560,13 @@ ApplicationWindow {
 		context: Qt.ApplicationShortcut
 		enabled: guiController.canUndo
 		onActivated: guiController.undo()
+	}
+	Shortcut {
+		sequence: StandardKey.Find
+		 onActivated: {
+			componentSearchField.forceActiveFocus()
+			componentSearchField.selectAll()
+		}
 	}
 	Shortcut {
 		sequence: StandardKey.Redo
@@ -1458,6 +1504,18 @@ ApplicationWindow {
 								ToolTip.text: "Arrange buses and connected blocks"
 								ToolTip.visible: hovered
 							}
+							TextField {
+								id: componentSearchField
+								objectName: "componentSearchField"
+								visible: !rootWindow.isEmtCanvas() && !rootWindow.isGenericCxxExample()
+								Layout.preferredWidth: rootWindow.compact ? 105 : 160
+								placeholderText: "Find bus or component"
+								Accessible.name: "Find a bus or component"
+								font.pixelSize: 11
+								onAccepted: {
+									rootWindow.findCanvasComponent(text)
+								}
+							}
 							Button { text: "−"; onClicked: networkCanvas.scaleFactor = Math.max(0.25, networkCanvas.scaleFactor - 0.1) }
 							Label { text: Math.round(networkCanvas.scaleFactor * 100) + "%"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 							Button { text: "+"; onClicked: networkCanvas.scaleFactor = Math.min(2.0, networkCanvas.scaleFactor + 0.1) }
@@ -1576,7 +1634,8 @@ ApplicationWindow {
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
 											roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
 											ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
-											ctx.lineWidth = 1.5; ctx.strokeStyle = componentColor; ctx.stroke()
+													ctx.lineWidth = component.id === rootWindow.selectedComponentId ? 3 : 1.5
+													ctx.strokeStyle = component.id === rootWindow.selectedComponentId ? rootWindow.colorWarning : componentColor; ctx.stroke()
 											var componentLabel = component.title || component.id
 											if (componentLabel === "PiLine") componentLabel = "Line " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "Transformer") componentLabel = "Transformer " + (component.id.match(/\d+$/) || [""])[0]

@@ -254,6 +254,8 @@ renderer implementation was adapted from the
 The network workspace is larger than its visible viewport and can be panned
 with scrollbars or by dragging the empty canvas. The zoom buttons scale the
 grid, blocks, connection points, labels, and wires together.
+Use the canvas search field or Ctrl+F/Cmd+F to find a bus or component by its
+name or identifier and center the view on it.
 Select a bus to choose its DP/EMT voltage plot, and right-click an added block to
 remove it. The properties panel selects the slack
 bus and edits source voltage plus default load P/Q and line resistance. Select

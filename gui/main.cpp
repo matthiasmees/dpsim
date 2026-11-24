@@ -4911,6 +4911,21 @@ int main(int argc, char *argv[]) {
       QTextStream(stderr) << " template=" << controller.templateId() << "\n";
       return EXIT_FAILURE;
     }
+    QVariant searchBusResult, searchComponentResult;
+    const bool searchBusInvoked = QMetaObject::invokeMethod(
+        window, "findCanvasComponent", Q_RETURN_ARG(QVariant, searchBusResult),
+        Q_ARG(QVariant, QStringLiteral("BUS5")));
+    const bool busSearchSelected =
+        searchBusInvoked && searchBusResult.toBool() &&
+        window->property("selectedBusId").toString() == QStringLiteral("BUS5");
+    const bool searchComponentInvoked =
+        QMetaObject::invokeMethod(window, "findCanvasComponent",
+                                  Q_RETURN_ARG(QVariant, searchComponentResult),
+                                  Q_ARG(QVariant, QStringLiteral("baseLoad5")));
+    const bool componentSearchSelected =
+        searchComponentInvoked && searchComponentResult.toBool() &&
+        window->property("selectedComponentId").toString() ==
+            QStringLiteral("baseLoad5");
     const qsizetype before = controller.configuration()
                                  .value(QStringLiteral("layoutBuses"))
                                  .toList()
@@ -5007,7 +5022,8 @@ int main(int argc, char *argv[]) {
       dragCommittedOnRelease = releasedDragPreview.isEmpty() &&
                                std::abs(busX() - busXBeforeDrag) > 1e-4;
     }
-    const bool passed = after == before + 1 && componentSource &&
+    const bool passed = busSearchSelected && componentSearchSelected &&
+                        after == before + 1 && componentSource &&
                         afterComponents == beforeComponents + 1 && busItem &&
                         dragPreviewStayedLocal && dragCommittedOnRelease;
     QTextStream(stdout)
@@ -5016,6 +5032,9 @@ int main(int argc, char *argv[]) {
         << (source && source->isVisible() ? "yes" : "no") << ", bus height "
         << (source ? source->height() : -1) << ", collapsed "
         << networkCollapsed.toBool() << ")"
+        << " (search bus/component "
+        << (busSearchSelected && componentSearchSelected ? "passed" : "failed")
+        << ")"
         << " (buses " << before << " -> " << after << ", components "
         << beforeComponents << " -> " << afterComponents << ")\n"
         << "Live wire drag preview: "
