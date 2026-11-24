@@ -83,8 +83,6 @@ ApplicationWindow {
 	property var plotWorkspaceCharts: []
 	property var plotRuns: []
 	property var plotTileConfigurations: []
-	property color plotWorkspacePalette: "#d98b32"
-	property color plotWorkspaceSecondPalette: "#a65ad1"
 	property url plotWorkspaceExportPath
 	property var plotWorkspaceSavedLayouts: guiController.plotWorkspaceLayoutNames()
 	property string plotWorkspaceLayoutName: ""
@@ -715,7 +713,7 @@ ApplicationWindow {
 			capacitanceF:"Capacitance · F", ratioAbs:"Turns ratio", phaseShiftRad:"Phase shift · rad",
 			noLoadCurrentPu:"No-load current · pu", noLoadLossPu:"No-load loss · pu"}
 		for (var key in item) {
-			if (key === "x" || key === "y" || key === "name" || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
+			if (key === "x" || key === "y" || (key === "name" && isNative) || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
 			var label = labels[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, function(c) { return c.toUpperCase() })
 			var generatorSetpoint = selectedComponentKind === "source" &&
 				["voltageV", "ratedPowerKVA"].includes(key)
@@ -934,6 +932,13 @@ ApplicationWindow {
 		return config.signal >= 0 && config.signal < signals.length ? signals[config.signal]
 			: {name: "Simulation output", unit: "", values: [], times: [], labels: [], barProfile: false, busProfile: false}
 	}
+	function plotColorValue(name) {
+		if (name === "Blue") return colorBlue
+		if (name === "Orange") return "#d98b32"
+		if (name === "Purple") return "#a65ad1"
+		if (name === "Green") return "#28a86b"
+		return colorAccent
+	}
 	function tileOverlays(index) {
 		var config = tileConfiguration(index), primary = tileSignal(index), overlays = []
 		var signals = workspaceSignals(config.run)
@@ -941,7 +946,7 @@ ApplicationWindow {
 			!primary.barProfile && signals[config.overlay].unit === primary.unit)
 			overlays.push({name: signals[config.overlay].name, unit: signals[config.overlay].unit,
 				values: signals[config.overlay].values, times: signals[config.overlay].times,
-				color: plotWorkspacePalette})
+				color: plotColorValue(config.overlayColor || "Orange")})
 		if (config.compareRun >= 0 && config.compareRun < plotRuns.length &&
 			!primary.barProfile && config.compareRun !== config.run) {
 			var compareSignals = workspaceSignals(config.compareRun), match = -1
@@ -949,7 +954,8 @@ ApplicationWindow {
 				if (compareSignals[i].name === primary.name && compareSignals[i].unit === primary.unit) { match = i; break }
 			if (match >= 0) overlays.push({name: "Run " + plotRuns[config.compareRun].sequence,
 				unit: compareSignals[match].unit, values: compareSignals[match].values,
-				times: compareSignals[match].times, color: plotWorkspaceSecondPalette})
+				times: compareSignals[match].times,
+				color: plotColorValue(config.overlayColor || "Orange")})
 		}
 		return overlays
 	}
@@ -958,6 +964,13 @@ ApplicationWindow {
 		plotWorkspaceVisible = true
 		plotWorkspaceWindow.show()
 		plotWorkspaceWindow.raise()
+	}
+	function exportPlotWorkspace(path) {
+		return plotWorkspaceContent.grabToImage(function(result) {
+			var saved = result.saveToFile(path)
+			if (!saved) guiController.appendLog("Could not export the plot workspace image.")
+			else guiController.appendLog("Exported plot workspace PNG to " + path)
+		})
 	}
 	function saveCurrentPlotWorkspaceLayout() {
 		var name = plotWorkspaceLayoutName.trim()
@@ -3065,6 +3078,20 @@ ApplicationWindow {
 								ToolButton { text: "Y+"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom Y axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomY(1.5) }
 								ToolButton { text: "Y−"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom out Y axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomY(1 / 1.5) }
 								ToolButton { text: "Reset"; ToolTip.text: "Reset plot zoom"; ToolTip.visible: hovered; onClicked: workspaceChart.resetView() }
+								Label { text: "Line"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+								ComboBox {
+									Layout.preferredWidth: 88
+									model: ["Accent", "Blue", "Orange", "Purple", "Green"]
+									currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.plotColor || "Accent"))
+									onActivated: rootWindow.setTileConfiguration(index, "plotColor", currentText)
+								}
+								Label { text: "Overlay"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+								ComboBox {
+									Layout.preferredWidth: 88
+									model: ["Orange", "Purple", "Blue", "Green", "Accent"]
+									currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.overlayColor || "Orange"))
+									onActivated: rootWindow.setTileConfiguration(index, "overlayColor", currentText)
+								}
 								Label { Layout.fillWidth: true; text: "Drag to zoom · middle drag to pan"; color: rootWindow.colorMuted; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
 							}
 							ResultPlot {
@@ -3081,7 +3108,7 @@ ApplicationWindow {
 								mode: rootWindow.workspaceRunMode(workspaceTile.tileConfig.run)
 								emptyMessage: rootWindow.plotRuns.length ? "No data for this signal" : "Run a simulation to populate the workspace"
 								overlays: rootWindow.tileOverlays(index)
-								plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted
+								plotColor: rootWindow.plotColorValue(workspaceTile.tileConfig.plotColor || "Accent"); textColor: rootWindow.colorMuted
 								gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
 								tooltipBackgroundColor: rootWindow.colorPanel
 							}
@@ -3105,11 +3132,7 @@ ApplicationWindow {
 			nameFilters: ["PNG image (*.png)"]
 			onAccepted: {
 				plotWorkspaceWindow.exportUrl = selectedFile
-				plotWorkspaceContent.grabToImage(function(result) {
-					var path = plotWorkspaceWindow.exportUrl.toLocalFile()
-					if (!result.saveToFile(path)) guiController.appendLog("Could not export the plot workspace image.")
-					else guiController.appendLog("Exported plot workspace PNG to " + path)
-				})
+				rootWindow.exportPlotWorkspace(plotWorkspaceWindow.exportUrl.toLocalFile())
 			}
 		}
 	}

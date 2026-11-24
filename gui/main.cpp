@@ -23,6 +23,7 @@
 #include <QQmlContext>
 #include <QQmlError>
 #include <QRectF>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
@@ -3542,11 +3543,19 @@ int main(int argc, char *argv[]) {
             QColor(QStringLiteral("#111923")) &&
         dark.value(QStringLiteral("text")).value<QColor>() ==
             QColor(QStringLiteral("#e7edf4"));
+    controller.setTheme(QStringLiteral("System"));
+    QCoreApplication::processEvents();
+    const bool systemWorked =
+        root->property("dark").toBool() ==
+        (QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
     controller.setTheme(originalTheme);
-    QTextStream(stdout) << "Qt Quick Controls Light/Dark palette: "
-                        << (lightWorked && darkWorked ? "passed" : "failed")
+    QTextStream(stdout) << "Qt Quick Controls Light/Dark/System palette: "
+                        << (lightWorked && darkWorked && systemWorked
+                                ? "passed"
+                                : "failed")
                         << '\n';
-    return lightWorked && darkWorked ? EXIT_SUCCESS : EXIT_FAILURE;
+    return lightWorked && darkWorked && systemWorked ? EXIT_SUCCESS
+                                                     : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-plot-workspace"))) {
     try {
@@ -3626,6 +3635,39 @@ int main(int argc, char *argv[]) {
                 .arg(workspace && workspace->property("visible").toBool())
                 .arg(tile != nullptr)
                 .toStdString());
+      QTemporaryDir exportFolder;
+      const QString pngPath =
+          exportFolder.filePath(QStringLiteral("workspace.png"));
+      QVariant exportStarted;
+      if (!QMetaObject::invokeMethod(root, "exportPlotWorkspace",
+                                     Q_RETURN_ARG(QVariant, exportStarted),
+                                     Q_ARG(QVariant, pngPath)) ||
+          !exportStarted.toBool())
+        throw std::runtime_error(
+            "The plot workspace PNG export could not start.");
+      QEventLoop exportLoop;
+      QTimer exportPoll, exportTimeout;
+      exportPoll.setInterval(40);
+      exportTimeout.setSingleShot(true);
+      QObject::connect(&exportPoll, &QTimer::timeout, &exportLoop,
+                       [&exportLoop, &pngPath]() {
+                         QFile image(pngPath);
+                         if (image.exists() && image.size() > 16)
+                           exportLoop.quit();
+                       });
+      QObject::connect(&exportTimeout, &QTimer::timeout, &exportLoop,
+                       &QEventLoop::quit);
+      exportPoll.start();
+      exportTimeout.start(20000);
+      exportLoop.exec();
+      exportPoll.stop();
+      exportTimeout.stop();
+      QFile exportedImage(pngPath);
+      if (!exportedImage.open(QIODevice::ReadOnly) ||
+          !exportedImage.read(8).startsWith(
+              QByteArray::fromHex("89504e470d0a1a0a")))
+        throw std::runtime_error(
+            "The plot workspace did not produce a valid PNG.");
       if (!chart ||
           !QMetaObject::invokeMethod(chart, "zoomX", Q_ARG(QVariant, 2.0)) ||
           !QMetaObject::invokeMethod(chart, "zoomY", Q_ARG(QVariant, 2.0)))
@@ -3690,6 +3732,18 @@ int main(int argc, char *argv[]) {
             "The workspace could not assign and compare plotted signals.");
       const QString layoutName = QStringLiteral("workspace-test-%1")
                                      .arg(QUuid::createUuid().toString());
+      QMetaObject::invokeMethod(root, "setTileConfiguration",
+                                Q_ARG(QVariant, 0),
+                                Q_ARG(QVariant, QStringLiteral("plotColor")),
+                                Q_ARG(QVariant, QStringLiteral("Purple")));
+      QVariant plotColorValue;
+      const bool colorSelectionWorked = QMetaObject::invokeMethod(
+          root, "plotColorValue", Q_RETURN_ARG(QVariant, plotColorValue),
+          Q_ARG(QVariant, QStringLiteral("Purple")));
+      if (!colorSelectionWorked ||
+          plotColorValue.value<QColor>() != QColor(QStringLiteral("#a65ad1")))
+        throw std::runtime_error(
+            "The workspace plot color choice was not applied.");
       root->setProperty("plotWorkspaceLayoutName", layoutName);
       root->setProperty("plotWorkspaceRows", 2);
       root->setProperty("plotWorkspaceColumns", 2);
@@ -3706,7 +3760,13 @@ int main(int argc, char *argv[]) {
           root->property("plotWorkspaceRows").toInt() == 2 &&
           controller.plotWorkspaceLayoutNames().contains(layoutName) &&
           savedLayout.value(QStringLiteral("rows")).toInt() == 2 &&
-          savedLayout.value(QStringLiteral("tiles")).toList().size() == 4;
+          savedLayout.value(QStringLiteral("tiles")).toList().size() == 4 &&
+          savedLayout.value(QStringLiteral("tiles"))
+                  .toList()
+                  .first()
+                  .toMap()
+                  .value(QStringLiteral("plotColor"))
+                  .toString() == QStringLiteral("Purple");
       const bool layoutRemoved =
           QMetaObject::invokeMethod(root, "removeSelectedPlotWorkspaceLayout");
       if (!layoutRemoved)
