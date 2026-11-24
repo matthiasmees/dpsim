@@ -934,10 +934,29 @@ int main(int argc, char *argv[]) {
     const double redone = controller.configuration()
                               .value(QStringLiteral("loadActiveKw"))
                               .toDouble();
+    controller.setConfigurationValue(QStringLiteral("loadActiveKw"), 300.0);
+    controller.setConfigurationValue(QStringLiteral("loadActiveKw"), 325.0);
+    controller.undo();
+    const double coalescedUndo = controller.configuration()
+                                     .value(QStringLiteral("loadActiveKw"))
+                                     .toDouble();
+    controller.redo();
+    const double coalescedRedo = controller.configuration()
+                                     .value(QStringLiteral("loadActiveKw"))
+                                     .toDouble();
+    const bool consecutiveFieldEditsCoalesced =
+        coalescedUndo == 275.0 && coalescedRedo == 325.0;
+    controller.setConfigurationValue(QStringLiteral("loadReactiveKvar"), 60.0);
+    controller.setConfigurationValue(QStringLiteral("loadActiveKw"), 350.0);
+    controller.undo();
+    const bool separateFieldsRemainSeparate =
+        controller.configuration()
+                .value(QStringLiteral("loadActiveKw"))
+                .toDouble() == 325.0 &&
+        controller.configuration()
+                .value(QStringLiteral("loadReactiveKvar"))
+                .toDouble() == 60.0;
     controller.createStarterModel();
-    const QString duplicateId =
-        controller.duplicateComponent(QStringLiteral("pi-line_1"), 0.6, 0.7);
-    controller.rotateComponent(duplicateId);
     const auto componentWithId = [&controller](const QString &id) {
       for (const QVariant &entry : controller.configuration()
                                        .value(QStringLiteral("emt3Components"))
@@ -948,6 +967,47 @@ int main(int argc, char *argv[]) {
       }
       return QVariantMap{};
     };
+    const QString createdId =
+        controller.createComponent(QStringLiteral("pi-line"), 0.35, 0.35);
+    const bool creationApplied =
+        !createdId.isEmpty() && !componentWithId(createdId).isEmpty();
+    controller.undo();
+    const bool creationUndoRemoved = componentWithId(createdId).isEmpty();
+    controller.redo();
+    const bool creationRedoRestored = !componentWithId(createdId).isEmpty();
+    controller.connectComponent(QStringLiteral("pi-line"), createdId,
+                                QStringLiteral("bus1"), 0);
+    const bool connectionApplied = componentWithId(createdId)
+                                       .value(QStringLiteral("connections"))
+                                       .toList()
+                                       .value(0)
+                                       .toString() == QStringLiteral("bus1");
+    controller.undo();
+    const bool connectionUndoRestored =
+        componentWithId(createdId)
+            .value(QStringLiteral("connections"))
+            .toList()
+            .value(0)
+            .toString()
+            .isEmpty();
+    controller.redo();
+    controller.moveComponent(QStringLiteral("pi-line"), createdId, 0.6, 0.7);
+    controller.undo();
+    const bool movementUndoRestored =
+        std::abs(
+            componentWithId(createdId).value(QStringLiteral("x")).toDouble() -
+            0.35) < 1e-9 &&
+        std::abs(
+            componentWithId(createdId).value(QStringLiteral("y")).toDouble() -
+            0.35) < 1e-9;
+    controller.redo();
+    controller.deleteComponent(QStringLiteral("pi-line"), createdId);
+    const bool deletionApplied = componentWithId(createdId).isEmpty();
+    controller.undo();
+    const bool deletionUndoRestored = !componentWithId(createdId).isEmpty();
+    const QString duplicateId =
+        controller.duplicateComponent(QStringLiteral("pi-line_1"), 0.6, 0.7);
+    controller.rotateComponent(duplicateId);
     const bool duplicateAndRotationApplied =
         !duplicateId.isEmpty() && componentWithId(duplicateId)
                                           .value(QStringLiteral("rotationDeg"))
@@ -960,6 +1020,10 @@ int main(int argc, char *argv[]) {
     const bool duplicateUndoRemoved = componentWithId(duplicateId).isEmpty();
     if (!editIsUndoable || !editCanBeRedone || undone != original ||
         redone != 275.0 || !controller.modified() ||
+        !consecutiveFieldEditsCoalesced || !separateFieldsRemainSeparate ||
+        !creationApplied || !creationUndoRemoved || !creationRedoRestored ||
+        !connectionApplied || !connectionUndoRestored ||
+        !movementUndoRestored || !deletionApplied || !deletionUndoRestored ||
         !duplicateAndRotationApplied || !rotationUndoRestored ||
         !duplicateUndoRemoved) {
       std::cerr << "Undo/redo verification failed: undoable=" << editIsUndoable
@@ -967,10 +1031,20 @@ int main(int argc, char *argv[]) {
                 << ", after undo=" << undone << ", after redo=" << redone
                 << ", duplicate=" << duplicateAndRotationApplied
                 << ", rotation undo=" << rotationUndoRestored
-                << ", duplicate undo=" << duplicateUndoRemoved << '\n';
+                << ", duplicate undo=" << duplicateUndoRemoved
+                << ", coalesced edits=" << consecutiveFieldEditsCoalesced
+                << ", distinct fields=" << separateFieldsRemainSeparate
+                << " (undo=" << coalescedUndo << ", redo=" << coalescedRedo
+                << "), create=" << creationUndoRemoved << "/"
+                << creationRedoRestored
+                << ", connection=" << connectionUndoRestored
+                << ", move=" << movementUndoRestored
+                << ", delete=" << deletionUndoRestored << "\n";
       return EXIT_FAILURE;
     }
-    std::cout << "Undo/redo restores edited configuration and project state\n";
+    std::cout << "Undo/redo covers creation, deletion, movement, connection, "
+                 "rotation, parameter edits, same-field coalescing, and "
+                 "separate-field boundaries\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {

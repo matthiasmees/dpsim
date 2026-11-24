@@ -228,6 +228,7 @@ private:
   double m_progress = 0.0;
   bool m_progressIndeterminate = false;
   QUndoStack m_undoStack;
+  quint64 m_undoEpoch = 0;
   QVariantMap m_lastUndoSnapshot;
   bool m_restoringEdit = false;
   std::shared_ptr<std::atomic_bool> m_stopRequested;

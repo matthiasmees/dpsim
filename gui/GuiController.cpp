@@ -6,6 +6,7 @@
 #include <QBuffer>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -106,14 +107,89 @@ QString nextId(const QVariantList &entries, const QString &prefix) {
     ++candidate;
   }
 }
+
+QStringList changedSnapshotPaths(const QVariant &before, const QVariant &after,
+                                 const QString &path = QString{}) {
+  if (before == after)
+    return {};
+  if (before.metaType().id() == QMetaType::QVariantMap &&
+      after.metaType().id() == QMetaType::QVariantMap) {
+    const QVariantMap beforeMap = before.toMap();
+    const QVariantMap afterMap = after.toMap();
+    QSet<QString> keys;
+    for (auto it = beforeMap.cbegin(); it != beforeMap.cend(); ++it)
+      keys.insert(it.key());
+    for (auto it = afterMap.cbegin(); it != afterMap.cend(); ++it)
+      keys.insert(it.key());
+    QStringList paths;
+    for (const QString &key : keys) {
+      if (!beforeMap.contains(key) || !afterMap.contains(key))
+        return {path + QLatin1Char('.') + key + QStringLiteral("[structure]")};
+      paths.append(changedSnapshotPaths(
+          beforeMap.value(key), afterMap.value(key),
+          path.isEmpty() ? key : path + QLatin1Char('.') + key));
+      if (paths.size() > 1)
+        return paths;
+    }
+    return paths;
+  }
+  if (before.metaType().id() == QMetaType::QVariantList &&
+      after.metaType().id() == QMetaType::QVariantList) {
+    const QVariantList beforeList = before.toList();
+    const QVariantList afterList = after.toList();
+    if (beforeList.size() != afterList.size())
+      return {path + QStringLiteral("[structure]")};
+    QStringList paths;
+    for (qsizetype i = 0; i < beforeList.size(); ++i) {
+      const QVariantMap item = beforeList[i].toMap();
+      const QString id = item.value(QStringLiteral("id")).toString();
+      const QString itemPath = path + QLatin1Char('[') +
+                               (id.isEmpty() ? QString::number(i) : id) +
+                               QLatin1Char(']');
+      paths.append(changedSnapshotPaths(beforeList[i], afterList[i], itemPath));
+      if (paths.size() > 1)
+        return paths;
+    }
+    return paths;
+  }
+  return {path};
+}
+
+QString undoMergeKey(const QVariantMap &before, const QVariantMap &after) {
+  const QStringList paths = changedSnapshotPaths(before, after);
+  if (paths.size() != 1 ||
+      paths.first().contains(QStringLiteral("[structure]")))
+    return {};
+  return paths.first();
+}
 } // namespace
 
 class SnapshotUndoCommand final : public QUndoCommand {
 public:
   SnapshotUndoCommand(GuiController *controller, QVariantMap before,
-                      QVariantMap after)
-      : QUndoCommand(QStringLiteral("Edit network")), m_controller(controller),
-        m_before(std::move(before)), m_after(std::move(after)) {}
+                      QVariantMap after, QString mergeKey, quint64 mergeEpoch)
+      : QUndoCommand(mergeKey.isEmpty()
+                         ? QStringLiteral("Edit network")
+                         : QStringLiteral("Edit %1").arg(mergeKey)),
+        m_controller(controller), m_before(std::move(before)),
+        m_after(std::move(after)), m_mergeKey(std::move(mergeKey)),
+        m_mergeEpoch(mergeEpoch) {
+    m_mergeTimer.start();
+  }
+
+  int id() const override { return 1; }
+
+  bool mergeWith(const QUndoCommand *command) override {
+    const auto *other = dynamic_cast<const SnapshotUndoCommand *>(command);
+    if (!other || m_mergeKey.isEmpty() || other->m_mergeKey != m_mergeKey ||
+        other->m_controller != m_controller ||
+        other->m_mergeEpoch != m_mergeEpoch || m_mergeTimer.elapsed() > 1500)
+      return false;
+    m_after = other->m_after;
+    m_mergeTimer.restart();
+    setText(QStringLiteral("Edit %1").arg(m_mergeKey));
+    return true;
+  }
 
   void undo() override {
     if (m_controller)
@@ -133,6 +209,9 @@ private:
   QPointer<GuiController> m_controller;
   QVariantMap m_before;
   QVariantMap m_after;
+  QString m_mergeKey;
+  quint64 m_mergeEpoch = 0;
+  QElapsedTimer m_mergeTimer;
   bool m_firstRedo = true;
 };
 
@@ -290,7 +369,8 @@ void GuiController::recordUndoSnapshot() {
     return;
   const QVariantMap previous = m_lastUndoSnapshot;
   m_lastUndoSnapshot = current;
-  m_undoStack.push(new SnapshotUndoCommand(this, previous, current));
+  m_undoStack.push(new SnapshotUndoCommand(
+      this, previous, current, undoMergeKey(previous, current), m_undoEpoch));
 }
 
 void GuiController::restoreUndoSnapshot(const QVariantMap &snapshot) {
@@ -313,9 +393,15 @@ void GuiController::restoreUndoSnapshot(const QVariantMap &snapshot) {
   m_restoringEdit = false;
 }
 
-void GuiController::undo() { m_undoStack.undo(); }
+void GuiController::undo() {
+  ++m_undoEpoch;
+  m_undoStack.undo();
+}
 
-void GuiController::redo() { m_undoStack.redo(); }
+void GuiController::redo() {
+  ++m_undoEpoch;
+  m_undoStack.redo();
+}
 
 void GuiController::invalidateResults() {
   ++m_caseRevision;
