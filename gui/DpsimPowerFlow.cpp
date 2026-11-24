@@ -390,6 +390,21 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
 
   const std::vector<Real> baseVoltages = busBaseVoltage;
   QVariantList voltagePu, activePowerMw, reactivePowerMvar;
+  QVariantList loadConsumptionMw;
+  std::vector<Real> loadConsumptionByBus(nodes.size(), 0.0);
+  loadConsumptionByBus[4] += data.load5.RealPower;
+  loadConsumptionByBus[5] += data.load6.RealPower;
+  loadConsumptionByBus[7] += data.load8.RealPower;
+  for (const QVariant &value :
+       configuration.value(QStringLiteral("extraLoads")).toList()) {
+    const QVariantMap load = value.toMap();
+    const QString bus = load.value(QStringLiteral("bus")).toString();
+    bool ok = false;
+    const int busNumber = bus.mid(3).toInt(&ok);
+    if (ok && busNumber > 0 && busNumber <= static_cast<int>(nodes.size()))
+      loadConsumptionByBus[static_cast<std::size_t>(busNumber - 1)] +=
+          load.value(QStringLiteral("activePowerMw"), 10.0).toDouble() * 1e6;
+  }
   voltagePu.reserve(nodes.size());
   activePowerMw.reserve(nodes.size());
   reactivePowerMvar.reserve(nodes.size());
@@ -407,10 +422,12 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
     voltagePu.push_back(magnitudePu);
     activePowerMw.push_back(apparentPower.real() / 1e6);
     reactivePowerMvar.push_back(apparentPower.imag() / 1e6);
+    loadConsumptionMw.push_back(-loadConsumptionByBus[i] / 1e6);
   }
   return {{QStringLiteral("voltagePu"), voltagePu},
           {QStringLiteral("activePowerMw"), activePowerMw},
-          {QStringLiteral("reactivePowerMvar"), reactivePowerMvar}};
+          {QStringLiteral("reactivePowerMvar"), reactivePowerMvar},
+          {QStringLiteral("loadConsumptionMw"), loadConsumptionMw}};
 }
 // SPDX-License-Identifier: MPL-2.0
 

@@ -594,7 +594,11 @@ ApplicationWindow {
 
 	function secondarySeries() {
 		var r = guiController.results
-		if (guiController.mode === "PF") return resultMetric === "Reactive power" ? (r.reactivePowerMvar || []) : (r.activePowerMw || [])
+		if (guiController.mode === "PF") {
+			if (resultMetric === "Reactive power") return r.reactivePowerMvar || []
+			if (resultMetric === "Load consumption") return r.loadConsumptionMw || []
+			return r.activePowerMw || []
+		}
 		if (resultMetric === "Current") return r.current || []
 		if (resultMetric === "Active power") return r.activePower || []
 		if (resultMetric === "Reactive power") return r.reactivePower || []
@@ -800,7 +804,7 @@ ApplicationWindow {
 							objectName: "componentPaletteRepeater"
 							visible: !rootWindow.isGenericCxxExample()
 							Layout.fillWidth: true; Layout.fillHeight: true
-							clip: true; spacing: 6
+							clip: true; spacing: 0
 							ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 							model: [{kind:"bus", title:"Bus", mark:"B", group:"Network"}].concat(guiController.emt3Components)
 							section.property: "group"
@@ -819,7 +823,7 @@ ApplicationWindow {
 								id: paletteBlock
 								objectName: "componentPaletteBlock-" + componentKind
 								property string componentKind: modelData.kind
-								width: ListView.view.width; height: rootWindow.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 46; radius: 7
+								width: ListView.view.width; height: rootWindow.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 52; radius: 7
 										color: rootWindow.paletteDragKind === componentKind ? rootWindow.colorAccentSoft : rootWindow.colorRaised
 								visible: height > 0
 								border.color: rootWindow.colorLine
@@ -2313,8 +2317,9 @@ ApplicationWindow {
 						ComboBox {
 							visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 145; Layout.preferredHeight: 30
-							model: guiController.mode === "PF" ? ["Active power", "Reactive power"] : ["Current", "Active power", "Reactive power", "Frequency"]
+							model: guiController.mode === "PF" ? ["Active power", "Reactive power", "Load consumption"] : ["Current", "Active power", "Reactive power", "Frequency"]
 							currentIndex: Math.max(0, model.indexOf(rootWindow.resultMetric))
+							onModelChanged: if (model.indexOf(rootWindow.resultMetric) < 0) rootWindow.resultMetric = guiController.mode === "PF" ? "Active power" : "Current"
 							onActivated: rootWindow.resultMetric = currentText
 						}
 						Label { visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots(); text: "Plot 2"; color: rootWindow.colorMuted; font.pixelSize: 9 }

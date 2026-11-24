@@ -152,8 +152,8 @@ int main(int argc, char *argv[]) {
           throw std::runtime_error(("Could not load benchmark configuration: " +
                                     templateId.toStdString())
                                        .c_str());
-        configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
-        configuration.insert(QStringLiteral("simulationTimeSeconds"), 2e-4);
+        configuration.insert(QStringLiteral("timeStepSeconds"), 5e-5);
+        configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.01);
         QVariantMap powerFlowBaseline;
         for (const QString &mode : {QStringLiteral("PF"), QStringLiteral("DP"),
                                     QStringLiteral("EMT")}) {
@@ -336,6 +336,24 @@ int main(int argc, char *argv[]) {
           DpsimPowerFlow{}.solveIeee9(baselineConfiguration);
       const QVariantList baselineVoltages =
           baseline.value(QStringLiteral("voltagePu")).toList();
+      QVariantMap slackLoadConfiguration = baselineConfiguration;
+      slackLoadConfiguration.insert(
+          QStringLiteral("extraLoads"),
+          QVariantList{QVariantMap{
+              {QStringLiteral("id"), QStringLiteral("rx-load-test")},
+              {QStringLiteral("bus"), QStringLiteral("BUS1")},
+              {QStringLiteral("activePowerMw"), 3.0},
+              {QStringLiteral("reactivePowerMvar"), 0.015}}});
+      const QVariantList slackLoadResults =
+          DpsimPowerFlow{}
+              .solveIeee9(slackLoadConfiguration)
+              .value(QStringLiteral("loadConsumptionMw"))
+              .toList();
+      if (slackLoadResults.size() != baselineVoltages.size() ||
+          std::abs(slackLoadResults[0].toDouble() + 3.0) > 1e-9)
+        throw std::runtime_error(
+            "An RX load on the IEEE 9 slack bus was not reflected in the "
+            "load-consumption result series.");
       const auto baseValue = [&baselineConfiguration](const QString &id,
                                                       const QString &field) {
         for (const QVariant &entry :
@@ -521,7 +539,26 @@ int main(int argc, char *argv[]) {
       if (!addedComponentChangedResults)
         throw std::runtime_error(
             "IEEE 9-bus did not include the added GFM in the next PF run");
+      QVariantMap rxLoadNetwork =
+          translated.value(QStringLiteral("configuration")).toMap();
+      rxLoadNetwork.insert(QStringLiteral("timeStepSeconds"), 5e-5);
+      rxLoadNetwork.insert(QStringLiteral("simulationTimeSeconds"), 0.01);
+      QVariantList rxLoads =
+          rxLoadNetwork.value(QStringLiteral("loads")).toList();
+      rxLoads.push_back(
+          QVariantMap{{QStringLiteral("id"), QStringLiteral("rx-load-test")},
+                      {QStringLiteral("bus"), sourceBus},
+                      {QStringLiteral("activePowerKw"), 3000.0},
+                      {QStringLiteral("reactivePowerKvar"), 15.0}});
+      rxLoadNetwork.insert(QStringLiteral("loads"), rxLoads);
+      const QVariantMap rxLoadEmt =
+          DpsimNetworkRunner{}.run(QStringLiteral("EMT"), rxLoadNetwork);
+      if (rxLoadEmt.value(QStringLiteral("sampleCount")).toInt() < 2)
+        throw std::runtime_error(
+            "IEEE 9-bus EMT did not return samples after adding an RX load.");
       std::cout << "IEEE 9-bus added GFM changes the next PF results\n";
+      std::cout << "IEEE 9-bus slack-bus RX load appears in load-consumption "
+                   "results and runs in EMT\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "IEEE 9-bus edit verification failed: " << error.what()

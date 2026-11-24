@@ -636,6 +636,26 @@ CsvRows readCsv(const QString &path, std::vector<std::string> &headers) {
     return cells;
   };
   headers = split(line);
+  const auto columnIndex = [&headers](const QString &name) {
+    const auto it =
+        std::find(headers.begin(), headers.end(), name.toStdString());
+    return it == headers.end()
+               ? headers.size()
+               : static_cast<std::size_t>(std::distance(headers.begin(), it));
+  };
+  const std::size_t timeIndex = columnIndex(QStringLiteral("time"));
+  const std::size_t voltageIndex =
+      columnIndex(QStringLiteral("voltage_0")) < headers.size()
+          ? columnIndex(QStringLiteral("voltage_0"))
+          : columnIndex(QStringLiteral("voltage.re"));
+  const std::size_t currentIndex =
+      columnIndex(QStringLiteral("current_0")) < headers.size()
+          ? columnIndex(QStringLiteral("current_0"))
+          : columnIndex(QStringLiteral("current.re"));
+  if (timeIndex >= headers.size() || voltageIndex >= headers.size() ||
+      currentIndex >= headers.size())
+    throw std::runtime_error("DPsim result CSV is missing the time, bus "
+                             "voltage, or current signal.");
   CsvRows rows;
   while (std::getline(input, line)) {
     const auto cells = split(line);
@@ -650,8 +670,8 @@ CsvRows readCsv(const QString &path, std::vector<std::string> &headers) {
         row.push_back(std::numeric_limits<double>::quiet_NaN());
       }
     }
-    if (std::all_of(row.begin(), row.end(),
-                    [](double x) { return std::isfinite(x); }))
+    if (std::isfinite(row[timeIndex]) && std::isfinite(row[voltageIndex]) &&
+        std::isfinite(row[currentIndex]))
       rows.push_back(std::move(row));
   }
   if (rows.empty())
@@ -738,6 +758,10 @@ QVariantList loggedPlotSeries(const CsvRows &rows,
           magnitude ? std::hypot(row[column], row[other]) : row[column];
       values.push_back(value);
     }
+    if (std::any_of(values.cbegin(), values.cend(), [](const QVariant &value) {
+          return !std::isfinite(value.toDouble());
+        }))
+      continue;
     consumed.insert(name);
     series.push_back(QVariantMap{{QStringLiteral("name"), label},
                                  {QStringLiteral("unit"), unit},
@@ -909,7 +933,10 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
   simulation.setDomain(Domain::SP);
   simulation.setSolverType(Solver::Type::NRP);
   simulation.run();
-  QVariantList voltage, active, reactive, labels;
+  QVariantList voltage, active, reactive, loadConsumption, labels;
+  std::vector<double> loadByBus(spec.buses.size(), 0.0);
+  for (const auto &load : spec.loads)
+    loadByBus[indexFor(spec, load.bus)] += load.activePower;
   for (std::size_t i = 0; i < nodes.size(); ++i) {
     const double v =
         std::abs(nodes[i]->singleVoltage()) / spec.buses[i].nominalVoltage;
@@ -920,6 +947,7 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
     voltage.push_back(v);
     active.push_back(power.real() / 1e6);
     reactive.push_back(power.imag() / 1e6);
+    loadConsumption.push_back(-loadByBus[i] / 1e6);
     labels.push_back(spec.buses[i].name);
   }
   return {{"mode", "PF"},
@@ -928,7 +956,8 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
           {"labels", labels},
           {"voltagePu", voltage},
           {"activePowerMw", active},
-          {"reactivePowerMvar", reactive}};
+          {"reactivePowerMvar", reactive},
+          {"loadConsumptionMw", loadConsumption}};
 }
 
 QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
