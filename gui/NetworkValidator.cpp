@@ -1,4 +1,5 @@
 #include "NetworkValidator.h"
+#include "Emt3ComponentCatalog.h"
 
 #include <QSet>
 #include <QStringList>
@@ -83,6 +84,16 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QSet<QString> loads;
   QSet<QString> switches;
   QSet<QString> setpointInverters;
+  QSet<QString> busIds;
+  const QVariantList busList =
+      configuration.value(QStringLiteral("buses")).toList() +
+      configuration.value(QStringLiteral("layoutBuses")).toList() +
+      configuration.value(QStringLiteral("extraBuses")).toList();
+  for (const QVariant &busValue : busList) {
+    const QString id = busValue.toMap().value(QStringLiteral("id")).toString();
+    if (!id.isEmpty())
+      busIds.insert(id);
+  }
   collectComponents(configuration.value(QStringLiteral("loads")).toList(),
                     QStringLiteral("load"), allComponents, loads, switches);
   collectComponents(configuration.value(QStringLiteral("extraLoads")).toList(),
@@ -92,12 +103,92 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   const QVariantList nativeComponents =
       configuration.value(QStringLiteral("emt3Components")).toList();
   collectComponents(nativeComponents, {}, allComponents, loads, switches);
+  QSet<QString> nativeComponentIds;
   for (const QVariant &entry : nativeComponents) {
     const QVariantMap component = entry.toMap();
-    if (component.value(QStringLiteral("kind")).toString() ==
-        QStringLiteral("vsi-average-dq"))
-      setpointInverters.insert(
-          component.value(QStringLiteral("id")).toString());
+    const QString id = component.value(QStringLiteral("id")).toString();
+    const QString kind = component.value(QStringLiteral("kind")).toString();
+    if (!id.isEmpty()) {
+      if (nativeComponentIds.contains(id)) {
+        errors << QStringLiteral("Component ID '%1' is duplicated.").arg(id);
+        errorComponentIds.insert(id);
+      }
+      nativeComponentIds.insert(id);
+    }
+    if (kind == QStringLiteral("vsi-average-dq"))
+      setpointInverters.insert(id);
+
+    QVariantMap descriptor;
+    for (const QVariant &catalogEntry : emt3ComponentCatalog()) {
+      const QVariantMap candidate = catalogEntry.toMap();
+      if (candidate.value(QStringLiteral("kind")).toString() == kind) {
+        descriptor = candidate;
+        break;
+      }
+    }
+    if (id.isEmpty()) {
+      errors << QStringLiteral("A library component has no component ID.");
+    } else if (kind.isEmpty() || descriptor.isEmpty()) {
+      errors << QStringLiteral("Component '%1' has unknown library type '%2'.")
+                    .arg(id, kind.isEmpty() ? QStringLiteral("(empty)") : kind);
+      errorComponentIds.insert(id);
+      continue;
+    } else if (mode == QStringLiteral("EMT") &&
+               !descriptor.value(QStringLiteral("initiallyRunnable"))
+                    .toBool()) {
+      errors << QStringLiteral(
+                    "Component '%1' (%2) is unavailable in the current EMT "
+                    "backend build.")
+                    .arg(id,
+                         descriptor.value(QStringLiteral("title")).toString());
+      errorComponentIds.insert(id);
+      continue;
+    }
+
+    const int terminalCount =
+        component
+            .value(QStringLiteral("terminalCount"),
+                   descriptor.value(QStringLiteral("terminalCount")))
+            .toInt();
+    const QVariantList connections =
+        component.value(QStringLiteral("connections")).toList();
+    if (terminalCount < 1 || connections.size() != terminalCount) {
+      errors << QStringLiteral("Component '%1' has %2 connection slots; its "
+                               "library type requires %3.")
+                    .arg(id)
+                    .arg(connections.size())
+                    .arg(terminalCount);
+      if (!id.isEmpty())
+        errorComponentIds.insert(id);
+      continue;
+    }
+    int connectedTerminals = 0;
+    for (const QVariant &connection : connections) {
+      const QString busId = connection.toString();
+      if (busId.isEmpty())
+        continue; // An unconnected terminal is explicitly grounded.
+      ++connectedTerminals;
+      if (!busIds.contains(busId)) {
+        errors << QStringLiteral("Component '%1' references missing bus '%2'.")
+                      .arg(id, busId);
+        if (!id.isEmpty())
+          errorComponentIds.insert(id);
+      }
+    }
+    if (connectedTerminals == 0) {
+      errors << QStringLiteral("Component '%1' is not connected to a bus; "
+                               "connect at least one terminal or bus.")
+                    .arg(id);
+      if (!id.isEmpty())
+        errorComponentIds.insert(id);
+    } else if (terminalCount == 2 && connections[0].toString().size() > 0 &&
+               connections[0].toString() == connections[1].toString()) {
+      errors << QStringLiteral("Component '%1' connects both terminals to "
+                               "the same bus.")
+                    .arg(id);
+      if (!id.isEmpty())
+        errorComponentIds.insert(id);
+    }
   }
   collectComponents(
       configuration.value(QStringLiteral("baseComponents")).toList(), {},

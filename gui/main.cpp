@@ -723,12 +723,59 @@ int main(int argc, char *argv[]) {
     const QVariantMap excessiveSteps = NetworkValidator::validate(
         QStringLiteral("EMT"), QStringLiteral("test"),
         excessiveStepsConfiguration);
+    const QVariantMap invalidTopology = NetworkValidator::validate(
+        QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+        QVariantMap{{QStringLiteral("buses"),
+                     QVariantList{QVariantMap{
+                         {QStringLiteral("id"), QStringLiteral("bus1")}}}},
+                    {QStringLiteral("emt3Components"),
+                     QVariantList{QVariantMap{
+                         {QStringLiteral("id"), QStringLiteral("line_fault")},
+                         {QStringLiteral("kind"), QStringLiteral("pi-line")},
+                         {QStringLiteral("terminalCount"), 2},
+                         {QStringLiteral("connections"),
+                          QVariantList{QStringLiteral("bus1"),
+                                       QStringLiteral("missing_bus")}}}}}});
+    const QVariantMap groundedBranch = NetworkValidator::validate(
+        QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+        QVariantMap{
+            {QStringLiteral("buses"),
+             QVariantList{
+                 QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")}}}},
+            {QStringLiteral("emt3Components"),
+             QVariantList{QVariantMap{
+                 {QStringLiteral("id"), QStringLiteral("line_grounded")},
+                 {QStringLiteral("kind"), QStringLiteral("pi-line")},
+                 {QStringLiteral("terminalCount"), 2},
+                 {QStringLiteral("connections"),
+                  QVariantList{QStringLiteral("bus1"), QString{}}}}}}});
+    const QVariantMap unsupportedComponent = NetworkValidator::validate(
+        QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+        QVariantMap{
+            {QStringLiteral("buses"),
+             QVariantList{
+                 QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")}}}},
+            {QStringLiteral("emt3Components"),
+             QVariantList{QVariantMap{
+                 {QStringLiteral("id"), QStringLiteral("gen_unavailable")},
+                 {QStringLiteral("kind"),
+                  QStringLiteral("synchronous-generator-dq")},
+                 {QStringLiteral("terminalCount"), 1},
+                 {QStringLiteral("connections"),
+                  QVariantList{QStringLiteral("bus1")}}}}}});
     QVariantMap inverterEventConfiguration = validConfiguration;
+    inverterEventConfiguration.insert(
+        QStringLiteral("buses"),
+        QVariantList{
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")}}});
     inverterEventConfiguration.insert(
         QStringLiteral("emt3Components"),
         QVariantList{QVariantMap{
             {QStringLiteral("id"), QStringLiteral("inv1")},
-            {QStringLiteral("kind"), QStringLiteral("vsi-average-dq")}}});
+            {QStringLiteral("kind"), QStringLiteral("vsi-average-dq")},
+            {QStringLiteral("terminalCount"), 1},
+            {QStringLiteral("connections"),
+             QVariantList{QStringLiteral("bus1")}}}});
     inverterEventConfiguration.insert(
         QStringLiteral("events"),
         QVariantList{QVariantMap{
@@ -773,6 +820,24 @@ int main(int argc, char *argv[]) {
                 "Timestep and Runtime require more than 10 million steps, "
                 "which exceeds the backend limit. Increase Timestep or "
                 "reduce Runtime."));
+    const bool danglingBusRejected =
+        invalidTopology.value(QStringLiteral("errors"))
+            .toStringList()
+            .join(QLatin1Char('\n'))
+            .contains(QStringLiteral("missing bus 'missing_bus'")) &&
+        invalidTopology.value(QStringLiteral("errorComponentIds"))
+            .toStringList()
+            .contains(QStringLiteral("line_fault"));
+    const bool oneBusGroundingAccepted =
+        groundedBranch.value(QStringLiteral("errors")).toStringList().isEmpty();
+    const bool unsupportedComponentRejected =
+        unsupportedComponent.value(QStringLiteral("errors"))
+            .toStringList()
+            .join(QLatin1Char('\n'))
+            .contains(QStringLiteral("unavailable in the current EMT")) &&
+        unsupportedComponent.value(QStringLiteral("errorComponentIds"))
+            .toStringList()
+            .contains(QStringLiteral("gen_unavailable"));
     GuiController preflightController;
     preflightController.setMode(QStringLiteral("EMT"));
     preflightController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
@@ -789,9 +854,26 @@ int main(int argc, char *argv[]) {
                      [](const QString &line) {
                        return line.contains(QStringLiteral("Starting run "));
                      });
+    GuiController disconnectedComponentController;
+    disconnectedComponentController.setTemplateId(
+        QStringLiteral("emt3-canvas"));
+    disconnectedComponentController.createComponent(QStringLiteral("bus"), 0.25,
+                                                    0.5);
+    disconnectedComponentController.createComponent(QStringLiteral("bus"), 0.75,
+                                                    0.5);
+    const QString disconnectedLine =
+        disconnectedComponentController.createComponent(
+            QStringLiteral("pi-line"), 0.5, 0.5);
+    disconnectedComponentController.runSimulation();
+    const bool disconnectedComponentHighlighted =
+        !disconnectedComponentController.running() &&
+        disconnectedComponentController.validationComponentIds().contains(
+            disconnectedLine);
     if (!validAccepted || !invalidRejected || !pfEventRejected ||
         !excessiveStepsRejected || !rejectedBeforeLaunch ||
-        !inverterEventAccepted || !inverterEventRejectedInDp) {
+        !inverterEventAccepted || !inverterEventRejectedInDp ||
+        !danglingBusRejected || !oneBusGroundingAccepted ||
+        !unsupportedComponentRejected || !disconnectedComponentHighlighted) {
       std::cerr << "Network validator failed: valid=" << validAccepted
                 << ", invalid=" << invalidRejected
                 << ", PF events=" << pfEventRejected
@@ -799,13 +881,18 @@ int main(int argc, char *argv[]) {
                 << ", preflight launch guard=" << rejectedBeforeLaunch
                 << ", EMT inverter event=" << inverterEventAccepted
                 << ", DP inverter rejection=" << inverterEventRejectedInDp
-                << '\n';
+                << ", dangling bus=" << danglingBusRejected
+                << ", one-bus grounded branch=" << oneBusGroundingAccepted
+                << ", unsupported block=" << unsupportedComponentRejected
+                << ", disconnected component highlighted="
+                << disconnectedComponentHighlighted << '\n';
       return EXIT_FAILURE;
     }
-    std::cout << "Network validator: valid EMT accepted; invalid time, event "
-                 "target, event time, PF events, and oversized runs rejected "
-                 "before solver start; supported VSI P/Q setpoints accepted "
-                 "in EMT only\n";
+    std::cout << "Network validator: invalid time/events, dangling bus "
+                 "references, and unsupported blocks rejected with component "
+                 "IDs and highlighted before launch; one-bus grounded branches "
+                 "accepted; oversized runs rejected before solver start; "
+                 "supported VSI P/Q setpoints accepted in EMT only\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-undo-redo"))) {
