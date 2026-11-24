@@ -165,6 +165,8 @@
 #include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_ImpedanceLoad.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGenerator4Order.h>
 #include <dpsim-models/EMT/EMT_Ph3_SeriesResistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SeriesSwitch.h>

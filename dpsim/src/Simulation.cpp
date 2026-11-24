@@ -3,7 +3,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <typeindex>
@@ -16,6 +20,7 @@
 #include <dpsim/PFSolverPowerPolarSparse.h>
 #include <dpsim/SequentialScheduler.h>
 #include <dpsim/Simulation.h>
+#include <dpsim/SystemTopologyRenderer.h>
 #include <dpsim/Utils.h>
 
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -32,6 +37,67 @@
 
 using namespace CPS;
 using namespace DPsim;
+
+void Simulation::setSystem(const CPS::SystemTopology &system) {
+  mSystem = system;
+
+  // Any existing C++ example can expose the topology it already constructs
+  // to the GUI without a GUI-specific adapter class. This opt-in environment
+  // hook is inactive in normal simulations.
+  const char *svgPath = std::getenv("DPSIM_GUI_TOPOLOGY_SVG");
+  if (svgPath == nullptr || *svgPath == '\0')
+    return;
+
+  try {
+    std::filesystem::path symbols;
+    if (const char *symbolDirectory = std::getenv("DPSIM_GUI_SYMBOL_DIR")) {
+      if (std::filesystem::is_directory(symbolDirectory))
+        symbols = symbolDirectory;
+    }
+    if (symbols.empty())
+      symbols = std::filesystem::current_path();
+    auto render = [&](const std::filesystem::path &output,
+                      CPS::SystemTopologyRenderer::Layout layout) {
+      CPS::SystemTopologyRenderer::Options options;
+      options.layout = layout;
+      CPS::SystemTopologyRenderer(mSystem, symbols, options).renderSvg(output);
+    };
+    auto layoutForName = [](const std::string &name) {
+      if (name == "left-to-right")
+        return CPS::SystemTopologyRenderer::Layout::LeftToRight;
+      if (name == "top-to-bottom")
+        return CPS::SystemTopologyRenderer::Layout::TopToBottom;
+      return CPS::SystemTopologyRenderer::Layout::Quadratic;
+    };
+    const char *layoutName = std::getenv("DPSIM_GUI_TOPOLOGY_LAYOUT");
+    const std::string selected = layoutName == nullptr ? "quadratic" : layoutName;
+    render(std::filesystem::path(svgPath), layoutForName(selected));
+
+    // A preview invocation can export every layout from this one model build.
+    // The GUI can then switch its native canvas without starting the example
+    // process again just to calculate another drawing arrangement.
+    const char *allLayouts = std::getenv("DPSIM_GUI_PREVIEW_ALL_LAYOUTS");
+    if (allLayouts != nullptr && std::string(allLayouts) == "1") {
+      const std::pair<const char *, CPS::SystemTopologyRenderer::Layout> layouts[]{
+          {"quadratic", CPS::SystemTopologyRenderer::Layout::Quadratic},
+          {"left-to-right", CPS::SystemTopologyRenderer::Layout::LeftToRight},
+          {"top-to-bottom", CPS::SystemTopologyRenderer::Layout::TopToBottom}};
+      for (const auto &[name, layout] : layouts) {
+        if (selected == name)
+          continue;
+        render(std::filesystem::path(std::string(svgPath) + "." + name + ".svg"),
+               layout);
+      }
+    }
+  } catch (const std::exception &error) {
+    std::cerr << "DPsim topology preview failed: " << error.what() << '\n';
+  }
+
+  if (const char *readyPath = std::getenv("DPSIM_GUI_TOPOLOGY_READY")) {
+    std::ofstream ready(readyPath, std::ios::binary);
+    ready << "ready\n";
+  }
+}
 
 Simulation::Simulation(String name, Logger::Level logLevel)
     : mName(AttributeStatic<String>::make(name)),

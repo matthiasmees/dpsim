@@ -1,0 +1,1243 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "DpsimNetworkRunner.h"
+
+#include <DPsim.h>
+#include <dpsim-models/DP/DP_Ph1_Capacitor.h>
+#include <dpsim-models/DP/DP_Ph1_ControlledCurrentSource.h>
+#include <dpsim-models/DP/DP_Ph1_CurrentSource.h>
+#include <dpsim-models/DP/DP_Ph1_Inductor.h>
+#include <dpsim-models/DP/DP_Ph1_Resistor.h>
+#include <dpsim-models/DP/DP_Ph1_Shunt.h>
+#include <dpsim-models/DP/DP_Ph1_Switch.h>
+#include <dpsim-models/DP/DP_Ph1_SynchronGeneratorIdeal.h>
+#include <dpsim-models/DP/DP_Ph1_Transformer.h>
+#include <dpsim-models/EMT/EMT_Ph3_Capacitor.h>
+#include <dpsim-models/EMT/EMT_Ph3_ControlledCurrentSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_CurrentSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_Resistor.h>
+#include <dpsim-models/EMT/EMT_Ph3_Shunt.h>
+#include <dpsim-models/EMT/EMT_Ph3_Switch.h>
+#include <dpsim-models/EMT/EMT_Ph3_SynchronGeneratorIdeal.h>
+#include <dpsim-models/EMT/EMT_Ph3_Transformer.h>
+#include <dpsim-models/SP/SP_Ph1_Resistor.h>
+#include <dpsim-models/SP/SP_Ph1_Shunt.h>
+#include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
+#include <dpsim-models/SP/SP_Ph1_Transformer.h>
+
+#include <QDir>
+#include <QStandardPaths>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace DPsim;
+using namespace CPS;
+
+constexpr Real kFrequency = 50.0;
+constexpr Real kInductance = 0.1;
+constexpr Real kCapacitance = 0.1e-6;
+constexpr Real kDuration = 0.1;
+
+struct BusSpec {
+  QString id, name;
+  double x = 0.5, y = 0.5;
+  Real nominalVoltage = 0.0;
+};
+struct LineSpec {
+  QString id, from, to;
+  Real resistance = 0.05;
+  Real inductance = kInductance;
+  Real capacitance = kCapacitance;
+};
+struct LoadSpec {
+  QString id, bus;
+  Real activePower = 100e3;
+  Real reactivePower = 50e3;
+};
+struct CurrentSourceSpec {
+  QString id, bus;
+  Real activePower = 10e3;
+  Real reactivePower = 5e3;
+  bool controlled = false;
+};
+struct GeneratorSpec {
+  QString id, bus;
+  Real ratedPower = 100e3;
+  Real activePower = 30e3;
+  Real voltage = 400.0;
+};
+struct TransformerSpec {
+  QString id, from, to;
+  Real primaryVoltage = 20e3;
+  Real secondaryVoltage = 20e3;
+  Real ratedPower = 100e6;
+  Real ratio = 1.0;
+  Real phase = 0.0;
+  Real resistance = 0.01;
+  Real inductance = 1e-3;
+  Real noLoadCurrent = 0.01;
+  Real noLoadLoss = 1e-3;
+};
+struct ResistorSpec {
+  QString id, from, to;
+  Real resistance = 10.0;
+};
+struct PassiveSpec {
+  QString id, kind, bus;
+  Real value = 0.0;
+};
+struct ShuntSpec {
+  QString id, bus;
+  Real conductance = 0.0, susceptance = 0.0;
+};
+struct SwitchSpec {
+  QString id, from, to;
+  Real openResistance = 1e6, closedResistance = 1e-3;
+  bool closed = true;
+};
+struct CaseSpec {
+  std::vector<BusSpec> buses;
+  std::vector<LineSpec> lines;
+  std::vector<TransformerSpec> transformers;
+  std::vector<ResistorSpec> resistors;
+  std::vector<PassiveSpec> passives;
+  std::vector<ShuntSpec> shunts;
+  std::vector<SwitchSpec> switches;
+  std::vector<LoadSpec> loads;
+  std::vector<CurrentSourceSpec> currentSources;
+  std::vector<GeneratorSpec> generators;
+  QString sourceBus;
+  QString plotBus;
+  QString plotLine;
+  Real voltage = 20e3;
+  Real activePower = 100e3;
+  Real reactivePower = 50e3;
+  Real resistance = 0.05;
+  Real frequency = kFrequency;
+  Real timeStep = 0.0;
+  Real duration = kDuration;
+};
+
+QString safeName(const QString &value) {
+  QString result;
+  for (const QChar ch : value)
+    result += ch.isLetterOrNumber() ? ch : QLatin1Char('_');
+  return result;
+}
+
+CaseSpec parseCase(const QVariantMap &config) {
+  CaseSpec spec;
+  spec.voltage =
+      config.value(QStringLiteral("sourceVoltageKv"), 20.0).toDouble() * 1000.0;
+  spec.activePower =
+      config.value(QStringLiteral("loadActiveKw"), 100.0).toDouble() * 1000.0;
+  spec.reactivePower =
+      config.value(QStringLiteral("loadReactiveKvar"), 50.0).toDouble() *
+      1000.0;
+  spec.resistance =
+      config.value(QStringLiteral("lineResistance"), 0.05).toDouble();
+  spec.frequency =
+      config.value(QStringLiteral("frequencyHz"), kFrequency).toDouble();
+  spec.timeStep =
+      config.value(QStringLiteral("timeStepSeconds"), 0.0).toDouble();
+  spec.duration =
+      config.value(QStringLiteral("simulationTimeSeconds"), kDuration)
+          .toDouble();
+  spec.sourceBus =
+      config.value(QStringLiteral("sourceBus"), QStringLiteral("bus1"))
+          .toString();
+  spec.plotBus = config.value(QStringLiteral("plotBus"), QString{}).toString();
+  spec.plotLine =
+      config.value(QStringLiteral("plotLine"), QString{}).toString();
+
+  const QVariantList inputBuses =
+      config.value(QStringLiteral("buses")).toList();
+  if (inputBuses.isEmpty()) {
+    const int busCount =
+        std::clamp(config.value(QStringLiteral("busCount"), 2).toInt(), 2, 20);
+    for (int i = 0; i < busCount; ++i) {
+      BusSpec bus;
+      bus.id = QStringLiteral("bus%1").arg(i + 1);
+      bus.name = QStringLiteral("Bus %1").arg(i + 1);
+      bus.x = busCount == 1 ? 0.5 : 0.15 + 0.7 * i / (busCount - 1);
+      bus.y = 0.5;
+      spec.buses.push_back(bus);
+    }
+    for (int i = 1; i < busCount; ++i)
+      spec.lines.push_back({QStringLiteral("line%1").arg(i),
+                            spec.buses[i - 1].id, spec.buses[i].id,
+                            spec.resistance, kInductance, kCapacitance});
+    const int lineCount = std::clamp(
+        config.value(QStringLiteral("lineCount"), busCount - 1).toInt(),
+        busCount - 1, 32);
+    for (int i = busCount - 1; i < lineCount; ++i)
+      spec.lines.push_back({QStringLiteral("line%1").arg(i + 1),
+                            spec.buses.front().id, spec.buses.back().id,
+                            spec.resistance, kInductance, kCapacitance});
+    const int loadCount =
+        std::clamp(config.value(QStringLiteral("loadCount"), 1).toInt(), 0, 32);
+    for (int i = 0; i < loadCount; ++i)
+      spec.loads.push_back({QStringLiteral("load%1").arg(i + 1),
+                            spec.buses.back().id, spec.activePower,
+                            spec.reactivePower});
+  } else {
+    for (const QVariant &value : inputBuses) {
+      const QVariantMap map = value.toMap();
+      spec.buses.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("name")).toString(),
+           map.value(QStringLiteral("x"), 0.5).toDouble(),
+           map.value(QStringLiteral("y"), 0.5).toDouble(),
+           map.value(QStringLiteral("nominalVoltageV"), 0.0).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("lines")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.lines.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("from")).toString(),
+           map.value(QStringLiteral("to")).toString(),
+           map.value(QStringLiteral("resistanceOhm"), spec.resistance)
+               .toDouble(),
+           map.value(QStringLiteral("inductanceH"), kInductance).toDouble(),
+           map.value(QStringLiteral("capacitanceF"), kCapacitance).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("loads")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.loads.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("bus")).toString(),
+           map.value(QStringLiteral("activePowerKw"), spec.activePower / 1000.0)
+                   .toDouble() *
+               1000.0,
+           map.value(QStringLiteral("reactivePowerKvar"),
+                     spec.reactivePower / 1000.0)
+                   .toDouble() *
+               1000.0});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("currentSources")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.currentSources.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("bus")).toString(),
+           map.value(QStringLiteral("activePowerKw"), 10.0).toDouble() * 1000.0,
+           map.value(QStringLiteral("reactivePowerKvar"), 5.0).toDouble() *
+               1000.0,
+           map.value(QStringLiteral("controlled"), false).toBool()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("generators")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.generators.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("bus")).toString(),
+           map.value(QStringLiteral("ratedPowerVA"), 100e3).toDouble(),
+           map.value(QStringLiteral("activePowerW"), 30e3).toDouble(),
+           map.value(QStringLiteral("voltageV"), spec.voltage).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("transformers")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.transformers.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("from")).toString(),
+           map.value(QStringLiteral("to")).toString(),
+           map.value(QStringLiteral("nominalVoltagePrimaryV"), spec.voltage)
+               .toDouble(),
+           map.value(QStringLiteral("nominalVoltageSecondaryV"), spec.voltage)
+               .toDouble(),
+           map.value(QStringLiteral("ratedPowerVA"), 100e3).toDouble(),
+           map.value(QStringLiteral("ratioAbs"), 1.0).toDouble(),
+           map.value(QStringLiteral("phaseShiftRad"), 0.0).toDouble(),
+           map.value(QStringLiteral("resistanceOhm"), 0.01).toDouble(),
+           map.value(QStringLiteral("inductanceH"), 1e-3).toDouble(),
+           map.value(QStringLiteral("noLoadCurrentPu"), 0.01).toDouble(),
+           map.value(QStringLiteral("noLoadLossPu"), 1e-3).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("resistors")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.resistors.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("from")).toString(),
+           map.value(QStringLiteral("to")).toString(),
+           map.value(QStringLiteral("resistanceOhm"), 10.0).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("passives")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.passives.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("kind")).toString(),
+           map.value(QStringLiteral("bus")).toString(),
+           map.value(QStringLiteral("value"), 0.0).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("shunts")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.shunts.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("bus")).toString(),
+           map.value(QStringLiteral("conductanceS"), 1e-6).toDouble(),
+           map.value(QStringLiteral("susceptanceS"), 0.0).toDouble()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("switches")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.switches.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("from")).toString(),
+           map.value(QStringLiteral("to")).toString(),
+           map.value(QStringLiteral("openResistanceOhm"), 1e6).toDouble(),
+           map.value(QStringLiteral("closedResistanceOhm"), 1e-3).toDouble(),
+           map.value(QStringLiteral("closed"), true).toBool()});
+    }
+  }
+
+  if (spec.buses.size() < 2 || spec.buses.size() > 20 || spec.lines.empty() ||
+      spec.lines.size() > 32 ||
+      spec.loads.size() + spec.currentSources.size() + spec.generators.size() >
+          32)
+    throw std::invalid_argument(
+        "A runnable case needs 2–20 buses, 1–32 lines, and up to 32 loads.");
+  if (!std::isfinite(spec.voltage) || spec.voltage <= 0 || spec.voltage > 1e6 ||
+      !std::isfinite(spec.frequency) || spec.frequency <= 0 ||
+      !std::isfinite(spec.duration) || spec.duration <= 0 ||
+      !std::isfinite(spec.timeStep) || spec.timeStep < 0 ||
+      !std::isfinite(spec.activePower) || spec.activePower < 0 ||
+      spec.activePower > 1e9 || !std::isfinite(spec.reactivePower) ||
+      spec.reactivePower < 0 || spec.reactivePower > 1e9 ||
+      !std::isfinite(spec.resistance) || spec.resistance <= 0 ||
+      spec.resistance > 1000)
+    throw std::invalid_argument(
+        "Electrical parameters are outside the supported range.");
+
+  std::map<QString, std::size_t> busIndex;
+  for (std::size_t i = 0; i < spec.buses.size(); ++i) {
+    const auto &bus = spec.buses[i];
+    if (bus.id.isEmpty() || bus.name.isEmpty() || busIndex.count(bus.id))
+      throw std::invalid_argument(
+          "Bus identifiers and names must be non-empty and unique.");
+    busIndex[bus.id] = i;
+  }
+  if (!busIndex.count(spec.sourceBus))
+    throw std::invalid_argument(
+        "The slack source must be connected to an existing bus.");
+  if (spec.plotBus.isEmpty() || !busIndex.count(spec.plotBus))
+    spec.plotBus = spec.buses.back().id;
+  if (spec.plotLine.isEmpty())
+    spec.plotLine = spec.lines.front().id;
+  std::set<QString> componentIds;
+  std::vector<std::vector<std::size_t>> graph(spec.buses.size());
+  for (const auto &line : spec.lines) {
+    if (line.id.isEmpty() || componentIds.count(line.id) ||
+        !busIndex.count(line.from) || !busIndex.count(line.to) ||
+        line.from == line.to || !std::isfinite(line.resistance) ||
+        line.resistance <= 0 || line.resistance > 1000 ||
+        !std::isfinite(line.inductance) || line.inductance <= 0 ||
+        line.inductance > 1000 || !std::isfinite(line.capacitance) ||
+        line.capacitance < 0 || line.capacitance > 1)
+      throw std::invalid_argument("Every line must have a unique ID and "
+                                  "connect two different existing buses.");
+    componentIds.insert(line.id);
+    const auto from = busIndex.at(line.from), to = busIndex.at(line.to);
+    graph[from].push_back(to);
+    graph[to].push_back(from);
+  }
+  for (const auto &transformer : spec.transformers) {
+    if (transformer.id.isEmpty() || componentIds.count(transformer.id) ||
+        !busIndex.count(transformer.from) || !busIndex.count(transformer.to) ||
+        transformer.from == transformer.to ||
+        !std::isfinite(transformer.primaryVoltage) ||
+        transformer.primaryVoltage <= 0 ||
+        !std::isfinite(transformer.secondaryVoltage) ||
+        transformer.secondaryVoltage <= 0 ||
+        !std::isfinite(transformer.ratedPower) || transformer.ratedPower <= 0 ||
+        !std::isfinite(transformer.ratio) || transformer.ratio <= 0 ||
+        std::abs(transformer.ratio -
+                 transformer.primaryVoltage / transformer.secondaryVoltage) >
+            std::max(1e-6, (transformer.primaryVoltage /
+                            transformer.secondaryVoltage) *
+                               1e-6) ||
+        !std::isfinite(transformer.phase) ||
+        !std::isfinite(transformer.resistance) || transformer.resistance < 0 ||
+        !std::isfinite(transformer.inductance) || transformer.inductance < 0 ||
+        (transformer.resistance == 0 && transformer.inductance == 0) ||
+        !std::isfinite(transformer.noLoadCurrent) ||
+        !std::isfinite(transformer.noLoadLoss) || transformer.noLoadLoss <= 0 ||
+        transformer.noLoadCurrent <= transformer.noLoadLoss)
+      throw std::invalid_argument(
+          "Every transformer needs a unique ID, two existing buses, positive "
+          "nameplate values, and non-zero finite series impedance.");
+    componentIds.insert(transformer.id);
+    const auto from = busIndex.at(transformer.from),
+               to = busIndex.at(transformer.to);
+    auto assignVoltage = [&](std::size_t index, Real value) {
+      auto &nominal = spec.buses[index].nominalVoltage;
+      if (nominal > 0 &&
+          std::abs(nominal - value) > std::max(1e-6, value * 1e-6))
+        throw std::invalid_argument(
+            "Transformer nameplate voltages conflict at a connected bus.");
+      nominal = value;
+    };
+    assignVoltage(from, transformer.primaryVoltage);
+    assignVoltage(to, transformer.secondaryVoltage);
+    graph[from].push_back(to);
+    graph[to].push_back(from);
+  }
+  for (const auto &resistor : spec.resistors) {
+    const bool fromBus =
+        !resistor.from.isEmpty() && busIndex.count(resistor.from);
+    const bool toBus = !resistor.to.isEmpty() && busIndex.count(resistor.to);
+    if (resistor.id.isEmpty() || componentIds.count(resistor.id) ||
+        (!resistor.from.isEmpty() && !fromBus) ||
+        (!resistor.to.isEmpty() && !toBus) || (!fromBus && !toBus) ||
+        (fromBus && toBus && resistor.from == resistor.to) ||
+        !std::isfinite(resistor.resistance) || resistor.resistance <= 0 ||
+        resistor.resistance > 1e9)
+      throw std::invalid_argument(
+          "Every resistor must connect at least one existing bus, have "
+          "distinct bus terminals, and use positive finite resistance.");
+    componentIds.insert(resistor.id);
+    if (fromBus && toBus) {
+      const auto from = busIndex.at(resistor.from),
+                 to = busIndex.at(resistor.to);
+      graph[from].push_back(to);
+      graph[to].push_back(from);
+    }
+  }
+  for (const auto &passive : spec.passives) {
+    const bool capacitor = passive.kind == QStringLiteral("capacitor") ||
+                           passive.kind == QStringLiteral("ssn-capacitor");
+    const bool inductor = passive.kind == QStringLiteral("inductor") ||
+                          passive.kind == QStringLiteral("ssn-inductor");
+    if (passive.id.isEmpty() || componentIds.count(passive.id) ||
+        !busIndex.count(passive.bus) || (!capacitor && !inductor) ||
+        !std::isfinite(passive.value) || passive.value <= 0 ||
+        passive.value > 1e6)
+      throw std::invalid_argument(
+          "Every capacitor or inductor needs a unique ID, an existing bus "
+          "connection, and a positive finite value.");
+    componentIds.insert(passive.id);
+  }
+  for (const auto &shunt : spec.shunts) {
+    if (shunt.id.isEmpty() || componentIds.count(shunt.id) ||
+        !busIndex.count(shunt.bus) || !std::isfinite(shunt.conductance) ||
+        shunt.conductance < 0 || !std::isfinite(shunt.susceptance))
+      throw std::invalid_argument("Every shunt needs a unique ID, an existing "
+                                  "bus, and finite admittance values.");
+    componentIds.insert(shunt.id);
+  }
+  for (const auto &sw : spec.switches) {
+    if (sw.id.isEmpty() || componentIds.count(sw.id) ||
+        !busIndex.count(sw.from) || !busIndex.count(sw.to) ||
+        sw.from == sw.to || !std::isfinite(sw.openResistance) ||
+        sw.openResistance <= 0 || !std::isfinite(sw.closedResistance) ||
+        sw.closedResistance <= 0)
+      throw std::invalid_argument(
+          "Every switch needs a unique ID, two different existing buses, and "
+          "positive finite open/closed resistances.");
+    componentIds.insert(sw.id);
+    if (sw.closed) {
+      const auto from = busIndex.at(sw.from), to = busIndex.at(sw.to);
+      graph[from].push_back(to);
+      graph[to].push_back(from);
+    }
+  }
+  if (spec.buses[busIndex.at(spec.sourceBus)].nominalVoltage > 0 &&
+      std::abs(spec.buses[busIndex.at(spec.sourceBus)].nominalVoltage -
+               spec.voltage) > std::max(1e-6, spec.voltage * 1e-6))
+    throw std::invalid_argument(
+        "Slack source voltage does not match its bus voltage level.");
+  for (auto &bus : spec.buses) {
+    if (bus.nominalVoltage <= 0)
+      bus.nominalVoltage = spec.voltage;
+    if (!std::isfinite(bus.nominalVoltage) || bus.nominalVoltage <= 0)
+      throw std::invalid_argument(
+          "Every bus needs a positive finite nominal voltage.");
+  }
+  for (const auto &line : spec.lines) {
+    const Real fromVoltage = spec.buses[busIndex.at(line.from)].nominalVoltage;
+    const Real toVoltage = spec.buses[busIndex.at(line.to)].nominalVoltage;
+    if (std::abs(fromVoltage - toVoltage) > std::max(1e-6, fromVoltage * 1e-6))
+      throw std::invalid_argument(
+          "A PiLine cannot connect buses with different nominal voltage "
+          "levels; use a transformer between them.");
+  }
+  for (const auto &resistor : spec.resistors) {
+    if (resistor.from.isEmpty() || resistor.to.isEmpty())
+      continue;
+    const Real fromVoltage =
+        spec.buses[busIndex.at(resistor.from)].nominalVoltage;
+    const Real toVoltage = spec.buses[busIndex.at(resistor.to)].nominalVoltage;
+    if (std::abs(fromVoltage - toVoltage) > std::max(1e-6, fromVoltage * 1e-6))
+      throw std::invalid_argument(
+          "A bus-to-bus resistor cannot connect different nominal voltage "
+          "levels; use a transformer between them.");
+  }
+  for (const auto &sw : spec.switches) {
+    const Real fromVoltage = spec.buses[busIndex.at(sw.from)].nominalVoltage;
+    const Real toVoltage = spec.buses[busIndex.at(sw.to)].nominalVoltage;
+    if (std::abs(fromVoltage - toVoltage) > std::max(1e-6, fromVoltage * 1e-6))
+      throw std::invalid_argument(
+          "A switch cannot connect buses with different nominal voltage "
+          "levels; use a transformer between them.");
+  }
+  if (std::none_of(
+          spec.lines.begin(), spec.lines.end(),
+          [&](const LineSpec &line) { return line.id == spec.plotLine; }))
+    spec.plotLine = spec.lines.front().id;
+  for (const auto &load : spec.loads) {
+    if (load.id.isEmpty() || componentIds.count(load.id) ||
+        !busIndex.count(load.bus) || !std::isfinite(load.activePower) ||
+        std::abs(load.activePower) > 1e9 ||
+        !std::isfinite(load.reactivePower) ||
+        std::abs(load.reactivePower) > 1e9)
+      throw std::invalid_argument("Every load/injection needs a unique ID, an "
+                                  "existing bus, and finite P/Q within range.");
+    componentIds.insert(load.id);
+  }
+  for (const auto &currentSource : spec.currentSources) {
+    if (currentSource.id.isEmpty() || componentIds.count(currentSource.id) ||
+        !busIndex.count(currentSource.bus) ||
+        !std::isfinite(currentSource.activePower) ||
+        currentSource.activePower < 0 || currentSource.activePower > 1e9 ||
+        !std::isfinite(currentSource.reactivePower) ||
+        std::abs(currentSource.reactivePower) > 1e9)
+      throw std::invalid_argument(
+          "Every current source needs a unique ID, an existing bus, and finite "
+          "P/Q values within range.");
+    componentIds.insert(currentSource.id);
+  }
+  for (const auto &generator : spec.generators) {
+    if (generator.id.isEmpty() || componentIds.count(generator.id) ||
+        !busIndex.count(generator.bus) ||
+        !std::isfinite(generator.ratedPower) || generator.ratedPower <= 0 ||
+        !std::isfinite(generator.activePower) || generator.activePower < 0 ||
+        generator.activePower > generator.ratedPower ||
+        !std::isfinite(generator.voltage) || generator.voltage <= 0)
+      throw std::invalid_argument(
+          "Every PV generator needs a unique ID, an existing non-source bus, "
+          "positive rating and voltage, and active power within its rating.");
+    if (generator.bus == spec.sourceBus)
+      throw std::invalid_argument(
+          "A PV generator cannot share the slack source bus.");
+    componentIds.insert(generator.id);
+  }
+  std::vector<bool> visited(spec.buses.size(), false);
+  std::vector<std::size_t> stack{busIndex.at(spec.sourceBus)};
+  while (!stack.empty()) {
+    const auto i = stack.back();
+    stack.pop_back();
+    if (visited[i])
+      continue;
+    visited[i] = true;
+    for (auto j : graph[i])
+      if (!visited[j])
+        stack.push_back(j);
+  }
+  if (std::find(visited.begin(), visited.end(), false) != visited.end())
+    throw std::invalid_argument(
+        "Every bus must be connected to the slack source by a line.");
+  return spec;
+}
+
+using CsvRows = std::vector<std::vector<double>>;
+CsvRows readCsv(const QString &path, std::vector<std::string> &headers) {
+  std::ifstream input(path.toStdString());
+  if (!input)
+    throw std::runtime_error("DPsim did not create its result CSV.");
+  std::string line;
+  if (!std::getline(input, line))
+    throw std::runtime_error("DPsim result CSV is empty.");
+  auto split = [](const std::string &row) {
+    std::vector<std::string> cells;
+    std::stringstream stream(row);
+    std::string cell;
+    while (std::getline(stream, cell, ',')) {
+      const auto first = cell.find_first_not_of(" \t\r\n"),
+                 last = cell.find_last_not_of(" \t\r\n");
+      cells.push_back(first == std::string::npos
+                          ? std::string{}
+                          : cell.substr(first, last - first + 1));
+    }
+    return cells;
+  };
+  headers = split(line);
+  CsvRows rows;
+  while (std::getline(input, line)) {
+    const auto cells = split(line);
+    if (cells.size() != headers.size())
+      continue;
+    std::vector<double> row;
+    row.reserve(cells.size());
+    for (const auto &cell : cells) {
+      try {
+        row.push_back(std::stod(cell));
+      } catch (...) {
+        row.push_back(std::numeric_limits<double>::quiet_NaN());
+      }
+    }
+    if (std::all_of(row.begin(), row.end(),
+                    [](double x) { return std::isfinite(x); }))
+      rows.push_back(std::move(row));
+  }
+  if (rows.empty())
+    throw std::runtime_error("DPsim completed without finite result samples.");
+  return rows;
+}
+
+QVariantList readColumns(const CsvRows &rows,
+                         const std::vector<std::string> &headers,
+                         const QStringList &names, bool sum) {
+  QList<int> indices;
+  for (const auto &name : names) {
+    const auto it =
+        std::find(headers.begin(), headers.end(), name.toStdString());
+    if (it == headers.end())
+      throw std::runtime_error(
+          ("DPsim output is missing " + name).toStdString());
+    indices.push_back(static_cast<int>(it - headers.begin()));
+  }
+  QVariantList result;
+  result.reserve(static_cast<qsizetype>(rows.size()));
+  for (const auto &row : rows) {
+    double value = 0.0;
+    for (const int index : indices)
+      value = sum ? value + row[static_cast<std::size_t>(index)]
+                  : row[static_cast<std::size_t>(index)];
+    result.push_back(value);
+  }
+  return result;
+}
+
+std::size_t indexFor(const CaseSpec &spec, const QString &id) {
+  for (std::size_t i = 0; i < spec.buses.size(); ++i)
+    if (spec.buses[i].id == id)
+      return i;
+  throw std::logic_error("Validated case contains an unknown bus ID.");
+}
+
+Real voltageForBus(const CaseSpec &spec, const QString &id) {
+  return spec.buses[indexFor(spec, id)].nominalVoltage;
+}
+
+SystemTopology makePowerFlow(const CaseSpec &spec,
+                             std::vector<SP::SimNode::Ptr> &nodes) {
+  for (const auto &bus : spec.buses)
+    nodes.push_back(SP::SimNode::make(bus.id.toStdString(), PhaseType::Single));
+  auto source = SP::Ph1::NetworkInjection::make("Slack", Logger::Level::off);
+  source->setParameters(spec.voltage);
+  source->setBaseVoltage(spec.voltage);
+  source->modifyPowerFlowBusType(PowerflowBusType::VD);
+  source->connect({nodes[indexFor(spec, spec.sourceBus)]});
+  SystemComponentList components{source};
+  for (const auto &lineSpec : spec.lines) {
+    auto line =
+        SP::Ph1::PiLine::make(lineSpec.id.toStdString(), Logger::Level::off);
+    line->setParameters(lineSpec.resistance, lineSpec.inductance,
+                        lineSpec.capacitance, 1e-6);
+    line->setBaseVoltage(voltageForBus(spec, lineSpec.from));
+    line->connect({nodes[indexFor(spec, lineSpec.from)],
+                   nodes[indexFor(spec, lineSpec.to)]});
+    components.push_back(line);
+  }
+  for (const auto &transformerSpec : spec.transformers) {
+    auto transformer = SP::Ph1::Transformer::make(
+        transformerSpec.id.toStdString(), Logger::Level::off);
+    transformer->setParameters(
+        transformerSpec.primaryVoltage, transformerSpec.secondaryVoltage,
+        transformerSpec.ratedPower, transformerSpec.ratio,
+        transformerSpec.phase, transformerSpec.resistance,
+        transformerSpec.inductance);
+    transformer->setBaseVoltage(transformerSpec.primaryVoltage);
+    transformer->setMagnetizingBranch(transformerSpec.noLoadCurrent,
+                                      transformerSpec.noLoadLoss);
+    transformer->connect({nodes[indexFor(spec, transformerSpec.from)],
+                          nodes[indexFor(spec, transformerSpec.to)]});
+    components.push_back(transformer);
+  }
+  for (const auto &resistorSpec : spec.resistors) {
+    if (!resistorSpec.from.isEmpty() && !resistorSpec.to.isEmpty()) {
+      auto branch = SP::Ph1::PiLine::make(resistorSpec.id.toStdString(),
+                                          Logger::Level::off);
+      branch->setParameters(resistorSpec.resistance, 1e-12, 1e-12, 1e-6);
+      branch->setBaseVoltage(voltageForBus(spec, resistorSpec.from));
+      branch->connect({nodes[indexFor(spec, resistorSpec.from)],
+                       nodes[indexFor(spec, resistorSpec.to)]});
+      components.push_back(branch);
+    } else {
+      const QString bus =
+          resistorSpec.from.isEmpty() ? resistorSpec.to : resistorSpec.from;
+      auto resistor = SP::Ph1::Shunt::make(resistorSpec.id.toStdString(),
+                                           Logger::Level::off);
+      resistor->setParameters(1.0 / resistorSpec.resistance, 0.0);
+      resistor->setBaseVoltage(voltageForBus(spec, bus));
+      resistor->connect({nodes[indexFor(spec, bus)]});
+      components.push_back(resistor);
+    }
+  }
+  for (const auto &passive : spec.passives) {
+    const bool capacitor = passive.kind == QStringLiteral("capacitor") ||
+                           passive.kind == QStringLiteral("ssn-capacitor");
+    const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
+    const Real susceptance =
+        capacitor ? omega * passive.value : -1.0 / (omega * passive.value);
+    auto shunt =
+        SP::Ph1::Shunt::make(passive.id.toStdString(), Logger::Level::off);
+    shunt->setParameters(0.0, susceptance);
+    shunt->setBaseVoltage(voltageForBus(spec, passive.bus));
+    shunt->connect({nodes[indexFor(spec, passive.bus)]});
+    components.push_back(shunt);
+  }
+  for (const auto &shuntSpec : spec.shunts) {
+    auto shunt =
+        SP::Ph1::Shunt::make(shuntSpec.id.toStdString(), Logger::Level::off);
+    shunt->setParameters(shuntSpec.conductance, shuntSpec.susceptance);
+    shunt->setBaseVoltage(voltageForBus(spec, shuntSpec.bus));
+    shunt->connect({nodes[indexFor(spec, shuntSpec.bus)]});
+    components.push_back(shunt);
+  }
+  for (const auto &sw : spec.switches) {
+    if (!sw.closed)
+      continue;
+    auto branch =
+        SP::Ph1::PiLine::make(sw.id.toStdString(), Logger::Level::off);
+    // A milliohm switch equivalent can make the Newton power-flow Jacobian
+    // ill-conditioned. Keep the PF approximation numerically resolvable; DP
+    // and EMT still use the exact configured switch model below.
+    branch->setParameters(std::max(sw.closedResistance, 0.01), 1e-9, 1e-12,
+                          1e-6);
+    branch->setBaseVoltage(voltageForBus(spec, sw.from));
+    branch->connect(
+        {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
+    components.push_back(branch);
+  }
+  for (const auto &generator : spec.generators) {
+    const Real baseVoltage = voltageForBus(spec, generator.bus);
+    if (std::abs(generator.voltage - baseVoltage) >
+        std::max(1e-6, baseVoltage * 1e-6))
+      throw std::invalid_argument(
+          "A PV generator voltage setpoint must match its bus voltage level.");
+    auto component = SP::Ph1::SynchronGenerator::make(
+        generator.id.toStdString(), Logger::Level::off);
+    component->setParameters(generator.ratedPower, baseVoltage,
+                             generator.activePower, generator.voltage,
+                             PowerflowBusType::PV);
+    component->setBaseVoltage(baseVoltage);
+    component->modifyPowerFlowBusType(PowerflowBusType::PV);
+    component->connect({nodes[indexFor(spec, generator.bus)]});
+    components.push_back(component);
+  }
+  for (const auto &loadSpec : spec.loads) {
+    auto load =
+        SP::Ph1::Load::make(loadSpec.id.toStdString(), Logger::Level::off);
+    load->setParameters(loadSpec.activePower, loadSpec.reactivePower,
+                        voltageForBus(spec, loadSpec.bus));
+    load->modifyPowerFlowBusType(PowerflowBusType::PQ);
+    load->connect({nodes[indexFor(spec, loadSpec.bus)]});
+    components.push_back(load);
+  }
+  for (const auto &currentSource : spec.currentSources) {
+    auto load =
+        SP::Ph1::Load::make(currentSource.id.toStdString(), Logger::Level::off);
+    load->setParameters(currentSource.activePower, currentSource.reactivePower,
+                        voltageForBus(spec, currentSource.bus));
+    load->modifyPowerFlowBusType(PowerflowBusType::PQ);
+    load->connect({nodes[indexFor(spec, currentSource.bus)]});
+    components.push_back(load);
+  }
+  for (const auto &currentSource : spec.currentSources) {
+    auto load =
+        SP::Ph1::Load::make(currentSource.id.toStdString(), Logger::Level::off);
+    load->setParameters(currentSource.activePower, currentSource.reactivePower,
+                        voltageForBus(spec, currentSource.bus));
+    load->modifyPowerFlowBusType(PowerflowBusType::PQ);
+    load->connect({nodes[indexFor(spec, currentSource.bus)]});
+    components.push_back(load);
+  }
+  return SystemTopology(spec.frequency,
+                        SystemNodeList(nodes.begin(), nodes.end()), components);
+}
+
+QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
+                  const QString &name) {
+  std::vector<SP::SimNode::Ptr> nodes;
+  SystemTopology system = makePowerFlow(spec, nodes);
+  Logger::setLogDir(logDir.toStdString());
+  Simulation simulation(name.toStdString(), Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setTimeStep(0.01);
+  simulation.setFinalTime(0.01);
+  simulation.setDomain(Domain::SP);
+  simulation.setSolverType(Solver::Type::NRP);
+  simulation.run();
+  QVariantList voltage, active, reactive, labels;
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    const double v =
+        std::abs(nodes[i]->singleVoltage()) / spec.buses[i].nominalVoltage;
+    const Complex power = (**nodes[i]->mApparentPower)(0, 0);
+    if (!std::isfinite(v) || v <= 0 || !std::isfinite(power.real()) ||
+        !std::isfinite(power.imag()))
+      throw std::runtime_error("PF returned invalid bus results.");
+    voltage.push_back(v);
+    active.push_back(power.real() / 1e6);
+    reactive.push_back(power.imag() / 1e6);
+    labels.push_back(spec.buses[i].name);
+  }
+  return {{"mode", "PF"},
+          {"caseName", "Editable DPsim network"},
+          {"xAxisLabel", "Bus number"},
+          {"labels", labels},
+          {"voltagePu", voltage},
+          {"activePowerMw", active},
+          {"reactivePowerMvar", reactive}};
+}
+
+QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
+                       const QString &logDir, const QString &name,
+                       const std::shared_ptr<std::atomic_bool> &stopRequested) {
+  std::vector<SP::SimNode::Ptr> pfNodes;
+  SystemTopology pfSystem = makePowerFlow(spec, pfNodes);
+  Logger::setLogDir(logDir.toStdString());
+  Simulation pf(name.toStdString() + "_PF", Logger::Level::off);
+  pf.setSystem(pfSystem);
+  pf.setTimeStep(0.01);
+  pf.setFinalTime(0.01);
+  pf.setDomain(Domain::SP);
+  pf.setSolverType(Solver::Type::NRP);
+  pf.run();
+  const Real duration = spec.duration;
+  const Real step = spec.timeStep > 0.0
+                        ? spec.timeStep
+                        : (mode == QStringLiteral("DP") ? 0.001 : 0.0001);
+  const Real requestedSteps = std::ceil(duration / step);
+  constexpr Real maximumSteps = 10'000'000.0;
+  if (!std::isfinite(requestedSteps) || requestedSteps < 1.0 ||
+      requestedSteps > maximumSteps)
+    throw std::invalid_argument(
+        "Simulation requests too many steps. Increase the timestep or reduce "
+        "the duration (maximum 10 million steps).");
+  const int stepCount = static_cast<int>(requestedSteps);
+  QString resultPath;
+  int initializedCurrentSources = 0;
+  if (mode == QStringLiteral("DP")) {
+    std::vector<DP::SimNode::Ptr> nodes;
+    for (const auto &bus : spec.buses)
+      nodes.push_back(
+          DP::SimNode::make(bus.id.toStdString(), PhaseType::Single));
+    auto source = DP::Ph1::NetworkInjection::make("Slack", Logger::Level::off);
+    source->setParameters(Complex(spec.voltage, 0), spec.frequency);
+    source->connect({nodes[indexFor(spec, spec.sourceBus)]});
+    SystemComponentList components{source};
+    std::vector<std::shared_ptr<DP::Ph1::PiLine>> lines;
+    std::vector<std::shared_ptr<DP::Ph1::Transformer>> transformers;
+    std::vector<std::shared_ptr<DP::Ph1::Resistor>> resistors;
+    std::vector<std::shared_ptr<DP::Ph1::RXLoad>> loads;
+    std::vector<std::function<bool()>> currentSourceInitializers;
+    for (const auto &ls : spec.lines) {
+      auto line =
+          DP::Ph1::PiLine::make(ls.id.toStdString(), Logger::Level::off);
+      line->setParameters(ls.resistance, ls.inductance, ls.capacitance, 1e-6);
+      line->connect(
+          {nodes[indexFor(spec, ls.from)], nodes[indexFor(spec, ls.to)]});
+      components.push_back(line);
+      lines.push_back(line);
+    }
+    for (const auto &ts : spec.transformers) {
+      auto transformer =
+          DP::Ph1::Transformer::make(ts.id.toStdString(), Logger::Level::off);
+      transformer->setParameters(ts.primaryVoltage, ts.secondaryVoltage,
+                                 ts.ratedPower, ts.ratio, ts.phase,
+                                 ts.resistance, ts.inductance);
+      transformer->setMagnetizingBranch(ts.noLoadCurrent, ts.noLoadLoss);
+      transformer->connect(
+          {nodes[indexFor(spec, ts.from)], nodes[indexFor(spec, ts.to)]});
+      components.push_back(transformer);
+      transformers.push_back(transformer);
+    }
+    for (const auto &rs : spec.resistors) {
+      auto resistor =
+          DP::Ph1::Resistor::make(rs.id.toStdString(), Logger::Level::off);
+      resistor->setParameters(rs.resistance);
+      resistor->connect(
+          {rs.from.isEmpty() ? DP::SimNode::GND
+                             : nodes[indexFor(spec, rs.from)],
+           rs.to.isEmpty() ? DP::SimNode::GND : nodes[indexFor(spec, rs.to)]});
+      components.push_back(resistor);
+      resistors.push_back(resistor);
+    }
+    for (const auto &passive : spec.passives) {
+      const bool capacitor = passive.kind == QStringLiteral("capacitor") ||
+                             passive.kind == QStringLiteral("ssn-capacitor");
+      if (capacitor) {
+        auto component = DP::Ph1::Capacitor::make(passive.id.toStdString(),
+                                                  Logger::Level::off);
+        component->setParameters(passive.value);
+        component->connect(
+            {DP::SimNode::GND, nodes[indexFor(spec, passive.bus)]});
+        components.push_back(component);
+      } else {
+        auto component = DP::Ph1::Inductor::make(passive.id.toStdString(),
+                                                 Logger::Level::off);
+        component->setParameters(passive.value);
+        component->connect(
+            {DP::SimNode::GND, nodes[indexFor(spec, passive.bus)]});
+        components.push_back(component);
+      }
+    }
+    for (const auto &shuntSpec : spec.shunts) {
+      auto shunt =
+          DP::Ph1::Shunt::make(shuntSpec.id.toStdString(), Logger::Level::off);
+      shunt->setParameters(shuntSpec.conductance, shuntSpec.susceptance);
+      shunt->connect({nodes[indexFor(spec, shuntSpec.bus)]});
+      components.push_back(shunt);
+    }
+    for (const auto &sw : spec.switches) {
+      auto component =
+          DP::Ph1::Switch::make(sw.id.toStdString(), Logger::Level::off);
+      component->setParameters(sw.openResistance, sw.closedResistance,
+                               sw.closed);
+      component->connect(
+          {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
+      components.push_back(component);
+    }
+    for (const auto &ls : spec.loads) {
+      auto load =
+          DP::Ph1::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
+      load->setParameters(ls.activePower, ls.reactivePower,
+                          voltageForBus(spec, ls.bus));
+      load->connect({nodes[indexFor(spec, ls.bus)]});
+      components.push_back(load);
+      loads.push_back(load);
+    }
+    for (const auto &currentSource : spec.currentSources) {
+      if (currentSource.controlled) {
+        auto component = DP::Ph1::ControlledCurrentSource::make(
+            currentSource.id.toStdString(), Logger::Level::off);
+        const Complex voltage =
+            pfNodes[indexFor(spec, currentSource.bus)]->singleVoltage();
+        if (std::abs(voltage) <= std::numeric_limits<Real>::epsilon())
+          throw std::runtime_error("Controlled current source cannot "
+                                   "initialize at zero bus voltage.");
+        component->setParameters(std::conj(
+            Complex(currentSource.activePower, currentSource.reactivePower) /
+            voltage));
+        component->connect(
+            {DP::SimNode::GND, nodes[indexFor(spec, currentSource.bus)]});
+        currentSourceInitializers.push_back([component]() {
+          return std::abs(**component->mCurrentRef) > 1e-9;
+        });
+        components.push_back(component);
+      } else {
+        auto component = DP::Ph1::CurrentSource::make(
+            currentSource.id.toStdString(), Logger::Level::off);
+        const Complex voltage =
+            pfNodes[indexFor(spec, currentSource.bus)]->singleVoltage();
+        if (std::abs(voltage) <= std::numeric_limits<Real>::epsilon())
+          throw std::runtime_error(
+              "Current source cannot initialize at zero bus voltage.");
+        component->setParameters(std::conj(
+            Complex(currentSource.activePower, currentSource.reactivePower) /
+            voltage));
+        component->connect(
+            {DP::SimNode::GND, nodes[indexFor(spec, currentSource.bus)]});
+        currentSourceInitializers.push_back([component]() {
+          return std::abs(**component->mCurrentRef) > 1e-9;
+        });
+        components.push_back(component);
+      }
+    }
+    for (const auto &generator : spec.generators) {
+      auto component = DP::Ph1::SynchronGeneratorIdeal::make(
+          generator.id.toStdString(), Logger::Level::off);
+      component->connect({nodes[indexFor(spec, generator.bus)]});
+      components.push_back(component);
+    }
+    SystemTopology system(
+        spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
+    system.initWithPowerflow(pfSystem, Domain::DP);
+    for (const auto &initialized : currentSourceInitializers)
+      if (initialized())
+        ++initializedCurrentSources;
+    auto logger = DataLogger::make(name.toStdString());
+    const auto plotIndex = indexFor(spec, spec.plotBus);
+    logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+    const auto plotLineIndex = static_cast<std::size_t>(std::distance(
+        spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
+                                         [&](const LineSpec &line) {
+                                           return line.id == spec.plotLine;
+                                         })));
+    logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
+    for (std::size_t i = 0; i < loads.size(); ++i) {
+      const auto suffix = std::to_string(i + 1);
+      logger->logAttribute("p_load" + suffix, loads[i]->mActivePower);
+      logger->logAttribute("q_load" + suffix, loads[i]->mReactivePower);
+    }
+    logger->logAttribute("frequency", source->attribute("f_src"));
+    Simulation simulation(name.toStdString(), Logger::Level::off);
+    simulation.setSystem(system);
+    simulation.setDomain(Domain::DP);
+    simulation.setSolverType(Solver::Type::MNA);
+    simulation.setTimeStep(step);
+    simulation.setFinalTime(duration);
+    simulation.addLogger(logger);
+    simulation.start();
+    for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
+         ++i)
+      simulation.next();
+    simulation.stop();
+    resultPath = logDir + "/" + name + ".csv";
+  } else {
+    std::vector<EMT::SimNode::Ptr> nodes;
+    for (const auto &bus : spec.buses)
+      nodes.push_back(EMT::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
+    auto source = EMT::Ph3::NetworkInjection::make("Slack", Logger::Level::off);
+    source->setParameters(Math::singlePhaseVariableToThreePhase(spec.voltage),
+                          spec.frequency);
+    source->connect({nodes[indexFor(spec, spec.sourceBus)]});
+    SystemComponentList components{source};
+    std::vector<std::shared_ptr<EMT::Ph3::PiLine>> lines;
+    std::vector<std::shared_ptr<EMT::Ph3::Transformer>> transformers;
+    std::vector<std::shared_ptr<EMT::Ph3::Resistor>> resistors;
+    std::vector<std::shared_ptr<EMT::Ph3::RXLoad>> loads;
+    std::vector<std::function<bool()>> currentSourceInitializers;
+    for (const auto &ls : spec.lines) {
+      auto line =
+          EMT::Ph3::PiLine::make(ls.id.toStdString(), Logger::Level::off);
+      line->setParameters(
+          Math::singlePhaseParameterToThreePhase(ls.resistance),
+          Math::singlePhaseParameterToThreePhase(ls.inductance),
+          Math::singlePhaseParameterToThreePhase(ls.capacitance));
+      line->connect(
+          {nodes[indexFor(spec, ls.from)], nodes[indexFor(spec, ls.to)]});
+      components.push_back(line);
+      lines.push_back(line);
+    }
+    for (const auto &ts : spec.transformers) {
+      auto transformer =
+          EMT::Ph3::Transformer::make(ts.id.toStdString(), Logger::Level::off);
+      transformer->setParameters(
+          ts.primaryVoltage, ts.secondaryVoltage, ts.ratedPower, ts.ratio,
+          ts.phase, Math::singlePhaseParameterToThreePhase(ts.resistance),
+          Math::singlePhaseParameterToThreePhase(ts.inductance));
+      transformer->setMagnetizingBranch(ts.noLoadCurrent, ts.noLoadLoss);
+      transformer->connect(
+          {nodes[indexFor(spec, ts.from)], nodes[indexFor(spec, ts.to)]});
+      components.push_back(transformer);
+      transformers.push_back(transformer);
+    }
+    for (const auto &rs : spec.resistors) {
+      auto resistor =
+          EMT::Ph3::Resistor::make(rs.id.toStdString(), Logger::Level::off);
+      resistor->setParameters(
+          Math::singlePhaseParameterToThreePhase(rs.resistance));
+      resistor->connect(
+          {rs.from.isEmpty() ? EMT::SimNode::GND
+                             : nodes[indexFor(spec, rs.from)],
+           rs.to.isEmpty() ? EMT::SimNode::GND : nodes[indexFor(spec, rs.to)]});
+      components.push_back(resistor);
+      resistors.push_back(resistor);
+    }
+    for (const auto &passive : spec.passives) {
+      const bool capacitor = passive.kind == QStringLiteral("capacitor") ||
+                             passive.kind == QStringLiteral("ssn-capacitor");
+      if (capacitor) {
+        auto component = EMT::Ph3::Capacitor::make(passive.id.toStdString(),
+                                                   Logger::Level::off);
+        component->setParameters(
+            Math::singlePhaseParameterToThreePhase(passive.value));
+        component->connect(
+            {EMT::SimNode::GND, nodes[indexFor(spec, passive.bus)]});
+        components.push_back(component);
+      } else {
+        auto component = EMT::Ph3::Inductor::make(passive.id.toStdString(),
+                                                  Logger::Level::off);
+        component->setParameters(
+            Math::singlePhaseParameterToThreePhase(passive.value));
+        component->connect(
+            {EMT::SimNode::GND, nodes[indexFor(spec, passive.bus)]});
+        components.push_back(component);
+      }
+    }
+    for (const auto &shuntSpec : spec.shunts) {
+      auto shunt =
+          EMT::Ph3::Shunt::make(shuntSpec.id.toStdString(), Logger::Level::off);
+      shunt->setParameters(
+          Math::singlePhaseParameterToThreePhase(shuntSpec.conductance),
+          Math::singlePhaseParameterToThreePhase(shuntSpec.susceptance));
+      shunt->connect({nodes[indexFor(spec, shuntSpec.bus)]});
+      components.push_back(shunt);
+    }
+    for (const auto &sw : spec.switches) {
+      auto component =
+          EMT::Ph3::Switch::make(sw.id.toStdString(), Logger::Level::off);
+      component->setParameters(Matrix::Identity(3, 3) * sw.openResistance,
+                               Matrix::Identity(3, 3) * sw.closedResistance,
+                               sw.closed);
+      component->setSwitchingMode(EMT::Ph3::Switch::SwitchingMode::Ideal);
+      component->connect(
+          {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
+      components.push_back(component);
+    }
+    for (const auto &ls : spec.loads) {
+      auto load =
+          EMT::Ph3::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
+      load->setParameters(Math::singlePhasePowerToThreePhase(ls.activePower),
+                          Math::singlePhasePowerToThreePhase(ls.reactivePower),
+                          voltageForBus(spec, ls.bus));
+      load->connect({nodes[indexFor(spec, ls.bus)]});
+      components.push_back(load);
+      loads.push_back(load);
+    }
+    for (const auto &currentSource : spec.currentSources) {
+      if (currentSource.controlled) {
+        auto component = EMT::Ph3::ControlledCurrentSource::make(
+            currentSource.id.toStdString(), Logger::Level::off);
+        component->connect(
+            {EMT::SimNode::GND, nodes[indexFor(spec, currentSource.bus)]});
+        currentSourceInitializers.push_back(
+            [component]() { return (**component->mCurrentRef).norm() > 1e-9; });
+        components.push_back(component);
+      } else {
+        auto component = EMT::Ph3::CurrentSource::make(
+            currentSource.id.toStdString(), Logger::Level::off);
+        component->connect(
+            {EMT::SimNode::GND, nodes[indexFor(spec, currentSource.bus)]});
+        currentSourceInitializers.push_back(
+            [component]() { return (**component->mCurrentRef).norm() > 1e-9; });
+        components.push_back(component);
+      }
+    }
+    for (const auto &generator : spec.generators) {
+      auto component = EMT::Ph3::SynchronGeneratorIdeal::make(
+          generator.id.toStdString(), Logger::Level::off);
+      component->connect({nodes[indexFor(spec, generator.bus)]});
+      components.push_back(component);
+    }
+    SystemTopology system(
+        spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
+    system.initWithPowerflow(pfSystem, Domain::EMT);
+    auto logger = DataLogger::make(name.toStdString());
+    const auto plotIndex = indexFor(spec, spec.plotBus);
+    logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+    const auto plotLineIndex = static_cast<std::size_t>(std::distance(
+        spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
+                                         [&](const LineSpec &line) {
+                                           return line.id == spec.plotLine;
+                                         })));
+    logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
+    for (std::size_t i = 0; i < loads.size(); ++i) {
+      const auto suffix = std::to_string(i + 1);
+      logger->logAttribute("p_load" + suffix, loads[i]->mActivePower);
+      logger->logAttribute("q_load" + suffix, loads[i]->mReactivePower);
+    }
+    logger->logAttribute("frequency", source->attribute("f_src"));
+    Simulation simulation(name.toStdString(), Logger::Level::off);
+    simulation.setSystem(system);
+    simulation.setDomain(Domain::EMT);
+    simulation.setSolverType(Solver::Type::MNA);
+    simulation.setTimeStep(step);
+    simulation.setFinalTime(duration);
+    simulation.addLogger(logger);
+    simulation.start();
+    for (const auto &initialized : currentSourceInitializers)
+      if (initialized())
+        ++initializedCurrentSources;
+    for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
+         ++i)
+      simulation.next();
+    simulation.stop();
+    resultPath = logDir + "/" + name + ".csv";
+  }
+
+  std::vector<std::string> headers;
+  const auto rows = readCsv(resultPath, headers);
+  QVariantList times;
+  for (const auto &row : rows)
+    times.push_back(row.front());
+  const bool dp = mode == QStringLiteral("DP");
+  QVariantList voltage = readColumns(
+      rows, headers, dp ? QStringList{"voltage.re"} : QStringList{"voltage_0"},
+      false);
+  QVariantList current = readColumns(
+      rows, headers, dp ? QStringList{"current.re"} : QStringList{"current_0"},
+      false);
+  if (dp) {
+    const auto vim = readColumns(rows, headers, {"voltage.im"}, false),
+               iim = readColumns(rows, headers, {"current.im"}, false);
+    for (qsizetype i = 0; i < voltage.size(); ++i) {
+      voltage[i] = std::hypot(voltage[i].toDouble(), vim[i].toDouble());
+      current[i] = std::hypot(current[i].toDouble(), iim[i].toDouble());
+    }
+  }
+  QStringList pColumns, qColumns;
+  for (std::size_t i = 0; i < spec.loads.size(); ++i) {
+    const QString suffix = QString::number(i + 1);
+    if (mode == QStringLiteral("EMT")) {
+      for (int phase = 0; phase < 3; ++phase) {
+        const auto diagonal = QStringLiteral("_%1_%1").arg(phase);
+        pColumns.push_back("p_load" + suffix + diagonal);
+        qColumns.push_back("q_load" + suffix + diagonal);
+      }
+    } else {
+      pColumns.push_back("p_load" + suffix);
+      qColumns.push_back("q_load" + suffix);
+    }
+  }
+  QVariantList active = readColumns(rows, headers, pColumns, true),
+               reactive = readColumns(rows, headers, qColumns, true);
+  for (qsizetype i = 0; i < active.size(); ++i) {
+    active[i] = active[i].toDouble() / 1e6;
+    reactive[i] = reactive[i].toDouble() / 1e6;
+  }
+  QVariantList freq = readColumns(rows, headers, {"frequency"}, false);
+  const auto plotBus = spec.buses[indexFor(spec, spec.plotBus)].name;
+  return {{"mode", mode},
+          {"caseName", "Editable DPsim network"},
+          {"time", times},
+          {"voltage", voltage},
+          {"current", current},
+          {"activePower", active},
+          {"reactivePower", reactive},
+          {"initializedCurrentSources", initializedCurrentSources},
+          {"frequency", freq},
+          {"sampleCount", times.size()},
+          {"plotBusName", plotBus},
+          {"plotLineName", spec.plotLine},
+          {"cancelled", stopRequested && stopRequested->load()}};
+}
+} // namespace
+
+QVariantMap DpsimNetworkRunner::run(
+    const QString &mode, const QVariantMap &configuration,
+    const std::shared_ptr<std::atomic_bool> &stopRequested) const {
+  const CaseSpec spec = parseCase(configuration);
+  const QString logDir =
+      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+      QStringLiteral("/results");
+  if (!QDir().mkpath(logDir))
+    throw std::runtime_error("Could not create the DPsim results folder.");
+  const QString name =
+      QStringLiteral("DPsimGUI_Editable_%1").arg(safeName(mode));
+  if (mode == QStringLiteral("PF"))
+    return runPF(spec, logDir, name);
+  if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
+    return runDynamic(mode, spec, logDir, name, stopRequested);
+  throw std::invalid_argument("Unknown simulation mode.");
+}

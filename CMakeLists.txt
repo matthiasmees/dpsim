@@ -42,6 +42,7 @@ option(WITH_SPARSE             "Use sparse matrices in MNA-Solver"	ON)
 option(BUILD_SHARED_LIBS       "Build shared library" OFF)
 option(DPSIM_BUILD_EXAMPLES    "Build C++ examples" ON)
 option(DPSIM_BUILD_DOC         "Build documentation" ON)
+option(DPSIM_BUILD_GUI         "Build the experimental Qt 6 desktop GUI" OFF)
 option(WITH_FMI                "Enable FMI 2.0/3.0 Model Exchange and Co-Simulation import" OFF)
 
 option(CGMES_BUILD             "Build with CGMES instead of CIMpp" OFF)
@@ -336,6 +337,10 @@ if(WITH_FMI)
 	if(DPSIM_FMI_BUILD_TESTS)
 		enable_testing()
 	endif()
+endif()
+
+if(DPSIM_BUILD_GUI)
+	add_subdirectory(gui)
 endif()
 
 if(DPSIM_BUILD_DOC)

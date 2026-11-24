@@ -30,6 +30,10 @@ else()
 		NAMES sundials_kinsol
 	)
 
+	find_library(SUNDIALS_CORE_LIBRARY
+		NAMES sundials_core
+	)
+
 	set(SUNDIALS_LIBRARIES
 		${SUNDIALS_ARKODE_LIBRARY}
 		${SUNDIALS_CVODE_LIBRARY}
@@ -38,6 +42,9 @@ else()
 		${SUNDIALS_IDAS_LIBRARY}
 		${SUNDIALS_KINSOL_LIBRARY}
 	)
+	if(SUNDIALS_CORE_LIBRARY)
+		list(APPEND SUNDIALS_LIBRARIES ${SUNDIALS_CORE_LIBRARY})
+	endif()
 
 	include(FindPackageHandleStandardArgs)
 	find_package_handle_standard_args(Sundials DEFAULT_MSG SUNDIALS_ARKODE_LIBRARY SUNDIALS_INCLUDE_DIR)

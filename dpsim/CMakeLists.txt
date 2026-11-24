@@ -17,6 +17,8 @@ endif()
 
 if(DPSIM_BUILD_EXAMPLES)
 	add_subdirectory(examples)
+	else()
+	file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json" CONTENT "[]\n")
 endif()
 
 file(GLOB_RECURSE HEADER_FILES include/*.h)
@@ -26,6 +28,10 @@ target_sources(dpsim PUBLIC
 	TYPE HEADERS
 	BASE_DIRS include
 	FILES "${HEADER_FILES}"
+)
+
+target_sources(dpsim PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Visualization/SystemTopologyRenderer.cpp
 )
 
 install(TARGETS dpsim

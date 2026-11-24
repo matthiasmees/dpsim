@@ -73,12 +73,19 @@ DAESolver::DAESolver(String name, const CPS::SystemTopology &system, Real dt,
 void DAESolver::initialize() {
   int ret;
   int counter = 0;
-  realtype *sval = NULL, *s_dtval = NULL;
+  SundialsReal *sval = NULL, *s_dtval = NULL;
   std::cout << "Init states" << std::endl;
 
   // Allocate state vectors
+#if SUNDIALS_VERSION_MAJOR >= 6
+  if (SUNContext_Create(SUN_COMM_NULL, &mSunContext) != SUN_SUCCESS)
+    throw CPS::Exception();
+  state = N_VNew_Serial(mNEQ, mSunContext);
+  dstate_dt = N_VNew_Serial(mNEQ, mSunContext);
+#else
   state = N_VNew_Serial(mNEQ);
   dstate_dt = N_VNew_Serial(mNEQ);
+#endif
 
   std::cout << "State Init done" << std::endl;
   std::cout << "Pointer Init" << std::endl;
@@ -139,11 +146,15 @@ void DAESolver::initialize() {
   std::cout << std::endl;
 
   std::cout << "Init Tolerances" << std::endl;
-  rtol = RCONST(1.0e-10);  // Set relative tolerance
-  abstol = RCONST(1.0e-4); // Set absolute error
+  rtol = static_cast<SundialsReal>(1.0e-10);  // Set relative tolerance
+  abstol = static_cast<SundialsReal>(1.0e-4); // Set absolute error
   std::cout << "Init Tolerances done" << std::endl;
 
+#if SUNDIALS_VERSION_MAJOR >= 6
+  mem = IDACreate(mSunContext);
+#else
   mem = IDACreate();
+#endif
   if (mem != NULL)
     std::cout << "Memory Ok" << std::endl;
   std::cout << "Define Userdata" << std::endl;
@@ -160,9 +171,15 @@ void DAESolver::initialize() {
 
   std::cout << "Call IDA Solver Stuff" << std::endl;
   // Allocate and connect Matrix A and solver LS to IDA
+#if SUNDIALS_VERSION_MAJOR >= 6
+  A = SUNDenseMatrix(mNEQ, mNEQ, mSunContext);
+  LS = SUNLinSol_Dense(state, A, mSunContext);
+  ret = IDASetLinearSolver(mem, LS, A);
+#else
   A = SUNDenseMatrix(mNEQ, mNEQ);
   LS = SUNDenseLinearSolver(state, A);
   ret = IDADlsSetLinearSolver(mem, LS, A);
+#endif
 
   //TODO: Optional IDA input functions
   //ret = IDASetMaxNumSteps(mem, -1);  //Max. number of timesteps until tout (-1 = unlimited)
@@ -170,7 +187,7 @@ void DAESolver::initialize() {
   (void)ret;
 }
 
-int DAESolver::residualFunctionWrapper(realtype ttime, N_Vector state,
+int DAESolver::residualFunctionWrapper(SundialsReal ttime, N_Vector state,
                                        N_Vector dstate_dt, N_Vector resid,
                                        void *user_data) {
   DAESolver *self = reinterpret_cast<DAESolver *>(user_data);
@@ -178,7 +195,7 @@ int DAESolver::residualFunctionWrapper(realtype ttime, N_Vector state,
   return self->residualFunction(ttime, state, dstate_dt, resid);
 }
 
-int DAESolver::residualFunction(realtype ttime, N_Vector state,
+int DAESolver::residualFunction(SundialsReal ttime, N_Vector state,
                                 N_Vector dstate_dt, N_Vector resid) {
   mOffsets[0] = 0; // Reset Offset
   mOffsets[1] = 0; // Reset Offset
@@ -238,4 +255,8 @@ DAESolver::~DAESolver() {
   N_VDestroy(dstate_dt);
   SUNLinSolFree(LS);
   SUNMatDestroy(A);
+#if SUNDIALS_VERSION_MAJOR >= 6
+  if (mSunContext)
+    SUNContext_Free(&mSunContext);
+#endif
 }

@@ -8,6 +8,9 @@
 
 #include <dpsim-models/SimPowerComp.h>
 #include <dpsim/ODESolver.h>
+#if SUNDIALS_VERSION_MAJOR >= 6
+#include <sundials/sundials_context.h>
+#endif
 
 using namespace DPsim;
 
@@ -20,7 +23,13 @@ ODESolver::ODESolver(String name, const CPS::ODEInterface::Ptr &comp,
 }
 
 void ODESolver::initialize() {
+#if SUNDIALS_VERSION_MAJOR >= 6
+  if (SUNContext_Create(SUN_COMM_NULL, &mSunContext) != SUN_SUCCESS)
+    throw CPS::Exception();
+  mStates = N_VNew_Serial(mProbDim, mSunContext);
+#else
   mStates = N_VNew_Serial(mProbDim);
+#endif
   // Set initial value: (Different from DAESolver), only for already initialized components!
   // XXX
   N_VSetArrayPointer((**mComponent->mOdePostState).data(), mStates);
@@ -39,25 +48,25 @@ void ODESolver::initialize() {
   };
 }
 
-int ODESolver::StateSpaceWrapper(realtype t, N_Vector y, N_Vector ydot,
+int ODESolver::StateSpaceWrapper(SundialsReal t, N_Vector y, N_Vector ydot,
                                  void *user_data) {
   ODESolver *self = reinterpret_cast<ODESolver *>(user_data);
   return self->StateSpace(t, y, ydot);
 }
 
-int ODESolver::StateSpace(realtype t, N_Vector y, N_Vector ydot) {
+int ODESolver::StateSpace(SundialsReal t, N_Vector y, N_Vector ydot) {
   mStSpFunction(t, NV_DATA_S(y), NV_DATA_S(ydot));
   return 0;
 }
 
-int ODESolver::JacobianWrapper(realtype t, N_Vector y, N_Vector fy, SUNMatrix J,
+int ODESolver::JacobianWrapper(SundialsReal t, N_Vector y, N_Vector fy, SUNMatrix J,
                                void *user_data, N_Vector tmp1, N_Vector tmp2,
                                N_Vector tmp3) {
   ODESolver *self = reinterpret_cast<ODESolver *>(user_data);
   return self->Jacobian(t, y, fy, J, tmp1, tmp2, tmp3);
 }
 
-int ODESolver::Jacobian(realtype t, N_Vector y, N_Vector fy, SUNMatrix J,
+int ODESolver::Jacobian(SundialsReal t, N_Vector y, N_Vector fy, SUNMatrix J,
                         N_Vector tmp1, N_Vector tmp2, N_Vector tmp3) {
   mJacFunction(t, NV_DATA_S(y), NV_DATA_S(fy), SM_DATA_D(J), NV_DATA_S(tmp1),
                NV_DATA_S(tmp2), NV_DATA_S(tmp3));
@@ -66,8 +75,8 @@ int ODESolver::Jacobian(realtype t, N_Vector y, N_Vector fy, SUNMatrix J,
 
 Real ODESolver::step(Real initial_time) {
   // Not absolutely necessary; realtype by default double (same as Real)
-  realtype T0 = (realtype)initial_time;
-  realtype Tf = (realtype)initial_time + mTimestep;
+  SundialsReal T0 = (SundialsReal)initial_time;
+  SundialsReal Tf = (SundialsReal)initial_time + mTimestep;
 
   /// Number of integration steps
   long int nst;
@@ -77,7 +86,14 @@ Real ODESolver::step(Real initial_time) {
   mComponent->mOdePostState->set(mComponent->mOdePreState->get());
 
   // Better allocate the arkode memory here to prevent numerical problems
+#if SUNDIALS_VERSION_MAJOR >= 6
+  mArkode_mem = ARKStepCreate(
+      mImplicitIntegration ? nullptr : &ODESolver::StateSpaceWrapper,
+      mImplicitIntegration ? &ODESolver::StateSpaceWrapper : nullptr,
+      initial_time, mStates, mSunContext);
+#else
   mArkode_mem = ARKodeCreate();
+#endif
   if (check_flag(mArkode_mem, "ARKodeCreate", 0))
     mFlag = 1;
 
@@ -90,35 +106,59 @@ Real ODESolver::step(Real initial_time) {
    * the initial dependent variable vector y(fluxes+mech. vars).
    */
   if (mImplicitIntegration) {
+#if SUNDIALS_VERSION_MAJOR >= 6
+    // ARKStepCreate binds the implicit right-hand side.
+#else
     mFlag = ARKodeInit(mArkode_mem, NULL, &ODESolver::StateSpaceWrapper,
                        initial_time, mStates);
     if (check_flag(&mFlag, "ARKodeInit", 1))
       throw CPS::Exception();
+#endif
 
     // Initialize dense matrix data structure
+#if SUNDIALS_VERSION_MAJOR >= 6
+    A = SUNDenseMatrix(mProbDim, mProbDim, mSunContext);
+#else
     A = SUNDenseMatrix(mProbDim, mProbDim);
+#endif
     if (check_flag((void *)A, "SUNDenseMatrix", 0))
       throw CPS::Exception();
 
     // Initialize linear solver
+#if SUNDIALS_VERSION_MAJOR >= 6
+    LS = SUNLinSol_Dense(mStates, A, mSunContext);
+#else
     LS = SUNDenseLinearSolver(mStates, A);
+#endif
     if (check_flag((void *)LS, "SUNDenseLinearSolver", 0))
       throw CPS::Exception();
 
     // Attach matrix and linear solver
+#if SUNDIALS_VERSION_MAJOR >= 6
+    mFlag = ARKodeSetLinearSolver(mArkode_mem, LS, A);
+#else
     mFlag = ARKDlsSetLinearSolver(mArkode_mem, LS, A);
+#endif
     if (check_flag(&mFlag, "ARKDlsSetLinearSolver", 1))
       throw CPS::Exception();
 
     // Set Jacobian routine
+#if SUNDIALS_VERSION_MAJOR >= 6
+    mFlag = ARKodeSetJacFn(mArkode_mem, &ODESolver::JacobianWrapper);
+#else
     mFlag = ARKDlsSetJacFn(mArkode_mem, &ODESolver::JacobianWrapper);
+#endif
     if (check_flag(&mFlag, "ARKDlsSetJacFn", 1))
       throw CPS::Exception();
   } else {
+#if SUNDIALS_VERSION_MAJOR >= 6
+    // ARKStepCreate binds the explicit right-hand side.
+#else
     mFlag = ARKodeInit(mArkode_mem, &ODESolver::StateSpaceWrapper, NULL,
                        initial_time, mStates);
     if (check_flag(&mFlag, "ARKodeInit", 1))
       throw CPS::Exception();
+#endif
   }
 
   mFlag = ARKodeSStolerances(mArkode_mem, reltol, abstol);
@@ -126,9 +166,13 @@ Real ODESolver::step(Real initial_time) {
     mFlag = 1;
 
   // Main integrator loop
-  realtype t = T0;
+  SundialsReal t = T0;
   while (Tf - t > 1.0e-15) {
+#if SUNDIALS_VERSION_MAJOR >= 6
+    mFlag = ARKodeEvolve(mArkode_mem, Tf, mStates, &t, ARK_NORMAL);
+#else
     mFlag = ARKode(mArkode_mem, Tf, mStates, &t, ARK_NORMAL);
+#endif
     if (check_flag(&mFlag, "ARKode", 1))
       break;
   }
@@ -193,4 +237,10 @@ int ODESolver::check_flag(void *flagvalue, const std::string &funcname,
   return 0;
 }
 
-ODESolver::~ODESolver() { N_VDestroy(mStates); }
+ODESolver::~ODESolver() {
+  N_VDestroy(mStates);
+#if SUNDIALS_VERSION_MAJOR >= 6
+  if (mSunContext)
+    SUNContext_Free(&mSunContext);
+#endif
+}

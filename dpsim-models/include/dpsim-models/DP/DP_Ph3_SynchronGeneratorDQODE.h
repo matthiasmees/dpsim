@@ -11,8 +11,14 @@
 #include <dpsim-models/DP/DP_Ph3_SynchronGeneratorDQ.h>
 
 #ifdef WITH_SUNDIALS
+#include <sundials/sundials_config.h>
 #include <arkode/arkode.h>             // Prototypes for ARKode fcts., consts
+#if SUNDIALS_VERSION_MAJOR >= 6
+#include <arkode/arkode_arkstep.h>
+#include <arkode/arkode_ls.h>
+#else
 #include <arkode/arkode_direct.h>      /* access to ARKDls interface				   */
+#endif
 #include <nvector/nvector_serial.h>    // Serial N_Vector types, fcts., macros
 #include <sundials/sundials_types.h>   /* def. of type 'realtype' */
 #include <sunlinsol/sunlinsol_dense.h> /* access to dense SUNLinearSolver		  */

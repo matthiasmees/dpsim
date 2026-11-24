@@ -13,13 +13,19 @@
 #include <vector>
 
 #include <dpsim/Solver.h>
+#include <dpsim/SundialsTypes.h>
 
 #include <dpsim-models/Logger.h>
 #include <dpsim-models/Solver/DAEInterface.h>
 #include <dpsim-models/SystemTopology.h>
 
 #include <ida/ida.h>
+#if SUNDIALS_VERSION_MAJOR >= 6
+#include <ida/ida_ls.h>
+#include <sundials/sundials_context.h>
+#else
 #include <ida/ida_direct.h>
+#endif
 #include <nvector/nvector_serial.h>
 #include <sundials/sundials_types.h>
 #include <sunlinsol/sunlinsol_dense.h>
@@ -46,6 +52,9 @@ protected:
   Real mT0;
 
   // IDA simulation variables
+#if SUNDIALS_VERSION_MAJOR >= 6
+  SUNContext mSunContext{nullptr};
+#endif
   /// Memory block allocated by IDA
   void *mem = NULL;
   /// Vector of problem variables
@@ -53,11 +62,11 @@ protected:
   /// Derivates of the state vector with respect to time
   N_Vector dstate_dt = NULL;
   /// Time IDA reached while solving
-  realtype tret;
+  SundialsReal tret;
   /// Scalar absolute tolerance
-  realtype abstol;
+  SundialsReal abstol;
   /// Relative tolerance
-  realtype rtol;
+  SundialsReal rtol;
   /// Template Jacobian Matrix
   SUNMatrix A = NULL;
   /// Linear solver object
@@ -67,10 +76,10 @@ protected:
   std::vector<CPS::DAEInterface::ResFn> mResidualFunctions;
 
   /// Residual Function of entire System
-  static int residualFunctionWrapper(realtype ttime, N_Vector state,
+  static int residualFunctionWrapper(SundialsReal ttime, N_Vector state,
                                      N_Vector dstate_dt, N_Vector resid,
                                      void *user_data);
-  int residualFunction(realtype ttime, N_Vector state, N_Vector dstate_dt,
+  int residualFunction(SundialsReal ttime, N_Vector state, N_Vector dstate_dt,
                        N_Vector resid);
 
 public:

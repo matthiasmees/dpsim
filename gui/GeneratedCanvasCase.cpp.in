@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Replaced by the GUI with C++ generated from the blank-canvas model.
+#include <DPsim.h>
+
+int main() { return 0; }

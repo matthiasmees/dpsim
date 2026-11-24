@@ -1,0 +1,2021 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+import DPsim.Gui
+
+ApplicationWindow {
+	id: rootWindow
+	visible: true
+	width: Math.min(1440, Screen.width)
+	height: Math.min(900, Screen.height)
+	minimumWidth: Math.min(640, Screen.width)
+	minimumHeight: Math.min(520, Screen.height)
+	title: "DPsim · Power System Studio"
+	property bool compact: width < 1000
+	property bool showCompactLibrary: true
+	property bool showCompactProperties: false
+	property bool eventsPanelOpen: false
+	property bool settingsPanelOpen: false
+	property bool resultsExpanded: true
+	property real canvasFontScale: guiController.canvasFontScale
+	property real blockSizeScale: guiController.blockSizeScale
+
+	property bool dark: guiController.theme === "Dark" ||
+		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
+	property color colorWindow: dark ? "#10151d" : "#edf1f5"
+	property color colorPanel: dark ? "#171e28" : "#ffffff"
+	property color colorRaised: dark ? "#202a36" : "#f5f7f9"
+	property color colorCanvas: dark ? "#111923" : "#f8fafc"
+	property color colorLine: dark ? "#2b3745" : "#d8dfe7"
+	property color colorText: dark ? "#e7edf4" : "#202a35"
+	property color colorMuted: dark ? "#92a0af" : "#687687"
+	property color colorAccent: dark ? "#54c8b0" : "#087e70"
+	property color colorAccentSoft: dark ? "#1b403e" : "#dff2ed"
+	property color colorBlue: dark ? "#7eb8ff" : "#286bb4"
+	property color colorWarning: dark ? "#e8bd69" : "#98701d"
+	property color colorInput: dark ? "#111923" : "#ffffff"
+	color: rootWindow.colorWindow
+	property string selectedName: "Bus 5"
+	property string selectedType: "Bus"
+	property string selectedBusId: "BUS5"
+	property string selectedComponentId: ""
+	property string selectedComponentKind: ""
+	property string resultMetric: "Active power"
+	property int genericPrimaryIndex: 0
+	property int genericSecondaryIndex: 2
+	property string layoutMode: "Quadratic"
+	property var pendingWire: null
+	property string paletteDragKind: ""
+	property real paletteDragX: 0
+	property real paletteDragY: 0
+	property var dragPreview: null
+	property bool dragCommitInProgress: false
+
+	Connections {
+		target: guiController
+		function onResultsChanged() { rootWindow.chooseDefaultGenericPlots() }
+	}
+
+	Shortcut {
+		sequence: "Escape"
+		context: Qt.ApplicationShortcut
+		enabled: rootWindow.pendingWire !== null
+		onActivated: {
+			rootWindow.pendingWire = null
+			guiController.appendLog("Canceled the pending connection.")
+		}
+	}
+	property var ieee9Buses: [
+		({id:"BUS1", name:"Bus 1", x:0.12, y:0.26}), ({id:"BUS2", name:"Bus 2", x:0.35, y:0.26}),
+		({id:"BUS3", name:"Bus 3", x:0.62, y:0.26}), ({id:"BUS4", name:"Bus 4", x:0.23, y:0.51}),
+		({id:"BUS5", name:"Bus 5", x:0.49, y:0.51}), ({id:"BUS6", name:"Bus 6", x:0.76, y:0.51}),
+		({id:"BUS7", name:"Bus 7", x:0.12, y:0.76}), ({id:"BUS8", name:"Bus 8", x:0.49, y:0.76}),
+		({id:"BUS9", name:"Bus 9", x:0.82, y:0.76})
+	]
+
+	function storedDiagramBuses() {
+		var buses
+		if (rootWindow.isGenericCxxExample()) {
+			var topology = guiController.configuration.genericTopology || guiController.results.topology || {}
+			buses = topology.buses || []
+		} else {
+			buses = guiController.templateId === "ieee9-pf" ? guiController.configuration.layoutBuses : guiController.configuration.buses
+		}
+		return buses
+	}
+
+	function diagramBuses() {
+		return storedDiagramBuses()
+	}
+
+	function applyDragPreview(items, kind) {
+		var preview = dragPreview
+		if (!preview || preview.kind !== kind) return items
+		var result = []
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i]
+			var copy = {}
+			for (var key in item) copy[key] = item[key]
+			if (copy.id === preview.id) { copy.x = preview.x; copy.y = preview.y }
+			result.push(copy)
+		}
+		return result
+	}
+
+	function previewDraggedBlock(kind, id, x, y) {
+		if (dragCommitInProgress) return
+		dragPreview = {kind: kind, id: id, x: x, y: y}
+		networkCanvas.requestPaint()
+	}
+
+	function finishDraggedBlock() {
+		dragPreview = null
+		dragCommitInProgress = true
+		networkCanvas.requestPaint()
+	}
+
+	function currentTemplate() {
+		var templates = guiController.templates
+		for (var i = 0; i < templates.length; i++)
+			if (templates[i].id === guiController.templateId) return templates[i]
+		return null
+	}
+
+	function isGenericCxxExample() {
+		var entry = currentTemplate()
+		return entry && entry.executionKind === "standalone-cxx"
+	}
+
+	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
+
+	function selectTopologyLayout(mode) {
+		layoutMode = mode
+		if (isEmtCanvas()) return
+		if (isGenericCxxExample()) {
+			if (!guiController.running) guiController.setGenericTopologyLayout(mode)
+			return
+		}
+		guiController.autoLayoutAsync(layoutMode, networkCanvas.width, networkCanvas.height)
+	}
+
+	function finishPaletteDrop(kind) {
+		var point = networkCanvas.mapFromItem(dragLayer, paletteDragX, paletteDragY)
+		if (point.x < 0 || point.y < 0 || point.x > networkCanvas.width || point.y > networkCanvas.height)
+			return
+		var newId = guiController.createComponent(kind, point.x / networkCanvas.width, point.y / networkCanvas.height)
+		if (newId && kind !== "bus") {
+			selectedComponentId = newId
+			selectedComponentKind = kind
+			selectedBusId = ""
+			selectedName = kind + " · " + newId
+		}
+		if (!newId) guiController.appendLog("Could not add the dropped " + kind + " block here.")
+	}
+
+	function componentBlocks() {
+		if (rootWindow.isEmtCanvas()) {
+			var nativeComponents = guiController.configuration.emt3Components || []
+			var nativeBlocks = []
+			for (var ni = 0; ni < nativeComponents.length; ni++) {
+				var native = nativeComponents[ni]
+				var ends = native.connections || []
+				var oneTerminal = Number(native.terminalCount) === 1
+				nativeBlocks.push({kind:native.kind, id:native.id, x:native.x, y:native.y,
+					title:native.title || native.kind, terminalCount:native.terminalCount,
+					connections:ends, bus:oneTerminal ? (ends[0] || "") : "",
+					from:!oneTerminal ? (ends[0] || "") : "", to:!oneTerminal ? (ends[1] || "") : "",
+					fromBusPort:-1, toBusPort:-1, busPort:-1, removable:true, editable:true, emt3:true})
+			}
+			return nativeBlocks
+		}
+		if (rootWindow.isGenericCxxExample()) {
+			var topology = guiController.configuration.genericTopology || guiController.results.topology || {}
+			var generic = topology.components || []
+			var rendered = []
+			for (var gi = 0; gi < generic.length; gi++) {
+				var part = generic[gi]
+				var title = part.title || part.id
+				if (part.kind === "source") title = "Source"
+				else if (part.kind === "load") title = "Load"
+				else if (part.kind === "line") title = "Line"
+				else if (part.kind === "transformer") title = "Transformer"
+				rendered.push({kind:part.kind, id:part.id, x:part.x, y:part.y, generic:true,
+					from:part.from || "", to:part.to || "", bus:part.bus || "",
+					terminalCount:part.terminalCount,
+					fromBusPort:-1, toBusPort:-1, busPort:-1, title:title,
+					locked:true, removable:false})
+			}
+			return rendered
+		}
+		var config = guiController.configuration
+		var blocks = []
+		var isIeee9 = guiController.templateId === "ieee9-pf"
+		var buses = storedDiagramBuses()
+		function busById(id) {
+			for (var i = 0; i < buses.length; i++) if (buses[i].id === id) return buses[i]
+			return null
+		}
+		function append(items, kind, key) {
+			for (var j = 0; j < items.length; j++) {
+				var item = items[j]
+				var a = busById(item.from || item.bus)
+				var b = busById(item.to)
+				var defaultX = a && b ? (a.x + b.x) / 2 : (a ? Math.max(0.07, Math.min(0.93, a.x + (a.x > 0.5 ? 0.11 : -0.11))) : 0.5)
+				var defaultY = a && b ? (a.y + b.y) / 2 : (a ? a.y : 0.5)
+				blocks.push({kind: kind, id: item.id, x: item.x === undefined ? defaultX : item.x,
+					y: item.y === undefined ? defaultY : item.y, from: item.from || "", to: item.to || "",
+					bus: item.bus || "", fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
+					toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
+					busPort: item.busPort === undefined ? -1 : item.busPort,
+					title: kind === "line" ? "PiLine" : (kind === "transformer" ? "Transformer" : "PQ Load"), removable: true, editable: true})
+			}
+		}
+		function addLineBlock(id, from, to, kind, title, offsetX, offsetY, fromPort, toPort) {
+			var a = busById(from), b = busById(to)
+			if (!a || !b) return
+			blocks.push({kind:kind, id:id, x:(a.x+b.x)/2+(offsetX||0), y:(a.y+b.y)/2+(offsetY||0), from:from, to:to, fromBusPort:fromPort, toBusPort:toPort, bus:"", title:title, locked:true, removable:false})
+		}
+		function addDeviceBlock(id, kind, title, busId, dx, dy) {
+			var bus = busById(busId)
+			if (bus) blocks.push({kind:kind, id:id, x:Math.max(0.06,Math.min(0.94,bus.x+dx)), y:Math.max(0.08,Math.min(0.92,bus.y+dy)), bus:busId, from:"", to:"", title:title, locked:true, removable:false})
+		}
+		append(isIeee9 ? (config.extraLines || []) : (config.lines || []), "line")
+		if (isIeee9) {
+							addLineBlock("baseLine54","BUS5","BUS4","line","PiLine",0,-0.11,0,1)
+							addLineBlock("baseLine64","BUS6","BUS4","line","PiLine",0.085,0.13,0,0)
+							addLineBlock("baseLine75","BUS7","BUS5","line","PiLine",-0.105,0.005,1,2)
+							addLineBlock("baseLine96","BUS9","BUS6","line","PiLine",0.02,0.005,1,3)
+							addLineBlock("baseLine78","BUS7","BUS8","line","PiLine",0.005,-0.10,3,0)
+							addLineBlock("baseLine89","BUS8","BUS9","line","PiLine",0.005,-0.10,1,0)
+							addLineBlock("baseTransformer14","BUS1","BUS4","transformer","Transformer",-0.095,0.035,3,2)
+							addLineBlock("baseTransformer27","BUS2","BUS7","transformer","Transformer",0.225,-0.14,3,2)
+							addLineBlock("baseTransformer39","BUS3","BUS9","transformer","Transformer",-0.04,-0.12,3,2)
+			addDeviceBlock("baseGenerator1","source","Generator","BUS1",0,-0.14)
+			addDeviceBlock("baseGenerator2","source","Generator","BUS2",0,-0.14)
+			addDeviceBlock("baseGenerator3","source","Generator","BUS3",0,-0.14)
+							addDeviceBlock("baseLoad5","load","PQ Load","BUS5",0.12,0)
+							addDeviceBlock("baseLoad6","load","PQ Load","BUS6",0.15,0)
+							addDeviceBlock("baseLoad8","load","PQ Load","BUS8",0.12,0.10)
+			append(config.extraTransformers || [], "transformer")
+		} else {
+			var sourceBus = busById(config.sourceBus)
+			if (sourceBus) blocks.push({kind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
+		}
+		append(isIeee9 ? (config.extraLoads || []) : (config.loads || []), "load")
+		var overrides = config.diagramPositions || {}
+		for (var oi = 0; oi < blocks.length; oi++) {
+			var saved = overrides[blocks[oi].id]
+			if (saved) { blocks[oi].x = saved.x; blocks[oi].y = saved.y }
+		}
+		return blocks
+	}
+
+	function startWire(block, port) {
+		pendingWire = {kind: block.kind, id: block.id, port: port}
+	}
+
+	function connectPending(busId, busPort) {
+		if (!pendingWire) return
+		if (pendingWire.kind === "bus") return
+		guiController.connectComponent(pendingWire.kind, pendingWire.id, busId, pendingWire.port, busPort)
+		pendingWire = null
+	}
+
+	function startBusWire(busId, busPort) {
+		pendingWire = {kind:"bus", id:busId, busPort:busPort}
+	}
+
+	function handleComponentPort(block, port) {
+		if (pendingWire && pendingWire.kind === "bus") {
+			guiController.connectComponent(block.kind, block.id, pendingWire.id, port, pendingWire.busPort)
+			pendingWire = null
+		} else {
+			startWire(block, port)
+		}
+	}
+
+	function canRunCase() {
+		if (guiController.running) return false
+		if (rootWindow.isGenericCxxExample()) return true
+		var config = guiController.configuration
+		if (rootWindow.isEmtCanvas()) {
+			var nativeBuses = config.buses || [], nativeComponents = config.emt3Components || []
+			return nativeBuses.length > 0 && nativeComponents.length > 0
+		}
+		var isIeee9 = guiController.templateId === "ieee9-pf"
+		var loads = isIeee9 ? (config.extraLoads || []) : (config.loads || [])
+		var lines = isIeee9 ? (config.extraLines || []) : (config.lines || [])
+		var transformers = isIeee9 ? (config.extraTransformers || []) : []
+		for (var i = 0; i < loads.length; i++) if (!loads[i].bus) return false
+		for (var j = 0; j < lines.length; j++) if (!lines[j].from || !lines[j].to) return false
+		for (var k = 0; k < transformers.length; k++) if (!transformers[k].from || !transformers[k].to) return false
+		if (!isIeee9) {
+			var buses = config.buses || [], seen = {}, stack = [config.sourceBus]
+			while (stack.length) {
+				var current = stack.pop()
+				if (seen[current]) continue
+				seen[current] = true
+				for (var edge = 0; edge < lines.length; edge++) {
+					if (lines[edge].from === current && !seen[lines[edge].to]) stack.push(lines[edge].to)
+					if (lines[edge].to === current && !seen[lines[edge].from]) stack.push(lines[edge].from)
+				}
+			}
+			for (var b = 0; b < buses.length; b++) if (!seen[buses[b].id]) return false
+		} else {
+			var ieeeBuses = config.layoutBuses || [], extraLines = config.extraLines || [], extraTransformers = config.extraTransformers || []
+			var connected = {}, ieeeStack = ["BUS1"]
+			var edges = [["BUS5","BUS4"],["BUS6","BUS4"],["BUS7","BUS5"],["BUS9","BUS6"],["BUS7","BUS8"],["BUS8","BUS9"],["BUS1","BUS4"],["BUS2","BUS7"],["BUS3","BUS9"]]
+			for (var el = 0; el < extraLines.length; el++) edges.push([extraLines[el].from, extraLines[el].to])
+			for (var et = 0; et < extraTransformers.length; et++) edges.push([extraTransformers[et].from, extraTransformers[et].to])
+			while (ieeeStack.length) {
+				var here = ieeeStack.pop()
+				if (connected[here]) continue
+				connected[here] = true
+				for (var ie = 0; ie < edges.length; ie++) {
+					if (edges[ie][0] === here && !connected[edges[ie][1]]) ieeeStack.push(edges[ie][1])
+					if (edges[ie][1] === here && !connected[edges[ie][0]]) ieeeStack.push(edges[ie][0])
+				}
+			}
+			for (var eb = 0; eb < ieeeBuses.length; eb++) if (!connected[ieeeBuses[eb].id]) return false
+		}
+		return true
+	}
+
+	function findBus(busId) {
+		var buses = diagramBuses()
+		for (var i = 0; i < buses.length; i++) if (buses[i].id === busId) return buses[i]
+		return null
+	}
+
+	function isOneTerminalBlock(block) {
+		return block.kind === "load" || block.kind === "source" || block.terminalCount === 1
+	}
+
+	function onePortSide(block) {
+		var bus = findBus(block.bus)
+		if (!bus) return 0
+		var dx = (bus.x - block.x) * networkCanvas.width
+		var dy = (bus.y - block.y) * networkCanvas.height
+		if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 0 : 1
+		return dy < 0 ? 2 : 3
+	}
+
+	function onePortBusSide(block) {
+		var side = onePortSide(block)
+		return [1, 0, 3, 2][side]
+	}
+
+	function componentPortSide(block, port) {
+		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[port] : (port === 0 ? block.from : block.to))
+		if (block.terminalCount > 2) return port % 4
+		var bus = findBus(busId)
+		if (!bus) return port === 0 ? 0 : 1
+		var dx = (bus.x - block.x) * networkCanvas.width
+		var dy = (bus.y - block.y) * networkCanvas.height
+		return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+	}
+
+	function selectNode(busId, name) {
+		var changedPlotBus = guiController.configuration.plotBus !== busId
+		selectedComponentId = ""
+		selectedComponentKind = ""
+		selectedBusId = busId
+		selectedName = name
+		selectedType = "Bus"
+		guiController.setConfigurationString("plotBus", busId)
+		if (changedPlotBus && !rootWindow.isGenericCxxExample() && guiController.mode !== "PF" && !guiController.running)
+			guiController.runSimulation()
+	}
+
+	function lineChoices() {
+		var blocks = componentBlocks(), choices = []
+		for (var i = 0; i < blocks.length; i++)
+			if (blocks[i].kind === "line")
+				choices.push({id: blocks[i].id, label: blocks[i].title + " · " + blocks[i].id})
+		return choices
+	}
+
+	function selectComponent(block) {
+		var canSelect = block.editable || block.generic || block.emt3
+		selectedComponentId = canSelect ? block.id : ""
+		selectedComponentKind = canSelect ? block.kind : ""
+		selectedBusId = ""
+		selectedName = block.title + (canSelect ? " · " + block.id : "")
+		selectedType = block.kind
+	}
+
+	function selectedComponentData() {
+		if (!selectedComponentId) return null
+		var config = guiController.configuration
+		if (rootWindow.isEmtCanvas()) {
+			var native = config.emt3Components || []
+			for (var ni = 0; ni < native.length; ni++) if (native[ni].id === selectedComponentId) return native[ni].parameters || {}
+			return null
+		}
+		var key = selectedComponentKind === "load"
+			? (guiController.templateId === "ieee9-pf" ? "extraLoads" : "loads")
+			: (selectedComponentKind === "transformer" ? "extraTransformers"
+				: (guiController.templateId === "ieee9-pf" ? "extraLines" : "lines"))
+		var items = config[key] || []
+		for (var i = 0; i < items.length; i++) if (items[i].id === selectedComponentId) return items[i]
+		return null
+	}
+
+	function selectedComponentValue(key, fallback) {
+		var item = selectedComponentData()
+		return item && item[key] !== undefined ? item[key] : fallback
+	}
+
+	function currentSeries() {
+		var r = guiController.results
+		if (guiController.mode === "PF") {
+			if (resultMetric === "Active power") return r.activePowerMw || []
+			if (resultMetric === "Reactive power") return r.reactivePowerMvar || []
+			return r.voltagePu || []
+		}
+		if (resultMetric === "Current") return r.current || []
+		if (resultMetric === "Active power") return r.activePower || []
+		if (resultMetric === "Reactive power") return r.reactivePower || []
+		if (resultMetric === "Frequency") return r.frequency || []
+		return r.voltage || []
+	}
+
+	function currentUnit() {
+		if (guiController.mode !== "PF") {
+			if (resultMetric === "Current") return "A"
+			if (resultMetric === "Active power") return "MW"
+			if (resultMetric === "Reactive power") return "Mvar"
+			if (resultMetric === "Frequency") return "Hz"
+			return guiController.mode === "EMT" ? "V" : "V rms"
+		}
+		if (resultMetric === "Active power") return "MW"
+		if (resultMetric === "Reactive power") return "Mvar"
+		return "pu"
+	}
+
+	function currentRange(values) {
+		if (guiController.mode === "PF" && resultMetric === "Voltage magnitude") return [0.9, 1.1]
+		if (!values || values.length === 0) return [-1, 1]
+		var low = Number(values[0]), high = Number(values[0])
+		for (var i = 1; i < values.length; i++) {
+			low = Math.min(low, Number(values[i]))
+			high = Math.max(high, Number(values[i]))
+		}
+		var pad = (high - low) * 0.12
+		if (pad === 0) pad = Math.max(Math.abs(high) * 0.1, 1)
+		return [low - pad, high + pad]
+	}
+
+	function secondarySeries() {
+		var r = guiController.results
+		if (guiController.mode === "PF") return resultMetric === "Reactive power" ? (r.reactivePowerMvar || []) : (r.activePowerMw || [])
+		if (resultMetric === "Current") return r.current || []
+		if (resultMetric === "Active power") return r.activePower || []
+		if (resultMetric === "Reactive power") return r.reactivePower || []
+		if (resultMetric === "Frequency") return r.frequency || []
+		return r.current || []
+	}
+
+	function secondaryUnit() {
+		if (guiController.mode === "PF") return resultMetric === "Reactive power" ? "Mvar" : "MW"
+		if (resultMetric === "Active power") return "MW"
+		if (resultMetric === "Reactive power") return "Mvar"
+		if (resultMetric === "Frequency") return "Hz"
+		return "A"
+	}
+
+	function genericSeriesList() { return guiController.results.plotSeries || [] }
+	function genericSeriesLabels() {
+		var list = genericSeriesList(), labels = []
+		for (var i = 0; i < list.length; i++) labels.push(list[i].name)
+		return labels
+	}
+	function genericSeries(index) {
+		var list = genericSeriesList()
+		return index >= 0 && index < list.length ? list[index] : ({name:"Logged signal", unit:"", values:[], times:[]})
+	}
+	function eventTargets(type) {
+		var list = [], components = guiController.configuration.emt3Components || []
+		for (var i = 0; i < components.length; i++) {
+			var kind = components[i].kind
+			if ((type === "switch" && kind === "switch") ||
+			    (type !== "switch" && (kind === "pq-load" || kind === "rx-load")))
+				list.push({id: components[i].id, name: components[i].id})
+		}
+		return list
+	}
+	function chooseDefaultGenericPlots() {
+		var signals = genericSeriesList(), voltage = -1, current = -1
+		for (var i = 0; i < signals.length; i++) {
+			if (voltage < 0 && signals[i].unit === "V") voltage = i
+			if (current < 0 && signals[i].unit === "A") current = i
+		}
+		rootWindow.genericPrimaryIndex = voltage >= 0 ? voltage : 0
+		rootWindow.genericSecondaryIndex = current >= 0 ? current : Math.min(1, Math.max(0, signals.length - 1))
+	}
+
+	ColumnLayout {
+		anchors.fill: parent
+		spacing: 0
+
+		// Application header and simulation controls
+		Rectangle {
+			Layout.fillWidth: true
+			Layout.preferredHeight: 62
+			color: rootWindow.colorPanel
+			border.color: rootWindow.colorLine
+			RowLayout {
+				anchors.fill: parent
+				anchors.leftMargin: 18
+				anchors.rightMargin: 16
+				spacing: rootWindow.compact ? 5 : 12
+				ColumnLayout {
+					spacing: 1
+					Label { text: "DPsim"; color: rootWindow.colorText; font.pixelSize: rootWindow.compact ? 14 : 18; font.weight: Font.DemiBold }
+					Label { visible: !rootWindow.compact; text: "POWER SYSTEM STUDIO"; color: rootWindow.colorMuted; font.pixelSize: 9; font.letterSpacing: 1.4 }
+				}
+				Rectangle { visible: !rootWindow.compact; Layout.preferredWidth: 1; Layout.preferredHeight: 30; color: rootWindow.colorLine; Layout.leftMargin: 8; Layout.rightMargin: 4 }
+				Button {
+					text: "New"
+					onClicked: { guiController.createNewModel(); eventsPanelOpen = false; settingsPanelOpen = false; selectedComponentId = ""; selectedBusId = "" }
+					ToolTip.text: "Create a blank three-phase EMT model"; ToolTip.visible: hovered
+				}
+				Button { text: "Open"; onClicked: openCaseDialog.open(); ToolTip.text: "Open a saved DPsim case"; ToolTip.visible: hovered }
+				Button { text: "Save"; onClicked: saveCaseDialog.open(); ToolTip.text: "Save this case and its layout"; ToolTip.visible: hovered }
+				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); eventsPopup.open() } } }
+				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: rootWindow.settingsPanelOpen; onClicked: { if (settingsPopup.visible) settingsPopup.close(); else { eventsPopup.close(); settingsPopup.open() } } }
+				ComboBox {
+					id: modeBox
+					visible: !rootWindow.isGenericCxxExample()
+					Layout.preferredWidth: rootWindow.compact ? 80 : 138
+					model: ["PF", "DP", "EMT"]
+					currentIndex: model.indexOf(guiController.mode)
+					onActivated: guiController.mode = currentText
+					ToolTip.text: "Choose the intended simulation domain"
+					ToolTip.visible: hovered
+				}
+				Label { visible: !rootWindow.compact; text: "C++ case"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+				ComboBox {
+					id: templateBox
+					Layout.preferredWidth: rootWindow.compact ? 130 : 230
+					model: guiController.templates.filter(function(item) { return item.pickerVisible !== false })
+					textRole: "name"
+					currentIndex: {
+						for (var i = 0; i < model.length; i++)
+							if (model[i].id === guiController.templateId) return i
+						return 0
+					}
+					onActivated: guiController.templateId = model[currentIndex].id
+					ToolTip.text: "C++ source: " + (currentIndex >= 0 ? model[currentIndex].source : "")
+					ToolTip.visible: hovered
+				}
+				Button {
+					text: guiController.previewing ? (rootWindow.compact ? "…" : "Preparing…") : (guiController.running ? (rootWindow.compact ? "…" : "Running…") : (rootWindow.compact ? "▶ Run" : (rootWindow.isGenericCxxExample() ? "▶   Run example" : "▶   Run " + guiController.mode)))
+					highlighted: true
+					enabled: !guiController.previewing && rootWindow.canRunCase()
+					onClicked: guiController.runSimulation()
+					ToolTip.text: rootWindow.isGenericCxxExample() ? "Build if needed and run this C++ example as authored" : "Run the selected C++ case in " + guiController.mode + " mode"
+					ToolTip.visible: hovered
+				}
+				Button { text: rootWindow.compact ? "■" : "■   Stop"; enabled: guiController.running && (rootWindow.isGenericCxxExample() || guiController.mode !== "PF"); onClicked: guiController.stopPreview(); ToolTip.text: rootWindow.isGenericCxxExample() ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"; ToolTip.visible: hovered }
+				Item { visible: !rootWindow.compact; Layout.fillWidth: true }
+				Label { visible: !rootWindow.compact; text: "Appearance"; color: rootWindow.colorMuted; font.pixelSize: 11 }
+				ComboBox {
+					visible: !rootWindow.compact
+					Layout.preferredWidth: 124
+					model: ["System", "Light", "Dark"]
+					currentIndex: model.indexOf(guiController.theme)
+					onActivated: guiController.theme = currentText
+				}
+				Rectangle {
+					visible: !rootWindow.compact
+					Layout.preferredWidth: 120; Layout.preferredHeight: 28; radius: 6
+					color: rootWindow.colorAccentSoft
+					RowLayout { anchors.centerIn: parent; spacing: 6
+						Rectangle { width: 6; height: 6; radius: 3; color: rootWindow.colorAccent }
+							Label { text: "DPSIM"; color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+					}
+				}
+			}
+		}
+		SplitView {
+			id: verticalSplit
+			visible: true
+			Layout.fillWidth: true
+			Layout.fillHeight: true
+			orientation: Qt.Vertical
+			handle: Rectangle { implicitHeight: 6; color: rootWindow.colorWindow }
+			SplitView {
+				id: horizontalSplit
+				SplitView.fillWidth: true
+				SplitView.fillHeight: true
+				orientation: Qt.Horizontal
+				handle: Rectangle { implicitWidth: 6; color: rootWindow.colorWindow }
+
+				// Component library
+				Rectangle {
+					visible: !rootWindow.compact || rootWindow.showCompactLibrary
+					SplitView.preferredWidth: rootWindow.compact ? 150 : 218; SplitView.minimumWidth: rootWindow.compact ? 130 : 170; SplitView.maximumWidth: rootWindow.compact ? 180 : 330
+					color: rootWindow.colorPanel
+					ColumnLayout {
+						anchors.fill: parent; anchors.margins: 14; spacing: 10
+						RowLayout {
+							Label { text: "COMPONENTS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+							Item { Layout.fillWidth: true }
+							Label { text: rootWindow.diagramBuses().length + " buses"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						}
+						Label { visible: !rootWindow.isGenericCxxExample(); text: "DRAG BLOCKS TO CANVAS"; color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.DemiBold; topPadding: 5 }
+						Label { visible: !rootWindow.compact && !rootWindow.isGenericCxxExample(); text: "Drop a component, then wire its ports to bus blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						Label { visible: rootWindow.isGenericCxxExample(); text: "Run the example to render its network as native, movable blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						ListView {
+							objectName: "componentPaletteRepeater"
+							visible: !rootWindow.isGenericCxxExample()
+							Layout.fillWidth: true; Layout.fillHeight: true
+							clip: true; spacing: 6
+							ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+							model: rootWindow.isEmtCanvas()
+							? [{kind:"bus", title:"Bus", mark:"B", group:"Network"}].concat(guiController.emt3Components)
+							: guiController.templateId === "ieee9-pf"
+							? [{kind:"bus", title:"Bus", mark:"B"}, {kind:"load", title:"PQ Load", mark:"P/Q"}, {kind:"line", title:"PiLine", mark:"L"}, {kind:"transformer", title:"Transformer", mark:"T"}]
+								: [{kind:"bus", title:"Bus", mark:"B"}, {kind:"line", title:"PiLine", mark:"L"}, {kind:"load", title:"PQ Load", mark:"P/Q"}]
+							section.property: "group"
+							section.criteria: ViewSection.FullString
+							section.delegate: Label {
+								width: ListView.view.width; height: 24; leftPadding: 3; verticalAlignment: Text.AlignVCenter
+								text: section.toUpperCase(); color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6
+							}
+							delegate: Rectangle {
+								id: paletteBlock
+								objectName: "componentPaletteBlock-" + componentKind
+								property string componentKind: modelData.kind
+								width: ListView.view.width; height: 46; radius: 7
+								color: rootWindow.paletteDragKind === componentKind ? rootWindow.colorAccentSoft : rootWindow.colorRaised
+								border.color: rootWindow.colorLine
+								RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
+									Rectangle { width: 28; height: 28; radius: 5; color: rootWindow.colorAccentSoft
+										Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold }
+									}
+								Label { text: modelData.title; color: rootWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: modelData.model || modelData.title }
+									Label { text: "⠿"; color: rootWindow.colorMuted; font.pixelSize: 16 }
+								}
+								MouseArea {
+									anchors.fill: parent
+									preventStealing: true
+									cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+									property bool trackingPaletteDrag: false
+									property real startX: 0
+									property real startY: 0
+									onPressed: function(mouse) {
+										trackingPaletteDrag = true
+										var position = paletteBlock.mapToItem(dragLayer, mouse.x, mouse.y)
+										startX = position.x
+										startY = position.y
+										rootWindow.paletteDragKind = ""
+										rootWindow.paletteDragX = position.x
+										rootWindow.paletteDragY = position.y
+									}
+									onPositionChanged: function(mouse) {
+										if (!trackingPaletteDrag) return
+										var position = paletteBlock.mapToItem(dragLayer, mouse.x, mouse.y)
+										rootWindow.paletteDragX = position.x
+										rootWindow.paletteDragY = position.y
+										if (rootWindow.paletteDragKind === "" && Math.hypot(position.x - startX, position.y - startY) >= 8)
+											rootWindow.paletteDragKind = componentKind
+									}
+									onReleased: function(mouse) {
+										var position = paletteBlock.mapToItem(dragLayer, mouse.x, mouse.y)
+										rootWindow.paletteDragX = position.x
+										rootWindow.paletteDragY = position.y
+										if (rootWindow.paletteDragKind === componentKind)
+											rootWindow.finishPaletteDrop(componentKind)
+										rootWindow.paletteDragKind = ""
+										trackingPaletteDrag = false
+									}
+								}
+							}
+						}
+						Item { visible: !rootWindow.isEmtCanvas(); Layout.fillHeight: true }
+						Rectangle {
+							Layout.fillWidth: true; implicitHeight: 76; radius: 8
+							color: rootWindow.colorRaised
+							ColumnLayout { anchors.fill: parent; anchors.margins: 10; spacing: 4
+								Label { text: rootWindow.isEmtCanvas() ? "3-phase EMT library" : (rootWindow.isGenericCxxExample() ? "Standalone example" : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus case" : "Editable network")); color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold }
+								Label { text: rootWindow.isEmtCanvas() ? (guiController.mode === "EMT" ? "Drag blocks onto the canvas, then wire them to buses. Free ends of two-terminal parts are grounded." : "PF/DP supports sources, PiLine/RX lines, transformers, grounded R/L/C passives and shunts, switches, and PQ/RX loads. Other library blocks run in EMT.") : (rootWindow.isGenericCxxExample() ? "Runs the repository C++ executable as authored." : (guiController.templateId === "ieee9-pf" ? "Drag load, line, or transformer blocks; connect them to buses." : "Drag buses and components, then wire the ports.")); color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap }
+							}
+						}
+					}
+				}
+
+				// Interactive single-line diagram
+				Rectangle {
+					SplitView.fillWidth: true; SplitView.fillHeight: true; SplitView.minimumWidth: rootWindow.compact ? 300 : 360
+					color: rootWindow.colorCanvas
+					ColumnLayout {
+						anchors.fill: parent; anchors.margins: rootWindow.compact ? 7 : 16; spacing: rootWindow.compact ? 5 : 10
+						RowLayout {
+							spacing: rootWindow.compact ? 4 : 12
+							ColumnLayout { spacing: 2
+							Label { text: rootWindow.isEmtCanvas() ? "Blank 3-phase EMT network" : (rootWindow.isGenericCxxExample() ? rootWindow.currentTemplate().name : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus network" : "Editable network")); color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold }
+								Label { visible: !rootWindow.compact; text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : "DPsim C++ case"; color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideMiddle }
+							}
+							Item { Layout.fillWidth: true }
+							Button { visible: rootWindow.compact; text: rootWindow.showCompactProperties ? "Blocks" : "Props"; onClicked: { if (rootWindow.showCompactProperties) { rootWindow.showCompactProperties = false; rootWindow.showCompactLibrary = true } else { rootWindow.showCompactProperties = true; rootWindow.showCompactLibrary = false } } }
+							ComboBox {
+								visible: !rootWindow.isEmtCanvas()
+								Layout.preferredWidth: rootWindow.compact ? 105 : 135
+								enabled: !guiController.layouting && (!guiController.running || !rootWindow.isGenericCxxExample())
+								model: ["Quadratic", "Left to right", "Top to bottom"]
+								currentIndex: model.indexOf(rootWindow.layoutMode)
+								onActivated: {
+									rootWindow.selectTopologyLayout(currentText)
+								}
+								ToolTip.text: "Choose the automatic topology layout"
+								ToolTip.visible: hovered
+							}
+							Button {
+								visible: !rootWindow.isEmtCanvas()
+								text: guiController.layouting ? (rootWindow.compact ? "…" : "Arranging…") : (rootWindow.compact ? "Auto" : "Auto layout")
+								enabled: !guiController.layouting && (!guiController.running || !rootWindow.isGenericCxxExample())
+								onClicked: {
+								if (rootWindow.isGenericCxxExample()) guiController.setGenericTopologyLayout(rootWindow.layoutMode)
+									else guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+								}
+								ToolTip.text: "Arrange buses and connected blocks"
+								ToolTip.visible: hovered
+							}
+							Button { text: "−"; onClicked: networkCanvas.scaleFactor = Math.max(0.5, networkCanvas.scaleFactor - 0.1) }
+							Label { text: Math.round(networkCanvas.scaleFactor * 100) + "%"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+							Button { text: "+"; onClicked: networkCanvas.scaleFactor = Math.min(2.0, networkCanvas.scaleFactor + 0.1) }
+						}
+						Rectangle {
+							id: diagram
+							Layout.fillWidth: true; Layout.fillHeight: true; radius: 10
+							color: rootWindow.colorPanel; border.color: rootWindow.colorLine
+							property real scaleFactor: 0.9
+							property real layoutWidth: Math.max(1600, canvasViewport.width)
+							property real layoutHeight: Math.max(900, canvasViewport.height)
+							Component.onCompleted: if (!rootWindow.isEmtCanvas()) guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+							Flickable {
+								id: canvasViewport
+				objectName: "canvasViewport"
+								anchors.fill: parent; anchors.margins: 12
+								clip: true
+								boundsBehavior: Flickable.StopAtBounds
+								flickableDirection: Flickable.HorizontalAndVerticalFlick
+								contentWidth: Math.max(width, diagram.layoutWidth * diagram.scaleFactor)
+								contentHeight: Math.max(height, diagram.layoutHeight * diagram.scaleFactor)
+								ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+								ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+								Item {
+									id: canvasScene
+									width: diagram.layoutWidth; height: diagram.layoutHeight
+									scale: diagram.scaleFactor
+									transformOrigin: Item.TopLeft
+									x: Math.max(0, (canvasViewport.contentWidth - width * scale) / 2)
+									y: Math.max(0, (canvasViewport.contentHeight - height * scale) / 2)
+									Canvas {
+										id: gridCanvas
+										x: 0; y: 0; width: canvasScene.width; height: canvasScene.height
+										onPaint: {
+											var ctx = getContext("2d"); ctx.reset()
+											ctx.setLineDash([3, 7]); ctx.lineWidth = 1
+											ctx.strokeStyle = rootWindow.dark ? "#273442" : "#e4e9ef"
+											for (var gx = 18; gx < width; gx += 28) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke() }
+											for (var gy = 10; gy < height; gy += 28) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke() }
+										}
+										onWidthChanged: requestPaint()
+										onHeightChanged: requestPaint()
+									}
+							Canvas {
+								id: networkCanvas
+								objectName: "networkCanvas"
+								x: 0; y: 0; width: canvasScene.width; height: canvasScene.height
+								z: 1
+								property alias scaleFactor: diagram.scaleFactor
+								onPaint: {
+									var ctx = getContext("2d"); ctx.reset()
+									var busesForPaint = rootWindow.applyDragPreview(rootWindow.diagramBuses(), "bus")
+									var blocksForPaint = rootWindow.applyDragPreview(rootWindow.componentBlocks(), "component")
+										var genericTopology = guiController.configuration.genericTopology || guiController.results.topology || {}
+									var routesForPaint = rootWindow.dragPreview ? {} : (rootWindow.isGenericCxxExample() ? (genericTopology.routes || {}) : (guiController.configuration.diagramRoutes || {}))
+									function busPort(busId, nearX, nearY, explicitPort) {
+										for (var bi = 0; bi < busesForPaint.length; bi++) {
+											var bus = busesForPaint[bi]
+											if (bus.id === busId) {
+												var port = explicitPort
+												if (port === undefined || port < 0 || port > 3) {
+									var dx = (nearX - bus.x) * width, dy = (nearY - bus.y) * height
+													port = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+												}
+								if (port === 0) return {x:bus.x * width - 32, y:bus.y * height}
+								if (port === 1) return {x:bus.x * width + 32, y:bus.y * height}
+								if (port === 2) return {x:bus.x * width, y:bus.y * height - 17}
+								return {x:bus.x * width, y:bus.y * height + 17}
+											}
+										}
+										return null
+									}
+									function cable(a, b, color, route) {
+										if (!a || !b) return
+										ctx.beginPath(); ctx.moveTo(a.x, a.y)
+						if (route && route.length >= 2) {
+							// Preserve the renderer's orthogonal bends and connect them
+							// to the GUI's movable component and bus ports.
+							for (var ri = 0; ri < route.length; ri++) ctx.lineTo(route[ri].x * width, route[ri].y * height)
+										} else {
+											var dx = b.x - a.x, dy = b.y - a.y
+											if (Math.abs(dx) >= Math.abs(dy)) {
+												var mx = (a.x + b.x) / 2
+												ctx.lineTo(mx, a.y); ctx.lineTo(mx, b.y)
+											} else {
+												var my = (a.y + b.y) / 2
+												ctx.lineTo(a.x, my); ctx.lineTo(b.x, my)
+											}
+										}
+										ctx.lineTo(b.x, b.y); ctx.strokeStyle = color; ctx.stroke()
+									}
+									function componentPort(block, terminal) {
+						var cx = block.x * width, cy = block.y * height
+										var side = rootWindow.componentPortSide(block, terminal)
+										if (side === 0) return {x:cx - 43, y:cy}
+										if (side === 1) return {x:cx + 43, y:cy}
+										if (side === 2) return {x:cx, y:cy - 25}
+										return {x:cx, y:cy + 25}
+									}
+									ctx.setLineDash([]); ctx.lineWidth = 1.5
+									for (var wi = 0; wi < blocksForPaint.length; wi++) {
+										var block = blocksForPaint[wi], cx = block.x * width, cy = block.y * height
+										if (rootWindow.isOneTerminalBlock(block)) {
+											var endpoint = componentPort(block, 0)
+											var busSide = block.busPort === undefined || block.busPort < 0 ? rootWindow.onePortBusSide(block) : block.busPort
+												cable(busPort(block.bus, block.x, block.y, busSide), endpoint, block.kind === "source" ? (rootWindow.dark ? "#7eb8ff" : "#286bb4") : (rootWindow.dark ? "#54c8b0" : "#087e70"), routesForPaint[block.id + "|" + block.bus])
+										}
+										else {
+											var color = block.kind === "transformer" ? (rootWindow.dark ? "#7eb8ff" : "#286bb4") : (rootWindow.dark ? "#54c8b0" : "#087e70")
+										cable(busPort(block.from, block.x, block.y, block.fromBusPort), componentPort(block, 0), color, routesForPaint[block.id + "|" + block.from])
+												cable(busPort(block.to, block.x, block.y, block.toBusPort), componentPort(block, 1), color, routesForPaint[block.id + "|" + block.to])
+												if (block.emt3 && block.connections) {
+													for (var terminal = 2; terminal < block.connections.length; terminal++)
+														cable(busPort(block.connections[terminal], block.x, block.y), componentPort(block, terminal), color, null)
+												}
+										}
+									}
+								}
+							Rectangle {
+								x: networkCanvas.x; y: networkCanvas.y
+								width: networkCanvas.width; height: networkCanvas.height
+								z: 6
+								visible: rootWindow.isGenericCxxExample() && rootWindow.diagramBuses().length === 0
+								color: rootWindow.colorCanvas
+								Column {
+									anchors.centerIn: parent; width: Math.min(parent.width - 80, 520); spacing: 10
+									Label { width: parent.width; text: "Run this C++ example to render its topology"; color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+									Label { width: parent.width; text: "The GUI will draw its buses, component blocks and connections natively. Examples without a SystemTopology will show no network."; color: rootWindow.colorMuted; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+								}
+							}
+								Connections {
+									target: rootWindow
+									function onDarkChanged() { gridCanvas.requestPaint(); networkCanvas.requestPaint() }
+								}
+								Connections {
+									target: guiController
+								function onConfigurationChanged() {
+									networkCanvas.requestPaint()
+									if (rootWindow.selectedComponentId && !rootWindow.isGenericCxxExample() && !rootWindow.selectedComponentData()) {
+										rootWindow.selectedComponentId = ""
+										rootWindow.selectedComponentKind = ""
+									}
+								}
+									function onTemplateChanged() {
+										rootWindow.selectedComponentId = ""
+										rootWindow.selectedComponentKind = ""
+										rootWindow.pendingWire = null
+										if (rootWindow.isGenericCxxExample()) {
+											rootWindow.selectedBusId = ""
+											rootWindow.selectedName = rootWindow.currentTemplate().name
+											networkCanvas.requestPaint()
+											return
+										}
+										if (guiController.templateId !== "ieee9-pf") rootWindow.selectNode(guiController.configuration.buses[0].id, guiController.configuration.buses[0].name)
+										else rootWindow.selectNode("BUS5", "Bus 5")
+									guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+										networkCanvas.requestPaint()
+									}
+								}
+								Repeater {
+									model: rootWindow.diagramBuses()
+									z: 2
+									delegate: Item {
+										id: nodeDelegate
+						objectName: "networkBus-" + bus.id
+										property var bus: modelData
+										property bool isSelected: rootWindow.selectedBusId === bus.id
+										width: 76 * rootWindow.blockSizeScale; height: 46 * rootWindow.blockSizeScale
+						x: networkCanvas.x + bus.x * networkCanvas.width - width/2
+						y: networkCanvas.y + bus.y * networkCanvas.height - height/2
+										onXChanged: busMouseArea.updateWirePreview()
+										onYChanged: busMouseArea.updateWirePreview()
+										Rectangle {
+										anchors.centerIn: parent; width: 64 * rootWindow.blockSizeScale; height: 34 * rootWindow.blockSizeScale; radius: 6
+											color: nodeDelegate.isSelected ? rootWindow.colorAccentSoft : rootWindow.colorPanel
+											border.width: 2; border.color: nodeDelegate.isSelected ? rootWindow.colorAccent : rootWindow.colorBlue
+											Label {
+												objectName: "networkBusLabel-" + bus.id
+												anchors.fill: parent
+												z: 2
+												text: bus.name || bus.id
+												color: rootWindow.colorText
+												font.pixelSize: 10 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
+												horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+											}
+										}
+										Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+										Rectangle { x: parent.width - 10; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+										Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 2; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+										Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 10; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+										MouseArea {
+											id: busMouseArea
+											anchors.fill: parent
+											preventStealing: true
+										acceptedButtons: Qt.LeftButton | Qt.RightButton
+												onPressed: rootWindow.dragCommitInProgress = false
+													cursorShape: Qt.OpenHandCursor
+												drag.target: nodeDelegate
+												drag.smoothed: false
+												function updateWirePreview() {
+													if (pressed && !rootWindow.dragCommitInProgress) rootWindow.previewDraggedBlock("bus", bus.id,
+														(nodeDelegate.x + nodeDelegate.width / 2 - networkCanvas.x) / networkCanvas.width,
+														(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
+												}
+							drag.minimumX: -nodeDelegate.width / 2
+							drag.maximumX: networkCanvas.width - nodeDelegate.width / 2
+							drag.minimumY: -nodeDelegate.height / 2
+							drag.maximumY: networkCanvas.height - nodeDelegate.height / 2
+												onPositionChanged: updateWirePreview()
+											onReleased: {
+											rootWindow.dragCommitInProgress = true
+											rootWindow.finishDraggedBlock()
+											guiController.moveBus(bus.id, (nodeDelegate.x + nodeDelegate.width / 2 - networkCanvas.x) / networkCanvas.width,
+												(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
+											}
+											onCanceled: rootWindow.finishDraggedBlock()
+										onClicked: {
+											if (mouse.button === Qt.RightButton) guiController.deleteComponent("bus", bus.id)
+																	else rootWindow.selectNode(bus.id, bus.name)
+										}
+										ToolTip.text: rootWindow.pendingWire ? "Connect here" : bus.name + " · drag to rearrange · right-click to remove added buses"; ToolTip.visible: containsMouse
+										}
+										Repeater {
+											model: [0, 1, 2, 3]
+											delegate: MouseArea {
+												property int portIndex: modelData
+												width: 20; height: 20; cursorShape: Qt.CrossCursor
+												x: portIndex === 0 ? -4 : (portIndex === 1 ? parent.width - 16 : parent.width / 2 - 10)
+												y: portIndex === 2 ? -4 : (portIndex === 3 ? parent.height - 16 : parent.height / 2 - 10)
+												onClicked: {
+													if (rootWindow.pendingWire && rootWindow.pendingWire.kind !== "bus") rootWindow.connectPending(bus.id, portIndex)
+													else rootWindow.startBusWire(bus.id, portIndex)
+												}
+												ToolTip.text: ["Left bus port", "Right bus port", "Top bus port", "Bottom bus port"][portIndex]
+												ToolTip.visible: containsMouse
+											}
+										}
+									}
+								}
+							}
+							Repeater {
+								model: rootWindow.componentBlocks()
+									z: 3
+								delegate: Item {
+									id: componentDelegate
+					objectName: "networkComponent-" + block.id
+									property var block: modelData
+									width: 88 * rootWindow.blockSizeScale; height: 50 * rootWindow.blockSizeScale
+						x: networkCanvas.x + block.x * networkCanvas.width - width / 2
+						y: networkCanvas.y + block.y * networkCanvas.height - height / 2
+									onXChanged: componentMouseArea.updateWirePreview()
+									onYChanged: componentMouseArea.updateWirePreview()
+										Rectangle {
+										anchors.centerIn: parent; width: 76 * rootWindow.blockSizeScale; height: 38 * rootWindow.blockSizeScale; radius: 7
+										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
+										border.width: 2; border.color: rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
+										Column {
+										anchors.centerIn: parent; spacing: 2
+										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold }
+										Label { width: 72 * rootWindow.blockSizeScale; anchors.horizontalCenter: parent.horizontalCenter; text: block.generic ? block.id : (rootWindow.isOneTerminalBlock(block) ? (block.bus || "connect") : (block.from && block.to ? block.from + " ↔ " + block.to : "connect ports")); color: rootWindow.colorMuted; font.pixelSize: 7 * rootWindow.canvasFontScale; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+										}
+									}
+										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 0 : rootWindow.componentPortSide(block, 0) === 0; x: -3; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 1 : rootWindow.componentPortSide(block, 0) === 1; x: parent.width - 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 2 : rootWindow.componentPortSide(block, 0) === 2; anchors.horizontalCenter: parent.horizontalCenter; y: -3; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 3 : rootWindow.componentPortSide(block, 0) === 3; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 0; x: -3; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 1; x: parent.width - 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 2; anchors.horizontalCenter: parent.horizontalCenter; y: -3; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 3; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
+									MouseArea {
+										id: componentMouseArea
+										anchors.fill: parent
+										preventStealing: true
+										acceptedButtons: Qt.LeftButton | Qt.RightButton
+										onPressed: rootWindow.dragCommitInProgress = false
+						drag.target: componentDelegate
+										drag.smoothed: false
+										function updateWirePreview() {
+											if (pressed && !rootWindow.dragCommitInProgress) rootWindow.previewDraggedBlock("component", block.id,
+												(componentDelegate.x + componentDelegate.width/2 - networkCanvas.x) / networkCanvas.width,
+												(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
+										}
+										drag.minimumX: -componentDelegate.width / 2
+										drag.maximumX: networkCanvas.width - componentDelegate.width / 2
+										drag.minimumY: -componentDelegate.height / 2
+										drag.maximumY: networkCanvas.height - componentDelegate.height / 2
+										onPositionChanged: updateWirePreview()
+										onReleased: {
+										rootWindow.dragCommitInProgress = true
+										rootWindow.finishDraggedBlock()
+										guiController.moveComponent(block.kind, block.id,
+											(componentDelegate.x + componentDelegate.width/2 - networkCanvas.x) / networkCanvas.width,
+											(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
+										}
+										onCanceled: rootWindow.finishDraggedBlock()
+											onClicked: {
+											if (mouse.button === Qt.RightButton && block.removable) guiController.deleteComponent(block.kind, block.id)
+											else if (mouse.button === Qt.LeftButton) rootWindow.selectComponent(block)
+										}
+						ToolTip.text: block.removable ? "Drag to move · right-click to remove" : "Drag to move"; ToolTip.visible: containsMouse
+									}
+											MouseArea { property int side: block.kind === "load" || block.kind === "source" ? rootWindow.onePortSide(block) : rootWindow.componentPortSide(block, 0); x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15); y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15); width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30; visible: !block.locked; onClicked: rootWindow.handleComponentPort(block, 0); cursorShape: Qt.CrossCursor; ToolTip.text: "Connect this terminal to a bus"; ToolTip.visible: containsMouse }
+										MouseArea { property int side: rootWindow.componentPortSide(block, 1); x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15); y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15); width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30; visible: !block.locked && !rootWindow.isOneTerminalBlock(block); onClicked: rootWindow.handleComponentPort(block, 1); cursorShape: Qt.CrossCursor; ToolTip.text: "Connect this terminal to a bus"; ToolTip.visible: containsMouse }
+										Repeater {
+										model: Math.max(0, Number(block.terminalCount || 0) - 2)
+										delegate: MouseArea {
+											property int terminal: index + 2
+											property int side: rootWindow.componentPortSide(block, terminal)
+											x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15)
+											y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15)
+											width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30
+											visible: !block.locked; cursorShape: Qt.CrossCursor
+											onClicked: rootWindow.handleComponentPort(block, terminal)
+											ToolTip.text: "Connect terminal " + (terminal + 1) + " to a bus"; ToolTip.visible: containsMouse
+											Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue }
+										}
+									}
+								}
+							}
+							Label { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.rightMargin: 12; anchors.bottomMargin: 8
+								text: rootWindow.pendingWire ? "Click a matching port to finish · Esc cancels" : "Connect either direction: component port ↔ bus port"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+								}
+							}
+						}
+					}
+				}
+
+				// Properties editor
+				Rectangle {
+					visible: !rootWindow.compact || rootWindow.showCompactProperties
+					SplitView.preferredWidth: rootWindow.compact ? 200 : 246; SplitView.minimumWidth: rootWindow.compact ? 180 : 190; SplitView.maximumWidth: 360
+					color: rootWindow.colorPanel
+					ScrollView {
+						anchors.fill: parent
+						clip: true
+						contentWidth: availableWidth
+						ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+						ColumnLayout {
+							width: parent.width; spacing: 12
+						Label { text: "PROPERTIES"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+						Rectangle {
+							Layout.fillWidth: true; implicitHeight: 58; radius: 8; color: rootWindow.colorRaised
+							RowLayout { anchors.fill: parent; anchors.margins: 10
+								Rectangle { width: 32; height: 32; radius: 7; color: rootWindow.colorAccentSoft
+									Label { anchors.centerIn: parent; text: "C++"; color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold }
+								}
+								ColumnLayout { spacing: 2
+										Label { text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().name : "DPsim case"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold }
+										Label { text: rootWindow.isGenericCxxExample() ? "Runs as authored" : guiController.mode + " simulation template"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+								}
+							}
+						}
+						Label { visible: !rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected component" : "Selected bus: " + rootWindow.selectedName; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected native block" : "C++ source example"; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
+						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : ""; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+						Label { visible: rootWindow.isGenericCxxExample(); text: "This executable keeps its original simulation setup. PF/DP/EMT selection and model editing are currently supported by the editable GUI templates."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						Label { visible: rootWindow.isEmtCanvas(); text: "Blank 3-phase EMT case"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold }
+						Label { visible: rootWindow.isEmtCanvas(); text: "Frequency · Hz"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
+							text: String(guiController.configuration.frequencyHz || 50)
+							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
+							onEditingFinished: guiController.setConfigurationValue("frequencyHz", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas(); text: "Nominal bus voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
+							text: String(guiController.configuration.nominalVoltageV || 400)
+							validator: DoubleValidator { bottom: 0.000001; top: 1000000; decimals: 6 }
+							onEditingFinished: guiController.setConfigurationValue("nominalVoltageV", Number(text))
+						}
+						Label { visible: false; text: "Time step · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: false; Layout.fillWidth: true; implicitHeight: 32
+							text: String(guiController.configuration.timeStepSeconds || 0.00005)
+							validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
+							onEditingFinished: guiController.setConfigurationValue("timeStepSeconds", Number(text))
+						}
+						Label { visible: false; text: "Simulation time · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: false; Layout.fillWidth: true; implicitHeight: 32
+							text: String(guiController.configuration.simulationTimeSeconds || 0.1)
+							validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
+							onEditingFinished: guiController.setConfigurationValue("simulationTimeSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Component parameters"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
+						Label { visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); text: "Line voltage · V RMS"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("voltageV", guiController.configuration.nominalVoltageV || 400))
+							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "voltage-source-norton"; text: "Norton source resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "voltage-source-norton"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("resistanceOhm", 0.1))
+							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Rated apparent power · VA"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("ratedApparentPowerVA", 100000))
+							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedApparentPowerVA", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Active power setpoint · W"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("activePowerW", 30000))
+							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Voltage setpoint · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("voltageV", guiController.configuration.nominalVoltageV || 400))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Pole count"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("poleNumber", 2))
+							validator: IntValidator { bottom: 1; top: 100 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "poleNumber", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Nominal field current · A"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("nominalFieldCurrentA", 1300))
+							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalFieldCurrentA", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Stator resistance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("statorResistancePu", 0.003))
+							validator: DoubleValidator { bottom: 0; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistancePu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Leakage inductance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("leakageInductancePu", 0.15))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "leakageInductancePu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "Inertia constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inertiaSeconds", 3.5))
+							validator: DoubleValidator { bottom: 0.000001; top: 10000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "d-axis inductance · pu" : "Synchronous d-axis reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xdPu", 1.8))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "q-axis inductance · pu" : "Synchronous q-axis reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xqPu", 1.7))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr"].includes(rootWindow.selectedComponentKind); text: "Zero-sequence reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("x0Pu", 0.1))
+							validator: DoubleValidator { bottom: 0; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "x0Pu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "d-axis transient inductance · pu" : "d-axis transient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xdTransientPu", 0.3))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "q-axis transient inductance · pu" : "q-axis transient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xqTransientPu", 0.55))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "d-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("td0TransientSeconds", 8.0))
+							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "q-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("tq0TransientSeconds", 0.4))
+							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "d-axis subtransient inductance · pu" : "d-axis subtransient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xdSubtransientPu", 0.2))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdSubtransientPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "q-axis subtransient inductance · pu" : "q-axis subtransient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xqSubtransientPu", 0.2))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqSubtransientPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "d-axis subtransient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("td0SubtransientSeconds", 0.03))
+							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0SubtransientSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "q-axis subtransient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("tq0SubtransientSeconds", 0.05))
+							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0SubtransientSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind); text: "Inertia constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inertiaSeconds", 3.5))
+							validator: DoubleValidator { bottom: 0.000001; top: 1e4; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind); text: "Armature resistance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("resistancePu", 0.003))
+							validator: DoubleValidator { bottom: 0; top: 100; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistancePu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "synchronous-generator-transient-stability"; text: "Transient reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "synchronous-generator-transient-stability"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("transientReactancePu", 0.3))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "transientReactancePu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Transient d-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xdTransientPu", 0.3))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Transient q-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xqTransientPu", 0.55))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Synchronous d-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xdPu", 1.8))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Synchronous q-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("xqPu", 1.7))
+							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "d-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("td0TransientSeconds", 8.0))
+							validator: DoubleValidator { bottom: 0.000001; top: 1e5; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "q-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("tq0TransientSeconds", 0.4))
+							validator: DoubleValidator { bottom: 0.000001; top: 1e5; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind); text: "Mechanical damping · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind)
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("dampingPu", 1.0))
+							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "dampingPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Primary nominal voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("nominalVoltagePrimaryV", guiController.configuration.nominalVoltageV || 400))
+							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltagePrimaryV", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Secondary nominal voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("nominalVoltageSecondaryV", guiController.configuration.nominalVoltageV || 400))
+							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltageSecondaryV", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Rated apparent power · VA"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("ratedPowerVA", 100000))
+							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedPowerVA", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Turns ratio magnitude"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("ratioAbs", 1))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratioAbs", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Phase shift · rad (EMT supports 0)"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("phaseShiftRad", 0))
+							validator: DoubleValidator { bottom: -6.283185; top: 6.283185; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "phaseShiftRad", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Series resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("resistanceOhm", 0.01))
+							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Leakage inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inductanceH", 0.1e-3))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; text: "No-load current · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("noLoadCurrentPu", 0.01))
+							validator: DoubleValidator { bottom: 0.000001; top: 10; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadCurrentPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; text: "No-load loss · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("noLoadLossPu", 0.001))
+							validator: DoubleValidator { bottom: 0.000001; top: 1; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadLossPu", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("resistanceOhm", rootWindow.selectedComponentKind === "half-decoupling-line" ? 0.5 : (rootWindow.selectedComponentKind === "ssn-rlc" ? 10 : 0.05)))
+							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inductanceH", rootWindow.selectedComponentKind === "half-decoupling-line" ? 0.01 : (rootWindow.selectedComponentKind === "ssn-pi-line" ? 0.0001 : (rootWindow.selectedComponentKind === "ssn-rlc" ? 0.05 : 0.1))))
+							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); text: "Capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("capacitanceF", rootWindow.selectedComponentKind === "half-decoupling-line" ? 1e-4 : (rootWindow.selectedComponentKind === "ssn-rlc" ? 15e-6 : 1e-7)))
+							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); text: "Active power · W"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("activePowerW", ["gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind) ? 10000 : 30000))
+							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); text: "Reactive power · var"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("reactivePowerVar", ["gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind) ? 5000 : 15000))
+							validator: DoubleValidator { bottom: -1e12; top: 1e12; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "reactivePowerVar", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Pole pairs"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("polePairs", 2))
+							validator: IntValidator { bottom: 1; top: 100 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "polePairs", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Stator resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("statorResistanceOhm", 2.0))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Rotor resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("rotorResistanceOhm", 1.5))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 8 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorResistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Stator inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("statorInductanceH", 0.16))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorInductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Rotor inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("rotorInductanceH", 0.16))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Mutual inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("mutualInductanceH", 0.15))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mutualInductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Rotor inertia · kg m²"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("rotorInertiaKgM2", 0.05))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInertiaKgM2", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Mechanical damping · N m s/rad"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"
+							Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("mechanicalDampingNmS", 0.00318309886184))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mechanicalDampingNmS", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Filter inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("filterInductanceH", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 100e-6 : 2e-3))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1000; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterInductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Filter capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("filterCapacitanceF", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 2.5e-3 : 10e-6))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1000; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterCapacitanceF", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Filter resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("filterResistanceOhm", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 2.07e-3 : 0.2))
+							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterResistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Coupling resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("couplingResistanceOhm", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 10e-6 : 0.2))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1000000; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "couplingResistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "resistor" || rootWindow.selectedComponentKind === "series-resistor"); text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "resistor" || rootWindow.selectedComponentKind === "series-resistor"); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("resistanceOhm", (rootWindow.selectedComponentKind === "resistor" || rootWindow.selectedComponentKind === "series-resistor") ? 10 : 0.01))
+							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "inductor"); text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "inductor"); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inductanceH", rootWindow.selectedComponentKind === "inductor" ? 0.01 : 0.1e-3))
+							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Unsaturated inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inductanceH", 0.01))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Saturation knee current · A"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("kneeCurrentA", 100))
+							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "kneeCurrentA", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Saturation current · A"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("saturationCurrentA", 200))
+							validator: DoubleValidator { bottom: 0.000002; top: 1e9; decimals: 6 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationCurrentA", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Saturated inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("saturationInductanceH", 0.001))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationInductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-inductor"; text: "SSN inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-inductor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("inductanceH", 0.5))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-capacitor"; text: "SSN capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-capacitor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("capacitanceF", 10e-6))
+							validator: DoubleValidator { bottom: 0.000000001; top: 1; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "capacitor"; text: "Capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "capacitor"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("capacitanceF", 1e-6))
+							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; text: "Conductance · S"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("conductanceS", 1e-6))
+							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "conductanceS", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; text: "Susceptance · S"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.selectedComponentValue("susceptanceS", 0))
+							validator: DoubleValidator { bottom: -1e6; top: 1e6; decimals: 12 }
+							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "susceptanceS", Number(text))
+						}
+						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); text: "Switch state"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						Switch {
+							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch")
+							text: checked ? "Closed" : "Open"
+							checked: Boolean(rootWindow.selectedComponentValue("closed", true))
+							onToggled: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "closed", checked ? 1 : 0)
+						}
+						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); text: "Open resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+					TextField {
+							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); Layout.fillWidth: true; implicitHeight: 32
+						text: String(rootWindow.selectedComponentValue("openResistanceOhm", 1e6))
+						validator: DoubleValidator { bottom: 0.000001; top: 1e12; decimals: 6 }
+						onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "openResistanceOhm", Number(text))
+					}
+						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); text: "Closed resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+					TextField {
+							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); Layout.fillWidth: true; implicitHeight: 32
+						text: String(rootWindow.selectedComponentValue("closedResistanceOhm", 1e-3))
+						validator: DoubleValidator { bottom: 0.000001; top: 1e12; decimals: 9 }
+						onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "closedResistanceOhm", Number(text))
+					}
+						Label { visible: rootWindow.selectedComponentId !== ""; text: rootWindow.selectedName; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
+						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; text: "Active power · " + (guiController.templateId === "ieee9-pf" ? "MW" : "kW"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue(guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", guiController.templateId === "ieee9-pf" ? 10 : guiController.configuration.loadActiveKw))
+								validator: DoubleValidator { bottom: 0; top: 100000000; decimals: 4 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", Number(text))
+							}
+						}
+						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; text: "Reactive power · " + (guiController.templateId === "ieee9-pf" ? "Mvar" : "kvar"); color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue(guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", guiController.templateId === "ieee9-pf" ? 5 : guiController.configuration.loadReactiveKvar))
+								validator: DoubleValidator { bottom: 0; top: 100000000; decimals: 4 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", Number(text))
+							}
+						}
+						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue("resistanceOhm", guiController.configuration.lineResistance || 0.05))
+								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+							}
+						}
+						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue("inductanceH", 0.1))
+								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							}
+						}
+						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; text: "Capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue("capacitanceF", 0.1e-6))
+								validator: DoubleValidator { bottom: 0; top: 1; decimals: 9 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+							}
+						}
+						Label { visible: rootWindow.selectedComponentId !== "" && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue("resistanceOhm", 0))
+								validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+							}
+						}
+						Label { visible: rootWindow.selectedComponentId !== "" && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: rootWindow.selectedComponentId !== "" && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true
+							TextField {
+								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
+								text: String(rootWindow.selectedComponentValue("inductanceH", 0.0808))
+								validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
+								onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							}
+						}
+						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Case parameters · used by solver"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
+						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Slack source bus"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						ComboBox {
+							visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""
+							Layout.fillWidth: true
+							model: guiController.configuration.buses
+							textRole: "name"
+							currentIndex: {
+								var buses = guiController.configuration.buses
+								for (var i = 0; i < buses.length; i++) if (buses[i].id === guiController.configuration.sourceBus) return i
+								return 0
+							}
+							onActivated: guiController.setConfigurationString("sourceBus", model[index].id)
+						}
+						Label { visible: guiController.templateId === "ieee9-pf" && rootWindow.selectedComponentId === ""; text: "IEEE 9-bus inputs come from its C++ example data."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Source voltage"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
+							TextField {
+								text: guiController.configuration.sourceVoltageKv.toString(); Layout.fillWidth: true; implicitHeight: 32
+								horizontalAlignment: TextInput.AlignRight
+								validator: DoubleValidator { bottom: 1; top: 1000; decimals: 3 }
+								onEditingFinished: guiController.setConfigurationValue("sourceVoltageKv", Number(text))
+							}
+							Label { text: "kV"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						}
+						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default load active power"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
+							TextField {
+								text: guiController.configuration.loadActiveKw.toString(); Layout.fillWidth: true; implicitHeight: 32
+								horizontalAlignment: TextInput.AlignRight
+								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
+								onEditingFinished: guiController.setConfigurationValue("loadActiveKw", Number(text))
+							}
+							Label { text: "kW"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						}
+						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default load reactive power"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
+							TextField {
+								text: guiController.configuration.loadReactiveKvar.toString(); Layout.fillWidth: true; implicitHeight: 32
+								horizontalAlignment: TextInput.AlignRight
+								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
+								onEditingFinished: guiController.setConfigurationValue("loadReactiveKvar", Number(text))
+							}
+							Label { text: "kvar"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						}
+						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default line resistance"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
+							TextField {
+								text: guiController.configuration.lineResistance.toString(); Layout.fillWidth: true; implicitHeight: 32
+								horizontalAlignment: TextInput.AlignRight
+								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
+								onEditingFinished: guiController.setConfigurationValue("lineResistance", Number(text))
+							}
+							Label { text: "Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						}
+						Item { Layout.preferredHeight: 12 }
+						}
+				}
+			}
+		}
+
+			// Results / logs dock
+			Rectangle {
+				objectName: "resultsDock"
+				SplitView.preferredHeight: rootWindow.resultsExpanded ? 330 : 34; SplitView.minimumHeight: rootWindow.resultsExpanded ? 230 : 34; SplitView.maximumHeight: 560
+				color: rootWindow.colorPanel
+				ColumnLayout {
+						anchors.fill: parent; anchors.margins: rootWindow.resultsExpanded ? (rootWindow.compact ? 7 : 14) : 3; spacing: rootWindow.compact ? 5 : 8
+					RowLayout {
+						Button { text: rootWindow.resultsExpanded ? "Hide" : "Show"; onClicked: rootWindow.resultsExpanded = !rootWindow.resultsExpanded }
+						Label { text: rootWindow.compact ? "RESULTS" : "RESULTS & LOGS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+						Rectangle { visible: rootWindow.resultsExpanded; width: 1; height: 16; color: rootWindow.colorLine }
+						Label { visible: rootWindow.resultsExpanded && !rootWindow.isGenericCxxExample(); text: "Voltage"; color: rootWindow.colorText; font.pixelSize: 10 }
+						Label { visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample(); text: "Plot 1"; color: rootWindow.colorText; font.pixelSize: 10 }
+						ComboBox {
+							visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample()
+							Layout.preferredWidth: rootWindow.compact ? 120 : 190; Layout.preferredHeight: 30
+							model: rootWindow.genericSeriesLabels()
+							currentIndex: Math.min(rootWindow.genericPrimaryIndex, Math.max(0, model.length - 1))
+							onActivated: rootWindow.genericPrimaryIndex = currentIndex
+						}
+						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact && !rootWindow.isGenericCxxExample(); text: "Second plot"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+						ComboBox {
+							visible: rootWindow.resultsExpanded && !rootWindow.isGenericCxxExample()
+							Layout.preferredWidth: rootWindow.compact ? 120 : 145; Layout.preferredHeight: 30
+							model: guiController.mode === "PF" ? ["Active power", "Reactive power"] : ["Current", "Active power", "Reactive power", "Frequency"]
+							currentIndex: Math.max(0, model.indexOf(rootWindow.resultMetric))
+							onActivated: rootWindow.resultMetric = currentText
+						}
+						Label { visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample(); text: "Plot 2"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+						ComboBox {
+							visible: rootWindow.resultsExpanded && rootWindow.isGenericCxxExample()
+							Layout.preferredWidth: rootWindow.compact ? 120 : 190; Layout.preferredHeight: 30
+							model: rootWindow.genericSeriesLabels()
+							currentIndex: Math.min(rootWindow.genericSecondaryIndex, Math.max(0, model.length - 1))
+							onActivated: rootWindow.genericSecondaryIndex = currentIndex
+						}
+						ComboBox {
+							visible: rootWindow.resultsExpanded && !rootWindow.isGenericCxxExample() && guiController.mode !== "PF" && rootWindow.resultMetric === "Current"
+							Layout.preferredWidth: rootWindow.compact ? 105 : 175; Layout.preferredHeight: 30
+							model: rootWindow.lineChoices()
+							textRole: "label"
+							currentIndex: {
+								var choices = rootWindow.lineChoices()
+								for (var i = 0; i < choices.length; i++)
+									if (choices[i].id === guiController.configuration.plotLine) return i
+								return choices.length ? 0 : -1
+							}
+							enabled: !guiController.running && model.length > 0
+							onActivated: function(index) {
+								guiController.setConfigurationString("plotLine", model[index].id)
+								guiController.runSimulation()
+							}
+						}
+						Item { visible: rootWindow.resultsExpanded; Layout.fillWidth: true }
+						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact; text: guiController.status; color: guiController.running ? rootWindow.colorWarning : rootWindow.colorMuted; font.pixelSize: 10 }
+					}
+					RowLayout {
+						visible: rootWindow.resultsExpanded
+						Layout.fillWidth: true; Layout.fillHeight: true; spacing: rootWindow.compact ? 6 : 14
+						ResultPlot {
+							Layout.fillWidth: true; Layout.fillHeight: true
+							title: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).name : (guiController.mode === "PF" ? "Voltage magnitude" : "Voltage · " + (guiController.results.plotBusName || "selected bus")); unit: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit : (guiController.mode === "PF" ? "pu" : (guiController.mode === "EMT" ? "V" : "V rms"))
+							values: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).values : (guiController.mode === "PF" ? (guiController.results.voltagePu || []) : (guiController.results.voltage || []))
+			times: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"
+							emptyMessage: rootWindow.isGenericCxxExample() ? "No time-series CSV was produced by this example" : "Run a case to calculate results"
+							mode: guiController.mode; barProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"; plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+						}
+						ResultPlot {
+							Layout.fillWidth: true; Layout.fillHeight: true
+							title: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).name : (rootWindow.resultMetric === "Current" && guiController.results.plotLineName ? "Current · " + guiController.results.plotLineName : rootWindow.resultMetric); unit: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit : rootWindow.secondaryUnit(); values: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).values : rootWindow.secondarySeries()
+			times: rootWindow.isGenericCxxExample() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"
+							emptyMessage: rootWindow.isGenericCxxExample() ? "Choose a logged signal to plot" : "Run a case to calculate results"
+							mode: guiController.mode; barProfile: !rootWindow.isGenericCxxExample() && guiController.mode === "PF"; plotColor: rootWindow.colorBlue; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+						}
+						Rectangle {
+							Layout.preferredWidth: rootWindow.compact ? 180 : 300; Layout.fillHeight: true; radius: 7; color: rootWindow.colorCanvas; border.color: rootWindow.colorLine
+							ColumnLayout { anchors.fill: parent; anchors.margins: 9; spacing: 4
+								Label { text: "Activity"; color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.DemiBold }
+								ListView {
+									Layout.fillWidth: true; Layout.fillHeight: true; clip: true; model: guiController.logs; spacing: 3
+								delegate: Label { width: ListView.view.width; text: "›  " + modelData; color: rootWindow.colorMuted; font.pixelSize: 9; wrapMode: Text.WordWrap; height: implicitHeight }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		Rectangle {
+			Layout.fillWidth: true; Layout.preferredHeight: 28
+			color: rootWindow.colorPanel; border.color: rootWindow.colorLine
+			RowLayout { anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+				Label { text: "●  " + guiController.status; color: rootWindow.colorMuted; font.pixelSize: 9 }
+				Item { Layout.fillWidth: true }
+				Label { text: "DPsim Desktop · experimental"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+			}
+		}
+	}
+
+
+	Popup {
+		id: eventsPopup
+		objectName: "eventsPopup"
+		parent: rootWindow.contentItem
+		x: Math.max(12, rootWindow.width - width - 16)
+		y: 68
+		width: Math.min(900, rootWindow.width - 24)
+		height: Math.min(520, rootWindow.height - 100)
+		padding: 14
+		modal: false
+		focus: true
+		closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+		background: Rectangle { color: rootWindow.colorPanel; border.color: rootWindow.colorLine; radius: 8 }
+		onOpened: rootWindow.eventsPanelOpen = true
+		onClosed: rootWindow.eventsPanelOpen = false
+		ColumnLayout {
+			anchors.fill: parent
+			spacing: 10
+			RowLayout {
+				Label { text: "Scheduled events"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold }
+				Item { Layout.fillWidth: true }
+				Button { text: "Close"; onClicked: eventsPopup.close() }
+			}
+			Label { Layout.fillWidth: true; text: "Add and edit timed actions while keeping the network canvas in view."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
+			RowLayout {
+				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
+				Button { text: "+ Add event"; enabled: rootWindow.isEmtCanvas(); onClicked: guiController.addCanvasEvent(newEventType.currentText) }
+				Label { visible: !rootWindow.isEmtCanvas(); text: "Events are currently supported on generated three-phase EMT cases."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+				Label { visible: rootWindow.isEmtCanvas() && guiController.mode !== "EMT"; text: "Select EMT mode to apply scheduled events."; color: rootWindow.colorWarning }
+			}
+			Label { visible: rootWindow.isEmtCanvas() && (guiController.configuration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
+			ListView {
+				visible: rootWindow.isEmtCanvas()
+				Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8
+				model: guiController.configuration.events || []
+				ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+				delegate: Rectangle {
+					width: ListView.view.width; height: 64; radius: 7; color: rootWindow.colorRaised; border.color: rootWindow.colorLine
+					property string eventType: modelData.type
+					RowLayout {
+						anchors.fill: parent; anchors.margins: 8; spacing: 6
+						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
+						TextField { Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
+							onEditingFinished: guiController.updateCanvasEvent(index, "timeSeconds", Number(text)) }
+						ComboBox { Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
+							onActivated: guiController.updateCanvasEvent(index, "target", model[currentIndex].id) }
+						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
+							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
+						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: String(modelData.value); placeholderText: "Value"; validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+							onEditingFinished: guiController.updateCanvasEvent(index, "value", Number(text)) }
+						CheckBox { visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: guiController.updateCanvasEvent(index, "value", checked) }
+						Item { Layout.fillWidth: true }
+						Button { text: "Remove"; onClicked: guiController.removeCanvasEvent(index) }
+					}
+				}
+			}
+		}
+	}
+
+	Popup {
+		id: settingsPopup
+		objectName: "settingsPopup"
+		parent: rootWindow.contentItem
+		x: Math.max(12, rootWindow.width - width - 16)
+		y: 68
+		width: Math.min(430, rootWindow.width - 24)
+		height: Math.min(520, rootWindow.height - 100)
+		padding: 16
+		modal: false
+		focus: true
+		closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+		background: Rectangle { color: rootWindow.colorPanel; border.color: rootWindow.colorLine; radius: 8 }
+		onOpened: rootWindow.settingsPanelOpen = true
+		onClosed: rootWindow.settingsPanelOpen = false
+		ColumnLayout {
+			anchors.fill: parent; spacing: 10
+			RowLayout { Label { text: "Simulation & canvas settings"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: settingsPopup.close() } }
+			Label { Layout.fillWidth: true; text: "Time step and duration are passed to the selected DPsim backend. Solver choice is determined by the simulation domain and model."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
+			Label { text: "Time step · seconds"; color: rootWindow.colorText }
+			TextField { objectName: "simulationTimeStepInput"; Layout.fillWidth: true; text: String(guiController.configuration.timeStepSeconds || (guiController.mode === "DP" ? 0.001 : 0.00005)); validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
+				onEditingFinished: guiController.setConfigurationValue("timeStepSeconds", Number(text)) }
+			Label { text: "Duration · seconds"; color: rootWindow.colorText }
+			TextField { objectName: "simulationDurationInput"; Layout.fillWidth: true; text: String(guiController.configuration.simulationTimeSeconds || 0.1); validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
+				onEditingFinished: guiController.setConfigurationValue("simulationTimeSeconds", Number(text)) }
+			Label { text: "Canvas label size · " + Math.round(guiController.canvasFontScale * 100) + "%"; color: rootWindow.colorText }
+			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.canvasFontScale; onMoved: guiController.setCanvasFontScale(value) }
+			Label { text: "Component size · " + Math.round(guiController.blockSizeScale * 100) + "%"; color: rootWindow.colorText }
+			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.blockSizeScale; onMoved: guiController.setBlockSizeScale(value) }
+			RowLayout { Label { text: "Appearance"; color: rootWindow.colorText } ComboBox { model: ["System", "Light", "Dark"]; currentIndex: model.indexOf(guiController.theme); onActivated: guiController.theme = currentText } }
+			Item { Layout.fillHeight: true }
+			Button { text: "Reset canvas sizes"; onClicked: { guiController.setCanvasFontScale(1.0); guiController.setBlockSizeScale(1.0) } }
+		}
+	}
+
+	Item {
+		id: dragLayer
+		anchors.fill: parent
+		z: 10000
+		Rectangle {
+			visible: rootWindow.paletteDragKind !== ""
+			enabled: false
+			width: 96; height: 40
+			x: rootWindow.paletteDragX - width / 2
+			y: rootWindow.paletteDragY - height / 2
+			radius: 7
+			color: rootWindow.colorRaised
+			border.width: 2; border.color: rootWindow.colorAccent
+			Label {
+				anchors.centerIn: parent
+				text: rootWindow.paletteDragKind === "bus" ? "Bus" : (rootWindow.paletteDragKind === "line" ? "PiLine" : (rootWindow.paletteDragKind === "load" ? "PQ Load" : "Transformer"))
+				color: rootWindow.colorText; font.pixelSize: 10; font.weight: Font.DemiBold
+			}
+		}
+	}
+
+	FileDialog {
+		id: openCaseDialog
+		title: "Open DPsim case"
+		fileMode: FileDialog.OpenFile
+		nameFilters: ["DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
+		onAccepted: guiController.loadCase(selectedFile)
+	}
+	FileDialog {
+		id: saveCaseDialog
+		title: "Save DPsim case"
+		fileMode: FileDialog.SaveFile
+		defaultSuffix: "dpsim.json"
+		nameFilters: ["DPsim case (*.dpsim.json)"]
+		onAccepted: guiController.saveCase(selectedFile)
+	}
+	Connections {
+		target: guiController
+		function onModeChanged() { rootWindow.resultMetric = guiController.mode === "PF" ? "Active power" : "Current" }
+		function onErrorRaised() { simulationErrorDialog.open() }
+	}
+	Dialog {
+		id: simulationErrorDialog
+		objectName: "simulationErrorDialog"
+		title: guiController.errorTitle
+		modal: true
+		width: Math.min(560, rootWindow.width - 40)
+		height: errorDetailsExpanded ? Math.min(470, rootWindow.height - 60) : implicitHeight
+		property bool errorDetailsExpanded: false
+		anchors.centerIn: parent
+		standardButtons: Dialog.Ok
+		contentItem: ColumnLayout {
+			spacing: 10
+			Label { Layout.fillWidth: true; text: guiController.errorGuidance; wrapMode: Text.WordWrap; color: rootWindow.colorText }
+			RowLayout {
+				Button { objectName: "errorDetailsToggle"; text: simulationErrorDialog.errorDetailsExpanded ? "Hide technical details" : "Show technical details"; onClicked: simulationErrorDialog.errorDetailsExpanded = !simulationErrorDialog.errorDetailsExpanded }
+				Item { Layout.fillWidth: true }
+				Button { visible: simulationErrorDialog.errorDetailsExpanded; text: "Copy"; onClicked: { errorDetailsText.selectAll(); errorDetailsText.copy(); errorDetailsText.deselect() } }
+			}
+			ScrollView {
+				visible: simulationErrorDialog.errorDetailsExpanded
+				Layout.fillWidth: true; Layout.preferredHeight: visible ? 230 : 0; clip: true
+				TextArea { id: errorDetailsText; objectName: "simulationErrorDetails"; readOnly: true; wrapMode: TextEdit.Wrap; selectByMouse: true; text: guiController.errorDetails; color: rootWindow.colorText; background: Rectangle { color: rootWindow.colorCanvas; radius: 4 } }
+			}
+			Label { Layout.fillWidth: true; text: "The full error was also added to Activity in Results & Logs."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap }
+		}
+	}
+}

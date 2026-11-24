@@ -323,11 +323,45 @@ foreach(SOURCE
 	get_filename_component(TARGET ${SOURCE} NAME_WE)
 
 	add_executable(${TARGET} ${SOURCE})
+	set_property(TARGET ${TARGET} PROPERTY DPSIM_GUI_SOURCE "${SOURCE}")
+	list(APPEND DPSIM_GUI_CXX_TARGETS ${TARGET})
 
 	target_link_libraries(${TARGET} ${LIBRARIES})
 	target_include_directories(${TARGET} PRIVATE ${INCLUDE_DIRS})
 	target_compile_options(${TARGET} PUBLIC ${DPSIM_CXX_FLAGS})
 endforeach()
+
+# Keep the GUI's example picker aligned with the actual C++ executable
+# targets. The GUI consumes this manifest and uses the common process runner;
+# individual examples do not need GUI-specific wrapper classes.
+set(DPSIM_GUI_CXX_MANIFEST "[\n")
+set(DPSIM_GUI_CXX_FIRST TRUE)
+foreach(TARGET IN LISTS DPSIM_GUI_CXX_TARGETS)
+	get_target_property(SOURCE ${TARGET} DPSIM_GUI_SOURCE)
+	file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}" SOURCE_CONTENT)
+	set(HAS_SYSTEM_TOPOLOGY false)
+	if(SOURCE_CONTENT MATCHES "(\\.|->)[ \t\r\n]*setSystem[ \t\r\n]*[(]")
+		set(HAS_SYSTEM_TOPOLOGY true)
+	endif()
+	if(DPSIM_GUI_CXX_FIRST)
+		set(DPSIM_GUI_CXX_FIRST FALSE)
+	else()
+		string(APPEND DPSIM_GUI_CXX_MANIFEST ",\n")
+	endif()
+	string(APPEND DPSIM_GUI_CXX_MANIFEST
+		"  {\"id\": \"cpp-${TARGET}\", \"name\": \"${TARGET}\", \"target\": \"${TARGET}\", \"source\": \"dpsim/examples/cxx/${SOURCE}\", \"hasSystemTopology\": ${HAS_SYSTEM_TOPOLOGY}, \"executable\": \"$<TARGET_FILE:${TARGET}>\", \"installedExecutable\": \"${CMAKE_INSTALL_LIBEXECDIR}/dpsim/examples/$<TARGET_FILE_NAME:${TARGET}>\"}")
+endforeach()
+string(APPEND DPSIM_GUI_CXX_MANIFEST "\n]\n")
+file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+	CONTENT "${DPSIM_GUI_CXX_MANIFEST}")
+
+if(DPSIM_BUILD_GUI)
+	install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
+		RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/dpsim/examples)
+	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
+		RENAME dpsim-cxx-examples.json)
+endif()
 
 foreach(TEST_SOURCE ${TEST_SOURCES})
 	get_filename_component(TARGET ${TEST_SOURCE} NAME_WE)

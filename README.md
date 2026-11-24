@@ -42,6 +42,16 @@ matrix.
 
 The [documentation](https://sogno.energy/dpsim/) has build / installation instructions, links to examples and explains the concepts implemented in DPsim as well as its architecture.
 
+## Experimental desktop GUI
+
+An optional Qt 6 desktop GUI is available under [`gui/`](gui/README.md). It
+shows the IEEE 9-bus example as a block diagram, lets you drag buses and
+components onto the canvas, move every block, and wire them together. **Auto
+layout** arranges the network and can restore the default IEEE9 view. The edited
+case runs in PF, DP, and EMT with plotted results. A separate editable
+source-line-load C++ network is also available.
+Enable it with `-DDPSIM_BUILD_GUI=ON` after installing Qt 6.5 or newer.
+
 ## License
 
 The project is released under the terms of the [MPL 2.0](https://mozilla.org/MPL/2.0/).

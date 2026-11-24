@@ -191,7 +191,7 @@ public:
 
   // #### Simulation Settings ####
   ///
-  void setSystem(const CPS::SystemTopology &system) { mSystem = system; }
+  void setSystem(const CPS::SystemTopology &system);
   ///
   void setTimeStep(Real timeStep) { **mTimeStep = timeStep; }
   ///

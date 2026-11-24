@@ -1,0 +1,686 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "SimulationAdapter.h"
+#include "DpsimEmt3CaseGenerator.h"
+#include "DpsimTopologyLayout.h"
+
+#include "DpsimIeee9Runner.h"
+#include "DpsimNetworkRunner.h"
+#include "DpsimPowerFlow.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QSaveFile>
+#include <QSet>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <QUuid>
+
+#include <cmath>
+#include <stdexcept>
+
+namespace {
+QString installedExamplesManifestPath() {
+  const QDir applicationDirectory(QCoreApplication::applicationDirPath());
+  return QDir::cleanPath(applicationDirectory.filePath(
+      QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
+      QStringLiteral("/dpsim-cxx-examples.json")));
+}
+
+bool runningFromBuildTree() {
+  const QString applicationDirectory =
+      QDir::cleanPath(QCoreApplication::applicationDirPath());
+  const QString buildGuiDirectory =
+      QDir::cleanPath(QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
+                          .filePath(QStringLiteral("gui")));
+  return applicationDirectory == buildGuiDirectory ||
+         applicationDirectory.startsWith(buildGuiDirectory + QDir::separator());
+}
+
+QString preferredExamplesManifestPath() {
+  const QString buildManifest = QStringLiteral(DPSIM_GUI_CXX_MANIFEST);
+  const QString installedManifest = installedExamplesManifestPath();
+  const QStringList candidates =
+      runningFromBuildTree() ? QStringList{buildManifest, installedManifest}
+                             : QStringList{installedManifest, buildManifest};
+  for (const QString &candidate : candidates)
+    if (QFileInfo::exists(candidate))
+      return candidate;
+  return candidates.first();
+}
+
+QString installedExecutablePath(const QVariantMap &entry) {
+  const QString relativePath =
+      entry.value(QStringLiteral("installedExecutable")).toString();
+  if (relativePath.isEmpty())
+    return {};
+  const QString prefix = QDir(QCoreApplication::applicationDirPath())
+                             .absoluteFilePath(QStringLiteral(
+                                 DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR));
+  const QString candidate = QDir(prefix).absoluteFilePath(relativePath);
+  return QFileInfo::exists(candidate) ? candidate : QString{};
+}
+
+QString resolveExecutablePath(const QVariantMap &entry) {
+  const QString buildExecutable =
+      entry.value(QStringLiteral("executable")).toString();
+  const QString installedExecutable = installedExecutablePath(entry);
+  const QStringList candidates =
+      runningFromBuildTree()
+          ? QStringList{buildExecutable, installedExecutable}
+          : QStringList{installedExecutable, buildExecutable};
+  for (const QString &candidate : candidates)
+    if (!candidate.isEmpty() && QFileInfo::exists(candidate))
+      return candidate;
+  return {};
+}
+
+QString resolveSymbolDirectory() {
+  const QString buildDirectory = QStringLiteral(DPSIM_GUI_SYMBOL_DIR);
+  if (QFileInfo::exists(buildDirectory))
+    return buildDirectory;
+  const QString installedDirectory =
+      QDir(QCoreApplication::applicationDirPath())
+          .filePath(QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
+                    QStringLiteral("/Visuals"));
+  return QFileInfo::exists(installedDirectory) ? installedDirectory
+                                               : buildDirectory;
+}
+
+struct CsvSamples {
+  QVariantList times;
+  QVariantList series;
+  qsizetype sampleCount = 0;
+  qsizetype rawSampleCount = 0;
+};
+
+QString inferredUnit(const QString &name) {
+  const QString lower = name.toLower();
+  if (lower.startsWith(QLatin1Char('v')) ||
+      lower.contains(QStringLiteral("voltage")) ||
+      lower.contains(QStringLiteral("_v_")) ||
+      lower.endsWith(QStringLiteral("_v")) ||
+      lower.contains(QStringLiteral(".voltage")))
+    return QStringLiteral("V");
+  if (lower.startsWith(QLatin1Char('i')) ||
+      lower.contains(QStringLiteral("current")) ||
+      lower.contains(QStringLiteral("_i_")) ||
+      lower.endsWith(QStringLiteral("_i")) ||
+      lower.contains(QStringLiteral(".current")))
+    return QStringLiteral("A");
+  if (lower.startsWith(QLatin1Char('f')) ||
+      lower.contains(QStringLiteral("frequency")) ||
+      lower.contains(QStringLiteral("_freq")))
+    return QStringLiteral("Hz");
+  if (lower.startsWith(QLatin1Char('q')) ||
+      lower.contains(QStringLiteral("reactive_power")) ||
+      lower.contains(QStringLiteral("_q_")) ||
+      lower.endsWith(QStringLiteral("_q")))
+    return QStringLiteral("var");
+  if (lower.startsWith(QLatin1Char('p')) ||
+      lower.contains(QStringLiteral("active_power")) ||
+      lower.contains(QStringLiteral("_p_")) ||
+      lower.endsWith(QStringLiteral("_p")) ||
+      lower.contains(QStringLiteral("_power")))
+    return QStringLiteral("W");
+  return {};
+}
+
+CsvSamples loadTimeSeriesCsvs(const QString &directory) {
+  CsvSamples best;
+  QVector<QVariantMap> allSeries;
+  QSet<QString> usedLabels;
+  QDirIterator files(directory, {QStringLiteral("*.csv")}, QDir::Files,
+                     QDirIterator::Subdirectories);
+  while (files.hasNext()) {
+    QFile file(files.next());
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+      continue;
+    QTextStream input(&file);
+    if (input.atEnd())
+      continue;
+    QStringList columns = input.readLine().split(QLatin1Char(','));
+    for (QString &column : columns)
+      column = column.trimmed();
+    const qsizetype timeColumn = columns.indexOf(QStringLiteral("time"));
+    if (timeColumn < 0 || columns.size() < 2)
+      continue;
+    QVector<QVector<double>> values(columns.size());
+    QVector<double> times;
+    while (!input.atEnd()) {
+      const QStringList fields = input.readLine().split(QLatin1Char(','));
+      if (fields.size() != columns.size())
+        continue;
+      QVector<double> row(columns.size());
+      bool valid = true;
+      for (qsizetype i = 0; i < fields.size(); ++i) {
+        bool ok = false;
+        row[i] = fields[i].trimmed().toDouble(&ok);
+        if (!ok || !std::isfinite(row[i])) {
+          valid = false;
+          break;
+        }
+      }
+      if (!valid)
+        continue;
+      times.push_back(row[timeColumn]);
+      for (qsizetype i = 0; i < columns.size(); ++i)
+        if (i != timeColumn)
+          values[i].push_back(row[i]);
+    }
+    if (times.isEmpty())
+      continue;
+    const qsizetype stride = qMax<qsizetype>(1, (times.size() + 9999) / 10000);
+    QVariantList sampledTimes;
+    for (qsizetype i = 0; i < times.size(); i += stride)
+      sampledTimes.push_back(times[i]);
+    if (!times.isEmpty() && (sampledTimes.isEmpty() ||
+                             sampledTimes.last().toDouble() != times.last()))
+      sampledTimes.push_back(times.last());
+    QVector<QVariantMap> orderedSeries;
+    QSet<qsizetype> used;
+    for (qsizetype i = 0; i < columns.size(); ++i) {
+      if (i == timeColumn || used.contains(i))
+        continue;
+      QString label = columns[i];
+      QVector<double> rawSamples = values[i];
+      if (label.endsWith(QStringLiteral(".re")) ||
+          label.endsWith(QStringLiteral(".im"))) {
+        const QString suffix = label.right(3);
+        const QString base = label.left(label.size() - 3);
+        const QString otherName =
+            base + (suffix == QStringLiteral(".re") ? QStringLiteral(".im")
+                                                    : QStringLiteral(".re"));
+        const qsizetype other = columns.indexOf(otherName);
+        if (other >= 0 && other != i &&
+            values[other].size() == rawSamples.size()) {
+          for (qsizetype j = 0; j < rawSamples.size(); ++j)
+            rawSamples[j] = std::hypot(rawSamples[j], values[other][j]);
+          used.insert(other);
+          label = base + QStringLiteral(" magnitude");
+        }
+      }
+      QVariantList samples;
+      for (qsizetype j = 0; j < rawSamples.size(); j += stride)
+        samples.push_back(rawSamples[j]);
+      if (!rawSamples.isEmpty() &&
+          (samples.isEmpty() || samples.last().toDouble() != rawSamples.last()))
+        samples.push_back(rawSamples.last());
+      QString uniqueLabel = label;
+      if (usedLabels.contains(uniqueLabel)) {
+        const QString suffix = QFileInfo(file.fileName()).completeBaseName();
+        uniqueLabel += QStringLiteral(" · ") + suffix;
+        int duplicate = 2;
+        while (usedLabels.contains(uniqueLabel))
+          uniqueLabel =
+              label + QStringLiteral(" · %1 (%2)").arg(suffix).arg(duplicate++);
+      }
+      usedLabels.insert(uniqueLabel);
+      orderedSeries.push_back(
+          QVariantMap{{QStringLiteral("name"), uniqueLabel},
+                      {QStringLiteral("unit"), inferredUnit(label)},
+                      {QStringLiteral("values"), samples},
+                      {QStringLiteral("times"), sampledTimes}});
+    }
+    for (const QVariantMap &item : orderedSeries)
+      allSeries.push_back(item);
+    if (times.size() > best.rawSampleCount) {
+      best.times = sampledTimes;
+      best.sampleCount = sampledTimes.size();
+      best.rawSampleCount = times.size();
+    }
+  }
+  std::stable_sort(allSeries.begin(), allSeries.end(),
+                   [](const QVariantMap &left, const QVariantMap &right) {
+                     auto priority = [](const QVariantMap &series) {
+                       const QString unit =
+                           series.value(QStringLiteral("unit")).toString();
+                       return unit == QStringLiteral("V")
+                                  ? 0
+                                  : (unit == QStringLiteral("A") ? 1 : 2);
+                     };
+                     return priority(left) < priority(right);
+                   });
+  for (const QVariantMap &series : allSeries)
+    best.series.push_back(series);
+  return best;
+}
+} // namespace
+
+QVariantList DpsimSimulationAdapter::templates() const {
+  QVariantList result{
+      QVariantMap{{"id", "emt3-canvas"},
+                  {"name", "New 3-phase EMT case"},
+                  {"source", "Generated C++ from the blank EMT canvas"},
+                  {"modes", QStringList{"EMT"}},
+                  {"executionKind", "generated-emt3"}},
+      QVariantMap{
+          {"id", "ieee9-pf"},
+          {"name", "IEEE 9-bus system"},
+          {"source", "dpsim/examples/cxx/Examples.h · IEEE9::ScenarioConfig"},
+          {"modes", QStringList{"PF", "DP", "EMT"}}},
+      QVariantMap{{"id", "slack-piline-load"},
+                  {"name", "Editable slack + PiLine + PQ network"},
+                  {"source", "dpsim/examples/cxx/Circuits/"
+                             "DP_Slack_PiLine_PQLoad_with_PF_Init.cpp"},
+                  {"modes", QStringList{"PF", "DP", "EMT"}}}};
+  QFile manifest(preferredExamplesManifestPath());
+  if (!manifest.open(QIODevice::ReadOnly))
+    return result;
+  QJsonParseError error;
+  const QJsonDocument document =
+      QJsonDocument::fromJson(manifest.readAll(), &error);
+  if (error.error != QJsonParseError::NoError || !document.isArray())
+    return result;
+  for (const QJsonValue &value : document.array()) {
+    if (!value.isObject())
+      continue;
+    const QJsonObject item = value.toObject();
+    const QJsonArray supportedModes =
+        item.value(QStringLiteral("modes")).toArray();
+    const QSet<QString> modeSet = [&supportedModes]() {
+      QSet<QString> modes;
+      for (const QJsonValue &mode : supportedModes)
+        if (mode.isString())
+          modes.insert(mode.toString());
+      return modes;
+    }();
+    QVariantMap entry = item.toVariantMap();
+    const bool multiDomain = modeSet.contains(QStringLiteral("PF")) &&
+                             modeSet.contains(QStringLiteral("DP")) &&
+                             modeSet.contains(QStringLiteral("EMT"));
+    entry.insert(QStringLiteral("modes"),
+                 multiDomain
+                     ? QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                                   QStringLiteral("EMT")}
+                     : QStringList{QStringLiteral("As authored")});
+    entry.insert(QStringLiteral("pickerVisible"), multiDomain);
+    entry.insert(QStringLiteral("executionKind"),
+                 QStringLiteral("standalone-cxx"));
+    result.push_back(entry);
+  }
+  return result;
+}
+
+QVariantMap DpsimSimulationAdapter::run(
+    const QString &mode, const QString &templateId,
+    const QVariantMap &configuration,
+    const std::shared_ptr<std::atomic_bool> &stopRequested) {
+  if (templateId == QStringLiteral("emt3-canvas")) {
+    if (mode == QStringLiteral("PF") || mode == QStringLiteral("DP")) {
+      const QVariantMap networkConfiguration =
+          configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
+              .toMap();
+      if (networkConfiguration.isEmpty())
+        throw std::invalid_argument("PF/DP canvas translation is missing.");
+      return DpsimNetworkRunner{}.run(mode, networkConfiguration,
+                                      stopRequested);
+    }
+    if (!runningFromBuildTree())
+      throw std::runtime_error("Canvas-generated EMT cases currently require "
+                               "the DPsim development build.");
+    const QVariantMap generated =
+        DpsimEmt3CaseGenerator::generate(configuration);
+    const QStringList errors =
+        generated.value(QStringLiteral("errors")).toStringList();
+    if (!errors.isEmpty())
+      throw std::invalid_argument(errors.join(QLatin1Char('\n')).toStdString());
+    const QString source = configuration
+                               .value(QStringLiteral("_generatedCppSource"),
+                                      generated.value(QStringLiteral("source")))
+                               .toString();
+    if (source.isEmpty())
+      throw std::runtime_error(
+          "Canvas-to-C++ generation returned an empty source file.");
+    QSaveFile generatedFile(QStringLiteral(DPSIM_GUI_GENERATED_CASE_SOURCE));
+    if (!generatedFile.open(QIODevice::WriteOnly | QIODevice::Text) ||
+        generatedFile.write(source.toUtf8()) != source.toUtf8().size() ||
+        !generatedFile.commit())
+      throw std::runtime_error(
+          QStringLiteral("Could not write the generated C++ case: %1")
+              .arg(generatedFile.errorString())
+              .toStdString());
+
+    QProcess builder;
+    builder.setProgram(QStringLiteral(DPSIM_GUI_CMAKE_COMMAND));
+    QStringList buildArguments{QStringLiteral("--build"),
+                               QStringLiteral(DPSIM_GUI_BUILD_DIR),
+                               QStringLiteral("--target"),
+                               QStringLiteral(DPSIM_GUI_GENERATED_CASE_TARGET)};
+    const QString buildConfig = QStringLiteral(DPSIM_GUI_BUILD_CONFIG);
+    if (!buildConfig.isEmpty())
+      buildArguments << QStringLiteral("--config") << buildConfig;
+    builder.setArguments(buildArguments);
+    builder.setWorkingDirectory(QStringLiteral(DPSIM_GUI_BUILD_DIR));
+    builder.setProcessChannelMode(QProcess::MergedChannels);
+    builder.start();
+    if (!builder.waitForStarted(10000))
+      throw std::runtime_error(
+          QStringLiteral("Could not build the generated EMT case: %1")
+              .arg(builder.errorString())
+              .toStdString());
+    while (!builder.waitForFinished(100)) {
+      if (stopRequested && stopRequested->load()) {
+        builder.terminate();
+        if (!builder.waitForFinished(2000))
+          builder.kill();
+        builder.waitForFinished(1000);
+        return {
+            {QStringLiteral("executionKind"), QStringLiteral("generated-emt3")},
+            {QStringLiteral("cancelled"), true},
+            {QStringLiteral("externalLog"),
+             QString::fromUtf8(builder.readAll())}};
+      }
+    }
+    const QString buildLog = QString::fromUtf8(builder.readAll());
+    if (builder.exitStatus() != QProcess::NormalExit || builder.exitCode() != 0)
+      throw std::runtime_error(
+          QStringLiteral("Building the generated EMT case failed:\n%1")
+              .arg(buildLog)
+              .toStdString());
+
+    const QString runDirectory =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+            .filePath(
+                QStringLiteral("emt3-canvas/%1")
+                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    if (!QDir().mkpath(runDirectory))
+      throw std::runtime_error(
+          "Could not create an isolated generated EMT run directory.");
+    QProcess child;
+    child.setProgram(QStringLiteral(DPSIM_GUI_GENERATED_CASE_EXECUTABLE));
+    child.setWorkingDirectory(runDirectory);
+    child.setProcessChannelMode(QProcess::MergedChannels);
+    child.start();
+    if (!child.waitForStarted(10000))
+      throw std::runtime_error(
+          QStringLiteral("Could not start the generated EMT case: %1")
+              .arg(child.errorString())
+              .toStdString());
+    bool cancelled = false;
+    while (!child.waitForFinished(100)) {
+      if (stopRequested && stopRequested->load()) {
+        cancelled = true;
+        child.terminate();
+        if (!child.waitForFinished(2000))
+          child.kill();
+        child.waitForFinished(1000);
+        break;
+      }
+    }
+    const QString simulationLog = QString::fromUtf8(child.readAll());
+    if (!cancelled &&
+        (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0))
+      throw std::runtime_error(
+          QStringLiteral("Generated EMT simulation failed:\n%1")
+              .arg(simulationLog)
+              .toStdString());
+    const CsvSamples samples = loadTimeSeriesCsvs(runDirectory);
+    return {{QStringLiteral("caseName"), QStringLiteral("Canvas EMT case")},
+            {QStringLiteral("executionKind"), QStringLiteral("generated-emt3")},
+            {QStringLiteral("externalLog"),
+             buildLog + QLatin1Char('\n') + simulationLog},
+            {QStringLiteral("cancelled"), cancelled},
+            {QStringLiteral("time"), samples.times},
+            {QStringLiteral("plotSeries"), samples.series},
+            {QStringLiteral("sampleCount"), samples.sampleCount}};
+  }
+  if (templateId.startsWith(QStringLiteral("cpp-"))) {
+    QVariantMap entry;
+    for (const QVariant &value : templates()) {
+      const QVariantMap candidate = value.toMap();
+      if (candidate.value(QStringLiteral("id")).toString() == templateId) {
+        entry = candidate;
+        break;
+      }
+    }
+    if (entry.isEmpty())
+      throw std::invalid_argument(
+          "C++ example is not present in the generated build catalog.");
+    const bool previewOnly =
+        configuration.value(QStringLiteral("_previewOnly")).toBool();
+    if (previewOnly &&
+        !entry.value(QStringLiteral("hasSystemTopology")).toBool())
+      return {{QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
+              {QStringLiteral("executionKind"),
+               QStringLiteral("standalone-cxx-preview")},
+              {QStringLiteral("topology"), QVariantMap{}},
+              {QStringLiteral("previewSkipped"), true}};
+
+    QString executable = resolveExecutablePath(entry);
+    const QString target = entry.value(QStringLiteral("target")).toString();
+    if (executable.isEmpty() && target.isEmpty())
+      throw std::invalid_argument(
+          "C++ example catalog entry has no executable or build target.");
+    const bool canBuildInDevelopmentTree =
+        runningFromBuildTree() && !target.isEmpty();
+    if (canBuildInDevelopmentTree) {
+      if (!QFileInfo::exists(QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
+                                 .filePath(QStringLiteral("CMakeCache.txt"))))
+        throw std::runtime_error(
+            QStringLiteral("C++ example %1 is not installed and no development "
+                           "build is available.")
+                .arg(entry.value(QStringLiteral("name")).toString())
+                .toStdString());
+      QProcess builder;
+      builder.setProgram(QStringLiteral(DPSIM_GUI_CMAKE_COMMAND));
+      QStringList buildArguments{QStringLiteral("--build"),
+                                 QStringLiteral(DPSIM_GUI_BUILD_DIR),
+                                 QStringLiteral("--target"), target};
+      const QString buildConfig = QStringLiteral(DPSIM_GUI_BUILD_CONFIG);
+      if (!buildConfig.isEmpty())
+        buildArguments << QStringLiteral("--config") << buildConfig;
+      builder.setArguments(buildArguments);
+      builder.setWorkingDirectory(QStringLiteral(DPSIM_GUI_BUILD_DIR));
+      builder.setProcessChannelMode(QProcess::MergedChannels);
+      builder.start();
+      if (!builder.waitForStarted(10000))
+        throw std::runtime_error(
+            QStringLiteral("Could not build C++ example %1: %2")
+                .arg(target, builder.errorString())
+                .toStdString());
+      while (!builder.waitForFinished(100)) {
+        if (stopRequested && stopRequested->load()) {
+          builder.terminate();
+          if (!builder.waitForFinished(2500))
+            builder.kill();
+          builder.waitForFinished(2500);
+          return {
+              {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
+              {QStringLiteral("executionKind"),
+               QStringLiteral("standalone-cxx")},
+              {QStringLiteral("externalLog"),
+               QString::fromUtf8(builder.readAll())},
+              {QStringLiteral("cancelled"), true}};
+        }
+      }
+      const QString buildOutput = QString::fromUtf8(builder.readAll());
+      if (builder.exitStatus() != QProcess::NormalExit ||
+          builder.exitCode() != 0)
+        throw std::runtime_error(
+            QStringLiteral("Building C++ example %1 failed:\n%2")
+                .arg(target, buildOutput)
+                .toStdString());
+      executable = entry.value(QStringLiteral("executable")).toString();
+    }
+    if (!QFileInfo::exists(executable))
+      throw std::runtime_error(
+          QStringLiteral("C++ example executable is missing: %1")
+              .arg(executable)
+              .toStdString());
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    const QString symbolDir = resolveSymbolDirectory();
+    environment.insert(QStringLiteral("DPSIM_GUI_SYMBOL_DIR"), symbolDir);
+    const QString svgPath = QDir::temp().filePath(
+        QStringLiteral("dpsim-gui-%1-%2.svg")
+            .arg(target, QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"), svgPath);
+    const QString readyPath = svgPath + QStringLiteral(".ready");
+    if (previewOnly) {
+      environment.insert(QStringLiteral("DPSIM_GUI_PREVIEW_ALL_LAYOUTS"),
+                         QStringLiteral("1"));
+      environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_READY"), readyPath);
+    }
+    const QString layoutName = configuration
+                                   .value(QStringLiteral("_guiTopologyLayout"),
+                                          QStringLiteral("Quadratic"))
+                                   .toString();
+    const QString rendererLayout =
+        layoutName == QStringLiteral("Top to bottom")
+            ? QStringLiteral("top-to-bottom")
+            : (layoutName == QStringLiteral("Left to right")
+                   ? QStringLiteral("left-to-right")
+                   : QStringLiteral("quadratic"));
+    environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_LAYOUT"),
+                       rendererLayout);
+    const QString runRoot = previewOnly ? QStringLiteral("cxx-previews")
+                                        : QStringLiteral("cxx-runs");
+    const QString runDirectory =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+            .filePath(
+                QStringLiteral("%1/%2-%3")
+                    .arg(runRoot, target,
+                         QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    if (!QDir().mkpath(runDirectory))
+      throw std::runtime_error(
+          "Could not create an isolated run directory for the C++ example.");
+
+    QProcess child;
+    child.setProcessEnvironment(environment);
+    child.setProgram(executable);
+    child.setWorkingDirectory(runDirectory);
+    child.setProcessChannelMode(QProcess::MergedChannels);
+    child.start();
+    if (!child.waitForStarted(10000))
+      throw std::runtime_error(
+          QStringLiteral("Could not launch C++ example %1: %2")
+              .arg(target, child.errorString())
+              .toStdString());
+    if (previewOnly) {
+      QElapsedTimer previewTimer;
+      previewTimer.start();
+      while (child.state() != QProcess::NotRunning &&
+             !QFileInfo::exists(readyPath) && previewTimer.elapsed() < 30000) {
+        child.waitForFinished(50);
+      }
+      if (child.state() != QProcess::NotRunning) {
+        child.terminate();
+        if (!child.waitForFinished(1000))
+          child.kill();
+        child.waitForFinished(1000);
+      }
+      QVariantMap preview{
+          {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
+          {QStringLiteral("executionKind"),
+           QStringLiteral("standalone-cxx-preview")},
+          {QStringLiteral("externalLog"), QString::fromUtf8(child.readAll())}};
+      if (QFileInfo::exists(svgPath)) {
+        preview.insert(QStringLiteral("topology"),
+                       DpsimTopologyLayout{}.parseRenderedTopology(
+                           svgPath, 1600.0, 900.0));
+        preview.insert(QStringLiteral("topologySvgPath"), svgPath);
+        QVariantMap layouts{
+            {layoutName, DpsimTopologyLayout{}.parseRenderedTopology(
+                             svgPath, 1600.0, 900.0)}};
+        const QMap<QString, QString> layoutFiles{
+            {QStringLiteral("Quadratic"), QStringLiteral("quadratic")},
+            {QStringLiteral("Left to right"), QStringLiteral("left-to-right")},
+            {QStringLiteral("Top to bottom"), QStringLiteral("top-to-bottom")}};
+        for (auto it = layoutFiles.cbegin(); it != layoutFiles.cend(); ++it) {
+          if (it.key() == layoutName)
+            continue;
+          const QString alternatePath =
+              svgPath + QLatin1Char('.') + it.value() + QStringLiteral(".svg");
+          if (QFileInfo::exists(alternatePath))
+            layouts.insert(it.key(),
+                           DpsimTopologyLayout{}.parseRenderedTopology(
+                               alternatePath, 1600.0, 900.0));
+          QFile::remove(alternatePath);
+        }
+        preview.insert(QStringLiteral("topologyLayouts"), layouts);
+      }
+      QFile::remove(svgPath);
+      QFile::remove(readyPath);
+      QDir(runDirectory).removeRecursively();
+      return preview;
+    }
+    while (!child.waitForFinished(100)) {
+      if (stopRequested && stopRequested->load()) {
+        child.terminate();
+        if (!child.waitForFinished(2500))
+          child.kill();
+        child.waitForFinished(2500);
+        const CsvSamples partial = loadTimeSeriesCsvs(runDirectory);
+        QVariantMap stopped{
+            {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
+            {QStringLiteral("executionKind"), QStringLiteral("standalone-cxx")},
+            {QStringLiteral("externalLog"), QString::fromUtf8(child.readAll())},
+            {QStringLiteral("cancelled"), true},
+            {QStringLiteral("time"), partial.times},
+            {QStringLiteral("plotSeries"), partial.series},
+            {QStringLiteral("sampleCount"), partial.sampleCount}};
+        if (QFileInfo::exists(svgPath)) {
+          stopped.insert(QStringLiteral("topology"),
+                         DpsimTopologyLayout{}.parseRenderedTopology(
+                             svgPath, 1600.0, 900.0));
+          stopped.insert(QStringLiteral("topologySvgPath"), svgPath);
+        }
+        return stopped;
+      }
+    }
+    const QString output = QString::fromUtf8(child.readAll());
+    if (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0)
+      throw std::runtime_error(
+          QStringLiteral("C++ example %1 failed (exit %2):\n%3")
+              .arg(target)
+              .arg(child.exitCode())
+              .arg(output)
+              .toStdString());
+    const CsvSamples logged = loadTimeSeriesCsvs(runDirectory);
+    QVariantMap completed{
+        {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
+        {QStringLiteral("executionKind"), QStringLiteral("standalone-cxx")},
+        {QStringLiteral("externalLog"), output},
+        {QStringLiteral("cancelled"), false},
+        {QStringLiteral("time"), logged.times},
+        {QStringLiteral("plotSeries"), logged.series},
+        {QStringLiteral("sampleCount"), logged.sampleCount},
+        {QStringLiteral("mode"), QStringLiteral("As authored")}};
+    if (QFileInfo::exists(svgPath)) {
+      completed.insert(
+          QStringLiteral("topology"),
+          DpsimTopologyLayout{}.parseRenderedTopology(svgPath, 1600.0, 900.0));
+      completed.insert(QStringLiteral("topologySvgPath"), svgPath);
+    }
+    return completed;
+  }
+  if (templateId == QStringLiteral("ieee9-pf")) {
+    if (mode != QStringLiteral("PF"))
+      return DpsimIeee9Runner{}.run(mode, configuration, stopRequested);
+    QVariantMap results = DpsimPowerFlow{}.solveIeee9(configuration);
+    results.insert(QStringLiteral("mode"), mode);
+    results.insert(QStringLiteral("caseName"),
+                   QStringLiteral("IEEE 9-bus power flow"));
+    results.insert(QStringLiteral("xAxisLabel"), QStringLiteral("Bus number"));
+    results.insert(QStringLiteral("xAxisUnit"), QString{});
+    QVariantList labels;
+    for (qsizetype i = 0;
+         i < results.value(QStringLiteral("voltagePu")).toList().size(); ++i)
+      labels.push_back(QStringLiteral("Bus %1").arg(i + 1));
+    results.insert(QStringLiteral("labels"), labels);
+    return results;
+  }
+  if (templateId == QStringLiteral("slack-piline-load"))
+    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
+  throw std::invalid_argument("Choose a supported C++ simulation template.");
+}

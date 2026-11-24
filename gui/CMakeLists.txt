@@ -1,0 +1,85 @@
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent)
+option(DPSIM_GUI_ENABLE_QML_TESTS "Enable GUI QML interaction verification" OFF)
+if(DPSIM_GUI_ENABLE_QML_TESTS)
+	find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+endif()
+
+qt_standard_project_setup()
+qt_policy(SET QTP0001 NEW)
+
+qt_add_executable(dpsim-gui
+	main.cpp
+	GuiController.cpp
+	GuiController.h
+	SimulationAdapter.cpp
+	DpsimPowerFlow.cpp
+	DpsimPowerFlow.h
+	DpsimNetworkRunner.cpp
+	DpsimNetworkRunner.h
+	DpsimIeee9Runner.h
+	DpsimEmt3CaseGenerator.cpp
+	DpsimEmt3CaseGenerator.h
+	DpsimTopologyLayout.cpp
+	DpsimTopologyLayout.h
+	Emt3ComponentCatalog.cpp
+	Emt3ComponentCatalog.h
+	SimulationAdapter.h
+)
+
+qt_add_qml_module(dpsim-gui
+	URI DPsim.Gui
+	VERSION 1.0
+	QML_FILES
+		Main.qml
+		ResultPlot.qml
+)
+
+target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
+file(RELATIVE_PATH DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR
+	"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
+	"${CMAKE_INSTALL_PREFIX}")
+file(RELATIVE_PATH DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR
+	"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
+	"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/dpsim")
+target_compile_definitions(dpsim-gui PRIVATE
+	DPSIM_GUI_SYMBOL_DIR="${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals"
+	DPSIM_GUI_CXX_MANIFEST="${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+	DPSIM_GUI_BUILD_DIR="${PROJECT_BINARY_DIR}"
+	DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR="${DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR}"
+	DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR="${DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR}"
+	DPSIM_GUI_CMAKE_COMMAND="${CMAKE_COMMAND}"
+	DPSIM_GUI_BUILD_CONFIG="$<CONFIG>"
+)
+target_link_libraries(dpsim-gui PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent dpsim)
+if(DPSIM_GUI_ENABLE_QML_TESTS)
+	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
+	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
+endif()
+target_compile_features(dpsim-gui PRIVATE cxx_std_17)
+
+# The blank-canvas EMT editor writes a concrete C++ case into the build tree,
+# then builds this target on demand. CMake keeps the normal compiler flags and
+# DPsim link dependencies for the generated model.
+set(DPSIM_GUI_GENERATED_CASE_SOURCE
+	"${CMAKE_CURRENT_BINARY_DIR}/GeneratedCanvasCase.cpp")
+configure_file(GeneratedCanvasCase.cpp.in
+	"${DPSIM_GUI_GENERATED_CASE_SOURCE}" COPYONLY)
+add_executable(dpsim-gui-generated-case "${DPSIM_GUI_GENERATED_CASE_SOURCE}")
+target_link_libraries(dpsim-gui-generated-case PRIVATE dpsim)
+target_include_directories(dpsim-gui-generated-case PRIVATE
+	${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
+target_compile_options(dpsim-gui-generated-case PRIVATE ${DPSIM_CXX_FLAGS})
+target_compile_features(dpsim-gui-generated-case PRIVATE cxx_std_17)
+target_compile_definitions(dpsim-gui PRIVATE
+	DPSIM_GUI_GENERATED_CASE_SOURCE="${DPSIM_GUI_GENERATED_CASE_SOURCE}"
+	DPSIM_GUI_GENERATED_CASE_TARGET="dpsim-gui-generated-case"
+	DPSIM_GUI_GENERATED_CASE_EXECUTABLE="$<TARGET_FILE:dpsim-gui-generated-case>")
+
+install(TARGETS dpsim-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
+	DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim)
+if(NOT DPSIM_BUILD_EXAMPLES)
+	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
+		RENAME dpsim-cxx-examples.json)
+endif()

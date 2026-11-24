@@ -1,0 +1,163 @@
+#pragma once
+
+#include "DpsimTopologyLayout.h"
+#include "Emt3ComponentCatalog.h"
+#include "SimulationAdapter.h"
+
+#include <QHash>
+#include <QObject>
+#include <QStringList>
+#include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <QtGlobal>
+#include <atomic>
+#include <memory>
+
+class GuiController final : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
+  Q_PROPERTY(QString templateId READ templateId WRITE setTemplateId NOTIFY
+                 templateChanged)
+  Q_PROPERTY(QVariantList templates READ templates CONSTANT)
+  Q_PROPERTY(QVariantList emt3Components READ emt3Components CONSTANT)
+  Q_PROPERTY(
+      QVariantMap configuration READ configuration NOTIFY configurationChanged)
+  Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
+  Q_PROPERTY(double canvasFontScale READ canvasFontScale NOTIFY
+                 canvasAppearanceChanged)
+  Q_PROPERTY(
+      double blockSizeScale READ blockSizeScale NOTIFY canvasAppearanceChanged)
+  Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+  Q_PROPERTY(bool previewing READ previewing NOTIFY previewingChanged)
+  Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
+  Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
+  Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(QString errorTitle READ errorTitle NOTIFY errorRaised)
+  Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorRaised)
+  Q_PROPERTY(QString errorGuidance READ errorGuidance NOTIFY errorRaised)
+  Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
+
+public:
+  explicit GuiController(QObject *parent = nullptr);
+
+  QString mode() const { return m_mode; }
+  void setMode(const QString &mode);
+  QString templateId() const { return m_templateId; }
+  void setTemplateId(const QString &templateId);
+  QVariantList templates() const { return m_adapter.templates(); }
+  QVariantList emt3Components() const { return emt3ComponentCatalog(); }
+  QVariantMap configuration() const { return m_configuration; }
+  QString theme() const { return m_theme; }
+  void setTheme(const QString &theme);
+  double canvasFontScale() const { return m_canvasFontScale; }
+  double blockSizeScale() const { return m_blockSizeScale; }
+  bool running() const { return m_running; }
+  bool previewing() const { return m_previewing; }
+  bool layouting() const { return m_layouting; }
+  QStringList logs() const { return m_logs; }
+  QString status() const { return m_status; }
+  QString errorTitle() const { return m_errorTitle; }
+  QString errorDetails() const { return m_errorDetails; }
+  QString errorGuidance() const { return m_errorGuidance; }
+  QVariantMap results() const { return m_results; }
+
+  Q_INVOKABLE void runSimulation();
+  Q_INVOKABLE void createNewModel();
+  Q_INVOKABLE void previewTopology();
+  Q_INVOKABLE void setGenericTopologyLayout(const QString &layoutName);
+  Q_INVOKABLE void setConfigurationValue(const QString &key, double value);
+  Q_INVOKABLE void setCanvasFontScale(double value);
+  Q_INVOKABLE void setBlockSizeScale(double value);
+  Q_INVOKABLE void setConfigurationString(const QString &key,
+                                          const QString &value);
+  Q_INVOKABLE void setComponentValue(const QString &kind,
+                                     const QString &componentId,
+                                     const QString &key, double value);
+  Q_INVOKABLE void addBus();
+  Q_INVOKABLE void removeBus(const QString &busId);
+  Q_INVOKABLE void moveBus(const QString &busId, double x, double y);
+  Q_INVOKABLE void addLine(const QString &fromBus, const QString &toBus);
+  Q_INVOKABLE void removeLine(const QString &lineId);
+  Q_INVOKABLE void addTransformer(const QString &fromBus, const QString &toBus);
+  Q_INVOKABLE void removeTransformer(const QString &transformerId);
+  Q_INVOKABLE void addLoad(const QString &busId);
+  Q_INVOKABLE void removeLoad(const QString &loadId);
+  Q_INVOKABLE QString createComponent(const QString &kind, double x, double y);
+  Q_INVOKABLE void connectComponent(const QString &kind,
+                                    const QString &componentId,
+                                    const QString &busId, int port,
+                                    int busPort = -1);
+  Q_INVOKABLE void moveComponent(const QString &kind,
+                                 const QString &componentId, double x,
+                                 double y);
+  Q_INVOKABLE void autoLayout(const QString &layoutName = QString(),
+                              double canvasWidth = 900.0,
+                              double canvasHeight = 420.0);
+  Q_INVOKABLE void autoLayoutAsync(const QString &layoutName = QString(),
+                                   double canvasWidth = 900.0,
+                                   double canvasHeight = 420.0);
+  Q_INVOKABLE void deleteComponent(const QString &kind,
+                                   const QString &componentId);
+  Q_INVOKABLE void saveCase(const QUrl &fileUrl);
+  Q_INVOKABLE void loadCase(const QUrl &fileUrl);
+  Q_INVOKABLE void stopPreview();
+  Q_INVOKABLE void appendLog(const QString &message);
+  Q_INVOKABLE void reportError(const QString &title, const QString &details,
+                               const QString &guidance);
+  Q_INVOKABLE int addCanvasEvent(const QString &type);
+  Q_INVOKABLE void updateCanvasEvent(int index, const QString &key,
+                                     const QVariant &value);
+  Q_INVOKABLE void removeCanvasEvent(int index);
+
+signals:
+  void modeChanged();
+  void templateChanged();
+  void configurationChanged();
+  void themeChanged();
+  void canvasAppearanceChanged();
+  void runningChanged();
+  void previewingChanged();
+  void layoutingChanged();
+  void logsChanged();
+  void statusChanged();
+  void resultsChanged();
+  void errorRaised();
+
+private:
+  void invalidateResults();
+  DpsimSimulationAdapter m_adapter;
+  DpsimTopologyLayout m_topologyLayout;
+  QString m_mode = QStringLiteral("PF");
+  QString m_templateId = QStringLiteral("ieee9-pf");
+  QString m_theme = QStringLiteral("System");
+  double m_canvasFontScale = 1.0;
+  double m_blockSizeScale = 1.0;
+  QString m_status = QStringLiteral("Ready · PF results will load on startup");
+  QString m_errorTitle;
+  QString m_errorDetails;
+  QString m_errorGuidance;
+  QStringList m_logs{
+      QStringLiteral("Choose a C++ case template and run PF, DP, or EMT.")};
+  QString m_topologyLayoutName = QStringLiteral("Quadratic");
+  QString m_pendingLayoutName;
+  QString m_pendingLayoutTemplateId;
+  QVariantMap m_pendingLayoutConfiguration;
+  QHash<QString, QVariantMap> m_genericTopologyLayouts;
+  QString m_topologyToRestoreTemplateId;
+  QVariantMap m_topologyToRestore;
+  QVariantMap m_results;
+  std::shared_ptr<std::atomic_bool> m_stopRequested;
+  quint64 m_caseRevision = 0;
+  QVariantMap m_configuration{
+      {"sourceVoltageKv", 20.0},  {"loadActiveKw", 100.0},
+      {"loadReactiveKvar", 50.0}, {"lineResistance", 0.05},
+      {"sourceBus", "bus1"},      {"plotBus", "BUS5"}};
+  bool m_running = false;
+  bool m_previewing = false;
+  bool m_layouting = false;
+  bool m_skipRendererForNextLayout = false;
+  quint64 m_layoutRequestId = 0;
+  bool m_initializing = true;
+};

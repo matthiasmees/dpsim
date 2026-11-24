@@ -1,0 +1,2670 @@
+#include "GuiController.h"
+#include "DpsimEmt3CaseGenerator.h"
+
+#include <QFile>
+#include <QFutureWatcher>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
+#include <QPointF>
+#include <QSaveFile>
+#include <QSet>
+#include <QSettings>
+#include <QTimer>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+
+namespace {
+QString exceptionDetails(const std::exception &error, int depth = 0) {
+  QString message = QString::fromUtf8(error.what()).trimmed();
+  if (message.isEmpty() || message == QStringLiteral("std::exception"))
+    message = QStringLiteral(
+        "The backend raised an exception without a diagnostic message.");
+  if (depth >= 8)
+    return message + QStringLiteral("\nNested exception depth limit reached.");
+  if (const auto *nested =
+          dynamic_cast<const std::nested_exception *>(&error)) {
+    try {
+      nested->rethrow_nested();
+    } catch (const std::exception &inner) {
+      message +=
+          QStringLiteral("\nCaused by: ") + exceptionDetails(inner, depth + 1);
+    } catch (...) {
+      message +=
+          QStringLiteral("\nCaused by: a non-standard nested exception.");
+    }
+  }
+  return message;
+}
+
+QStringList modelIdentifiers(const QVariantMap &configuration) {
+  QStringList identifiers;
+  for (const QString &key :
+       {QStringLiteral("emt3Components"), QStringLiteral("buses"),
+        QStringLiteral("lines"), QStringLiteral("loads"),
+        QStringLiteral("extraLines"), QStringLiteral("extraLoads"),
+        QStringLiteral("extraTransformers")}) {
+    for (const QVariant &value : configuration.value(key).toList()) {
+      const QVariantMap item = value.toMap();
+      const QString id = item.value(QStringLiteral("id")).toString();
+      if (!id.isEmpty() && !identifiers.contains(id))
+        identifiers.push_back(id);
+    }
+  }
+  const QVariantMap topology =
+      configuration.value(QStringLiteral("genericTopology")).toMap();
+  for (const QString &key :
+       {QStringLiteral("buses"), QStringLiteral("components")}) {
+    for (const QVariant &value : topology.value(key).toList()) {
+      const QString id = value.toMap().value(QStringLiteral("id")).toString();
+      if (!id.isEmpty() && !identifiers.contains(id))
+        identifiers.push_back(id);
+    }
+  }
+  return identifiers;
+}
+
+QString nextId(const QVariantList &entries, const QString &prefix) {
+  int candidate = 1;
+  for (;;) {
+    const QString id = prefix + QString::number(candidate);
+    bool exists = false;
+    for (const auto &entry : entries)
+      if (entry.toMap().value(QStringLiteral("id")).toString() == id) {
+        exists = true;
+        break;
+      }
+    if (!exists)
+      return id;
+    ++candidate;
+  }
+}
+} // namespace
+
+GuiController::GuiController(QObject *parent) : QObject(parent) {
+  QSettings settings;
+  const double storedFontScale =
+      settings.value(QStringLiteral("canvas/fontScale"), 1.0).toDouble();
+  const double storedBlockScale =
+      settings.value(QStringLiteral("canvas/blockScale"), 1.0).toDouble();
+  if (std::isfinite(storedFontScale))
+    m_canvasFontScale = std::clamp(storedFontScale, 0.75, 1.5);
+  if (std::isfinite(storedBlockScale))
+    m_blockSizeScale = std::clamp(storedBlockScale, 0.75, 1.5);
+  const auto invalidate = [this]() { invalidateResults(); };
+  connect(this, &GuiController::modeChanged, this, invalidate);
+  connect(this, &GuiController::templateChanged, this, invalidate);
+  connect(this, &GuiController::configurationChanged, this, invalidate);
+  m_configuration.insert(
+      QStringLiteral("buses"),
+      QVariantList{
+          QVariantMap{
+              {"id", "bus1"}, {"name", "Bus 1"}, {"x", 0.18}, {"y", 0.5}},
+          QVariantMap{
+              {"id", "bus2"}, {"name", "Bus 2"}, {"x", 0.82}, {"y", 0.5}}});
+  m_configuration.insert(
+      QStringLiteral("lines"),
+      QVariantList{
+          QVariantMap{{"id", "line1"}, {"from", "bus1"}, {"to", "bus2"}}});
+  m_configuration.insert(
+      QStringLiteral("loads"),
+      QVariantList{QVariantMap{{"id", "load1"}, {"bus", "bus2"}}});
+  m_configuration.insert(QStringLiteral("extraLoads"), QVariantList{});
+  m_configuration.insert(QStringLiteral("extraLines"), QVariantList{});
+  m_configuration.insert(QStringLiteral("extraTransformers"), QVariantList{});
+  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+  m_configuration.insert(QStringLiteral("extraBuses"), QVariantList{});
+  m_configuration.insert(
+      QStringLiteral("layoutBuses"),
+      QVariantList{
+          QVariantMap{
+              {"id", "BUS1"}, {"name", "Bus 1"}, {"x", 0.12}, {"y", 0.26}},
+          QVariantMap{
+              {"id", "BUS2"}, {"name", "Bus 2"}, {"x", 0.35}, {"y", 0.26}},
+          QVariantMap{
+              {"id", "BUS3"}, {"name", "Bus 3"}, {"x", 0.62}, {"y", 0.26}},
+          QVariantMap{
+              {"id", "BUS4"}, {"name", "Bus 4"}, {"x", 0.23}, {"y", 0.51}},
+          QVariantMap{
+              {"id", "BUS5"}, {"name", "Bus 5"}, {"x", 0.49}, {"y", 0.51}},
+          QVariantMap{
+              {"id", "BUS6"}, {"name", "Bus 6"}, {"x", 0.76}, {"y", 0.51}},
+          QVariantMap{
+              {"id", "BUS7"}, {"name", "Bus 7"}, {"x", 0.12}, {"y", 0.76}},
+          QVariantMap{
+              {"id", "BUS8"}, {"name", "Bus 8"}, {"x", 0.49}, {"y", 0.76}},
+          QVariantMap{
+              {"id", "BUS9"}, {"name", "Bus 9"}, {"x", 0.82}, {"y", 0.76}}});
+  m_initializing = false;
+}
+
+void GuiController::invalidateResults() {
+  ++m_caseRevision;
+  if (!m_results.isEmpty()) {
+    m_results.clear();
+    emit resultsChanged();
+  }
+  m_status =
+      m_running ? QStringLiteral("Case changed · current run will be discarded")
+                : QStringLiteral("Case changed · run to refresh results");
+  emit statusChanged();
+}
+
+void GuiController::setMode(const QString &mode) {
+  if (m_mode == mode)
+    return;
+  m_mode = mode;
+  emit modeChanged();
+  appendLog(QStringLiteral("Mode selected: %1").arg(mode));
+}
+
+void GuiController::setCanvasFontScale(double value) {
+  if (!std::isfinite(value))
+    return;
+  const double scale = std::clamp(value, 0.75, 1.5);
+  if (std::abs(m_canvasFontScale - scale) < 1e-9)
+    return;
+  m_canvasFontScale = scale;
+  QSettings().setValue(QStringLiteral("canvas/fontScale"), scale);
+  emit canvasAppearanceChanged();
+}
+
+void GuiController::setBlockSizeScale(double value) {
+  if (!std::isfinite(value))
+    return;
+  const double scale = std::clamp(value, 0.75, 1.5);
+  if (std::abs(m_blockSizeScale - scale) < 1e-9)
+    return;
+  m_blockSizeScale = scale;
+  QSettings().setValue(QStringLiteral("canvas/blockScale"), scale);
+  emit canvasAppearanceChanged();
+}
+
+void GuiController::setTemplateId(const QString &templateId) {
+  if (m_templateId == templateId)
+    return;
+  if (!m_topologyToRestoreTemplateId.isEmpty() &&
+      m_topologyToRestoreTemplateId != templateId) {
+    m_topologyToRestoreTemplateId.clear();
+    m_topologyToRestore.clear();
+  }
+  m_templateId = templateId;
+  if (templateId == QStringLiteral("emt3-canvas")) {
+    m_configuration.clear();
+    m_configuration.insert(QStringLiteral("buses"), QVariantList{});
+    m_configuration.insert(QStringLiteral("emt3Components"), QVariantList{});
+    m_configuration.insert(QStringLiteral("frequencyHz"), 50.0);
+    m_configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
+    m_configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
+    m_configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
+    setMode(QStringLiteral("EMT"));
+    emit configurationChanged();
+    emit templateChanged();
+    appendLog(QStringLiteral("Started a blank three-phase EMT case."));
+    return;
+  }
+  if (templateId.startsWith(QStringLiteral("cpp-"))) {
+    m_configuration.remove(QStringLiteral("genericTopology"));
+    const QVariantMap cachedLayouts =
+        m_genericTopologyLayouts.value(templateId);
+    if (cachedLayouts.contains(m_topologyLayoutName))
+      m_configuration.insert(QStringLiteral("genericTopology"),
+                             cachedLayouts.value(m_topologyLayoutName));
+    emit templateChanged();
+    appendLog(QStringLiteral("C++ executable example selected: %1")
+                  .arg(templateId.mid(4)));
+    if (cachedLayouts.contains(m_topologyLayoutName)) {
+      emit configurationChanged();
+    } else {
+      QTimer::singleShot(0, this, &GuiController::previewTopology);
+    }
+    return;
+  }
+  if (templateId == QStringLiteral("ieee9-pf")) {
+    m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("BUS5"));
+    m_configuration.insert(QStringLiteral("plotLine"),
+                           QStringLiteral("baseLine54"));
+    QVariantList layout =
+        m_configuration.value(QStringLiteral("layoutBuses")).toList();
+    while (layout.size() > 9)
+      layout.removeLast();
+    m_configuration.insert(QStringLiteral("layoutBuses"), layout);
+  } else if (!m_configuration.value(QStringLiteral("plotBus"))
+                  .toString()
+                  .startsWith(QStringLiteral("bus")))
+    m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("bus2"));
+  if (templateId != QStringLiteral("ieee9-pf"))
+    m_configuration.insert(QStringLiteral("plotLine"), QStringLiteral("line1"));
+  m_configuration.insert(QStringLiteral("extraLoads"), QVariantList{});
+  m_configuration.insert(QStringLiteral("extraLines"), QVariantList{});
+  m_configuration.insert(QStringLiteral("extraTransformers"), QVariantList{});
+  m_configuration.insert(QStringLiteral("extraBuses"), QVariantList{});
+  emit configurationChanged();
+  emit templateChanged();
+  appendLog(QStringLiteral("C++ case template selected: %1").arg(templateId));
+}
+
+void GuiController::createNewModel() {
+  if (m_templateId != QStringLiteral("emt3-canvas")) {
+    setTemplateId(QStringLiteral("emt3-canvas"));
+    return;
+  }
+  m_configuration.clear();
+  m_configuration.insert(QStringLiteral("buses"), QVariantList{});
+  m_configuration.insert(QStringLiteral("emt3Components"), QVariantList{});
+  m_configuration.insert(QStringLiteral("events"), QVariantList{});
+  m_configuration.insert(QStringLiteral("frequencyHz"), 50.0);
+  m_configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
+  m_configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
+  m_configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
+  emit configurationChanged();
+  appendLog(QStringLiteral("Created a new blank three-phase EMT model."));
+}
+
+void GuiController::previewTopology() {
+  if (m_running || m_previewing ||
+      !m_templateId.startsWith(QStringLiteral("cpp-")))
+    return;
+  m_previewing = true;
+  emit previewingChanged();
+  const QString templateId = m_templateId;
+  QVariantMap configuration = m_configuration;
+  configuration.insert(QStringLiteral("_guiTopologyLayout"),
+                       m_topologyLayoutName);
+  configuration.insert(QStringLiteral("_previewOnly"), true);
+  appendLog(QStringLiteral("Preparing the native topology preview for %1.")
+                .arg(templateId.mid(4)));
+  auto *watcher = new QFutureWatcher<QVariantMap>(this);
+  connect(
+      watcher, &QFutureWatcher<QVariantMap>::finished, this,
+      [this, watcher, templateId]() {
+        try {
+          const QVariantMap preview = watcher->result();
+          if (templateId == m_templateId) {
+            const QVariantMap topologyLayouts =
+                preview.value(QStringLiteral("topologyLayouts")).toMap();
+            if (!topologyLayouts.isEmpty())
+              m_genericTopologyLayouts.insert(templateId, topologyLayouts);
+            QVariantMap topology;
+            if (m_topologyToRestoreTemplateId == templateId) {
+              topology = m_topologyToRestore;
+              m_topologyToRestoreTemplateId.clear();
+              m_topologyToRestore.clear();
+            }
+            if (topology.isEmpty()) {
+              topology = topologyLayouts.value(m_topologyLayoutName).toMap();
+              if (topology.isEmpty())
+                topology = preview.value(QStringLiteral("topology")).toMap();
+            }
+            if (!topology.value(QStringLiteral("buses")).toList().isEmpty()) {
+              m_configuration.insert(QStringLiteral("genericTopology"),
+                                     topology);
+              emit configurationChanged();
+              appendLog(
+                  QStringLiteral(
+                      "Rendered %1 buses and %2 components as native blocks.")
+                      .arg(topology.value(QStringLiteral("buses"))
+                               .toList()
+                               .size())
+                      .arg(topology.value(QStringLiteral("components"))
+                               .toList()
+                               .size()));
+            } else {
+              appendLog(QStringLiteral(
+                  "This example does not expose a renderable SystemTopology."));
+            }
+          }
+        } catch (const std::exception &error) {
+          if (templateId == m_templateId)
+            reportError(
+                QStringLiteral("Topology preview failed"),
+                QString::fromUtf8(error.what()),
+                QStringLiteral(
+                    "The selected example could not provide a renderable "
+                    "topology. You can still try running it as authored."));
+        }
+        m_previewing = false;
+        emit previewingChanged();
+        watcher->deleteLater();
+        if (templateId != m_templateId &&
+            m_templateId.startsWith(QStringLiteral("cpp-")) &&
+            !m_genericTopologyLayouts.contains(m_templateId))
+          QTimer::singleShot(0, this, &GuiController::previewTopology);
+      });
+  watcher->setFuture(QtConcurrent::run([this, templateId, configuration]() {
+    return m_adapter.run(QStringLiteral("Preview"), templateId, configuration,
+                         {});
+  }));
+}
+
+void GuiController::setGenericTopologyLayout(const QString &layoutName) {
+  if (layoutName != QStringLiteral("Quadratic") &&
+      layoutName != QStringLiteral("Left to right") &&
+      layoutName != QStringLiteral("Top to bottom"))
+    return;
+  m_topologyLayoutName = layoutName;
+  if (!m_templateId.startsWith(QStringLiteral("cpp-")))
+    return;
+  const QVariantMap layouts = m_genericTopologyLayouts.value(m_templateId);
+  const QVariantMap topology = layouts.value(layoutName).toMap();
+  if (!topology.value(QStringLiteral("buses")).toList().isEmpty()) {
+    m_configuration.insert(QStringLiteral("genericTopology"), topology);
+    emit configurationChanged();
+    appendLog(
+        QStringLiteral("Switched the canvas to the cached %1 topology layout.")
+            .arg(layoutName));
+    return;
+  }
+  if (!m_previewing && !m_running)
+    previewTopology();
+}
+
+void GuiController::setConfigurationValue(const QString &key, double value) {
+  if (!std::isfinite(value))
+    return;
+  if (m_configuration.value(key).toDouble() == value)
+    return;
+  m_configuration.insert(key, value);
+  emit configurationChanged();
+  appendLog(
+      QStringLiteral("Case parameter changed: %1 = %2").arg(key).arg(value));
+}
+
+int GuiController::addCanvasEvent(const QString &type) {
+  if (m_templateId != QStringLiteral("emt3-canvas"))
+    return -1;
+  QVariantList components =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  QString target;
+  for (const QVariant &value : components) {
+    const QVariantMap component = value.toMap();
+    const QString kind = component.value(QStringLiteral("kind")).toString();
+    if ((type == QStringLiteral("switch") &&
+         kind == QStringLiteral("switch")) ||
+        ((type == QStringLiteral("load-step") ||
+          type == QStringLiteral("setpoint")) &&
+         (kind == QStringLiteral("pq-load") ||
+          kind == QStringLiteral("rx-load")))) {
+      target = component.value(QStringLiteral("id")).toString();
+      break;
+    }
+  }
+  if (target.isEmpty()) {
+    appendLog(
+        type == QStringLiteral("switch")
+            ? QStringLiteral(
+                  "Add a three-phase switch before scheduling a switch event.")
+            : QStringLiteral(
+                  "Add a PQ or RX load before scheduling a load event."));
+    return -1;
+  }
+  QVariantMap event{
+      {QStringLiteral("timeSeconds"), 0.05},
+      {QStringLiteral("type"), type},
+      {QStringLiteral("target"), target},
+      {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+      {QStringLiteral("value"), 45000.0}};
+  if (type == QStringLiteral("switch")) {
+    event.insert(QStringLiteral("parameter"), QStringLiteral("closed"));
+    event.insert(QStringLiteral("value"), false);
+  }
+  QVariantList events =
+      m_configuration.value(QStringLiteral("events")).toList();
+  events.push_back(event);
+  m_configuration.insert(QStringLiteral("events"), events);
+  invalidateResults();
+  emit configurationChanged();
+  appendLog(QStringLiteral("Added a scheduled %1 event at 0.05 s.").arg(type));
+  return events.size() - 1;
+}
+
+void GuiController::updateCanvasEvent(int index, const QString &key,
+                                      const QVariant &value) {
+  QVariantList events =
+      m_configuration.value(QStringLiteral("events")).toList();
+  if (index < 0 || index >= events.size() ||
+      !QSet<QString>{QStringLiteral("timeSeconds"), QStringLiteral("target"),
+                     QStringLiteral("parameter"), QStringLiteral("value")}
+           .contains(key))
+    return;
+  QVariantMap event = events[index].toMap();
+  if (key == QStringLiteral("timeSeconds")) {
+    const double time = value.toDouble();
+    if (!std::isfinite(time) || time < 0.0)
+      return;
+    event.insert(key, time);
+  } else if (key == QStringLiteral("value") &&
+             event.value(QStringLiteral("type")).toString() !=
+                 QStringLiteral("switch")) {
+    const double numeric = value.toDouble();
+    if (!std::isfinite(numeric) || numeric < 0.0)
+      return;
+    event.insert(key, numeric);
+  } else {
+    event.insert(key, value);
+  }
+  events[index] = event;
+  m_configuration.insert(QStringLiteral("events"), events);
+  invalidateResults();
+  emit configurationChanged();
+}
+
+void GuiController::removeCanvasEvent(int index) {
+  QVariantList events =
+      m_configuration.value(QStringLiteral("events")).toList();
+  if (index < 0 || index >= events.size())
+    return;
+  events.removeAt(index);
+  m_configuration.insert(QStringLiteral("events"), events);
+  invalidateResults();
+  emit configurationChanged();
+}
+
+void GuiController::setComponentValue(const QString &kind,
+                                      const QString &componentId,
+                                      const QString &key, double value) {
+  if (!std::isfinite(value))
+    return;
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    const QSet<QString> supportedKeys =
+        kind == QStringLiteral("pi-line") ||
+                kind == QStringLiteral("ssn-pi-line") ||
+                kind == QStringLiteral("ssn-rlc") ||
+                kind == QStringLiteral("half-decoupling-line")
+            ? QSet<QString>{QStringLiteral("resistanceOhm"),
+                            QStringLiteral("inductanceH"),
+                            QStringLiteral("capacitanceF")}
+        : kind == QStringLiteral("rx-line")
+            ? QSet<QString>{QStringLiteral("resistanceOhm"),
+                            QStringLiteral("inductanceH")}
+        : kind == QStringLiteral("resistor")
+            ? QSet<QString>{QStringLiteral("resistanceOhm")}
+        : kind == QStringLiteral("series-resistor")
+            ? QSet<QString>{QStringLiteral("resistanceOhm")}
+        : kind == QStringLiteral("transformer") ||
+                kind == QStringLiteral("ssn-transformer")
+            ? (kind == QStringLiteral("ssn-transformer")
+                   ? QSet<QString>{QStringLiteral("nominalVoltagePrimaryV"),
+                                   QStringLiteral("nominalVoltageSecondaryV"),
+                                   QStringLiteral("ratedPowerVA"),
+                                   QStringLiteral("ratioAbs"),
+                                   QStringLiteral("phaseShiftRad"),
+                                   QStringLiteral("resistanceOhm"),
+                                   QStringLiteral("inductanceH"),
+                                   QStringLiteral("noLoadCurrentPu"),
+                                   QStringLiteral("noLoadLossPu")}
+                   : QSet<QString>{QStringLiteral("nominalVoltagePrimaryV"),
+                                   QStringLiteral("nominalVoltageSecondaryV"),
+                                   QStringLiteral("ratedPowerVA"),
+                                   QStringLiteral("ratioAbs"),
+                                   QStringLiteral("phaseShiftRad"),
+                                   QStringLiteral("resistanceOhm"),
+                                   QStringLiteral("inductanceH")})
+        : kind == QStringLiteral("inductor")
+            ? QSet<QString>{QStringLiteral("inductanceH")}
+        : kind == QStringLiteral("piecewise-linear-inductor")
+            ? QSet<QString>{QStringLiteral("inductanceH"),
+                            QStringLiteral("kneeCurrentA"),
+                            QStringLiteral("saturationCurrentA"),
+                            QStringLiteral("saturationInductanceH")}
+        : kind == QStringLiteral("ssn-inductor")
+            ? QSet<QString>{QStringLiteral("inductanceH")}
+        : kind == QStringLiteral("ssn-capacitor")
+            ? QSet<QString>{QStringLiteral("capacitanceF")}
+        : kind == QStringLiteral("capacitor")
+            ? QSet<QString>{QStringLiteral("capacitanceF")}
+        : kind == QStringLiteral("shunt")
+            ? QSet<QString>{QStringLiteral("conductanceS"),
+                            QStringLiteral("susceptanceS")}
+        : kind == QStringLiteral("series-switch") ||
+                kind == QStringLiteral("switch")
+            ? QSet<QString>{QStringLiteral("openResistanceOhm"),
+                            QStringLiteral("closedResistanceOhm"),
+                            QStringLiteral("closed")}
+        : kind == QStringLiteral("synchronous-generator-ideal")
+            ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                            QStringLiteral("activePowerW"),
+                            QStringLiteral("voltageV")}
+        : kind == QStringLiteral("synchronous-generator-transient-stability")
+            ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                            QStringLiteral("activePowerW"),
+                            QStringLiteral("voltageV"),
+                            QStringLiteral("inertiaSeconds"),
+                            QStringLiteral("resistancePu"),
+                            QStringLiteral("transientReactancePu"),
+                            QStringLiteral("dampingPu")}
+        : kind.startsWith(QStringLiteral("synchronous-generator-")) &&
+                (kind.endsWith(QStringLiteral("vbr")) ||
+                 kind == QStringLiteral("synchronous-generator-4pcm") ||
+                 kind ==
+                     QStringLiteral("synchronous-generator-dq-trapezoidal") ||
+                 kind == QStringLiteral("synchronous-generator-dq-ode"))
+            ? ((kind ==
+                    QStringLiteral("synchronous-generator-dq-trapezoidal") ||
+                kind == QStringLiteral("synchronous-generator-dq-ode") ||
+                kind == QStringLiteral("synchronous-generator-vbr"))
+                   ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                                   QStringLiteral("activePowerW"),
+                                   QStringLiteral("voltageV"),
+                                   QStringLiteral("inertiaSeconds"),
+                                   QStringLiteral("xdPu"),
+                                   QStringLiteral("xqPu"),
+                                   QStringLiteral("xdTransientPu"),
+                                   QStringLiteral("xqTransientPu"),
+                                   QStringLiteral("td0TransientSeconds"),
+                                   QStringLiteral("tq0TransientSeconds"),
+                                   QStringLiteral("xdSubtransientPu"),
+                                   QStringLiteral("xqSubtransientPu"),
+                                   QStringLiteral("td0SubtransientSeconds"),
+                                   QStringLiteral("tq0SubtransientSeconds"),
+                                   QStringLiteral("poleNumber"),
+                                   QStringLiteral("nominalFieldCurrentA"),
+                                   QStringLiteral("statorResistancePu"),
+                                   QStringLiteral("leakageInductancePu")}
+                   : QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                                   QStringLiteral("activePowerW"),
+                                   QStringLiteral("voltageV"),
+                                   QStringLiteral("inertiaSeconds"),
+                                   QStringLiteral("xdPu"),
+                                   QStringLiteral("xqPu"),
+                                   QStringLiteral("x0Pu"),
+                                   QStringLiteral("xdTransientPu"),
+                                   QStringLiteral("xqTransientPu"),
+                                   QStringLiteral("td0TransientSeconds"),
+                                   QStringLiteral("tq0TransientSeconds"),
+                                   QStringLiteral("xdSubtransientPu"),
+                                   QStringLiteral("xqSubtransientPu"),
+                                   QStringLiteral("td0SubtransientSeconds"),
+                                   QStringLiteral("tq0SubtransientSeconds"),
+                                   QStringLiteral("dampingPu")})
+        : kind == QStringLiteral("ssn-gfm")
+            ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                            QStringLiteral("activePowerW"),
+                            QStringLiteral("voltageV")}
+        : kind == QStringLiteral("vsi-state-space")
+            ? QSet<QString>{QStringLiteral("activePowerW"),
+                            QStringLiteral("reactivePowerVar"),
+                            QStringLiteral("filterInductanceH"),
+                            QStringLiteral("filterCapacitanceF"),
+                            QStringLiteral("filterResistanceOhm"),
+                            QStringLiteral("couplingResistanceOhm")}
+        : kind == QStringLiteral("ssn-induction-motor")
+            ? QSet<QString>{QStringLiteral("activePowerW"),
+                            QStringLiteral("reactivePowerVar"),
+                            QStringLiteral("polePairs"),
+                            QStringLiteral("statorResistanceOhm"),
+                            QStringLiteral("rotorResistanceOhm"),
+                            QStringLiteral("statorInductanceH"),
+                            QStringLiteral("rotorInductanceH"),
+                            QStringLiteral("mutualInductanceH"),
+                            QStringLiteral("rotorInertiaKgM2"),
+                            QStringLiteral("mechanicalDampingNmS")}
+        : kind == QStringLiteral("vsi-voltage-control-vco")
+            ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                            QStringLiteral("activePowerW"),
+                            QStringLiteral("voltageV"),
+                            QStringLiteral("filterInductanceH"),
+                            QStringLiteral("filterCapacitanceF"),
+                            QStringLiteral("filterResistanceOhm"),
+                            QStringLiteral("couplingResistanceOhm")}
+        : kind == QStringLiteral("ssn-synchronous-generator")
+            ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
+                            QStringLiteral("activePowerW"),
+                            QStringLiteral("voltageV"),
+                            QStringLiteral("inertiaSeconds"),
+                            QStringLiteral("resistancePu"),
+                            QStringLiteral("xdTransientPu"),
+                            QStringLiteral("xqTransientPu"),
+                            QStringLiteral("xdPu"),
+                            QStringLiteral("xqPu"),
+                            QStringLiteral("td0TransientSeconds"),
+                            QStringLiteral("tq0TransientSeconds"),
+                            QStringLiteral("dampingPu")}
+        : kind == QStringLiteral("pq-load") ||
+                kind == QStringLiteral("rx-load") ||
+                kind == QStringLiteral("gfl") ||
+                kind == QStringLiteral("ssn-gfl") ||
+                kind == QStringLiteral("ssn-gfl-split") ||
+                kind == QStringLiteral("vsi-average-dq") ||
+                kind == QStringLiteral("current-source") ||
+                kind == QStringLiteral("controlled-current-source") ||
+                kind == QStringLiteral("ssn-impedance-load")
+            ? QSet<QString>{QStringLiteral("activePowerW"),
+                            QStringLiteral("reactivePowerVar")}
+        : kind == QStringLiteral("network-injection") ||
+                kind == QStringLiteral("voltage-source") ||
+                kind == QStringLiteral("controlled-voltage-source") ||
+                kind == QStringLiteral("voltage-source-norton")
+            ? (kind == QStringLiteral("voltage-source-norton")
+                   ? QSet<QString>{QStringLiteral("voltageV"),
+                                   QStringLiteral("resistanceOhm")}
+                   : QSet<QString>{QStringLiteral("voltageV")})
+            : QSet<QString>{};
+    if (!supportedKeys.contains(key) || value > 1e12 ||
+        (key != QStringLiteral("susceptanceS") && value < 0.0) || value < -1e12)
+      return;
+    QVariantList components =
+        m_configuration.value(QStringLiteral("emt3Components")).toList();
+    for (QVariant &entry : components) {
+      QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      QVariantMap parameters =
+          component.value(QStringLiteral("parameters")).toMap();
+      if (key == QStringLiteral("closed"))
+        parameters.insert(key, value != 0.0);
+      else {
+        parameters.insert(key, value);
+        if ((kind == QStringLiteral("transformer") ||
+             kind == QStringLiteral("ssn-transformer")) &&
+            (key == QStringLiteral("nominalVoltagePrimaryV") ||
+             key == QStringLiteral("nominalVoltageSecondaryV"))) {
+          const double primary =
+              parameters.value(QStringLiteral("nominalVoltagePrimaryV"), 0.0)
+                  .toDouble();
+          const double secondary =
+              parameters.value(QStringLiteral("nominalVoltageSecondaryV"), 0.0)
+                  .toDouble();
+          if (primary > 0.0 && secondary > 0.0)
+            parameters.insert(QStringLiteral("ratioAbs"), primary / secondary);
+        }
+      }
+      component.insert(QStringLiteral("parameters"), parameters);
+      entry = component;
+      m_configuration.insert(QStringLiteral("emt3Components"), components);
+      emit configurationChanged();
+      appendLog(QStringLiteral("Updated %1 on %2.").arg(key, componentId));
+      return;
+    }
+    return;
+  }
+  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
+  const bool isLoad = kind == QStringLiteral("load");
+  const bool isLine = kind == QStringLiteral("line");
+  const bool isTransformer = kind == QStringLiteral("transformer");
+  if ((isLoad && key != QStringLiteral("activePowerMw") &&
+       key != QStringLiteral("reactivePowerMvar") &&
+       key != QStringLiteral("activePowerKw") &&
+       key != QStringLiteral("reactivePowerKvar")) ||
+      (isLine && key != QStringLiteral("resistanceOhm") &&
+       key != QStringLiteral("inductanceH") &&
+       key != QStringLiteral("capacitanceF")) ||
+      (isTransformer && (!ieee9 || (key != QStringLiteral("resistanceOhm") &&
+                                    key != QStringLiteral("inductanceH")))) ||
+      (!isLoad && !isLine && !isTransformer))
+    return;
+  if (isLoad) {
+    const bool active = key == QStringLiteral("activePowerMw") ||
+                        key == QStringLiteral("activePowerKw");
+    if (value < 0.0 || value > (active ? (ieee9 ? 100000.0 : 100000000.0)
+                                       : (ieee9 ? 100000.0 : 100000000.0)))
+      return;
+  } else if ((isLine && key != QStringLiteral("capacitanceF") &&
+              value <= 0.0) ||
+             (isLine && key == QStringLiteral("capacitanceF") && value < 0.0) ||
+             (isTransformer && value < 0.0) || value > 1000.0) {
+    return;
+  }
+  const QString listKey =
+      isLoad ? (ieee9 ? QStringLiteral("extraLoads") : QStringLiteral("loads"))
+             : (isTransformer ? QStringLiteral("extraTransformers")
+                              : (ieee9 ? QStringLiteral("extraLines")
+                                       : QStringLiteral("lines")));
+  QVariantList items = m_configuration.value(listKey).toList();
+  for (QVariant &entry : items) {
+    QVariantMap item = entry.toMap();
+    if (item.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    item.insert(key, value);
+    entry = item;
+    m_configuration.insert(listKey, items);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Updated %1 on %2.").arg(key, componentId));
+    return;
+  }
+}
+
+void GuiController::setConfigurationString(const QString &key,
+                                           const QString &value) {
+  if (m_configuration.value(key).toString() == value)
+    return;
+  m_configuration.insert(key, value);
+  emit configurationChanged();
+}
+
+void GuiController::addBus() {
+  QVariantList buses = m_configuration.value(QStringLiteral("buses")).toList();
+  if (buses.size() >= 20)
+    return;
+  const int index = buses.size() + 1;
+  const QString id = nextId(buses, QStringLiteral("bus"));
+  const double angle =
+      2.0 * 3.14159265358979323846 * (index - 1) / std::max(3, index);
+  const double x = 0.5 + 0.34 * std::cos(angle),
+               y = 0.5 + 0.34 * std::sin(angle);
+  buses.push_back(QVariantMap{{"id", id},
+                              {"name", QStringLiteral("Bus %1").arg(index)},
+                              {"x", x},
+                              {"y", y}});
+  m_configuration.insert(QStringLiteral("buses"), buses);
+  const QString previousBus =
+      buses[index - 2].toMap().value(QStringLiteral("id")).toString();
+  addLine(previousBus, id);
+  emit configurationChanged();
+  appendLog(QStringLiteral("Added %1 and connected it with a PiLine.")
+                .arg(QStringLiteral("Bus %1").arg(index)));
+}
+
+void GuiController::removeBus(const QString &busId) {
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    QVariantList buses =
+        m_configuration.value(QStringLiteral("buses")).toList();
+    for (qsizetype i = 0; i < buses.size(); ++i)
+      if (buses[i].toMap().value(QStringLiteral("id")).toString() == busId) {
+        buses.removeAt(i);
+        m_configuration.insert(QStringLiteral("buses"), buses);
+        QVariantList components =
+            m_configuration.value(QStringLiteral("emt3Components")).toList();
+        for (QVariant &value : components) {
+          QVariantMap component = value.toMap();
+          QVariantList connections =
+              component.value(QStringLiteral("connections")).toList();
+          for (QVariant &connection : connections)
+            if (connection.toString() == busId)
+              connection = QString{};
+          component.insert(QStringLiteral("connections"), connections);
+          value = component;
+        }
+        m_configuration.insert(QStringLiteral("emt3Components"), components);
+        emit configurationChanged();
+        appendLog(QStringLiteral("Removed bus %1 and cleared its connections.")
+                      .arg(busId));
+        return;
+      }
+    return;
+  }
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    QVariantList extraBuses =
+        m_configuration.value(QStringLiteral("extraBuses")).toList();
+    QVariantList remaining;
+    for (const QVariant &value : extraBuses)
+      if (value.toMap().value(QStringLiteral("id")).toString() != busId)
+        remaining.push_back(value);
+    if (remaining.size() == extraBuses.size())
+      return;
+    if (busId !=
+        extraBuses.last().toMap().value(QStringLiteral("id")).toString()) {
+      appendLog(QStringLiteral(
+          "Remove added buses from the highest bus number down."));
+      return;
+    }
+    QVariantList layout =
+        m_configuration.value(QStringLiteral("layoutBuses")).toList();
+    QVariantList remainingLayout;
+    for (const QVariant &value : layout)
+      if (value.toMap().value(QStringLiteral("id")).toString() != busId)
+        remainingLayout.push_back(value);
+    m_configuration.insert(QStringLiteral("extraBuses"), remaining);
+    m_configuration.insert(QStringLiteral("layoutBuses"), remainingLayout);
+    for (const QString &key :
+         {QStringLiteral("extraLines"), QStringLiteral("extraTransformers")}) {
+      QVariantList kept;
+      for (const QVariant &value : m_configuration.value(key).toList()) {
+        const QVariantMap item = value.toMap();
+        if (item.value(QStringLiteral("from")).toString() != busId &&
+            item.value(QStringLiteral("to")).toString() != busId)
+          kept.push_back(value);
+      }
+      m_configuration.insert(key, kept);
+    }
+    QVariantList loads;
+    for (const QVariant &value :
+         m_configuration.value(QStringLiteral("extraLoads")).toList())
+      if (value.toMap().value(QStringLiteral("bus")).toString() != busId)
+        loads.push_back(value);
+    m_configuration.insert(QStringLiteral("extraLoads"), loads);
+    if (m_configuration.value(QStringLiteral("plotBus")).toString() == busId)
+      m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("BUS5"));
+    emit configurationChanged();
+    appendLog(QStringLiteral("Removed the added bus and its attached blocks."));
+    return;
+  }
+  if (busId == m_configuration.value(QStringLiteral("sourceBus")).toString())
+    return;
+  QVariantList buses = m_configuration.value(QStringLiteral("buses")).toList();
+  if (buses.size() <= 2)
+    return;
+  QVariantList remainingBuses;
+  for (const auto &value : buses)
+    if (value.toMap().value(QStringLiteral("id")).toString() != busId)
+      remainingBuses.push_back(value);
+  if (remainingBuses.size() == buses.size())
+    return;
+  m_configuration.insert(QStringLiteral("buses"), remainingBuses);
+  QVariantList lines;
+  for (const auto &value :
+       m_configuration.value(QStringLiteral("lines")).toList()) {
+    const auto line = value.toMap();
+    if (line.value(QStringLiteral("from")).toString() != busId &&
+        line.value(QStringLiteral("to")).toString() != busId)
+      lines.push_back(value);
+  }
+  m_configuration.insert(QStringLiteral("lines"), lines);
+  QVariantList loads;
+  for (const auto &value :
+       m_configuration.value(QStringLiteral("loads")).toList())
+    if (value.toMap().value(QStringLiteral("bus")).toString() != busId)
+      loads.push_back(value);
+  m_configuration.insert(QStringLiteral("loads"), loads);
+  const auto activeBus =
+      m_configuration.value(QStringLiteral("plotBus")).toString();
+  if (activeBus == busId)
+    m_configuration.insert(
+        QStringLiteral("plotBus"),
+        remainingBuses.last().toMap().value(QStringLiteral("id")));
+  emit configurationChanged();
+  appendLog(QStringLiteral("Removed bus and its attached lines and loads."));
+}
+
+void GuiController::moveBus(const QString &busId, double x, double y) {
+  if (!std::isfinite(x) || !std::isfinite(y))
+    return;
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    QVariantMap topology =
+        m_configuration.value(QStringLiteral("genericTopology")).toMap();
+    QVariantList buses = topology.value(QStringLiteral("buses")).toList();
+    for (QVariant &value : buses) {
+      QVariantMap bus = value.toMap();
+      if (bus.value(QStringLiteral("id")).toString() != busId)
+        continue;
+      bus.insert(QStringLiteral("x"), std::clamp(x, 0.06, 0.94));
+      bus.insert(QStringLiteral("y"), std::clamp(y, 0.08, 0.92));
+      value = bus;
+      topology.insert(QStringLiteral("buses"), buses);
+      topology.insert(QStringLiteral("routes"), QVariantMap{});
+      m_configuration.insert(QStringLiteral("genericTopology"), topology);
+      emit configurationChanged();
+      return;
+    }
+    return;
+  }
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    QVariantList buses =
+        m_configuration.value(QStringLiteral("buses")).toList();
+    const double newX = std::clamp(x, 0.06, 0.94);
+    const double newY = std::clamp(y, 0.08, 0.92);
+    for (QVariant &value : buses) {
+      QVariantMap bus = value.toMap();
+      if (bus.value(QStringLiteral("id")).toString() != busId)
+        continue;
+      bus.insert(QStringLiteral("x"), newX);
+      bus.insert(QStringLiteral("y"), newY);
+      value = bus;
+      m_configuration.insert(QStringLiteral("buses"), buses);
+      emit configurationChanged();
+      return;
+    }
+    return;
+  }
+  const QString key = m_templateId == QStringLiteral("ieee9-pf")
+                          ? QStringLiteral("layoutBuses")
+                          : QStringLiteral("buses");
+  QVariantList buses = m_configuration.value(key).toList();
+  QPointF delta;
+  QPointF oldBusPosition;
+  for (QVariant &value : buses) {
+    QVariantMap bus = value.toMap();
+    if (bus.value(QStringLiteral("id")).toString() != busId)
+      continue;
+    const double oldX = bus.value(QStringLiteral("x")).toDouble();
+    const double oldY = bus.value(QStringLiteral("y")).toDouble();
+    oldBusPosition = QPointF(oldX, oldY);
+    const double newX = std::clamp(x, 0.06, 0.94);
+    const double newY = std::clamp(y, 0.08, 0.92);
+    delta = QPointF(newX - oldX, newY - oldY);
+    bus.insert(QStringLiteral("x"), newX);
+    bus.insert(QStringLiteral("y"), newY);
+    value = bus;
+    break;
+  }
+
+  if (delta.isNull())
+    return;
+
+  m_configuration.insert(key, buses);
+  QVariantMap positions =
+      m_configuration.value(QStringLiteral("diagramPositions")).toMap();
+  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
+
+  auto configuredBusPosition = [&](const QString &id) {
+    for (const QVariant &value : buses) {
+      const QVariantMap bus = value.toMap();
+      if (bus.value(QStringLiteral("id")).toString() == id)
+        return QPointF(bus.value(QStringLiteral("x")).toDouble(),
+                       bus.value(QStringLiteral("y")).toDouble());
+    }
+    return QPointF(0.5, 0.5);
+  };
+
+  auto blockPosition = [&](const QVariantMap &block, const QString &id,
+                           const QString &from, const QString &to) {
+    if (block.contains(QStringLiteral("x")) &&
+        block.contains(QStringLiteral("y")))
+      return QPointF(block.value(QStringLiteral("x")).toDouble(),
+                     block.value(QStringLiteral("y")).toDouble());
+    if (positions.contains(id)) {
+      const QVariantMap saved = positions.value(id).toMap();
+      return QPointF(saved.value(QStringLiteral("x")).toDouble(),
+                     saved.value(QStringLiteral("y")).toDouble());
+    }
+    const QPointF fromPoint =
+        from == busId ? oldBusPosition : configuredBusPosition(from);
+    const QPointF toPoint =
+        to == busId ? oldBusPosition : configuredBusPosition(to);
+    return (fromPoint + toPoint) / 2.0;
+  };
+
+  // Keep built-in two-terminal blocks near the center of their connected
+  // buses. Moving both ends over time moves the block by the midpoint delta.
+  if (ieee9) {
+    const QMap<QString, QPair<QString, QString>> baseEdges{
+        {"baseLine54", {"BUS5", "BUS4"}},
+        {"baseLine64", {"BUS6", "BUS4"}},
+        {"baseLine75", {"BUS7", "BUS5"}},
+        {"baseLine96", {"BUS9", "BUS6"}},
+        {"baseLine78", {"BUS7", "BUS8"}},
+        {"baseLine89", {"BUS8", "BUS9"}},
+        {"baseTransformer14", {"BUS1", "BUS4"}},
+        {"baseTransformer27", {"BUS2", "BUS7"}},
+        {"baseTransformer39", {"BUS3", "BUS9"}}};
+    const QMap<QString, QPointF> defaultPositions{
+        {"baseLine54", {0.34, 0.50}},
+        {"baseLine64", {0.53, 0.39}},
+        {"baseLine75", {0.34, 0.67}},
+        {"baseLine96", {0.83, 0.67}},
+        {"baseLine78", {0.34, 0.82}},
+        {"baseLine89", {0.67, 0.82}},
+        {"baseTransformer14", {0.17, 0.34}},
+        {"baseTransformer27", {0.39, 0.37}},
+        {"baseTransformer39", {0.83, 0.34}}};
+    for (auto it = baseEdges.cbegin(); it != baseEdges.cend(); ++it) {
+      if (it.value().first != busId && it.value().second != busId)
+        continue;
+      QPointF current = defaultPositions.value(it.key());
+      if (positions.contains(it.key())) {
+        const QVariantMap saved = positions.value(it.key()).toMap();
+        current = {saved.value(QStringLiteral("x")).toDouble(),
+                   saved.value(QStringLiteral("y")).toDouble()};
+      }
+      current += delta / 2.0;
+      positions.insert(
+          it.key(),
+          QVariantMap{
+              {QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95)},
+              {QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92)}});
+    }
+  }
+
+  // Move user-created lines and transformers by half the bus displacement.
+  // That keeps a branch block between its endpoints while leaving its other
+  // endpoint connected to the stationary bus.
+  for (const QString &itemsKey :
+       ieee9 ? QStringList{QStringLiteral("extraLines"),
+                           QStringLiteral("extraTransformers")}
+             : QStringList{QStringLiteral("lines"),
+                           QStringLiteral("transformers")}) {
+    QVariantList items = m_configuration.value(itemsKey).toList();
+    bool changed = false;
+    for (QVariant &value : items) {
+      QVariantMap item = value.toMap();
+      const QString from = item.value(QStringLiteral("from")).toString();
+      const QString to = item.value(QStringLiteral("to")).toString();
+      if (from != busId && to != busId)
+        continue;
+      const QString id = item.value(QStringLiteral("id")).toString();
+      QPointF current = blockPosition(item, id, from, to) + delta / 2.0;
+      item.insert(QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95));
+      item.insert(QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92));
+      value = item;
+      changed = true;
+    }
+    if (changed)
+      m_configuration.insert(itemsKey, items);
+  }
+
+  // Single-terminal loads and sources stay beside their attached bus. They
+  // remain independently draggable after the bus has been moved.
+  for (const QString &itemsKey : ieee9
+                                     ? QStringList{QStringLiteral("extraLoads")}
+                                     : QStringList{QStringLiteral("loads")}) {
+    QVariantList items = m_configuration.value(itemsKey).toList();
+    bool changed = false;
+    for (QVariant &value : items) {
+      QVariantMap item = value.toMap();
+      if (item.value(QStringLiteral("bus")).toString() != busId)
+        continue;
+      QPointF current;
+      if (item.contains(QStringLiteral("x")) &&
+          item.contains(QStringLiteral("y"))) {
+        current = {item.value(QStringLiteral("x")).toDouble(),
+                   item.value(QStringLiteral("y")).toDouble()};
+      } else {
+        const QPointF oldDefault = oldBusPosition;
+        current = {
+            std::clamp(oldDefault.x() + (oldDefault.x() > 0.5 ? 0.11 : -0.11),
+                       0.07, 0.93),
+            oldDefault.y()};
+      }
+      current += delta;
+      item.insert(QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95));
+      item.insert(QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92));
+      value = item;
+      changed = true;
+    }
+    if (changed)
+      m_configuration.insert(itemsKey, items);
+  }
+
+  const QString sourceId =
+      ieee9 ? (busId == QStringLiteral("BUS1")
+                   ? QStringLiteral("baseGenerator1")
+                   : (busId == QStringLiteral("BUS2")
+                          ? QStringLiteral("baseGenerator2")
+                          : (busId == QStringLiteral("BUS3")
+                                 ? QStringLiteral("baseGenerator3")
+                                 : QString())))
+            : (busId == m_configuration.value(QStringLiteral("sourceBus"))
+                            .toString()
+                   ? QStringLiteral("source")
+                   : QString());
+  if (!sourceId.isEmpty()) {
+    QPointF sourcePosition;
+    if (positions.contains(sourceId)) {
+      const QVariantMap saved = positions.value(sourceId).toMap();
+      sourcePosition = {saved.value(QStringLiteral("x")).toDouble(),
+                        saved.value(QStringLiteral("y")).toDouble()};
+    } else {
+      sourcePosition =
+          ieee9 ? QPointF(oldBusPosition.x(), oldBusPosition.y() - 0.14)
+                : QPointF(std::max(0.06, oldBusPosition.x() - 0.17),
+                          oldBusPosition.y() - 0.08);
+    }
+    positions.insert(
+        sourceId,
+        QVariantMap{{QStringLiteral("x"),
+                     std::clamp(sourcePosition.x() + delta.x(), 0.05, 0.95)},
+                    {QStringLiteral("y"),
+                     std::clamp(sourcePosition.y() + delta.y(), 0.08, 0.92)}});
+    m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+  }
+
+  if (ieee9) {
+    const QMap<QString, QPair<QString, QPointF>> baseLoads{
+        {"baseLoad5", {"BUS5", {0.63, 0.50}}},
+        {"baseLoad6", {"BUS6", {0.96, 0.50}}},
+        {"baseLoad8", {"BUS8", {0.50, 0.94}}}};
+    for (auto it = baseLoads.cbegin(); it != baseLoads.cend(); ++it) {
+      if (it.value().first != busId)
+        continue;
+      QPointF current = it.value().second;
+      if (positions.contains(it.key())) {
+        const QVariantMap saved = positions.value(it.key()).toMap();
+        current = {saved.value(QStringLiteral("x")).toDouble(),
+                   saved.value(QStringLiteral("y")).toDouble()};
+      }
+      current += delta;
+      positions.insert(
+          it.key(),
+          QVariantMap{
+              {QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95)},
+              {QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92)}});
+    }
+    m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+  }
+  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+  emit configurationChanged();
+}
+
+void GuiController::addLine(const QString &fromBus, const QString &toBus) {
+  if (fromBus.isEmpty() || toBus.isEmpty() || fromBus == toBus)
+    return;
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    auto busNumber = [](const QString &id) {
+      if (!id.startsWith(QStringLiteral("BUS"), Qt::CaseInsensitive))
+        return 0;
+      bool ok = false;
+      const int n = id.mid(3).toInt(&ok);
+      return ok ? n : 0;
+    };
+    const int from = busNumber(fromBus), to = busNumber(toBus);
+    const int maxBus =
+        9 + m_configuration.value(QStringLiteral("extraBuses")).toList().size();
+    if (from < 4 || from > maxBus || to < 4 || to > maxBus)
+      return;
+    QVariantList lines =
+        m_configuration.value(QStringLiteral("extraLines")).toList();
+    if (lines.size() >= 32)
+      return;
+    const QString id = nextId(lines, QStringLiteral("extraLine"));
+    lines.push_back(QVariantMap{{"id", id},
+                                {"from", fromBus},
+                                {"to", toBus},
+                                {"resistanceOhm", 0.05},
+                                {"inductanceH", 0.1},
+                                {"capacitanceF", 0.1e-6}});
+    m_configuration.insert(QStringLiteral("extraLines"), lines);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Added IEEE 9-bus PiLine %1 between %2 and %3.")
+                  .arg(id, fromBus, toBus));
+    return;
+  }
+  const auto buses = m_configuration.value(QStringLiteral("buses")).toList();
+  bool hasFrom = false, hasTo = false;
+  for (const auto &bus : buses) {
+    const QString id = bus.toMap().value(QStringLiteral("id")).toString();
+    hasFrom = hasFrom || id == fromBus;
+    hasTo = hasTo || id == toBus;
+  }
+  if (!hasFrom || !hasTo)
+    return;
+  QVariantList lines = m_configuration.value(QStringLiteral("lines")).toList();
+  if (lines.size() >= 32)
+    return;
+  const QString id = nextId(lines, QStringLiteral("line"));
+  lines.push_back(
+      QVariantMap{{"id", id},
+                  {"from", fromBus},
+                  {"to", toBus},
+                  {"resistanceOhm",
+                   m_configuration.value(QStringLiteral("lineResistance"), 0.05)
+                       .toDouble()}});
+  m_configuration.insert(QStringLiteral("lines"), lines);
+  emit configurationChanged();
+  appendLog(
+      QStringLiteral("Added PiLine %1 from %2 to %3.").arg(id, fromBus, toBus));
+}
+
+void GuiController::removeLine(const QString &lineId) {
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    QVariantList lines,
+        oldLines = m_configuration.value(QStringLiteral("extraLines")).toList();
+    for (const auto &line : oldLines)
+      if (line.toMap().value(QStringLiteral("id")).toString() != lineId)
+        lines.push_back(line);
+    if (lines.size() == oldLines.size())
+      return;
+    m_configuration.insert(QStringLiteral("extraLines"), lines);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Removed IEEE 9-bus PiLine %1.").arg(lineId));
+    return;
+  }
+  QVariantList lines,
+      oldLines = m_configuration.value(QStringLiteral("lines")).toList();
+  for (const auto &line : oldLines)
+    if (line.toMap().value(QStringLiteral("id")).toString() != lineId)
+      lines.push_back(line);
+  if (lines.size() == oldLines.size())
+    return;
+  m_configuration.insert(QStringLiteral("lines"), lines);
+  emit configurationChanged();
+  appendLog(QStringLiteral("Removed PiLine %1.").arg(lineId));
+}
+
+void GuiController::addTransformer(const QString &fromBus,
+                                   const QString &toBus) {
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    if (fromBus == toBus)
+      return;
+    const int maxBus =
+        9 + m_configuration.value(QStringLiteral("extraBuses")).toList().size();
+    auto validBus = [maxBus](const QString &id) {
+      if (!id.startsWith(QStringLiteral("BUS"), Qt::CaseInsensitive))
+        return false;
+      bool ok = false;
+      const int n = id.mid(3).toInt(&ok);
+      return ok && n >= 1 && n <= maxBus;
+    };
+    if (!validBus(fromBus) || !validBus(toBus))
+      return;
+    QVariantList transformers =
+        m_configuration.value(QStringLiteral("extraTransformers")).toList();
+    if (transformers.size() >= 16)
+      return;
+    const QString id = nextId(transformers, QStringLiteral("extraTransformer"));
+    transformers.push_back(QVariantMap{{"id", id},
+                                       {"from", fromBus},
+                                       {"to", toBus},
+                                       {"resistanceOhm", 0.0},
+                                       {"inductanceH", 0.0808}});
+    m_configuration.insert(QStringLiteral("extraTransformers"), transformers);
+    emit configurationChanged();
+    appendLog(
+        QStringLiteral("Added IEEE 9-bus transformer %1 between %2 and %3.")
+            .arg(id, fromBus, toBus));
+  }
+}
+
+void GuiController::removeTransformer(const QString &transformerId) {
+  if (m_templateId != QStringLiteral("ieee9-pf"))
+    return;
+  QVariantList transformers,
+      old = m_configuration.value(QStringLiteral("extraTransformers")).toList();
+  for (const auto &transformer : old)
+    if (transformer.toMap().value(QStringLiteral("id")).toString() !=
+        transformerId)
+      transformers.push_back(transformer);
+  if (transformers.size() == old.size())
+    return;
+  m_configuration.insert(QStringLiteral("extraTransformers"), transformers);
+  emit configurationChanged();
+  appendLog(
+      QStringLiteral("Removed IEEE 9-bus transformer %1.").arg(transformerId));
+}
+
+void GuiController::addLoad(const QString &busId) {
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    bool found = false;
+    for (const QVariant &value :
+         m_configuration.value(QStringLiteral("layoutBuses")).toList())
+      found = found ||
+              value.toMap().value(QStringLiteral("id")).toString() == busId;
+    if (!found)
+      return;
+    QVariantList loads =
+        m_configuration.value(QStringLiteral("extraLoads")).toList();
+    if (loads.size() >= 32)
+      return;
+    const QString id = nextId(loads, QStringLiteral("extraLoad"));
+    loads.push_back(QVariantMap{{"id", id},
+                                {"bus", busId},
+                                {"activePowerMw", 10.0},
+                                {"reactivePowerMvar", 5.0}});
+    m_configuration.insert(QStringLiteral("extraLoads"), loads);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Added PQ load %1 at %2 to the IEEE 9-bus case.")
+                  .arg(id, busId));
+    return;
+  }
+  bool found = false;
+  for (const auto &bus :
+       m_configuration.value(QStringLiteral("buses")).toList())
+    found =
+        found || bus.toMap().value(QStringLiteral("id")).toString() == busId;
+  if (!found)
+    return;
+  QVariantList loads = m_configuration.value(QStringLiteral("loads")).toList();
+  if (loads.size() >= 32)
+    return;
+  const QString id = nextId(loads, QStringLiteral("load"));
+  loads.push_back(QVariantMap{
+      {"id", id},
+      {"bus", busId},
+      {"activePowerKw",
+       m_configuration.value(QStringLiteral("loadActiveKw"), 100.0).toDouble()},
+      {"reactivePowerKvar",
+       m_configuration.value(QStringLiteral("loadReactiveKvar"), 50.0)
+           .toDouble()}});
+  m_configuration.insert(QStringLiteral("loads"), loads);
+  emit configurationChanged();
+  appendLog(QStringLiteral("Added PQ load %1 at %2.").arg(id, busId));
+}
+
+void GuiController::removeLoad(const QString &loadId) {
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    QVariantList loads,
+        oldLoads = m_configuration.value(QStringLiteral("extraLoads")).toList();
+    for (const auto &load : oldLoads)
+      if (load.toMap().value(QStringLiteral("id")).toString() != loadId)
+        loads.push_back(load);
+    if (loads.size() == oldLoads.size())
+      return;
+    m_configuration.insert(QStringLiteral("extraLoads"), loads);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Removed IEEE 9-bus PQ load %1.").arg(loadId));
+    return;
+  }
+  QVariantList loads,
+      oldLoads = m_configuration.value(QStringLiteral("loads")).toList();
+  for (const auto &load : oldLoads)
+    if (load.toMap().value(QStringLiteral("id")).toString() != loadId)
+      loads.push_back(load);
+  if (loads.size() == oldLoads.size())
+    return;
+  m_configuration.insert(QStringLiteral("loads"), loads);
+  emit configurationChanged();
+  appendLog(QStringLiteral("Removed PQ load %1.").arg(loadId));
+}
+
+QString GuiController::createComponent(const QString &kind, double x,
+                                       double y) {
+  if (!std::isfinite(x) || !std::isfinite(y))
+    return {};
+  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
+  if (kind == QStringLiteral("bus")) {
+    const QString busKey =
+        ieee9 ? QStringLiteral("layoutBuses") : QStringLiteral("buses");
+    QVariantList buses = m_configuration.value(busKey).toList();
+    if (buses.size() >= 20) {
+      appendLog(QStringLiteral("This case supports up to 20 buses."));
+      return {};
+    }
+    const QString id = ieee9 ? QStringLiteral("BUS%1").arg(buses.size() + 1)
+                             : nextId(buses, QStringLiteral("bus"));
+    const int number = buses.size() + 1;
+    buses.push_back(QVariantMap{{"id", id},
+                                {"name", QStringLiteral("Bus %1").arg(number)},
+                                {"x", std::clamp(x, 0.05, 0.95)},
+                                {"y", std::clamp(y, 0.08, 0.92)}});
+    m_configuration.insert(busKey, buses);
+    if (ieee9) {
+      QVariantList electricalBuses =
+          m_configuration.value(QStringLiteral("extraBuses")).toList();
+      electricalBuses.push_back(
+          QVariantMap{{"id", id}, {"baseVoltageKv", 230.0}});
+      m_configuration.insert(QStringLiteral("extraBuses"), electricalBuses);
+    }
+    emit configurationChanged();
+    appendLog(QStringLiteral("Dropped a bus block onto the diagram."));
+    return id;
+  }
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    QVariantMap descriptor;
+    for (const QVariant &value : emt3ComponentCatalog()) {
+      const QVariantMap candidate = value.toMap();
+      if (candidate.value(QStringLiteral("kind")).toString() == kind) {
+        descriptor = candidate;
+        break;
+      }
+    }
+    if (descriptor.isEmpty()) {
+      appendLog(QStringLiteral(
+          "That component is not in the three-phase EMT library."));
+      return {};
+    }
+    QVariantList components =
+        m_configuration.value(QStringLiteral("emt3Components")).toList();
+    if (components.size() >= 128) {
+      appendLog(QStringLiteral("A canvas case supports up to 128 components."));
+      return {};
+    }
+    const QString id = nextId(components, kind + QLatin1Char('_'));
+    QVariantList connections;
+    const int terminalCount =
+        descriptor.value(QStringLiteral("terminalCount")).toInt();
+    for (int port = 0; port < terminalCount; ++port)
+      connections.push_back(QString{});
+    QVariantMap parameters;
+    if (kind == QStringLiteral("network-injection") ||
+        kind == QStringLiteral("voltage-source") ||
+        kind == QStringLiteral("controlled-voltage-source") ||
+        kind == QStringLiteral("voltage-source-norton")) {
+      parameters = {
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()}};
+      if (kind == QStringLiteral("voltage-source-norton"))
+        parameters.insert(QStringLiteral("resistanceOhm"), 0.1);
+    } else if (kind == QStringLiteral("pi-line") ||
+               kind == QStringLiteral("ssn-pi-line"))
+      parameters = {{"resistanceOhm", 0.01},
+                    {"inductanceH", 0.1e-3},
+                    {"capacitanceF", 1e-6}};
+    else if (kind == QStringLiteral("half-decoupling-line"))
+      parameters = {{"resistanceOhm", 0.5},
+                    {"inductanceH", 0.01},
+                    {"capacitanceF", 1e-4}};
+    else if (kind == QStringLiteral("transformer") ||
+             kind == QStringLiteral("ssn-transformer"))
+      parameters = {
+          {"nominalVoltagePrimaryV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"nominalVoltageSecondaryV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"ratedPowerVA", 100000.0},
+          {"ratioAbs", 1.0},
+          {"phaseShiftRad", 0.0},
+          {"resistanceOhm", 0.01},
+          {"inductanceH", 0.1e-3}};
+    if (kind == QStringLiteral("ssn-transformer")) {
+      parameters.insert(QStringLiteral("noLoadCurrentPu"), 0.01);
+      parameters.insert(QStringLiteral("noLoadLossPu"), 0.001);
+    } else if (kind == QStringLiteral("rx-line"))
+      parameters = {{"resistanceOhm", 0.01}, {"inductanceH", 0.1e-3}};
+    else if (kind == QStringLiteral("resistor"))
+      parameters = {{"resistanceOhm", 10.0}};
+    else if (kind == QStringLiteral("series-resistor"))
+      parameters = {{"resistanceOhm", 10.0}};
+    else if (kind == QStringLiteral("inductor"))
+      parameters = {{"inductanceH", 0.01}};
+    else if (kind == QStringLiteral("piecewise-linear-inductor"))
+      parameters = {{"inductanceH", 0.01},
+                    {"kneeCurrentA", 100.0},
+                    {"saturationCurrentA", 200.0},
+                    {"saturationInductanceH", 0.001}};
+    else if (kind == QStringLiteral("ssn-inductor"))
+      parameters = {{"inductanceH", 0.5}};
+    else if (kind == QStringLiteral("ssn-capacitor"))
+      parameters = {{"capacitanceF", 10e-6}};
+    else if (kind == QStringLiteral("capacitor"))
+      parameters = {{"capacitanceF", 1e-6}};
+    else if (kind == QStringLiteral("shunt"))
+      parameters = {{"conductanceS", 1e-6}, {"susceptanceS", 0.0}};
+    else if (kind == QStringLiteral("series-switch") ||
+             kind == QStringLiteral("switch"))
+      parameters = {{"openResistanceOhm", 1e6},
+                    {"closedResistanceOhm", 1e-3},
+                    {"closed", true}};
+    else if (kind == QStringLiteral("synchronous-generator-ideal"))
+      parameters = {
+          {"ratedApparentPowerVA", 100000.0},
+          {"activePowerW", 30000.0},
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()}};
+    else if (kind ==
+             QStringLiteral("synchronous-generator-transient-stability"))
+      parameters = {
+          {"ratedApparentPowerVA", 100000.0},
+          {"activePowerW", 30000.0},
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"inertiaSeconds", 3.5},
+          {"resistancePu", 0.003},
+          {"transientReactancePu", 0.3},
+          {"dampingPu", 1.0}};
+    else if (kind == QStringLiteral("ssn-induction-motor"))
+      parameters = {{"activePowerW", 2818.25588286459},
+                    {"reactivePowerVar", 3282.7396512536484},
+                    {"polePairs", 2},
+                    {"statorResistanceOhm", 2.0},
+                    {"rotorResistanceOhm", 1.5},
+                    {"statorInductanceH", 0.16},
+                    {"rotorInductanceH", 0.16},
+                    {"mutualInductanceH", 0.15},
+                    {"rotorInertiaKgM2", 0.05},
+                    {"mechanicalDampingNmS", 0.003183098861837907}};
+    else if (kind == QStringLiteral("synchronous-generator-dq-trapezoidal") ||
+             kind == QStringLiteral("synchronous-generator-dq-ode") ||
+             kind == QStringLiteral("synchronous-generator-vbr"))
+      parameters = {
+          {"ratedApparentPowerVA", 100000.0},
+          {"activePowerW", 30000.0},
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"inertiaSeconds", 3.7},
+          {"xdPu", 1.8099},
+          {"xqPu", 1.7600},
+          {"xdTransientPu", 0.2999},
+          {"xqTransientPu", 0.6500},
+          {"xdSubtransientPu", 0.2299},
+          {"xqSubtransientPu", 0.2500},
+          {"td0TransientSeconds", 8.0669},
+          {"tq0TransientSeconds", 0.9991},
+          {"td0SubtransientSeconds", 0.0300},
+          {"tq0SubtransientSeconds", 0.0700},
+          {"poleNumber", 2},
+          {"nominalFieldCurrentA", 1300.0},
+          {"statorResistancePu", 0.003},
+          {"leakageInductancePu", 0.15}};
+    else if (kind.startsWith(QStringLiteral("synchronous-generator-")) &&
+             (kind.endsWith(QStringLiteral("vbr")) ||
+              kind == QStringLiteral("synchronous-generator-4pcm")))
+      parameters = {
+          {"ratedApparentPowerVA", 100000.0},
+          {"activePowerW", 30000.0},
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"inertiaSeconds", 3.5},
+          {"xdPu", 1.8},
+          {"xqPu", 1.7},
+          {"x0Pu", 0.1},
+          {"xdTransientPu", 0.3},
+          {"xqTransientPu", 0.55},
+          {"td0TransientSeconds", 8.0},
+          {"tq0TransientSeconds", 0.4},
+          {"xdSubtransientPu", 0.2},
+          {"xqSubtransientPu", 0.2},
+          {"td0SubtransientSeconds", 0.03},
+          {"tq0SubtransientSeconds", 0.05},
+          {"dampingPu", 0.0}};
+    else if (kind == QStringLiteral("vsi-average-dq") ||
+             kind == QStringLiteral("gfl") ||
+             kind == QStringLiteral("ssn-gfl") ||
+             kind == QStringLiteral("ssn-gfl-split"))
+      parameters = {{"activePowerW", 10000.0}, {"reactivePowerVar", 5000.0}};
+    else if (kind == QStringLiteral("vsi-state-space"))
+      parameters = {
+          {"activePowerW", 10000.0},    {"reactivePowerVar", 5000.0},
+          {"filterInductanceH", 2e-3},  {"filterCapacitanceF", 10e-6},
+          {"filterResistanceOhm", 0.2}, {"couplingResistanceOhm", 0.2}};
+    else if (kind == QStringLiteral("vsi-voltage-control-vco"))
+      parameters = {
+          {"ratedApparentPowerVA", 100000.0},
+          {"activePowerW", 10000.0},
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"filterInductanceH", 100e-6},
+          {"filterCapacitanceF", 2.5e-3},
+          {"filterResistanceOhm", 2.07e-3},
+          {"couplingResistanceOhm", 10e-6}};
+    else if (kind == QStringLiteral("pq-load") ||
+             kind == QStringLiteral("rx-load") ||
+             kind == QStringLiteral("current-source") ||
+             kind == QStringLiteral("controlled-current-source") ||
+             kind == QStringLiteral("ssn-impedance-load") ||
+             kind == QStringLiteral("vsi-average-dq"))
+      parameters = {{"activePowerW", 30000.0}, {"reactivePowerVar", 15000.0}};
+    QVariantMap component{{"id", id},
+                          {"kind", kind},
+                          {"title", descriptor.value(QStringLiteral("title"))},
+                          {"terminalCount", terminalCount},
+                          {"connections", connections},
+                          {"parameters", parameters},
+                          {"x", std::clamp(x, 0.05, 0.95)},
+                          {"y", std::clamp(y, 0.08, 0.92)}};
+    components.push_back(component);
+    m_configuration.insert(QStringLiteral("emt3Components"), components);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Dropped %1 onto the EMT canvas.")
+                  .arg(descriptor.value(QStringLiteral("title")).toString()));
+    return id;
+  }
+  QString key, prefix;
+  QVariantMap item;
+  if (kind == QStringLiteral("load")) {
+    key = ieee9 ? QStringLiteral("extraLoads") : QStringLiteral("loads");
+    prefix = ieee9 ? QStringLiteral("extraLoad") : QStringLiteral("load");
+    item = {{"bus", ""}};
+    if (ieee9) {
+      item.insert(QStringLiteral("activePowerMw"), 10.0);
+      item.insert(QStringLiteral("reactivePowerMvar"), 5.0);
+    } else {
+      item.insert(QStringLiteral("activePowerKw"),
+                  m_configuration.value(QStringLiteral("loadActiveKw"), 100.0)
+                      .toDouble());
+      item.insert(
+          QStringLiteral("reactivePowerKvar"),
+          m_configuration.value(QStringLiteral("loadReactiveKvar"), 50.0)
+              .toDouble());
+    }
+  } else if (kind == QStringLiteral("line")) {
+    key = ieee9 ? QStringLiteral("extraLines") : QStringLiteral("lines");
+    prefix = ieee9 ? QStringLiteral("extraLine") : QStringLiteral("line");
+    item = {{"from", ""},
+            {"to", ""},
+            {"resistanceOhm",
+             ieee9
+                 ? 0.05
+                 : m_configuration.value(QStringLiteral("lineResistance"), 0.05)
+                       .toDouble()},
+            {"inductanceH", 0.1},
+            {"capacitanceF", 0.1e-6}};
+  } else if (kind == QStringLiteral("transformer") && ieee9) {
+    key = QStringLiteral("extraTransformers");
+    prefix = QStringLiteral("extraTransformer");
+    item = {{"from", ""},
+            {"to", ""},
+            {"resistanceOhm", 0.0},
+            {"inductanceH", 0.0808}};
+  } else {
+    appendLog(QStringLiteral("That component is not available in this case."));
+    return {};
+  }
+
+  QVariantList items = m_configuration.value(key).toList();
+  const int limit = kind == QStringLiteral("transformer") ? 16 : 32;
+  if (items.size() >= limit) {
+    appendLog(QStringLiteral("The case has reached its component limit."));
+    return {};
+  }
+  const QString id = nextId(items, prefix);
+  item.insert(QStringLiteral("id"), id);
+  item.insert(QStringLiteral("x"), std::clamp(x, 0.05, 0.95));
+  item.insert(QStringLiteral("y"), std::clamp(y, 0.08, 0.92));
+  items.push_back(item);
+  m_configuration.insert(key, items);
+  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+  emit configurationChanged();
+  appendLog(QStringLiteral("Dropped a %1 block onto the diagram.").arg(kind));
+  return id;
+}
+
+void GuiController::connectComponent(const QString &kind,
+                                     const QString &componentId,
+                                     const QString &busId, int port,
+                                     int busPort) {
+  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
+  const QVariantList buses =
+      ieee9 ? m_configuration.value(QStringLiteral("layoutBuses")).toList()
+            : m_configuration.value(QStringLiteral("buses")).toList();
+  bool busExists = false;
+  for (const QVariant &value : buses)
+    busExists = busExists ||
+                value.toMap().value(QStringLiteral("id")).toString() == busId;
+  if (!busExists) {
+    appendLog(QStringLiteral("Connect to a bus on the diagram."));
+    return;
+  }
+
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    QVariantList components =
+        m_configuration.value(QStringLiteral("emt3Components")).toList();
+    for (QVariant &value : components) {
+      QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId ||
+          component.value(QStringLiteral("kind")).toString() != kind)
+        continue;
+      QVariantList connections =
+          component.value(QStringLiteral("connections")).toList();
+      if (port < 0 || port >= connections.size()) {
+        appendLog(QStringLiteral("That component port is not available."));
+        return;
+      }
+      for (int other = 0; other < connections.size(); ++other) {
+        if (other != port && connections[other].toString() == busId) {
+          appendLog(QStringLiteral(
+              "A component cannot connect both ends to the same bus."));
+          return;
+        }
+      }
+      connections[port] = busId;
+      component.insert(QStringLiteral("connections"), connections);
+      value = component;
+      m_configuration.insert(QStringLiteral("emt3Components"), components);
+      emit configurationChanged();
+      appendLog(QStringLiteral("Connected %1 port %2 to %3.")
+                    .arg(componentId)
+                    .arg(port + 1)
+                    .arg(busId));
+      return;
+    }
+    return;
+  }
+
+  const QString key =
+      kind == QStringLiteral("load")
+          ? (ieee9 ? QStringLiteral("extraLoads") : QStringLiteral("loads"))
+          : (kind == QStringLiteral("line")
+                 ? (ieee9 ? QStringLiteral("extraLines")
+                          : QStringLiteral("lines"))
+                 : QStringLiteral("extraTransformers"));
+  QVariantList items = m_configuration.value(key).toList();
+  bool found = false;
+  for (QVariant &value : items) {
+    QVariantMap item = value.toMap();
+    if (item.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    if (kind == QStringLiteral("line") && ieee9) {
+      auto busNumber = [](const QString &id) {
+        if (!id.startsWith(QStringLiteral("BUS"), Qt::CaseInsensitive))
+          return 0;
+        bool ok = false;
+        const int number = id.mid(3).toInt(&ok);
+        return ok ? number : 0;
+      };
+      const int maxBus =
+          9 +
+          m_configuration.value(QStringLiteral("extraBuses")).toList().size();
+      if (busNumber(busId) < 4 || busNumber(busId) > maxBus) {
+        appendLog(
+            QStringLiteral("IEEE9 PiLines connect existing 230 kV buses."));
+        return;
+      }
+    }
+    const QString field =
+        kind == QStringLiteral("load")
+            ? QStringLiteral("bus")
+            : (port == 0 ? QStringLiteral("from") : QStringLiteral("to"));
+    const QString other =
+        item.value(field == QStringLiteral("from") ? QStringLiteral("to")
+                                                   : QStringLiteral("from"))
+            .toString();
+    if (kind != QStringLiteral("load") && !other.isEmpty() && other == busId) {
+      appendLog(QStringLiteral("A component needs two different bus ends."));
+      return;
+    }
+    item.insert(field, busId);
+    item.insert(kind == QStringLiteral("load")
+                    ? QStringLiteral("busPort")
+                    : (port == 0 ? QStringLiteral("fromBusPort")
+                                 : QStringLiteral("toBusPort")),
+                busPort >= 0 && busPort <= 3 ? busPort : -1);
+    value = item;
+    found = true;
+    break;
+  }
+  if (!found)
+    return;
+  m_configuration.insert(key, items);
+  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+  emit configurationChanged();
+  appendLog(QStringLiteral("Connected %1 to %2.").arg(componentId, busId));
+}
+
+void GuiController::moveComponent(const QString &kind,
+                                  const QString &componentId, double x,
+                                  double y) {
+  if (!std::isfinite(x) || !std::isfinite(y))
+    return;
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    QVariantMap topology =
+        m_configuration.value(QStringLiteral("genericTopology")).toMap();
+    QVariantList components =
+        topology.value(QStringLiteral("components")).toList();
+    for (QVariant &value : components) {
+      QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      component.insert(QStringLiteral("x"), std::clamp(x, 0.05, 0.95));
+      component.insert(QStringLiteral("y"), std::clamp(y, 0.08, 0.92));
+      value = component;
+      topology.insert(QStringLiteral("components"), components);
+      topology.insert(QStringLiteral("routes"), QVariantMap{});
+      m_configuration.insert(QStringLiteral("genericTopology"), topology);
+      emit configurationChanged();
+      return;
+    }
+    return;
+  }
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    QVariantList components =
+        m_configuration.value(QStringLiteral("emt3Components")).toList();
+    for (QVariant &value : components) {
+      QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      component.insert(QStringLiteral("x"), std::clamp(x, 0.05, 0.95));
+      component.insert(QStringLiteral("y"), std::clamp(y, 0.08, 0.92));
+      value = component;
+      m_configuration.insert(QStringLiteral("emt3Components"), components);
+      emit configurationChanged();
+      return;
+    }
+    return;
+  }
+  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
+  const QString key =
+      kind == QStringLiteral("load")
+          ? (ieee9 ? QStringLiteral("extraLoads") : QStringLiteral("loads"))
+          : (kind == QStringLiteral("line")
+                 ? (ieee9 ? QStringLiteral("extraLines")
+                          : QStringLiteral("lines"))
+                 : (kind == QStringLiteral("transformer")
+                        ? (ieee9 ? QStringLiteral("extraTransformers")
+                                 : QStringLiteral("transformers"))
+                        : QString()));
+  QVariantList items = m_configuration.value(key).toList();
+  const double px = std::clamp(x, 0.05, 0.95);
+  const double py = std::clamp(y, 0.08, 0.92);
+  for (QVariant &value : items) {
+    QVariantMap item = value.toMap();
+    if (item.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    item.insert(QStringLiteral("x"), px);
+    item.insert(QStringLiteral("y"), py);
+    value = item;
+    m_configuration.insert(key, items);
+    m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+    emit configurationChanged();
+    return;
+  }
+
+  // Built-in IEEE9 components (and the fixed slack source in editable cases)
+  // are part of the template, so keep their diagram positions separately.
+  QVariantMap positions =
+      m_configuration.value(QStringLiteral("diagramPositions")).toMap();
+  positions.insert(componentId, QVariantMap{{QStringLiteral("x"), px},
+                                            {QStringLiteral("y"), py}});
+  m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+  emit configurationChanged();
+}
+
+void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
+                               double canvasHeight) {
+  const QString selectedLayout =
+      layoutName.isEmpty() ? QStringLiteral("Quadratic") : layoutName;
+  const bool layoutChanged = m_topologyLayoutName != selectedLayout;
+  m_topologyLayoutName = selectedLayout;
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    if (layoutChanged)
+      ++m_caseRevision;
+    return;
+  }
+  const bool skipRenderer = m_skipRendererForNextLayout;
+  m_skipRendererForNextLayout = false;
+  if (!skipRenderer) {
+    try {
+      const QVariantMap rendered = m_topologyLayout.renderLayout(
+          m_templateId, m_configuration, selectedLayout, canvasWidth,
+          canvasHeight);
+      QVariantMap renderedPositions =
+          rendered.value(QStringLiteral("positions")).toMap();
+      if (!renderedPositions.isEmpty()) {
+        const QString busesKey = m_templateId == QStringLiteral("ieee9-pf")
+                                     ? QStringLiteral("layoutBuses")
+                                     : QStringLiteral("buses");
+        QVariantList renderedBuses = m_configuration.value(busesKey).toList();
+        for (QVariant &value : renderedBuses) {
+          QVariantMap bus = value.toMap();
+          const QString positionKey =
+              QStringLiteral("bus:") +
+              bus.value(QStringLiteral("id")).toString();
+          if (renderedPositions.contains(positionKey)) {
+            const QVariantMap point =
+                renderedPositions.take(positionKey).toMap();
+            bus.insert(QStringLiteral("x"), point.value(QStringLiteral("x")));
+            bus.insert(QStringLiteral("y"), point.value(QStringLiteral("y")));
+            value = bus;
+          }
+        }
+        QVariantMap positions =
+            m_configuration.value(QStringLiteral("diagramPositions")).toMap();
+        for (auto it = renderedPositions.cbegin();
+             it != renderedPositions.cend(); ++it) {
+          if (!it.key().startsWith(QStringLiteral("component:")))
+            continue;
+          const QVariantMap point = it.value().toMap();
+          positions.insert(it.key().mid(10), point);
+        }
+        m_configuration.insert(busesKey, renderedBuses);
+        m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+        m_configuration.insert(QStringLiteral("diagramRoutes"),
+                               rendered.value(QStringLiteral("routes")));
+        emit configurationChanged();
+        if (!m_initializing)
+          appendLog(
+              QStringLiteral("Arranged blocks using the %1 topology layout.")
+                  .arg(selectedLayout));
+        return;
+      }
+    } catch (const std::exception &error) {
+      appendLog(QStringLiteral("Topology renderer unavailable: %1")
+                    .arg(QString::fromUtf8(error.what())));
+    }
+  }
+
+  QVariantList buses = m_configuration
+                           .value(m_templateId == QStringLiteral("ieee9-pf")
+                                      ? QStringLiteral("layoutBuses")
+                                      : QStringLiteral("buses"))
+                           .toList();
+  QVariantMap positions =
+      m_configuration.value(QStringLiteral("diagramPositions")).toMap();
+  auto setPosition = [&](const QString &id, double x, double y) {
+    positions.insert(
+        id, QVariantMap{{QStringLiteral("x"), x}, {QStringLiteral("y"), y}});
+  };
+
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    const QMap<QString, QPointF> busPoints{
+        {"BUS1", {0.17, 0.18}}, {"BUS2", {0.50, 0.18}}, {"BUS3", {0.83, 0.18}},
+        {"BUS4", {0.17, 0.50}}, {"BUS5", {0.50, 0.50}}, {"BUS6", {0.83, 0.50}},
+        {"BUS7", {0.17, 0.82}}, {"BUS8", {0.50, 0.82}}, {"BUS9", {0.83, 0.82}}};
+    for (QVariant &value : buses) {
+      QVariantMap bus = value.toMap();
+      const QString id = bus.value(QStringLiteral("id")).toString();
+      if (busPoints.contains(id)) {
+        bus.insert(QStringLiteral("x"), busPoints.value(id).x());
+        bus.insert(QStringLiteral("y"), busPoints.value(id).y());
+      } else {
+        bool ok = false;
+        const int n = id.mid(3).toInt(&ok);
+        if (ok) {
+          bus.insert(QStringLiteral("x"), 0.93);
+          bus.insert(QStringLiteral("y"), 0.20 + 0.11 * ((n - 10) % 6));
+        }
+      }
+      value = bus;
+    }
+    const QMap<QString, QPointF> componentPoints{
+        {"baseGenerator1", {0.17, 0.075}},
+        {"baseGenerator2", {0.50, 0.075}},
+        {"baseGenerator3", {0.83, 0.075}},
+        {"baseTransformer14", {0.17, 0.34}},
+        {"baseTransformer27", {0.39, 0.37}},
+        {"baseTransformer39", {0.83, 0.34}},
+        {"baseLine54", {0.34, 0.50}},
+        {"baseLine64", {0.53, 0.39}},
+        {"baseLine75", {0.34, 0.67}},
+        {"baseLine96", {0.83, 0.67}},
+        {"baseLine78", {0.34, 0.82}},
+        {"baseLine89", {0.67, 0.82}},
+        {"baseLoad5", {0.63, 0.50}},
+        {"baseLoad6", {0.96, 0.50}},
+        {"baseLoad8", {0.50, 0.94}}};
+    for (auto it = componentPoints.cbegin(); it != componentPoints.cend(); ++it)
+      setPosition(it.key(), it.value().x(), it.value().y());
+    auto busPoint = [&](const QString &id) {
+      for (const QVariant &value : buses) {
+        const QVariantMap bus = value.toMap();
+        if (bus.value(QStringLiteral("id")).toString() == id)
+          return QPointF(bus.value(QStringLiteral("x")).toDouble(),
+                         bus.value(QStringLiteral("y")).toDouble());
+      }
+      return QPointF(0.5, 0.5);
+    };
+    auto arrangeExtra = [&](const QString &key, bool isLoad) {
+      const QVariantList items = m_configuration.value(key).toList();
+      for (int i = 0; i < items.size(); ++i) {
+        const QVariantMap item = items[i].toMap();
+        const QPointF a = busPoint(
+            item.value(isLoad ? QStringLiteral("bus") : QStringLiteral("from"))
+                .toString());
+        if (isLoad) {
+          setPosition(
+              item.value(QStringLiteral("id")).toString(),
+              std::clamp(a.x() + (a.x() > 0.75 ? -0.12 : 0.12), 0.07, 0.93),
+              a.y());
+        } else {
+          const QPointF b =
+              busPoint(item.value(QStringLiteral("to")).toString());
+          setPosition(item.value(QStringLiteral("id")).toString(),
+                      (a.x() + b.x()) / 2,
+                      std::clamp((a.y() + b.y()) / 2 + (i % 2 ? 0.09 : -0.09),
+                                 0.10, 0.90));
+        }
+      }
+    };
+    arrangeExtra(QStringLiteral("extraLines"), false);
+    arrangeExtra(QStringLiteral("extraTransformers"), false);
+    arrangeExtra(QStringLiteral("extraLoads"), true);
+  } else {
+    const int count = buses.size();
+    const int columns = count <= 4
+                            ? std::max(1, count)
+                            : static_cast<int>(std::ceil(std::sqrt(count)));
+    const int rowCount = std::max(1, (count + columns - 1) / columns);
+    for (int i = 0; i < count; ++i) {
+      QVariantMap bus = buses[i].toMap();
+      const int row = i / columns;
+      const int col = i % columns;
+      const int rowLength = std::min(columns, count - row * columns);
+      double x = 0.5;
+      if (count == 2 && rowLength == 2)
+        x = col == 0 ? 0.39 : 0.61;
+      else if (count == 3 && rowLength == 3)
+        x = 0.25 + 0.25 * col;
+      else if (count == 4 && rowLength == 4)
+        x = 0.20 + 0.20 * col;
+      else if (rowLength == 2)
+        x = col == 0 ? 0.34 : 0.66;
+      else if (rowLength > 2)
+        x = 0.16 + 0.68 * col / (rowLength - 1);
+      bus.insert(QStringLiteral("x"), x);
+      bus.insert(QStringLiteral("y"),
+                 rowCount == 1 ? 0.5 : 0.18 + 0.64 * row / (rowCount - 1));
+      buses[i] = bus;
+    }
+    auto arrange = [&](const QString &key, const QString &kind) {
+      const QVariantList items = m_configuration.value(key).toList();
+      for (int i = 0; i < items.size(); ++i) {
+        const QVariantMap item = items[i].toMap();
+        const QString id = item.value(QStringLiteral("id")).toString();
+        const QString from =
+            item.value(kind == QStringLiteral("load") ? QStringLiteral("bus")
+                                                      : QStringLiteral("from"))
+                .toString();
+        QPointF a(0.5, 0.5), b(0.5, 0.5);
+        for (const QVariant &busValue : buses) {
+          const QVariantMap bus = busValue.toMap();
+          if (bus.value(QStringLiteral("id")).toString() == from)
+            a = {bus.value(QStringLiteral("x")).toDouble(),
+                 bus.value(QStringLiteral("y")).toDouble()};
+          if (bus.value(QStringLiteral("id")).toString() ==
+              item.value(QStringLiteral("to")).toString())
+            b = {bus.value(QStringLiteral("x")).toDouble(),
+                 bus.value(QStringLiteral("y")).toDouble()};
+        }
+        if (kind == QStringLiteral("load")) {
+          const double side = a.x() > 0.5 ? 1.0 : -1.0;
+          setPosition(id, std::clamp(a.x() + side * 0.11, 0.07, 0.93), a.y());
+        } else {
+          const double parallelOffset =
+              items.size() < 2 ? 0.0 : (i - (items.size() - 1) / 2.0) * 0.035;
+          setPosition(
+              id, (a.x() + b.x()) / 2,
+              std::clamp((a.y() + b.y()) / 2 + parallelOffset, 0.10, 0.90));
+        }
+      }
+    };
+    arrange(QStringLiteral("lines"), QStringLiteral("line"));
+    arrange(QStringLiteral("loads"), QStringLiteral("load"));
+    QPointF sourcePosition(0.5, 0.5);
+    for (const QVariant &busValue : buses) {
+      const QVariantMap bus = busValue.toMap();
+      if (bus.value(QStringLiteral("id")).toString() ==
+          m_configuration.value(QStringLiteral("sourceBus")).toString()) {
+        sourcePosition = {bus.value(QStringLiteral("x")).toDouble(),
+                          bus.value(QStringLiteral("y")).toDouble()};
+        break;
+      }
+    }
+    double otherBusX = 0.0;
+    int otherBusCount = 0;
+    for (const QVariant &busValue : buses) {
+      const QVariantMap bus = busValue.toMap();
+      if (bus.value(QStringLiteral("id")).toString() ==
+          m_configuration.value(QStringLiteral("sourceBus")).toString())
+        continue;
+      otherBusX += bus.value(QStringLiteral("x")).toDouble();
+      ++otherBusCount;
+    }
+    if (otherBusCount > 0)
+      otherBusX /= otherBusCount;
+    const double sourceSide = sourcePosition.x() < otherBusX ? -1.0 : 1.0;
+    setPosition(QStringLiteral("source"),
+                std::clamp(sourcePosition.x() + sourceSide * 0.11, 0.06, 0.93),
+                sourcePosition.y());
+  }
+  m_configuration.insert(m_templateId == QStringLiteral("ieee9-pf")
+                             ? QStringLiteral("layoutBuses")
+                             : QStringLiteral("buses"),
+                         buses);
+  m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+  emit configurationChanged();
+  if (!m_initializing)
+    appendLog(QStringLiteral("Arranged network blocks automatically."));
+}
+
+void GuiController::autoLayoutAsync(const QString &layoutName,
+                                    double canvasWidth, double canvasHeight) {
+  const QString selectedLayout =
+      layoutName.isEmpty() ? QStringLiteral("Quadratic") : layoutName;
+  m_topologyLayoutName = selectedLayout;
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    ++m_caseRevision;
+    return;
+  }
+  if (m_layouting && m_pendingLayoutName == selectedLayout &&
+      m_pendingLayoutTemplateId == m_templateId &&
+      m_pendingLayoutConfiguration == m_configuration)
+    return;
+
+  const QString templateId = m_templateId;
+  const QVariantMap configuration = m_configuration;
+  const quint64 requestId = ++m_layoutRequestId;
+  m_pendingLayoutName = selectedLayout;
+  m_pendingLayoutTemplateId = templateId;
+  m_pendingLayoutConfiguration = configuration;
+  if (!m_layouting) {
+    m_layouting = true;
+    emit layoutingChanged();
+  }
+
+  const DpsimTopologyLayout layout = m_topologyLayout;
+  auto *watcher = new QFutureWatcher<QVariantMap>(this);
+  connect(
+      watcher, &QFutureWatcher<QVariantMap>::finished, this,
+      [this, watcher, templateId, selectedLayout, configuration, requestId,
+       canvasWidth, canvasHeight]() {
+        if (requestId != m_layoutRequestId) {
+          watcher->deleteLater();
+          return;
+        }
+
+        m_layouting = false;
+        emit layoutingChanged();
+        if (templateId != m_templateId ||
+            selectedLayout != m_topologyLayoutName ||
+            configuration != m_configuration) {
+          appendLog(QStringLiteral(
+              "Skipped a stale auto layout because the case changed."));
+          watcher->deleteLater();
+          return;
+        }
+
+        try {
+          const QVariantMap rendered = watcher->result();
+          QVariantMap renderedPositions =
+              rendered.value(QStringLiteral("positions")).toMap();
+          if (!renderedPositions.isEmpty()) {
+            const QString busesKey = templateId == QStringLiteral("ieee9-pf")
+                                         ? QStringLiteral("layoutBuses")
+                                         : QStringLiteral("buses");
+            QVariantList buses = m_configuration.value(busesKey).toList();
+            for (QVariant &value : buses) {
+              QVariantMap bus = value.toMap();
+              const QString positionKey =
+                  QStringLiteral("bus:") +
+                  bus.value(QStringLiteral("id")).toString();
+              if (!renderedPositions.contains(positionKey))
+                continue;
+              const QVariantMap point =
+                  renderedPositions.take(positionKey).toMap();
+              bus.insert(QStringLiteral("x"), point.value(QStringLiteral("x")));
+              bus.insert(QStringLiteral("y"), point.value(QStringLiteral("y")));
+              value = bus;
+            }
+            QVariantMap positions =
+                m_configuration.value(QStringLiteral("diagramPositions"))
+                    .toMap();
+            for (auto it = renderedPositions.cbegin();
+                 it != renderedPositions.cend(); ++it) {
+              if (!it.key().startsWith(QStringLiteral("component:")))
+                continue;
+              positions.insert(it.key().mid(10), it.value());
+            }
+            m_configuration.insert(busesKey, buses);
+            m_configuration.insert(QStringLiteral("diagramPositions"),
+                                   positions);
+            m_configuration.insert(QStringLiteral("diagramRoutes"),
+                                   rendered.value(QStringLiteral("routes")));
+            emit configurationChanged();
+            if (!m_initializing)
+              appendLog(QStringLiteral(
+                            "Arranged blocks using the %1 topology layout.")
+                            .arg(selectedLayout));
+          } else {
+            // Retain the compact built-in arrangement when Graphviz is unavailable.
+            m_skipRendererForNextLayout = true;
+            autoLayout(selectedLayout, canvasWidth, canvasHeight);
+          }
+        } catch (const std::exception &error) {
+          reportError(QStringLiteral("Topology layout failed"),
+                      QString::fromUtf8(error.what()),
+                      QStringLiteral("Check that the selected example exposes "
+                                     "a valid connected topology."));
+          m_skipRendererForNextLayout = true;
+          autoLayout(selectedLayout, canvasWidth, canvasHeight);
+        }
+        watcher->deleteLater();
+      });
+  watcher->setFuture(
+      QtConcurrent::run([layout, templateId, configuration, selectedLayout,
+                         canvasWidth, canvasHeight]() {
+        return layout.renderLayout(templateId, configuration, selectedLayout,
+                                   canvasWidth, canvasHeight);
+      }));
+}
+
+void GuiController::deleteComponent(const QString &kind,
+                                    const QString &componentId) {
+  if (m_templateId == QStringLiteral("emt3-canvas") &&
+      kind != QStringLiteral("bus")) {
+    QVariantList components =
+        m_configuration.value(QStringLiteral("emt3Components")).toList();
+    for (qsizetype i = 0; i < components.size(); ++i) {
+      if (components[i].toMap().value(QStringLiteral("id")).toString() ==
+          componentId) {
+        components.removeAt(i);
+        m_configuration.insert(QStringLiteral("emt3Components"), components);
+        emit configurationChanged();
+        appendLog(QStringLiteral("Removed EMT component %1.").arg(componentId));
+        return;
+      }
+    }
+    return;
+  }
+  if (kind == QStringLiteral("load")) {
+    removeLoad(componentId);
+  } else if (kind == QStringLiteral("line")) {
+    removeLine(componentId);
+  } else if (kind == QStringLiteral("transformer")) {
+    removeTransformer(componentId);
+  } else if (kind == QStringLiteral("bus")) {
+    removeBus(componentId);
+  }
+}
+
+void GuiController::saveCase(const QUrl &fileUrl) {
+  const QString path = fileUrl.toLocalFile();
+  if (path.isEmpty()) {
+    appendLog(QStringLiteral("Save cancelled: choose a local case file."));
+    return;
+  }
+  QJsonObject document;
+  document.insert(QStringLiteral("schemaVersion"), 1);
+  document.insert(QStringLiteral("templateId"), m_templateId);
+  document.insert(QStringLiteral("mode"), m_mode);
+  document.insert(QStringLiteral("configuration"),
+                  QJsonObject::fromVariantMap(m_configuration));
+  QSaveFile output(path);
+  const QByteArray bytes =
+      QJsonDocument(document).toJson(QJsonDocument::Indented);
+  if (!output.open(QIODevice::WriteOnly) ||
+      output.write(bytes) != bytes.size() || !output.commit()) {
+    reportError(QStringLiteral("Could not save model"), output.errorString(),
+                QStringLiteral("Choose a writable local folder and check that "
+                               "the file is not locked."));
+    return;
+  }
+  appendLog(QStringLiteral("Saved case to %1").arg(path));
+}
+
+void GuiController::loadCase(const QUrl &fileUrl) {
+  const QString path = fileUrl.toLocalFile();
+  if (path.isEmpty()) {
+    appendLog(QStringLiteral("Open cancelled: choose a local case file."));
+    return;
+  }
+  QFile input(path);
+  if (!input.open(QIODevice::ReadOnly)) {
+    reportError(QStringLiteral("Could not open model"), input.errorString(),
+                QStringLiteral("Choose a readable DPsim .dpsim.json file."));
+    return;
+  }
+  QJsonParseError parseError{};
+  const QJsonDocument document =
+      QJsonDocument::fromJson(input.readAll(), &parseError);
+  if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+    reportError(QStringLiteral("Invalid model file"), parseError.errorString(),
+                QStringLiteral("Check that the file is valid JSON and was "
+                               "saved by a compatible DPsim GUI version."));
+    return;
+  }
+  const QJsonObject root = document.object();
+  const QString templateId =
+      root.value(QStringLiteral("templateId")).toString();
+  const QString mode = root.value(QStringLiteral("mode")).toString();
+  const QJsonObject configObject =
+      root.value(QStringLiteral("configuration")).toObject();
+  if (root.value(QStringLiteral("schemaVersion")).toInt() != 1 ||
+      configObject.isEmpty() ||
+      (mode != QStringLiteral("PF") && mode != QStringLiteral("DP") &&
+       mode != QStringLiteral("EMT"))) {
+    reportError(
+        QStringLiteral("Unsupported model file"),
+        QStringLiteral("The file is missing required model data or uses an "
+                       "unsupported schema or simulation mode."),
+        QStringLiteral("Open a version 1 DPsim .dpsim.json model using PF, DP, "
+                       "or EMT mode."));
+    return;
+  }
+  bool knownTemplate = false;
+  for (const auto &value : m_adapter.templates())
+    knownTemplate =
+        knownTemplate ||
+        value.toMap().value(QStringLiteral("id")).toString() == templateId;
+  if (!knownTemplate) {
+    reportError(QStringLiteral("Unsupported model template"),
+                QStringLiteral("This model refers to a template that is not "
+                               "available in this build."),
+                QStringLiteral("Select a supported template or rebuild with "
+                               "the required DPsim example."));
+    return;
+  }
+  const bool previewWillComplete = m_previewing || m_templateId != templateId;
+  setTemplateId(templateId);
+  setMode(mode);
+  m_configuration = configObject.toVariantMap();
+  if (templateId.startsWith(QStringLiteral("cpp-")) &&
+      !m_genericTopologyLayouts.contains(templateId) && previewWillComplete) {
+    m_topologyToRestoreTemplateId = templateId;
+    m_topologyToRestore =
+        m_configuration.value(QStringLiteral("genericTopology")).toMap();
+  }
+  emit configurationChanged();
+  appendLog(QStringLiteral("Loaded case from %1").arg(path));
+}
+
+void GuiController::setTheme(const QString &theme) {
+  if (m_theme == theme)
+    return;
+  m_theme = theme;
+  emit themeChanged();
+}
+
+void GuiController::runSimulation() {
+  if (m_running || m_previewing)
+    return;
+  QVariantMap configuration = m_configuration;
+  if (m_mode != QStringLiteral("PF")) {
+    const double timeStep =
+        configuration
+            .value(QStringLiteral("timeStepSeconds"),
+                   m_mode == QStringLiteral("DP") ? 0.001 : 0.00005)
+            .toDouble();
+    const double duration =
+        configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+            .toDouble();
+    if (!std::isfinite(timeStep) || !std::isfinite(duration) ||
+        timeStep <= 0.0 || duration <= 0.0) {
+      m_status = QStringLiteral("Simulation settings need correction");
+      emit statusChanged();
+      reportError(
+          QStringLiteral("Invalid simulation settings"),
+          QStringLiteral(
+              "Time step must be a finite value greater than zero; duration "
+              "must also be finite and greater than zero.\n\nTime step: %1 "
+              "s\nDuration: %2 s\nMode: %3\nModel/template: %4")
+              .arg(timeStep)
+              .arg(duration)
+              .arg(m_mode, m_templateId),
+          QStringLiteral("Open Settings and enter a positive time step and "
+                         "duration, then run the simulation again."));
+      return;
+    }
+  }
+  if (m_templateId == QStringLiteral("emt3-canvas")) {
+    if (m_mode == QStringLiteral("EMT")) {
+      const QVariantMap generated =
+          DpsimEmt3CaseGenerator::generate(configuration);
+      for (const QString &warning :
+           generated.value(QStringLiteral("warnings")).toStringList())
+        appendLog(QStringLiteral("Warning: %1").arg(warning));
+      const QStringList errors =
+          generated.value(QStringLiteral("errors")).toStringList();
+      if (!errors.isEmpty()) {
+        m_status = QStringLiteral("Canvas case needs correction");
+        emit statusChanged();
+        reportError(
+            QStringLiteral("The model needs a correction"),
+            errors.join(QLatin1Char('\n')),
+            QStringLiteral("Check the highlighted component connections and "
+                           "parameters, then run again."));
+        return;
+      }
+      configuration.insert(QStringLiteral("_generatedCppSource"),
+                           generated.value(QStringLiteral("source")));
+    } else {
+      if (!configuration.value(QStringLiteral("events")).toList().isEmpty()) {
+        reportError(
+            QStringLiteral("Scheduled events need EMT mode"),
+            QStringLiteral(
+                "This model contains timed load or switch events. The PF/DP "
+                "canvas adapter does not yet apply scheduled events."),
+            QStringLiteral("Select EMT to run the scheduled events, or remove "
+                           "them in the Events tab before running PF or DP."));
+        return;
+      }
+      const QVariantMap translated =
+          DpsimEmt3CaseGenerator::toNetworkConfiguration(configuration);
+      const QStringList errors =
+          translated.value(QStringLiteral("errors")).toStringList();
+      if (!errors.isEmpty()) {
+        reportError(
+            QStringLiteral("This model needs PF/DP compatible blocks"),
+            errors.join(QLatin1Char('\n')),
+            QStringLiteral(
+                "Use one slack source, supported PiLine/RX/half-decoupling "
+                "branches and transformers, PV ideal synchronous generators, "
+                "R/L passives, grounded capacitors and shunts, switches, P/Q "
+                "loads, current sources, or supported P/Q inverter blocks. "
+                "Bus-to-bus resistors are supported."));
+        return;
+      }
+      configuration.insert(QStringLiteral("_canvasNetworkConfiguration"),
+                           translated.value(QStringLiteral("configuration")));
+    }
+  }
+  m_running = true;
+  m_status = QStringLiteral("Running %1 simulation…").arg(m_mode);
+  emit runningChanged();
+  emit statusChanged();
+  appendLog(QStringLiteral("Starting %1 run with template %2.")
+                .arg(m_mode, m_templateId));
+  const QString mode = m_mode;
+  const QString templateId = m_templateId;
+  const quint64 caseRevision = m_caseRevision;
+  configuration.insert(QStringLiteral("_guiTopologyLayout"),
+                       m_topologyLayoutName);
+  m_stopRequested = std::make_shared<std::atomic_bool>(false);
+  const auto stopRequested = m_stopRequested;
+  auto *watcher = new QFutureWatcher<QVariantMap>(this);
+  connect(
+      watcher, &QFutureWatcher<QVariantMap>::finished, this,
+      [this, watcher, mode, templateId, caseRevision, configuration]() {
+        try {
+          const QVariantMap completedResults = watcher->result();
+          if (caseRevision != m_caseRevision || mode != m_mode ||
+              templateId != m_templateId) {
+            m_status = QStringLiteral("Case changed · run to refresh results");
+            appendLog(QStringLiteral(
+                "Discarded results for an earlier case configuration."));
+            m_running = false;
+            emit runningChanged();
+            emit statusChanged();
+            watcher->deleteLater();
+            return;
+          }
+          m_results = completedResults;
+          const QVariantMap renderedTopology =
+              m_results.value(QStringLiteral("topology")).toMap();
+          if (!renderedTopology.value(QStringLiteral("buses"))
+                   .toList()
+                   .isEmpty() &&
+              m_configuration.value(QStringLiteral("genericTopology"))
+                  .toMap()
+                  .value(QStringLiteral("buses"))
+                  .toList()
+                  .isEmpty())
+            m_configuration.insert(QStringLiteral("genericTopology"),
+                                   renderedTopology);
+          const int samples =
+              m_results.value(QStringLiteral("sampleCount")).toInt();
+          const bool stopped =
+              m_results.value(QStringLiteral("cancelled")).toBool();
+          if (m_results.value(QStringLiteral("executionKind")).toString() ==
+              QStringLiteral("generated-emt3")) {
+            const QString output =
+                m_results.value(QStringLiteral("externalLog")).toString();
+            const QStringList lines =
+                output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            const qsizetype firstLine = qMax<qsizetype>(0, lines.size() - 30);
+            for (qsizetype i = firstLine; i < lines.size(); ++i)
+              appendLog(lines[i].trimmed());
+            m_status =
+                stopped
+                    ? QStringLiteral(
+                          "Generated EMT case stopped · %1 samples retained")
+                          .arg(samples)
+                    : QStringLiteral(
+                          "Generated EMT case completed · %1 plotted samples")
+                          .arg(samples);
+            appendLog(QStringLiteral("Built and ran the generated three-phase "
+                                     "EMT C++ case; parsed %1 signals.")
+                          .arg(m_results.value(QStringLiteral("plotSeries"))
+                                   .toList()
+                                   .size()));
+            m_running = false;
+            emit runningChanged();
+            emit resultsChanged();
+            emit statusChanged();
+            watcher->deleteLater();
+            return;
+          }
+          if (m_results.value(QStringLiteral("executionKind")).toString() ==
+              QStringLiteral("standalone-cxx")) {
+            const QString output =
+                m_results.value(QStringLiteral("externalLog")).toString();
+            const QStringList lines =
+                output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            const qsizetype firstLine = qMax<qsizetype>(0, lines.size() - 40);
+            for (qsizetype i = firstLine; i < lines.size(); ++i)
+              appendLog(lines[i].trimmed());
+            const int genericSamples =
+                m_results.value(QStringLiteral("sampleCount")).toInt();
+            m_status =
+                stopped
+                    ? QStringLiteral(
+                          "C++ example stopped · %1 samples retained")
+                          .arg(genericSamples)
+                    : (genericSamples > 0
+                           ? QStringLiteral(
+                                 "C++ example completed · %1 plotted samples")
+                                 .arg(genericSamples)
+                           : QStringLiteral("C++ example completed as authored "
+                                            "· no time-series CSV found"));
+            if (output.isEmpty())
+              appendLog(QStringLiteral(
+                  "The C++ example produced no console output."));
+            appendLog(
+                stopped ? QStringLiteral("Stopped the standalone C++ example.")
+                        : QStringLiteral("Parsed %1 plotted signals from the "
+                                         "example's time-series CSV files.")
+                              .arg(m_results.value(QStringLiteral("plotSeries"))
+                                       .toList()
+                                       .size()));
+            m_running = false;
+            emit runningChanged();
+            emit resultsChanged();
+            emit statusChanged();
+            watcher->deleteLater();
+            return;
+          }
+          m_status =
+              stopped
+                  ? QStringLiteral("Simulation stopped · %1 samples retained")
+                        .arg(samples)
+                  : (mode == QStringLiteral("PF")
+                         ? QStringLiteral(
+                               "Power flow converged · results plotted")
+                         : QStringLiteral(
+                               "%1 run complete · %2 plotted samples")
+                               .arg(mode)
+                               .arg(samples));
+          appendLog(
+              stopped
+                  ? QStringLiteral(
+                        "Run stopped; %1 partial result samples are ready.")
+                        .arg(samples)
+                  : QStringLiteral(
+                        "%1 run complete; %2 result samples are ready.")
+                        .arg(mode)
+                        .arg(mode == QStringLiteral("PF")
+                                 ? m_results.value(QStringLiteral("voltagePu"))
+                                       .toList()
+                                       .size()
+                                 : samples));
+          emit resultsChanged();
+        } catch (const std::exception &error) {
+          m_status = QStringLiteral("Simulation failed");
+          const QString cause = exceptionDetails(error);
+          const QStringList identifiers = modelIdentifiers(configuration);
+          QString failedIdentifier;
+          for (const QString &identifier : identifiers) {
+            if (cause.contains(identifier, Qt::CaseInsensitive)) {
+              failedIdentifier = identifier;
+              break;
+            }
+          }
+          const QString summary =
+              failedIdentifier.isEmpty()
+                  ? QStringLiteral("%1 simulation failed for %2.")
+                        .arg(mode, templateId)
+                  : QStringLiteral("%1 simulation failed near component %2.")
+                        .arg(mode, failedIdentifier);
+          const QString backend =
+              templateId == QStringLiteral("emt3-canvas") &&
+                      mode == QStringLiteral("EMT")
+                  ? QStringLiteral("Generated three-phase EMT C++ backend with "
+                                   "power-flow initialization")
+                  : QStringLiteral("DPsim %1 backend").arg(mode);
+          const QString timestep = QString::number(
+              configuration
+                  .value(QStringLiteral("timeStepSeconds"),
+                         mode == QStringLiteral("DP") ? 0.001 : 0.00005)
+                  .toDouble(),
+              'g', 12);
+          const QString duration = QString::number(
+              configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+                  .toDouble(),
+              'g', 12);
+          const QString details =
+              QStringLiteral(
+                  "Summary: %1\n\nCause:\n%2\n\nTechnical "
+                  "context:\nModel/template: %3\nSimulation mode: %4\nTime "
+                  "step: %5 s\nDuration: %6 s\nBackend/initialization: "
+                  "%7\nComponent and bus identifiers: %8")
+                  .arg(summary, cause, templateId, mode, timestep, duration,
+                       backend,
+                       identifiers.isEmpty()
+                           ? QStringLiteral("none reported")
+                           : identifiers.join(QStringLiteral(", ")));
+          const QString guidance =
+              failedIdentifier.isEmpty()
+                  ? QStringLiteral(
+                        "Check the component connections and required values "
+                        "named in the details. Confirm the selected simulation "
+                        "mode, time step and duration, and verify that "
+                        "power-flow initialization can establish a valid "
+                        "operating point.")
+                  : QStringLiteral("Inspect component %1 on the canvas. Check "
+                                   "its connections and required values, then "
+                                   "verify that power-flow initialization can "
+                                   "establish a valid operating point.")
+                        .arg(failedIdentifier);
+          reportError(summary, details, guidance);
+        } catch (...) {
+          m_status = QStringLiteral("Simulation failed");
+          const QString details =
+              QStringLiteral(
+                  "Summary: %1 simulation failed for %2.\n\nCause: a "
+                  "non-standard exception was raised.\n\nTechnical "
+                  "context:\nModel/template: %2\nSimulation mode: %1\nTime "
+                  "step: %3 s\nDuration: %4 s\nBackend/initialization: "
+                  "%5\nComponent and bus identifiers: %6")
+                  .arg(
+                      mode, templateId,
+                      QString::number(
+                          configuration
+                              .value(QStringLiteral("timeStepSeconds"), 0.00005)
+                              .toDouble(),
+                          'g', 12),
+                      QString::number(
+                          configuration
+                              .value(QStringLiteral("simulationTimeSeconds"),
+                                     0.1)
+                              .toDouble(),
+                          'g', 12),
+                      templateId == QStringLiteral("emt3-canvas")
+                          ? QStringLiteral("Generated EMT backend with "
+                                           "power-flow initialization")
+                          : QStringLiteral("DPsim backend"),
+                      modelIdentifiers(configuration)
+                          .join(QStringLiteral(", ")));
+          reportError(
+              QStringLiteral("%1 simulation failed for %2.")
+                  .arg(mode, templateId),
+              details,
+              QStringLiteral(
+                  "Check component connections and initial values, then verify "
+                  "the selected domain and simulation settings."));
+        }
+        m_running = false;
+        emit runningChanged();
+        emit statusChanged();
+        watcher->deleteLater();
+      });
+  watcher->setFuture(QtConcurrent::run(
+      [this, mode, templateId, configuration, stopRequested]() {
+        return m_adapter.run(mode, templateId, configuration, stopRequested);
+      }));
+}
+
+void GuiController::stopPreview() {
+  if (!m_running)
+    return;
+  if (m_stopRequested)
+    m_stopRequested->store(true);
+  m_status = QStringLiteral("Stopping simulation at the next time step…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Stop requested; DPsim will retain samples through "
+                           "the current time step."));
+}
+
+void GuiController::appendLog(const QString &message) {
+  m_logs.prepend(message);
+  while (m_logs.size() > 100)
+    m_logs.removeLast();
+  emit logsChanged();
+}
+
+void GuiController::reportError(const QString &title, const QString &details,
+                                const QString &guidance) {
+  m_errorTitle = title;
+  m_errorDetails = details;
+  m_errorGuidance = guidance;
+  appendLog(QStringLiteral("%1: %2").arg(title, details));
+  emit errorRaised();
+}
