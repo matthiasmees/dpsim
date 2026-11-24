@@ -108,6 +108,12 @@ int main(int argc, char *argv[]) {
       if (!realProfiles && (busCount != 2 || lineCount != 1 || loadCount != 1))
         throw std::runtime_error(
             "CIM fixture did not produce the expected network.");
+      if (!realProfiles &&
+          configuration.value(QStringLiteral("slackMachineId")).toString() !=
+              QStringLiteral("external_grid"))
+        throw std::runtime_error(
+            "CIM fallback did not select the external network injection as "
+            "the reference source.");
       DpsimSimulationAdapter adapter;
       const QStringList modes =
           realProfiles
@@ -126,6 +132,10 @@ int main(int argc, char *argv[]) {
           throw std::runtime_error(
               ("CIM import produced no " + mode.toStdString() + " plot data.")
                   .c_str());
+        if (realProfiles && mode == QStringLiteral("PF") &&
+            !result.value(QStringLiteral("converged")).toBool())
+          throw std::runtime_error(
+              "The real CGMES CIM power flow did not converge.");
         std::cout
             << "CIM " << (realProfiles ? "real profiles " : "fixture ")
             << mode.toStdString() << ": "

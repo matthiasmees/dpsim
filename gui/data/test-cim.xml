@@ -21,12 +21,15 @@
   <cim:Equipment rdf:about="#load_1"/>
   <cim:SynchronousMachine rdf:ID="generator_grid">
     <cim:IdentifiedObject.name>Reference generator</cim:IdentifiedObject.name>
-    <cim:SynchronousMachine.referencePriority>1</cim:SynchronousMachine.referencePriority>
+    <cim:SynchronousMachine.referencePriority>0</cim:SynchronousMachine.referencePriority>
     <cim:RotatingMachine.ratedS>30</cim:RotatingMachine.ratedS>
     <cim:RotatingMachine.ratedU>20</cim:RotatingMachine.ratedU>
     <cim:RotatingMachine.p>0</cim:RotatingMachine.p>
     <cim:RotatingMachine.q>0</cim:RotatingMachine.q>
   </cim:SynchronousMachine>
+  <cim:ExternalNetworkInjection rdf:ID="external_grid">
+    <cim:IdentifiedObject.name>External grid</cim:IdentifiedObject.name>
+  </cim:ExternalNetworkInjection>
   <cim:ACLineSegment rdf:ID="line_grid_load">
     <cim:IdentifiedObject.name>Feeder</cim:IdentifiedObject.name>
     <cim:ACLineSegment.r>0.05</cim:ACLineSegment.r>
@@ -40,6 +43,10 @@
   </cim:EnergyConsumer>
   <cim:Terminal rdf:ID="terminal_source">
     <cim:Terminal.ConductingEquipment rdf:resource="#generator_grid"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_grid"/>
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="terminal_external_grid">
+    <cim:Terminal.ConductingEquipment rdf:resource="#external_grid"/>
     <cim:Terminal.ConnectivityNode rdf:resource="#node_grid"/>
   </cim:Terminal>
   <cim:Terminal rdf:ID="terminal_line_a">

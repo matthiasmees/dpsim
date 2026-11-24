@@ -3601,8 +3601,9 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
   };
   std::vector<CimMachine> machines;
   QString sourceBus;
+  QString sourceMachineId;
   double sourceVoltageKv = 20.0;
-  int lineIndex = 0, transformerIndex = 0, loadIndex = 0, generatorIndex = 0;
+  int loadIndex = 0, generatorIndex = 0;
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
     const QStringList connected = equipmentBuses.value(it.key());
     const QString type = it->type;
@@ -3627,7 +3628,6 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
            x / (2.0 * 3.14159265358979323846 * frequency)},
           {QStringLiteral("capacitanceF"),
            b / (2.0 * 3.14159265358979323846 * frequency)}});
-      ++lineIndex;
     } else if ((type == QStringLiteral("EnergyConsumer") ||
                 type == QStringLiteral("ConformLoad") ||
                 type == QStringLiteral("NonConformLoad")) &&
@@ -3715,7 +3715,6 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                       {QStringLiteral("resistanceOhm"), resistance},
                       {QStringLiteral("inductanceH"),
                        reactance / (2.0 * 3.14159265358979323846 * 50.0)}});
-      ++transformerIndex;
     }
   }
   if (!machines.empty()) {
@@ -3732,10 +3731,11 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
             return left.referencePriority < right.referencePriority;
           if (!hasReferencePriority &&
               left.externalInjection != right.externalInjection)
-            return left.externalInjection;
+            return !left.externalInjection;
           return left.rated < right.rated;
         });
     sourceBus = slack->bus;
+    sourceMachineId = slack->id;
     sourceVoltageKv = slack->voltage / 1000.0;
     for (auto it = machines.cbegin(); it != machines.cend(); ++it) {
       if (it == slack || it->bus == slack->bus)
@@ -3837,6 +3837,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                      {QStringLiteral("loads"), loads},
                      {QStringLiteral("generators"), generators},
                      {QStringLiteral("sourceBus"), sourceBus},
+                     {QStringLiteral("slackMachineId"), sourceMachineId},
                      {QStringLiteral("sourceVoltageKv"), sourceVoltageKv},
                      {QStringLiteral("frequencyHz"), 50.0},
                      {QStringLiteral("simulationTimeSeconds"), 0.02},
@@ -3855,10 +3856,10 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                            "units.")
                 .arg(paths.size())
                 .arg(buses.size())
-                .arg(lineIndex)
-                .arg(transformerIndex)
-                .arg(loadIndex)
-                .arg(generatorIndex));
+                .arg(lines.size())
+                .arg(transformers.size())
+                .arg(loads.size())
+                .arg(generators.size()));
 }
 
 void GuiController::setTheme(const QString &theme) {
