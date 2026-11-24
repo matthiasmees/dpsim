@@ -19,6 +19,7 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
+#include <QUndoCommand>
 #include <QUuid>
 #include <QXmlStreamReader>
 #include <QtConcurrent/QtConcurrentRun>
@@ -96,6 +97,34 @@ QString nextId(const QVariantList &entries, const QString &prefix) {
 }
 } // namespace
 
+class SnapshotUndoCommand final : public QUndoCommand {
+public:
+  SnapshotUndoCommand(GuiController *controller, QVariantMap before,
+                      QVariantMap after)
+      : QUndoCommand(QStringLiteral("Edit network")), m_controller(controller),
+        m_before(std::move(before)), m_after(std::move(after)) {}
+
+  void undo() override {
+    if (m_controller)
+      m_controller->restoreUndoSnapshot(m_before);
+  }
+
+  void redo() override {
+    if (m_firstRedo) {
+      m_firstRedo = false;
+      return;
+    }
+    if (m_controller)
+      m_controller->restoreUndoSnapshot(m_after);
+  }
+
+private:
+  QPointer<GuiController> m_controller;
+  QVariantMap m_before;
+  QVariantMap m_after;
+  bool m_firstRedo = true;
+};
+
 GuiController::GuiController(QObject *parent) : QObject(parent) {
   QSettings settings;
   const double storedFontScale =
@@ -116,6 +145,16 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
           [this]() { updateProjectModified(); });
   connect(this, &GuiController::configurationChanged, this,
           [this]() { updateProjectModified(); });
+  connect(this, &GuiController::modeChanged, this,
+          [this]() { recordUndoSnapshot(); });
+  connect(this, &GuiController::templateChanged, this,
+          [this]() { recordUndoSnapshot(); });
+  connect(this, &GuiController::configurationChanged, this,
+          [this]() { recordUndoSnapshot(); });
+  connect(&m_undoStack, &QUndoStack::canUndoChanged, this,
+          [this]() { emit undoStateChanged(); });
+  connect(&m_undoStack, &QUndoStack::canRedoChanged, this,
+          [this]() { emit undoStateChanged(); });
   connect(this, &GuiController::configurationChanged, this, [this]() {
     if (m_validationComponentIds.isEmpty())
       return;
@@ -167,6 +206,7 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   m_ieee9BaseConfiguration = m_configuration;
   m_initializing = false;
   m_savedProjectFingerprint = projectFingerprint();
+  m_lastUndoSnapshot = editorSnapshot();
 }
 
 QByteArray GuiController::projectFingerprint() const {
@@ -213,6 +253,47 @@ void GuiController::setProgress(double progress) {
   m_progress = bounded;
   emit progressChanged();
 }
+
+QVariantMap GuiController::editorSnapshot() const {
+  return {{QStringLiteral("templateId"), m_templateId},
+          {QStringLiteral("mode"), m_mode},
+          {QStringLiteral("configuration"), m_configuration}};
+}
+
+void GuiController::recordUndoSnapshot() {
+  if (m_initializing || m_restoringEdit)
+    return;
+  const QVariantMap current = editorSnapshot();
+  if (current == m_lastUndoSnapshot)
+    return;
+  const QVariantMap previous = m_lastUndoSnapshot;
+  m_lastUndoSnapshot = current;
+  m_undoStack.push(new SnapshotUndoCommand(this, previous, current));
+}
+
+void GuiController::restoreUndoSnapshot(const QVariantMap &snapshot) {
+  if (snapshot == editorSnapshot())
+    return;
+  const QString previousMode = m_mode;
+  const QString previousTemplate = m_templateId;
+  m_restoringEdit = true;
+  m_mode = snapshot.value(QStringLiteral("mode")).toString();
+  m_templateId = snapshot.value(QStringLiteral("templateId")).toString();
+  m_configuration = snapshot.value(QStringLiteral("configuration")).toMap();
+  m_lastUndoSnapshot = snapshot;
+  invalidateResults();
+  if (previousMode != m_mode)
+    emit modeChanged();
+  if (previousTemplate != m_templateId)
+    emit templateChanged();
+  emit configurationChanged();
+  appendLog(QStringLiteral("Restored an earlier network edit."));
+  m_restoringEdit = false;
+}
+
+void GuiController::undo() { m_undoStack.undo(); }
+
+void GuiController::redo() { m_undoStack.redo(); }
 
 void GuiController::invalidateResults() {
   ++m_caseRevision;
@@ -364,6 +445,8 @@ void GuiController::createNewModel() {
   setProjectSaved(QString{});
   if (m_templateId != QStringLiteral("emt3-canvas")) {
     setTemplateId(QStringLiteral("emt3-canvas"));
+    m_undoStack.clear();
+    m_lastUndoSnapshot = editorSnapshot();
     return;
   }
   m_configuration.clear();
@@ -375,6 +458,8 @@ void GuiController::createNewModel() {
   m_configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
   m_configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
   emit configurationChanged();
+  m_undoStack.clear();
+  m_lastUndoSnapshot = editorSnapshot();
   appendLog(QStringLiteral("Created a new blank three-phase EMT model."));
 }
 
@@ -435,6 +520,8 @@ void GuiController::createStarterModel() {
   m_configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
   m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("bus2"));
   emit configurationChanged();
+  m_undoStack.clear();
+  m_lastUndoSnapshot = editorSnapshot();
   appendLog(QStringLiteral("Created a guided EMT starter case: voltage source, "
                            "PiLine, and PQ load with power-flow setpoints."));
 }
@@ -2807,6 +2894,55 @@ void GuiController::deleteComponent(const QString &kind,
   }
 }
 
+QString GuiController::duplicateComponent(const QString &componentId, double x,
+                                          double y) {
+  if (componentId.isEmpty() || !std::isfinite(x) || !std::isfinite(y))
+    return {};
+  QVariantList components =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  for (const QVariant &value : std::as_const(components)) {
+    QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    const QString kind = component.value(QStringLiteral("kind")).toString();
+    const QString id = nextId(components, kind + QLatin1Char('_'));
+    component.insert(QStringLiteral("id"), id);
+    component.insert(QStringLiteral("title"),
+                     component.value(QStringLiteral("title"), kind).toString() +
+                         QStringLiteral(" copy"));
+    component.insert(QStringLiteral("x"), std::clamp(x, 0.04, 0.96));
+    component.insert(QStringLiteral("y"), std::clamp(y, 0.06, 0.94));
+    components.push_back(component);
+    m_configuration.insert(QStringLiteral("emt3Components"), components);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Duplicated %1 as %2.").arg(componentId, id));
+    return id;
+  }
+  appendLog(QStringLiteral("This component cannot be duplicated in the "
+                           "current model."));
+  return {};
+}
+
+void GuiController::rotateComponent(const QString &componentId) {
+  QVariantList components =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  for (QVariant &value : components) {
+    QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    const int rotation =
+        (component.value(QStringLiteral("rotationDeg")).toInt() + 90) % 360;
+    component.insert(QStringLiteral("rotationDeg"), rotation);
+    value = component;
+    m_configuration.insert(QStringLiteral("emt3Components"), components);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Rotated %1 to %2 degrees.")
+                  .arg(componentId)
+                  .arg(rotation));
+    return;
+  }
+}
+
 bool GuiController::saveCase(const QUrl &fileUrl) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
@@ -3055,6 +3191,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   }
   emit configurationChanged();
   setProjectSaved(path);
+  m_undoStack.clear();
+  m_lastUndoSnapshot = editorSnapshot();
   appendLog(QStringLiteral("Loaded case from %1").arg(path));
   return true;
 }

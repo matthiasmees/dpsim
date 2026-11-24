@@ -61,6 +61,10 @@ ApplicationWindow {
 	property url pendingDocumentUrl
 	property string pendingTemplateId: ""
 	property bool allowCloseWithoutSave: false
+	property var contextComponent: null
+	property string contextBusId: ""
+	property string copiedComponentId: ""
+	property point contextCanvasPosition: Qt.point(0.5, 0.5)
 	property string layoutMode: "Quadratic"
 	property var pendingWire: null
 	property string paletteDragKind: ""
@@ -271,7 +275,7 @@ ApplicationWindow {
 				var ends = native.connections || []
 				var oneTerminal = Number(native.terminalCount) === 1
 				nativeBlocks.push({kind:native.kind, id:native.id, x:native.x, y:native.y,
-					title:native.title || native.kind, terminalCount:native.terminalCount,
+					title:native.title || native.kind, terminalCount:native.terminalCount, rotationDeg:native.rotationDeg || 0,
 					connections:ends, bus:oneTerminal ? (ends[0] || "") : "",
 					from:!oneTerminal ? (ends[0] || "") : "", to:!oneTerminal ? (ends[1] || "") : "",
 					fromBusPort:-1, toBusPort:-1, busPort:-1, removable:true, editable:true, emt3:true})
@@ -314,6 +318,7 @@ ApplicationWindow {
 				var defaultY = a && b ? (a.y + b.y) / 2 : (a ? a.y : 0.5)
 				blocks.push({kind: kind, id: item.id, x: item.x === undefined ? defaultX : item.x,
 					y: item.y === undefined ? defaultY : item.y, from: item.from || "", to: item.to || "",
+					rotationDeg: item.rotationDeg || 0,
 					bus: item.bus || "", fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
 					toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
 					busPort: item.busPort === undefined ? -1 : item.busPort,
@@ -361,7 +366,7 @@ ApplicationWindow {
 			var firstBus = addedEnds.length > 0 ? busById(addedEnds[0]) : null
 			var secondBus = addedEnds.length > 1 ? busById(addedEnds[1]) : null
 			blocks.push({kind:added.kind, id:added.id, x:added.x === undefined ? (firstBus && secondBus ? (firstBus.x + secondBus.x) / 2 : (firstBus ? firstBus.x : 0.5)) : added.x,
-				y:added.y === undefined ? (firstBus && secondBus ? (firstBus.y + secondBus.y) / 2 : (firstBus ? firstBus.y : 0.5)) : added.y,
+				y:added.y === undefined ? (firstBus && secondBus ? (firstBus.y + secondBus.y) / 2 : (firstBus ? firstBus.y : 0.5)) : added.y, rotationDeg:added.rotationDeg || 0,
 				terminalCount:added.terminalCount, connections:addedEnds,
 				bus:oneEnd ? (addedEnds[0] || "") : "", from:!oneEnd ? (addedEnds[0] || "") : "", to:!oneEnd ? (addedEnds[1] || "") : "",
 				fromBusPort:-1, toBusPort:-1, busPort:-1, title:added.title || added.kind, removable:true, editable:true, emt3:true})
@@ -444,6 +449,18 @@ ApplicationWindow {
 		context: Qt.ApplicationShortcut
 		onActivated: openCaseDialog.open()
 	}
+	Shortcut {
+		sequence: StandardKey.Undo
+		context: Qt.ApplicationShortcut
+		enabled: guiController.canUndo
+		onActivated: guiController.undo()
+	}
+	Shortcut {
+		sequence: StandardKey.Redo
+		context: Qt.ApplicationShortcut
+		enabled: guiController.canRedo
+		onActivated: guiController.redo()
+	}
 
 	function startBusWire(busId, busPort) {
 		pendingWire = {kind:"bus", id:busId, busPort:busPort}
@@ -521,8 +538,14 @@ ApplicationWindow {
 		if (!bus) return 0
 		var dx = (bus.x - block.x) * networkCanvas.width
 		var dy = (bus.y - block.y) * networkCanvas.height
-		if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 0 : 1
-		return dy < 0 ? 2 : 3
+		var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+		return rotatePortSide(side, block.rotationDeg || 0)
+	}
+
+	function rotatePortSide(side, rotationDeg) {
+		var steps = ((Math.round(rotationDeg / 90) % 4) + 4) % 4
+		for (var i = 0; i < steps; ++i) side = [2, 3, 1, 0][side]
+		return side
 	}
 
 	function onePortBusSide(block) {
@@ -532,12 +555,13 @@ ApplicationWindow {
 
 	function componentPortSide(block, port) {
 		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[port] : (port === 0 ? block.from : block.to))
-		if (block.terminalCount > 2) return port % 4
+		if (block.terminalCount > 2) return rotatePortSide(port % 4, block.rotationDeg || 0)
 		var bus = findBus(busId)
 		if (!bus) return port === 0 ? 0 : 1
 		var dx = (bus.x - block.x) * networkCanvas.width
 		var dy = (bus.y - block.y) * networkCanvas.height
-		return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+		var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+		return rotatePortSide(side, block.rotationDeg || 0)
 	}
 
 	function selectNode(busId, name) {
@@ -563,6 +587,54 @@ ApplicationWindow {
 		selectedBusId = ""
 		selectedName = block.title + " · " + block.id
 		selectedType = block.kind
+	}
+
+	function openComponentContextMenu(block, mouseArea, x, y) {
+		contextComponent = block
+		selectComponent(block)
+		var pointInWindow = mouseArea.mapToItem(rootWindow, x, y)
+		componentContextMenu.popup(pointInWindow.x, pointInWindow.y)
+	}
+
+	function addEventForContextComponent(type) {
+		if (!contextComponent) return
+		var eventIndex = guiController.addCanvasEvent(type)
+		if (eventIndex < 0) return
+		guiController.updateCanvasEvent(eventIndex, "target", contextComponent.id)
+		settingsPopup.close()
+		eventsPanelOpen = true
+		eventsPopup.open()
+	}
+
+	function showContextComponentResults() {
+		if (!contextComponent) return
+		resultsExpanded = true
+		var series = guiController.results.plotSeries || []
+		for (var i = 0; i < series.length; ++i) {
+			if ((series[i].name || "").indexOf(contextComponent.id) >= 0) {
+				genericPrimaryIndex = i
+				break
+			}
+		}
+	}
+
+	function openCanvasContextMenu(mouseArea, x, y) {
+		contextCanvasPosition = Qt.point(x / Math.max(1, networkCanvas.width), y / Math.max(1, networkCanvas.height))
+		var pointInWindow = mouseArea.mapToItem(rootWindow, x, y)
+		canvasContextMenu.popup(pointInWindow.x, pointInWindow.y)
+	}
+
+	function fitCanvasView() {
+		networkCanvas.scaleFactor = rootWindow.largeNetworkView() ? 0.3 : 0.9
+		Qt.callLater(function() { canvasViewport.contentX = 0; canvasViewport.contentY = 0 })
+	}
+
+	function contextComponentIsLoad() {
+		return contextComponent && (String(contextComponent.kind).indexOf("load") >= 0 || contextComponent.kind === "load")
+	}
+
+	function contextComponentIsSwitch() {
+		return contextComponent && String(contextComponent.kind).indexOf("switch") >= 0
 	}
 
 	function selectedComponentData() {
@@ -775,6 +847,17 @@ ApplicationWindow {
 						MenuItem { text: "Save"; onTriggered: rootWindow.saveAndContinue() }
 						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
 					}
+				}
+				ToolButton {
+					objectName: "editMenuButton"
+					text: "Edit ▾"
+					onClicked: editMenuPopup.open()
+					Menu {
+						id: editMenuPopup
+						objectName: "editMenu"
+						MenuItem { text: "Undo"; enabled: guiController.canUndo; onTriggered: guiController.undo() }
+						MenuItem { text: "Redo"; enabled: guiController.canRedo; onTriggered: guiController.redo() }
+				}
 				}
 				ToolButton {
 					objectName: "simulationMenuButton"
@@ -1294,6 +1377,13 @@ ApplicationWindow {
 										networkCanvas.requestPaint()
 									}
 								}
+								MouseArea {
+									objectName: "emptyCanvasContextArea"
+									anchors.fill: networkCanvas
+									z: 1.5
+									acceptedButtons: Qt.RightButton
+									onClicked: rootWindow.openCanvasContextMenu(this, mouse.x, mouse.y)
+								}
 								Repeater {
 								objectName: "networkBusRepeater"
 								model: rootWindow.largeNetworkView() ? [] : rootWindow.diagramBuses()
@@ -1360,8 +1450,12 @@ ApplicationWindow {
 											}
 											onCanceled: rootWindow.finishDraggedBlock()
 										onClicked: {
-											if (mouse.button === Qt.RightButton) guiController.deleteComponent("bus", bus.id)
-																	else rootWindow.selectNode(bus.id, bus.name)
+											if (mouse.button === Qt.RightButton) {
+												rootWindow.contextBusId = bus.id
+												rootWindow.selectNode(bus.id, bus.name)
+												var pointInWindow = busMouseArea.mapToItem(rootWindow, mouse.x, mouse.y)
+												busContextMenu.popup(pointInWindow.x, pointInWindow.y)
+											} else rootWindow.selectNode(bus.id, bus.name)
 										}
 										ToolTip.text: rootWindow.pendingWire ? "Connect here" : bus.name + " · drag to rearrange · right-click to remove added buses"; ToolTip.visible: containsMouse
 										}
@@ -1398,6 +1492,7 @@ ApplicationWindow {
 									onYChanged: componentMouseArea.updateWirePreview()
 										Rectangle {
 										anchors.centerIn: parent; width: 76 * rootWindow.blockSizeScale; height: 38 * rootWindow.blockSizeScale; radius: 7
+										rotation: block.rotationDeg || 0
 										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
 										Column {
@@ -1447,11 +1542,12 @@ ApplicationWindow {
 									(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
 										}
 										onCanceled: rootWindow.finishDraggedBlock()
-											onClicked: {
-											if (mouse.button === Qt.RightButton && block.removable) guiController.deleteComponent(block.kind, block.id)
-											else if (mouse.button === Qt.LeftButton) rootWindow.selectComponent(block)
+							onClicked: {
+							if (mouse.button === Qt.RightButton)
+								rootWindow.openComponentContextMenu(block, componentMouseArea, mouse.x, mouse.y)
+							else if (mouse.button === Qt.LeftButton) rootWindow.selectComponent(block)
 										}
-						ToolTip.text: block.removable ? "Drag to move · right-click to remove" : "Drag to move"; ToolTip.visible: containsMouse
+						ToolTip.text: block.removable ? "Drag to move · right-click for actions" : "Drag to move · right-click for actions"; ToolTip.visible: containsMouse
 									}
 											MouseArea { property int side: block.kind === "load" || block.kind === "source" ? rootWindow.onePortSide(block) : rootWindow.componentPortSide(block, 0); x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15); y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15); width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30; visible: !block.locked; onClicked: rootWindow.handleComponentPort(block, 0); cursorShape: Qt.CrossCursor; ToolTip.text: "Connect this terminal to a bus"; ToolTip.visible: containsMouse }
 										MouseArea { property int side: rootWindow.componentPortSide(block, 1); x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15); y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15); width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30; visible: !block.locked && !rootWindow.isOneTerminalBlock(block); onClicked: rootWindow.handleComponentPort(block, 1); cursorShape: Qt.CrossCursor; ToolTip.text: "Connect this terminal to a bus"; ToolTip.visible: containsMouse }
@@ -2678,6 +2774,80 @@ ApplicationWindow {
 			rootWindow.pendingDocumentUrl = ""
 			rootWindow.pendingTemplateId = ""
 		}
+	}
+	Menu {
+		id: componentContextMenu
+		objectName: "componentContextMenu"
+		MenuItem {
+			text: "Edit properties"
+			onTriggered: if (rootWindow.contextComponent) rootWindow.selectComponent(rootWindow.contextComponent)
+		}
+		MenuItem {
+			text: "Copy"
+			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
+			onTriggered: rootWindow.copiedComponentId = rootWindow.contextComponent.id
+		}
+		MenuItem {
+			text: "Duplicate"
+			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
+			onTriggered: {
+				var block = rootWindow.contextComponent
+				var copyId = guiController.duplicateComponent(block.id, block.x + 0.045, block.y + 0.045)
+				var blocks = rootWindow.componentBlocks()
+				for (var i = 0; i < blocks.length; ++i) if (blocks[i].id === copyId) rootWindow.selectComponent(blocks[i])
+			}
+		}
+		MenuItem {
+			text: "Rotate 90°"
+			enabled: rootWindow.contextComponent && rootWindow.contextComponent.removable && rootWindow.contextComponent.emt3
+			onTriggered: guiController.rotateComponent(rootWindow.contextComponent.id)
+		}
+		MenuSeparator {}
+		MenuItem { text: "Add load step event"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("load-step") }
+		MenuItem { text: "Add setpoint change"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("setpoint") }
+		MenuItem { text: "Add switch event"; visible: rootWindow.contextComponentIsSwitch(); onTriggered: rootWindow.addEventForContextComponent("switch") }
+		MenuItem { text: "Show results"; onTriggered: rootWindow.showContextComponentResults() }
+		MenuSeparator {}
+		MenuItem {
+			text: "Delete"
+			enabled: rootWindow.contextComponent && rootWindow.contextComponent.removable
+			onTriggered: guiController.deleteComponent(rootWindow.contextComponent.kind, rootWindow.contextComponent.id)
+		}
+	}
+	Menu {
+		id: busContextMenu
+		objectName: "busContextMenu"
+		MenuItem {
+			text: "Edit bus properties"
+			onTriggered: rootWindow.selectNode(rootWindow.contextBusId, rootWindow.selectedName)
+		}
+		MenuItem {
+			text: "Show results"
+			onTriggered: rootWindow.resultsExpanded = true
+		}
+	}
+	Menu {
+		id: canvasContextMenu
+		objectName: "canvasContextMenu"
+		MenuItem {
+			text: "Add bus"
+			visible: !rootWindow.isGenericCxxExample()
+			onTriggered: guiController.createComponent("bus", rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
+		}
+		MenuItem {
+			text: "Paste component"
+			enabled: rootWindow.copiedComponentId !== ""
+			onTriggered: guiController.duplicateComponent(rootWindow.copiedComponentId, rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
+		}
+		MenuItem { text: "Show component palette"; onTriggered: rootWindow.leftPanelExpanded = true }
+		MenuSeparator {}
+		MenuItem {
+			text: "Auto layout"
+			enabled: !guiController.layouting && !rootWindow.isGenericCxxExample()
+			onTriggered: guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+		}
+		MenuItem { text: "Fit to view"; onTriggered: rootWindow.fitCanvasView() }
+		MenuItem { text: "Reset zoom"; onTriggered: { networkCanvas.scaleFactor = 1.0; canvasViewport.contentX = 0; canvasViewport.contentY = 0 } }
 	}
 	Dialog {
 		id: unsavedChangesDialog

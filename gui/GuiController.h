@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QObject>
 #include <QStringList>
+#include <QUndoStack>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -15,6 +16,8 @@
 #include <QtGlobal>
 #include <atomic>
 #include <memory>
+
+class SnapshotUndoCommand;
 
 class GuiController final : public QObject {
   Q_OBJECT
@@ -46,6 +49,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
   Q_PROPERTY(bool progressIndeterminate READ progressIndeterminate NOTIFY
                  progressChanged)
+  Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoStateChanged)
+  Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoStateChanged)
 
 public:
   explicit GuiController(QObject *parent = nullptr);
@@ -77,8 +82,12 @@ public:
   }
   double progress() const { return m_progress; }
   bool progressIndeterminate() const { return m_progressIndeterminate; }
+  bool canUndo() const { return m_undoStack.canUndo(); }
+  bool canRedo() const { return m_undoStack.canRedo(); }
 
   Q_INVOKABLE void runSimulation();
+  Q_INVOKABLE void undo();
+  Q_INVOKABLE void redo();
   Q_INVOKABLE void createNewModel();
   Q_INVOKABLE void createStarterModel();
   Q_INVOKABLE void previewTopology();
@@ -118,6 +127,9 @@ public:
                                    double canvasHeight = 420.0);
   Q_INVOKABLE void deleteComponent(const QString &kind,
                                    const QString &componentId);
+  Q_INVOKABLE QString duplicateComponent(const QString &componentId, double x,
+                                         double y);
+  Q_INVOKABLE void rotateComponent(const QString &componentId);
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE QString saveResultsCsv();
@@ -150,6 +162,7 @@ signals:
   void projectPathChanged();
   void validationChanged();
   void progressChanged();
+  void undoStateChanged();
 
 private:
   void invalidateResults();
@@ -157,6 +170,10 @@ private:
   void updateProjectModified();
   void setProjectSaved(const QString &path);
   void setProgress(double progress);
+  QVariantMap editorSnapshot() const;
+  void recordUndoSnapshot();
+  void restoreUndoSnapshot(const QVariantMap &snapshot);
+  friend class SnapshotUndoCommand;
   DpsimSimulationAdapter m_adapter;
   DpsimTopologyLayout m_topologyLayout;
   QVariantMap m_ieee9BaseConfiguration;
@@ -187,6 +204,9 @@ private:
   QStringList m_validationComponentIds;
   double m_progress = 0.0;
   bool m_progressIndeterminate = false;
+  QUndoStack m_undoStack;
+  QVariantMap m_lastUndoSnapshot;
+  bool m_restoringEdit = false;
   std::shared_ptr<std::atomic_bool> m_stopRequested;
   quint64 m_caseRevision = 0;
   QVariantMap m_configuration{

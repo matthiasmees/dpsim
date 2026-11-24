@@ -649,6 +649,61 @@ int main(int argc, char *argv[]) {
                  "before solver start\n";
     return EXIT_SUCCESS;
   }
+  if (app.arguments().contains(QStringLiteral("--verify-undo-redo"))) {
+    GuiController controller;
+    const double original = controller.configuration()
+                                .value(QStringLiteral("loadActiveKw"))
+                                .toDouble();
+    controller.setConfigurationValue(QStringLiteral("loadActiveKw"), 275.0);
+    const bool editIsUndoable = controller.canUndo();
+    controller.undo();
+    const double undone = controller.configuration()
+                              .value(QStringLiteral("loadActiveKw"))
+                              .toDouble();
+    const bool editCanBeRedone = controller.canRedo();
+    controller.redo();
+    const double redone = controller.configuration()
+                              .value(QStringLiteral("loadActiveKw"))
+                              .toDouble();
+    controller.createStarterModel();
+    const QString duplicateId =
+        controller.duplicateComponent(QStringLiteral("pi-line_1"), 0.6, 0.7);
+    controller.rotateComponent(duplicateId);
+    const auto componentWithId = [&controller](const QString &id) {
+      for (const QVariant &entry : controller.configuration()
+                                       .value(QStringLiteral("emt3Components"))
+                                       .toList()) {
+        const QVariantMap component = entry.toMap();
+        if (component.value(QStringLiteral("id")).toString() == id)
+          return component;
+      }
+      return QVariantMap{};
+    };
+    const bool duplicateAndRotationApplied =
+        !duplicateId.isEmpty() && componentWithId(duplicateId)
+                                          .value(QStringLiteral("rotationDeg"))
+                                          .toInt() == 90;
+    controller.undo();
+    const bool rotationUndoRestored = componentWithId(duplicateId)
+                                          .value(QStringLiteral("rotationDeg"))
+                                          .toInt() == 0;
+    controller.undo();
+    const bool duplicateUndoRemoved = componentWithId(duplicateId).isEmpty();
+    if (!editIsUndoable || !editCanBeRedone || undone != original ||
+        redone != 275.0 || !controller.modified() ||
+        !duplicateAndRotationApplied || !rotationUndoRestored ||
+        !duplicateUndoRemoved) {
+      std::cerr << "Undo/redo verification failed: undoable=" << editIsUndoable
+                << ", redoable=" << editCanBeRedone << ", original=" << original
+                << ", after undo=" << undone << ", after redo=" << redone
+                << ", duplicate=" << duplicateAndRotationApplied
+                << ", rotation undo=" << rotationUndoRestored
+                << ", duplicate undo=" << duplicateUndoRemoved << '\n';
+      return EXIT_FAILURE;
+    }
+    std::cout << "Undo/redo restores edited configuration and project state\n";
+    return EXIT_SUCCESS;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
     try {
       GuiController startupDefaults;
