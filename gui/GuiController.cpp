@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
+#include <utility>
 
 namespace {
 QString exceptionDetails(const std::exception &error, int depth = 0) {
@@ -377,8 +379,7 @@ void GuiController::createStarterModel() {
 void GuiController::setComponentName(const QString &componentId,
                                      const QString &name) {
   const QString cleanName = name.trimmed();
-  if (componentId.isEmpty() || cleanName.isEmpty() ||
-      m_templateId != QStringLiteral("emt3-canvas"))
+  if (componentId.isEmpty() || cleanName.isEmpty())
     return;
   QVariantList components =
       m_configuration.value(QStringLiteral("emt3Components")).toList();
@@ -605,7 +606,16 @@ void GuiController::setComponentValue(const QString &kind,
                                       const QString &key, double value) {
   if (!std::isfinite(value))
     return;
-  if (m_templateId == QStringLiteral("emt3-canvas")) {
+  const QVariantList canvasComponents =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  const bool isCanvasComponent =
+      m_templateId == QStringLiteral("emt3-canvas") ||
+      std::any_of(canvasComponents.cbegin(), canvasComponents.cend(),
+                  [&componentId](const QVariant &entry) {
+                    return entry.toMap().value(QStringLiteral("id")) ==
+                           componentId;
+                  });
+  if (isCanvasComponent) {
     const QSet<QString> supportedKeys =
         kind == QStringLiteral("pi-line") ||
                 kind == QStringLiteral("ssn-pi-line") ||
@@ -786,7 +796,20 @@ void GuiController::setComponentValue(const QString &kind,
                                    QStringLiteral("resistanceOhm")}
                    : QSet<QString>{QStringLiteral("voltageV")})
             : QSet<QString>{};
-    if (!supportedKeys.contains(key) || value > 1e12 ||
+    bool hasEditableNativeParameter = false;
+    for (const QVariant &entry : canvasComponents) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      const QVariant parameter =
+          component.value(QStringLiteral("parameters")).toMap().value(key);
+      hasEditableNativeParameter =
+          parameter.isValid() && parameter.metaType().id() != QMetaType::Bool &&
+          parameter.canConvert<double>();
+      break;
+    }
+    if ((!supportedKeys.contains(key) && !hasEditableNativeParameter) ||
+        value > 1e12 ||
         (key != QStringLiteral("susceptanceS") && value < 0.0) || value < -1e12)
       return;
     QVariantList components =
@@ -1592,17 +1615,44 @@ QString GuiController::createComponent(const QString &kind, double x,
     const QString busKey =
         ieee9 ? QStringLiteral("layoutBuses") : QStringLiteral("buses");
     QVariantList buses = m_configuration.value(busKey).toList();
-    if (buses.size() >= 20) {
-      appendLog(QStringLiteral("This case supports up to 20 buses."));
+    const int busLimit = (m_templateId == QStringLiteral("ieee39") ||
+                          m_templateId == QStringLiteral("ieee118") ||
+                          m_templateId == QStringLiteral("cim-import"))
+                             ? 200
+                             : 20;
+    if (buses.size() >= busLimit) {
+      appendLog(
+          QStringLiteral("This case supports up to %1 buses.").arg(busLimit));
       return {};
     }
     const QString id = ieee9 ? QStringLiteral("BUS%1").arg(buses.size() + 1)
                              : nextId(buses, QStringLiteral("bus"));
     const int number = buses.size() + 1;
-    buses.push_back(QVariantMap{{"id", id},
-                                {"name", QStringLiteral("Bus %1").arg(number)},
-                                {"x", std::clamp(x, 0.05, 0.95)},
-                                {"y", std::clamp(y, 0.08, 0.92)}});
+    QVariantMap bus{{"id", id},
+                    {"name", QStringLiteral("Bus %1").arg(number)},
+                    {"x", std::clamp(x, 0.05, 0.95)},
+                    {"y", std::clamp(y, 0.08, 0.92)}};
+    if (!ieee9) {
+      double nominalVoltageV =
+          m_configuration.value(QStringLiteral("sourceVoltageKv"), 230.0)
+              .toDouble() *
+          1000.0;
+      double nearestDistance = std::numeric_limits<double>::infinity();
+      for (const QVariant &existingValue : std::as_const(buses)) {
+        const QVariantMap existing = existingValue.toMap();
+        const double dx = existing.value(QStringLiteral("x")).toDouble() - x;
+        const double dy = existing.value(QStringLiteral("y")).toDouble() - y;
+        const double distance = dx * dx + dy * dy;
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nominalVoltageV =
+              existing.value(QStringLiteral("nominalVoltageV"), nominalVoltageV)
+                  .toDouble();
+        }
+      }
+      bus.insert(QStringLiteral("nominalVoltageV"), nominalVoltageV);
+    }
+    buses.push_back(bus);
     m_configuration.insert(busKey, buses);
     if (ieee9) {
       QVariantList electricalBuses =
@@ -1615,7 +1665,32 @@ QString GuiController::createComponent(const QString &kind, double x,
     appendLog(QStringLiteral("Dropped a bus block onto the diagram."));
     return id;
   }
-  if (m_templateId == QStringLiteral("emt3-canvas")) {
+  const bool benchmarkTemplate = m_templateId == QStringLiteral("ieee9-pf") ||
+                                 m_templateId == QStringLiteral("ieee39") ||
+                                 m_templateId == QStringLiteral("ieee118") ||
+                                 m_templateId == QStringLiteral("cim-import");
+  if (m_templateId == QStringLiteral("emt3-canvas") || benchmarkTemplate) {
+    double defaultNominalVoltageV =
+        m_configuration
+            .value(QStringLiteral("nominalVoltageV"),
+                   m_configuration.value(QStringLiteral("sourceVoltageKv"), 0.4)
+                           .toDouble() *
+                       1000.0)
+            .toDouble();
+    if (ieee9) {
+      for (const QVariant &value :
+           m_configuration.value(QStringLiteral("baseComponents")).toList()) {
+        const QVariantMap component = value.toMap();
+        if (component.value(QStringLiteral("kind")).toString() ==
+            QStringLiteral("source")) {
+          defaultNominalVoltageV =
+              component
+                  .value(QStringLiteral("voltageV"), defaultNominalVoltageV)
+                  .toDouble();
+          break;
+        }
+      }
+    }
     QVariantMap descriptor;
     for (const QVariant &value : emt3ComponentCatalog()) {
       const QVariantMap candidate = value.toMap();
@@ -1625,8 +1700,8 @@ QString GuiController::createComponent(const QString &kind, double x,
       }
     }
     if (descriptor.isEmpty()) {
-      appendLog(QStringLiteral(
-          "That component is not in the three-phase EMT library."));
+      appendLog(
+          QStringLiteral("That component is not in the component library."));
       return {};
     }
     QVariantList components =
@@ -1646,10 +1721,7 @@ QString GuiController::createComponent(const QString &kind, double x,
         kind == QStringLiteral("voltage-source") ||
         kind == QStringLiteral("controlled-voltage-source") ||
         kind == QStringLiteral("voltage-source-norton")) {
-      parameters = {
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()}};
+      parameters = {{"voltageV", defaultNominalVoltageV}};
       if (kind == QStringLiteral("voltage-source-norton"))
         parameters.insert(QStringLiteral("resistanceOhm"), 0.1);
     } else if (kind == QStringLiteral("pi-line") ||
@@ -1663,18 +1735,13 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"capacitanceF", 1e-4}};
     else if (kind == QStringLiteral("transformer") ||
              kind == QStringLiteral("ssn-transformer"))
-      parameters = {
-          {"nominalVoltagePrimaryV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"nominalVoltageSecondaryV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"ratedPowerVA", 100000.0},
-          {"ratioAbs", 1.0},
-          {"phaseShiftRad", 0.0},
-          {"resistanceOhm", 0.01},
-          {"inductanceH", 0.1e-3}};
+      parameters = {{"nominalVoltagePrimaryV", defaultNominalVoltageV},
+                    {"nominalVoltageSecondaryV", defaultNominalVoltageV},
+                    {"ratedPowerVA", 100000.0},
+                    {"ratioAbs", 1.0},
+                    {"phaseShiftRad", 0.0},
+                    {"resistanceOhm", 0.01},
+                    {"inductanceH", 0.1e-3}};
     if (kind == QStringLiteral("ssn-transformer")) {
       parameters.insert(QStringLiteral("noLoadCurrentPu"), 0.01);
       parameters.insert(QStringLiteral("noLoadLossPu"), 0.001);
@@ -1695,6 +1762,10 @@ QString GuiController::createComponent(const QString &kind, double x,
       parameters = {{"inductanceH", 0.5}};
     else if (kind == QStringLiteral("ssn-capacitor"))
       parameters = {{"capacitanceF", 10e-6}};
+    else if (kind == QStringLiteral("ssn-rlc"))
+      parameters = {{"resistanceOhm", 0.01},
+                    {"inductanceH", 0.01},
+                    {"capacitanceF", 10e-6}};
     else if (kind == QStringLiteral("capacitor"))
       parameters = {{"capacitanceF", 1e-6}};
     else if (kind == QStringLiteral("shunt"))
@@ -1705,24 +1776,18 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"closedResistanceOhm", 1e-3},
                     {"closed", true}};
     else if (kind == QStringLiteral("synchronous-generator-ideal"))
-      parameters = {
-          {"ratedApparentPowerVA", 100000.0},
-          {"activePowerW", 30000.0},
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()}};
+      parameters = {{"ratedApparentPowerVA", 100000.0},
+                    {"activePowerW", 30000.0},
+                    {"voltageV", defaultNominalVoltageV}};
     else if (kind ==
              QStringLiteral("synchronous-generator-transient-stability"))
-      parameters = {
-          {"ratedApparentPowerVA", 100000.0},
-          {"activePowerW", 30000.0},
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"inertiaSeconds", 3.5},
-          {"resistancePu", 0.003},
-          {"transientReactancePu", 0.3},
-          {"dampingPu", 1.0}};
+      parameters = {{"ratedApparentPowerVA", 100000.0},
+                    {"activePowerW", 30000.0},
+                    {"voltageV", defaultNominalVoltageV},
+                    {"inertiaSeconds", 3.5},
+                    {"resistancePu", 0.003},
+                    {"transientReactancePu", 0.3},
+                    {"dampingPu", 1.0}};
     else if (kind == QStringLiteral("ssn-induction-motor"))
       parameters = {{"activePowerW", 2818.25588286459},
                     {"reactivePowerVar", 3282.7396512536484},
@@ -1735,64 +1800,54 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"rotorInertiaKgM2", 0.05},
                     {"mechanicalDampingNmS", 0.003183098861837907}};
     else if (kind == QStringLiteral("ssn-gfm"))
-      parameters = {
-          {"ratedApparentPowerVA", 100000.0},
-          {"activePowerW", 30000.0},
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"virtualInertia", 0.2},
-          {"dampingCoefficient", 25.0},
-          {"voltageDroopGain", 1.0 / 15.0},
-          {"reactiveIntegralGain", 0.3},
-          {"reactivePowerDroopGain", 1.0 / 15.0},
-          {"reactiveDroopCutoffHz", 10.0}};
+      parameters = {{"ratedApparentPowerVA", 100000.0},
+                    {"activePowerW", 30000.0},
+                    {"voltageV", defaultNominalVoltageV},
+                    {"virtualInertia", 0.2},
+                    {"dampingCoefficient", 25.0},
+                    {"voltageDroopGain", 1.0 / 15.0},
+                    {"reactiveIntegralGain", 0.3},
+                    {"reactivePowerDroopGain", 1.0 / 15.0},
+                    {"reactiveDroopCutoffHz", 10.0}};
     else if (kind == QStringLiteral("synchronous-generator-dq-trapezoidal") ||
              kind == QStringLiteral("synchronous-generator-dq-ode") ||
              kind == QStringLiteral("synchronous-generator-vbr"))
-      parameters = {
-          {"ratedApparentPowerVA", 100000.0},
-          {"activePowerW", 30000.0},
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"inertiaSeconds", 3.7},
-          {"xdPu", 1.8099},
-          {"xqPu", 1.7600},
-          {"xdTransientPu", 0.2999},
-          {"xqTransientPu", 0.6500},
-          {"xdSubtransientPu", 0.2299},
-          {"xqSubtransientPu", 0.2500},
-          {"td0TransientSeconds", 8.0669},
-          {"tq0TransientSeconds", 0.9991},
-          {"td0SubtransientSeconds", 0.0300},
-          {"tq0SubtransientSeconds", 0.0700},
-          {"poleNumber", 2},
-          {"nominalFieldCurrentA", 1300.0},
-          {"statorResistancePu", 0.003},
-          {"leakageInductancePu", 0.15}};
-    else if (kind.startsWith(QStringLiteral("synchronous-generator-")) &&
-             (kind.endsWith(QStringLiteral("vbr")) ||
-              kind == QStringLiteral("synchronous-generator-4pcm")))
-      parameters = {
-          {"ratedApparentPowerVA", 100000.0},
-          {"activePowerW", 30000.0},
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"inertiaSeconds", 3.5},
-          {"xdPu", 1.8},
-          {"xqPu", 1.7},
-          {"x0Pu", 0.1},
-          {"xdTransientPu", 0.3},
-          {"xqTransientPu", 0.55},
-          {"td0TransientSeconds", 8.0},
-          {"tq0TransientSeconds", 0.4},
-          {"xdSubtransientPu", 0.2},
-          {"xqSubtransientPu", 0.2},
-          {"td0SubtransientSeconds", 0.03},
-          {"tq0SubtransientSeconds", 0.05},
-          {"dampingPu", 0.0}};
+      parameters = {{"ratedApparentPowerVA", 100000.0},
+                    {"activePowerW", 30000.0},
+                    {"voltageV", defaultNominalVoltageV},
+                    {"inertiaSeconds", 3.7},
+                    {"xdPu", 1.8099},
+                    {"xqPu", 1.7600},
+                    {"xdTransientPu", 0.2999},
+                    {"xqTransientPu", 0.6500},
+                    {"xdSubtransientPu", 0.2299},
+                    {"xqSubtransientPu", 0.2500},
+                    {"td0TransientSeconds", 8.0669},
+                    {"tq0TransientSeconds", 0.9991},
+                    {"td0SubtransientSeconds", 0.0300},
+                    {"tq0SubtransientSeconds", 0.0700},
+                    {"poleNumber", 2},
+                    {"nominalFieldCurrentA", 1300.0},
+                    {"statorResistancePu", 0.003},
+                    {"leakageInductancePu", 0.15}};
+    else if (kind.startsWith(QStringLiteral("synchronous-generator-")) ||
+             kind == QStringLiteral("ssn-synchronous-generator"))
+      parameters = {{"ratedApparentPowerVA", 100000.0},
+                    {"activePowerW", 30000.0},
+                    {"voltageV", defaultNominalVoltageV},
+                    {"inertiaSeconds", 3.5},
+                    {"xdPu", 1.8},
+                    {"xqPu", 1.7},
+                    {"x0Pu", 0.1},
+                    {"xdTransientPu", 0.3},
+                    {"xqTransientPu", 0.55},
+                    {"td0TransientSeconds", 8.0},
+                    {"tq0TransientSeconds", 0.4},
+                    {"xdSubtransientPu", 0.2},
+                    {"xqSubtransientPu", 0.2},
+                    {"td0SubtransientSeconds", 0.03},
+                    {"tq0SubtransientSeconds", 0.05},
+                    {"dampingPu", 0.0}};
     else if (kind == QStringLiteral("vsi-average-dq") ||
              kind == QStringLiteral("gfl") ||
              kind == QStringLiteral("ssn-gfl") ||
@@ -1804,16 +1859,13 @@ QString GuiController::createComponent(const QString &kind, double x,
           {"filterInductanceH", 2e-3},  {"filterCapacitanceF", 10e-6},
           {"filterResistanceOhm", 0.2}, {"couplingResistanceOhm", 0.2}};
     else if (kind == QStringLiteral("vsi-voltage-control-vco"))
-      parameters = {
-          {"ratedApparentPowerVA", 100000.0},
-          {"activePowerW", 10000.0},
-          {"voltageV",
-           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
-               .toDouble()},
-          {"filterInductanceH", 100e-6},
-          {"filterCapacitanceF", 2.5e-3},
-          {"filterResistanceOhm", 2.07e-3},
-          {"couplingResistanceOhm", 10e-6}};
+      parameters = {{"ratedApparentPowerVA", 100000.0},
+                    {"activePowerW", 10000.0},
+                    {"voltageV", defaultNominalVoltageV},
+                    {"filterInductanceH", 100e-6},
+                    {"filterCapacitanceF", 2.5e-3},
+                    {"filterResistanceOhm", 2.07e-3},
+                    {"couplingResistanceOhm", 10e-6}};
     else if (kind == QStringLiteral("pq-load") ||
              kind == QStringLiteral("rx-load") ||
              kind == QStringLiteral("current-source") ||
@@ -1832,7 +1884,7 @@ QString GuiController::createComponent(const QString &kind, double x,
     components.push_back(component);
     m_configuration.insert(QStringLiteral("emt3Components"), components);
     emit configurationChanged();
-    appendLog(QStringLiteral("Dropped %1 onto the EMT canvas.")
+    appendLog(QStringLiteral("Dropped %1 onto the canvas.")
                   .arg(descriptor.value(QStringLiteral("title")).toString()));
     return id;
   }
@@ -1913,7 +1965,16 @@ void GuiController::connectComponent(const QString &kind,
     return;
   }
 
-  if (m_templateId == QStringLiteral("emt3-canvas")) {
+  const QVariantList canvasComponents =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  const bool isCanvasComponent =
+      m_templateId == QStringLiteral("emt3-canvas") ||
+      std::any_of(canvasComponents.cbegin(), canvasComponents.cend(),
+                  [&componentId](const QVariant &value) {
+                    return value.toMap().value(QStringLiteral("id")) ==
+                           componentId;
+                  });
+  if (isCanvasComponent) {
     QVariantList components =
         m_configuration.value(QStringLiteral("emt3Components")).toList();
     for (QVariant &value : components) {
@@ -1935,6 +1996,84 @@ void GuiController::connectComponent(const QString &kind,
         }
       }
       connections[port] = busId;
+      if (m_templateId != QStringLiteral("emt3-canvas")) {
+        double connectedVoltage = 0.0;
+        for (const QVariant &busValue : buses) {
+          const QVariantMap bus = busValue.toMap();
+          if (bus.value(QStringLiteral("id")).toString() == busId) {
+            connectedVoltage =
+                bus.value(QStringLiteral("nominalVoltageV")).toDouble();
+            break;
+          }
+        }
+        if (connectedVoltage <= 0.0 && ieee9) {
+          for (const QVariant &baseValue :
+               m_configuration.value(QStringLiteral("baseComponents"))
+                   .toList()) {
+            const QVariantMap base = baseValue.toMap();
+            if (base.value(QStringLiteral("kind")).toString() ==
+                QStringLiteral("source")) {
+              if (base.value(QStringLiteral("bus")).toString() == busId)
+                connectedVoltage =
+                    base.value(QStringLiteral("voltageV")).toDouble();
+            } else if (base.value(QStringLiteral("kind")).toString() ==
+                       QStringLiteral("transformer")) {
+              if (base.value(QStringLiteral("from")).toString() == busId)
+                connectedVoltage =
+                    base.value(QStringLiteral("nominalVoltagePrimaryV"))
+                        .toDouble();
+              else if (base.value(QStringLiteral("to")).toString() == busId)
+                connectedVoltage =
+                    base.value(QStringLiteral("nominalVoltageSecondaryV"))
+                        .toDouble();
+            }
+          }
+          for (const QVariant &extraValue :
+               m_configuration.value(QStringLiteral("extraBuses")).toList()) {
+            const QVariantMap extra = extraValue.toMap();
+            if (extra.value(QStringLiteral("id")).toString() == busId)
+              connectedVoltage =
+                  extra.value(QStringLiteral("baseVoltageKv"), 230.0)
+                      .toDouble() *
+                  1000.0;
+          }
+          if (connectedVoltage <= 0.0)
+            connectedVoltage = 230000.0;
+        }
+        QVariantMap parameters =
+            component.value(QStringLiteral("parameters")).toMap();
+        if (connectedVoltage > 0.0) {
+          const bool generator =
+              kind.startsWith(QStringLiteral("synchronous-generator-")) ||
+              kind == QStringLiteral("ssn-synchronous-generator") ||
+              kind == QStringLiteral("ssn-gfm") ||
+              kind == QStringLiteral("vsi-voltage-control-vco") ||
+              kind == QStringLiteral("network-injection") ||
+              kind == QStringLiteral("voltage-source") ||
+              kind == QStringLiteral("controlled-voltage-source") ||
+              kind == QStringLiteral("voltage-source-norton");
+          if (generator)
+            parameters.insert(QStringLiteral("voltageV"), connectedVoltage);
+          if ((kind == QStringLiteral("transformer") ||
+               kind == QStringLiteral("ssn-transformer")) &&
+              port < 2) {
+            parameters.insert(port == 0
+                                  ? QStringLiteral("nominalVoltagePrimaryV")
+                                  : QStringLiteral("nominalVoltageSecondaryV"),
+                              connectedVoltage);
+            const double primary =
+                parameters.value(QStringLiteral("nominalVoltagePrimaryV"))
+                    .toDouble();
+            const double secondary =
+                parameters.value(QStringLiteral("nominalVoltageSecondaryV"))
+                    .toDouble();
+            if (primary > 0.0 && secondary > 0.0)
+              parameters.insert(QStringLiteral("ratioAbs"),
+                                primary / secondary);
+          }
+          component.insert(QStringLiteral("parameters"), parameters);
+        }
+      }
       component.insert(QStringLiteral("connections"), connections);
       value = component;
       m_configuration.insert(QStringLiteral("emt3Components"), components);
@@ -2033,7 +2172,16 @@ void GuiController::moveComponent(const QString &kind,
     }
     return;
   }
-  if (m_templateId == QStringLiteral("emt3-canvas")) {
+  const QVariantList canvasComponents =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  const bool isCanvasComponent =
+      m_templateId == QStringLiteral("emt3-canvas") ||
+      std::any_of(canvasComponents.cbegin(), canvasComponents.cend(),
+                  [&componentId](const QVariant &value) {
+                    return value.toMap().value(QStringLiteral("id")) ==
+                           componentId;
+                  });
+  if (isCanvasComponent) {
     QVariantList components =
         m_configuration.value(QStringLiteral("emt3Components")).toList();
     for (QVariant &value : components) {
@@ -2483,10 +2631,16 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
 
 void GuiController::deleteComponent(const QString &kind,
                                     const QString &componentId) {
-  if (m_templateId == QStringLiteral("emt3-canvas") &&
-      kind != QStringLiteral("bus")) {
-    QVariantList components =
-        m_configuration.value(QStringLiteral("emt3Components")).toList();
+  QVariantList components =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  const bool isCanvasComponent =
+      m_templateId == QStringLiteral("emt3-canvas") ||
+      std::any_of(components.cbegin(), components.cend(),
+                  [&componentId](const QVariant &entry) {
+                    return entry.toMap().value(QStringLiteral("id")) ==
+                           componentId;
+                  });
+  if (isCanvasComponent && kind != QStringLiteral("bus")) {
     for (qsizetype i = 0; i < components.size(); ++i) {
       if (components[i].toMap().value(QStringLiteral("id")).toString() ==
           componentId) {
@@ -3360,6 +3514,179 @@ void GuiController::runSimulation() {
       configuration.insert(QStringLiteral("_canvasNetworkConfiguration"),
                            translated.value(QStringLiteral("configuration")));
     }
+  }
+  const bool benchmarkNetwork = m_templateId == QStringLiteral("ieee9-pf") ||
+                                m_templateId == QStringLiteral("ieee39") ||
+                                m_templateId == QStringLiteral("ieee118") ||
+                                m_templateId == QStringLiteral("cim-import");
+  if (benchmarkNetwork && !configuration.value(QStringLiteral("emt3Components"))
+                               .toList()
+                               .isEmpty()) {
+    QVariantMap networkInput = configuration;
+    if (m_templateId == QStringLiteral("ieee9-pf")) {
+      QVariantList buses =
+          configuration.value(QStringLiteral("layoutBuses")).toList();
+      const QVariantList base =
+          configuration.value(QStringLiteral("baseComponents")).toList();
+      QVariantMap nominalVoltages;
+      QVariantList lines, transformers, loads, generators;
+      QString sourceBus;
+      double sourceVoltage = 0.0;
+      for (const QVariant &value : base) {
+        const QVariantMap component = value.toMap();
+        const QString kind = component.value(QStringLiteral("kind")).toString();
+        const QString id = component.value(QStringLiteral("id")).toString();
+        if (kind == QStringLiteral("source")) {
+          const QString bus = component.value(QStringLiteral("bus")).toString();
+          const double voltage =
+              component.value(QStringLiteral("voltageV")).toDouble();
+          nominalVoltages.insert(bus, voltage);
+          if (component.value(QStringLiteral("busType")).toString() ==
+              QStringLiteral("Slack")) {
+            sourceBus = bus;
+            sourceVoltage = voltage;
+          } else {
+            const double activePowerW =
+                component.value(QStringLiteral("activePowerKw")).toDouble() *
+                1000.0;
+            const double reactivePowerVar =
+                component.value(QStringLiteral("reactivePowerKvar"))
+                    .toDouble() *
+                1000.0;
+            const double ratedPowerVA = std::max(
+                component.value(QStringLiteral("ratedPowerKVA")).toDouble() *
+                    1000.0,
+                std::hypot(activePowerW, reactivePowerVar) * 1.01);
+            generators.push_back(QVariantMap{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("bus"), bus},
+                {QStringLiteral("ratedPowerVA"), ratedPowerVA},
+                {QStringLiteral("activePowerW"), activePowerW},
+                {QStringLiteral("reactivePowerVar"), reactivePowerVar},
+                {QStringLiteral("voltageV"), voltage}});
+          }
+        } else if (kind == QStringLiteral("load")) {
+          loads.push_back(QVariantMap{
+              {QStringLiteral("id"), id},
+              {QStringLiteral("bus"), component.value(QStringLiteral("bus"))},
+              {QStringLiteral("activePowerKw"),
+               component.value(QStringLiteral("activePowerMw")).toDouble() *
+                   1000.0},
+              {QStringLiteral("reactivePowerKvar"),
+               component.value(QStringLiteral("reactivePowerMvar")).toDouble() *
+                   1000.0}});
+        } else if (kind == QStringLiteral("line")) {
+          lines.push_back(QVariantMap{
+              {QStringLiteral("id"), id},
+              {QStringLiteral("from"), component.value(QStringLiteral("from"))},
+              {QStringLiteral("to"), component.value(QStringLiteral("to"))},
+              {QStringLiteral("resistanceOhm"),
+               component.value(QStringLiteral("resistanceOhm"))},
+              {QStringLiteral("inductanceH"),
+               component.value(QStringLiteral("inductanceH"))},
+              {QStringLiteral("capacitanceF"),
+               component.value(QStringLiteral("capacitanceF"))}});
+        } else if (kind == QStringLiteral("transformer")) {
+          transformers.push_back(QVariantMap{
+              {QStringLiteral("id"), id},
+              {QStringLiteral("from"), component.value(QStringLiteral("from"))},
+              {QStringLiteral("to"), component.value(QStringLiteral("to"))},
+              {QStringLiteral("nominalVoltagePrimaryV"),
+               component.value(QStringLiteral("nominalVoltagePrimaryV"))},
+              {QStringLiteral("nominalVoltageSecondaryV"),
+               component.value(QStringLiteral("nominalVoltageSecondaryV"))},
+              {QStringLiteral("ratedPowerVA"), 100e6},
+              {QStringLiteral("ratioAbs"),
+               component.value(QStringLiteral("ratioAbs"))},
+              {QStringLiteral("resistanceOhm"),
+               component.value(QStringLiteral("resistanceOhm"))},
+              {QStringLiteral("inductanceH"),
+               component.value(QStringLiteral("inductanceH"))}});
+          nominalVoltages.insert(
+              component.value(QStringLiteral("from")).toString(),
+              component.value(QStringLiteral("nominalVoltagePrimaryV")));
+          nominalVoltages.insert(
+              component.value(QStringLiteral("to")).toString(),
+              component.value(QStringLiteral("nominalVoltageSecondaryV")));
+        }
+      }
+      for (QVariant &value : buses) {
+        QVariantMap bus = value.toMap();
+        bus.insert(QStringLiteral("nominalVoltageV"),
+                   nominalVoltages.value(
+                       bus.value(QStringLiteral("id")).toString(), 230000.0));
+        value = bus;
+      }
+      const QVariantList extraBuses =
+          configuration.value(QStringLiteral("extraBuses")).toList();
+      for (const QVariant &value : extraBuses) {
+        QVariantMap bus = value.toMap();
+        const QString id = bus.value(QStringLiteral("id")).toString();
+        buses.push_back(QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("name"), QStringLiteral("Bus %1").arg(id.mid(3))},
+            {QStringLiteral("nominalVoltageV"),
+             bus.value(QStringLiteral("baseVoltageKv"), 230.0).toDouble() *
+                 1000.0},
+            {QStringLiteral("x"), 0.5},
+            {QStringLiteral("y"), 0.5}});
+      }
+      for (const QVariant &value :
+           configuration.value(QStringLiteral("extraLines")).toList()) {
+        QVariantMap line = value.toMap();
+        line.insert(QStringLiteral("capacitanceF"),
+                    line.value(QStringLiteral("capacitanceF"), 1e-6));
+        lines.push_back(line);
+      }
+      for (const QVariant &value :
+           configuration.value(QStringLiteral("extraTransformers")).toList())
+        transformers.push_back(value);
+      for (const QVariant &value :
+           configuration.value(QStringLiteral("extraLoads")).toList()) {
+        QVariantMap load = value.toMap();
+        load.insert(
+            QStringLiteral("activePowerKw"),
+            load.value(QStringLiteral("activePowerMw"), 10.0).toDouble() *
+                1000.0);
+        load.insert(
+            QStringLiteral("reactivePowerKvar"),
+            load.value(QStringLiteral("reactivePowerMvar"), 5.0).toDouble() *
+                1000.0);
+        loads.push_back(load);
+      }
+      networkInput.insert(QStringLiteral("buses"), buses);
+      networkInput.insert(QStringLiteral("lines"), lines);
+      networkInput.insert(QStringLiteral("transformers"), transformers);
+      networkInput.insert(QStringLiteral("loads"), loads);
+      networkInput.insert(QStringLiteral("generators"), generators);
+      networkInput.insert(QStringLiteral("sourceBus"), sourceBus);
+      networkInput.insert(QStringLiteral("sourceVoltageKv"),
+                          sourceVoltage / 1000.0);
+      networkInput.insert(QStringLiteral("plotLine"),
+                          QStringLiteral("baseLine54"));
+      networkInput.insert(QStringLiteral("frequencyHz"), 60.0);
+    }
+    networkInput.insert(QStringLiteral("_mergeExistingNetwork"), true);
+    const QVariantMap translated =
+        DpsimEmt3CaseGenerator::toNetworkConfiguration(networkInput);
+    const QStringList errors =
+        translated.value(QStringLiteral("errors")).toStringList();
+    if (!errors.isEmpty()) {
+      reportError(
+          QStringLiteral("Benchmark components need correction"),
+          errors.join(QLatin1Char('\n')),
+          QStringLiteral("Connect each added component to compatible "
+                         "buses and check its parameters, then run again."));
+      return;
+    }
+    configuration.insert(QStringLiteral("_canvasNetworkConfiguration"),
+                         translated.value(QStringLiteral("configuration")));
+    appendLog(QStringLiteral(
+                  "Included %1 added library component(s) in the benchmark run "
+                  "using supported network equivalents.")
+                  .arg(configuration.value(QStringLiteral("emt3Components"))
+                           .toList()
+                           .size()));
   }
   m_running = true;
   m_status = QStringLiteral("Running %1 simulation…").arg(m_mode);

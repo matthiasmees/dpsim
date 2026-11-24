@@ -701,6 +701,11 @@ QVariantMap DpsimSimulationAdapter::run(
     return completed;
   }
   if (templateId == QStringLiteral("ieee9-pf")) {
+    const QVariantMap canvasNetwork =
+        configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
+            .toMap();
+    if (!canvasNetwork.isEmpty())
+      return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested);
     if (mode != QStringLiteral("PF"))
       return DpsimIeee9Runner{}.run(mode, configuration, stopRequested);
     QVariantMap results = DpsimPowerFlow{}.solveIeee9(configuration);
@@ -718,8 +723,14 @@ QVariantMap DpsimSimulationAdapter::run(
   }
   if (templateId == QStringLiteral("ieee39") ||
       templateId == QStringLiteral("ieee118") ||
-      templateId == QStringLiteral("cim-import"))
+      templateId == QStringLiteral("cim-import")) {
+    const QVariantMap canvasNetwork =
+        configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
+            .toMap();
+    if (!canvasNetwork.isEmpty())
+      return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested);
     return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
+  }
   if (templateId == QStringLiteral("slack-piline-load"))
     return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
   throw std::invalid_argument("Choose a supported C++ simulation template.");

@@ -78,6 +78,8 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
     const QVariantMap &configuration) {
   QStringList errors;
   QVariantMap network = configuration;
+  const bool mergeExisting =
+      configuration.value(QStringLiteral("_mergeExistingNetwork")).toBool();
   const QVariantList buses =
       configuration.value(QStringLiteral("buses")).toList();
   const QVariantList components =
@@ -95,20 +97,31 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
   QVariantList loads;
   QVariantList currentSources;
   QVariantList generators;
-  QString sourceBus;
+  QString sourceBus =
+      mergeExisting
+          ? configuration.value(QStringLiteral("sourceBus")).toString()
+          : QString{};
   double sourceVoltage =
-      configuration.value(QStringLiteral("nominalVoltageV"), 400.0).toDouble();
-  for (const QVariant &value : components) {
-    const QVariantMap component = value.toMap();
-    const QString kind = component.value(QStringLiteral("kind")).toString();
-    if (kind == QStringLiteral("network-injection") ||
-        kind == QStringLiteral("voltage-source") ||
-        kind == QStringLiteral("controlled-voltage-source")) {
-      sourceVoltage = component.value(QStringLiteral("parameters"))
-                          .toMap()
-                          .value(QStringLiteral("voltageV"), sourceVoltage)
-                          .toDouble();
-      break;
+      mergeExisting
+          ? configuration.value(QStringLiteral("sourceVoltageKv"), 0.4)
+                    .toDouble() *
+                1000.0
+          : configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+                .toDouble();
+  if (!mergeExisting) {
+    for (const QVariant &value : components) {
+      const QVariantMap component = value.toMap();
+      const QString kind = component.value(QStringLiteral("kind")).toString();
+      if (kind == QStringLiteral("network-injection") ||
+          kind == QStringLiteral("voltage-source") ||
+          kind == QStringLiteral("controlled-voltage-source") ||
+          kind == QStringLiteral("voltage-source-norton")) {
+        sourceVoltage = component.value(QStringLiteral("parameters"))
+                            .toMap()
+                            .value(QStringLiteral("voltageV"), sourceVoltage)
+                            .toDouble();
+        break;
+      }
     }
   }
   const auto nominalVoltageAtBus = [&buses, &components,
@@ -161,7 +174,26 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
     }();
     if (kind == QStringLiteral("network-injection") ||
         kind == QStringLiteral("voltage-source") ||
-        kind == QStringLiteral("controlled-voltage-source")) {
+        kind == QStringLiteral("controlled-voltage-source") ||
+        kind == QStringLiteral("voltage-source-norton")) {
+      if (mergeExisting && !sourceBus.isEmpty()) {
+        if (connections.size() != 1 || connections.front().isEmpty()) {
+          errors << QStringLiteral("%1 must connect to one bus.").arg(id);
+          continue;
+        }
+        generators.push_back(QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("bus"), connections.front()},
+            {QStringLiteral("ratedPowerVA"),
+             parameters.value(QStringLiteral("ratedApparentPowerVA"),
+                              100000.0)},
+            {QStringLiteral("activePowerW"),
+             parameters.value(QStringLiteral("activePowerW"), 30000.0)},
+            {QStringLiteral("voltageV"),
+             parameters.value(QStringLiteral("voltageV"),
+                              nominalVoltageAtBus(connections.front()))}});
+        continue;
+      }
       if (!sourceBus.isEmpty()) {
         errors << QStringLiteral(
             "PF and DP canvas runs currently need one slack source.");
@@ -400,7 +432,11 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                       {QStringLiteral("reactivePowerKvar"), -qPcc / 1000.0}});
       continue;
     }
-    if (kind == QStringLiteral("synchronous-generator-ideal")) {
+    if (kind == QStringLiteral("synchronous-generator-ideal") ||
+        kind.startsWith(QStringLiteral("synchronous-generator-")) ||
+        kind == QStringLiteral("ssn-synchronous-generator") ||
+        kind == QStringLiteral("ssn-gfm") ||
+        kind == QStringLiteral("vsi-voltage-control-vco")) {
       if (connections.size() != 1 || connections.front().isEmpty()) {
         errors << QStringLiteral("%1 must connect to one bus for PF or DP.")
                       .arg(id);
@@ -432,7 +468,8 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
     }
     if (kind == QStringLiteral("pq-load") ||
         kind == QStringLiteral("rx-load") ||
-        kind == QStringLiteral("ssn-impedance-load")) {
+        kind == QStringLiteral("ssn-impedance-load") ||
+        kind == QStringLiteral("ssn-induction-motor")) {
       if (connections.size() != 1 || connections.front().isEmpty()) {
         errors << QStringLiteral("%1 must connect to one bus for PF or DP.")
                       .arg(id);
@@ -451,6 +488,32 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                1000.0}});
       continue;
     }
+    if (kind == QStringLiteral("ssn-rlc")) {
+      if (connections.size() != 2 ||
+          (connections[0].isEmpty() && connections[1].isEmpty()) ||
+          (!connections[0].isEmpty() && connections[0] == connections[1])) {
+        errors
+            << QStringLiteral("%1 must connect to a bus for PF or DP.").arg(id);
+        continue;
+      }
+      resistors.push_back(QVariantMap{
+          {QStringLiteral("id"), id + QStringLiteral("_R")},
+          {QStringLiteral("from"), connections[0]},
+          {QStringLiteral("to"), connections[1]},
+          {QStringLiteral("resistanceOhm"),
+           parameters.value(QStringLiteral("resistanceOhm"), 0.01)}});
+      QString bus;
+      if (connections[0].isEmpty() != connections[1].isEmpty())
+        bus = connections[0].isEmpty() ? connections[1] : connections[0];
+      if (!bus.isEmpty())
+        passives.push_back(QVariantMap{
+            {QStringLiteral("id"), id + QStringLiteral("_L")},
+            {QStringLiteral("kind"), QStringLiteral("inductor")},
+            {QStringLiteral("bus"), bus},
+            {QStringLiteral("value"),
+             parameters.value(QStringLiteral("inductanceH"), 0.01)}});
+      continue;
+    }
     errors
         << QStringLiteral(
                "%1 (%2) is not yet mapped to the shared PF/DP canvas model; "
@@ -464,7 +527,9 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
   if (sourceBus.isEmpty())
     errors << QStringLiteral("Add one network injection or voltage source as "
                              "the slack source before a PF or DP run.");
-  if (lines.isEmpty())
+  if (lines.isEmpty() &&
+      !(mergeExisting &&
+        !configuration.value(QStringLiteral("lines")).toList().isEmpty()))
     errors << QStringLiteral(
         "Add at least one PiLine connecting the buses before a PF or DP run.");
   if (!std::isfinite(sourceVoltage) || sourceVoltage <= 0.0)
@@ -473,21 +538,35 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
 
   network.insert(QStringLiteral("sourceBus"), sourceBus);
   network.insert(QStringLiteral("sourceVoltageKv"), sourceVoltage / 1000.0);
-  network.insert(QStringLiteral("lines"), lines);
-  network.insert(QStringLiteral("transformers"), transformers);
-  network.insert(QStringLiteral("resistors"), resistors);
-  network.insert(QStringLiteral("passives"), passives);
-  network.insert(QStringLiteral("shunts"), shunts);
-  network.insert(QStringLiteral("switches"), switches);
-  network.insert(QStringLiteral("loads"), loads);
-  network.insert(QStringLiteral("currentSources"), currentSources);
-  network.insert(QStringLiteral("generators"), generators);
+  const auto appendExisting = [&configuration, mergeExisting](
+                                  const QString &key, QVariantList additions) {
+    if (mergeExisting) {
+      QVariantList combined = configuration.value(key).toList();
+      combined.append(additions);
+      return combined;
+    }
+    return additions;
+  };
+  network.insert(QStringLiteral("lines"), appendExisting("lines", lines));
+  network.insert(QStringLiteral("transformers"),
+                 appendExisting("transformers", transformers));
+  network.insert(QStringLiteral("resistors"),
+                 appendExisting("resistors", resistors));
+  network.insert(QStringLiteral("passives"),
+                 appendExisting("passives", passives));
+  network.insert(QStringLiteral("shunts"), appendExisting("shunts", shunts));
+  network.insert(QStringLiteral("switches"),
+                 appendExisting("switches", switches));
+  network.insert(QStringLiteral("loads"), appendExisting("loads", loads));
+  network.insert(QStringLiteral("currentSources"),
+                 appendExisting("currentSources", currentSources));
+  network.insert(QStringLiteral("generators"),
+                 appendExisting("generators", generators));
   network.insert(QStringLiteral("plotBus"), sourceBus);
-  network.insert(
-      QStringLiteral("plotLine"),
-      lines.isEmpty()
-          ? QString{}
-          : lines.front().toMap().value(QStringLiteral("id")).toString());
+  network.insert(QStringLiteral("plotLine"),
+                 !lines.isEmpty()
+                     ? lines.front().toMap().value(QStringLiteral("id"))
+                     : configuration.value(QStringLiteral("plotLine")));
   return {{QStringLiteral("configuration"), network},
           {QStringLiteral("errors"), errors}};
 }

@@ -241,9 +241,85 @@ int main(int argc, char *argv[]) {
               generator.value(QStringLiteral("activePowerKw")).toDouble() +
                   1000.0);
         }
+        QString addedGeneratorBus;
+        for (const QVariant &busValue :
+             configuration.value(QStringLiteral("buses")).toList()) {
+          const QString candidate =
+              busValue.toMap().value(QStringLiteral("id")).toString();
+          if (candidate ==
+              configuration.value(QStringLiteral("sourceBus")).toString())
+            continue;
+          const bool alreadyHasGenerator = std::any_of(
+              benchmarkGenerators.cbegin(), benchmarkGenerators.cend(),
+              [&candidate](const QVariant &value) {
+                return value.toMap().value(QStringLiteral("bus")).toString() ==
+                       candidate;
+              });
+          if (!alreadyHasGenerator) {
+            addedGeneratorBus = candidate;
+            break;
+          }
+        }
+        if (addedGeneratorBus.isEmpty())
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" has no free bus for an added "
+                                           "generator test"))
+                  .toStdString());
+        double addedGeneratorVoltage = 0.0;
+        for (const QVariant &busValue :
+             configuration.value(QStringLiteral("buses")).toList()) {
+          const QVariantMap bus = busValue.toMap();
+          if (bus.value(QStringLiteral("id")).toString() == addedGeneratorBus) {
+            addedGeneratorVoltage =
+                bus.value(QStringLiteral("nominalVoltageV")).toDouble();
+            break;
+          }
+        }
+        QVariantMap addedConfiguration = configuration;
+        addedConfiguration.insert(QStringLiteral("_mergeExistingNetwork"),
+                                  true);
+        addedConfiguration.insert(
+            QStringLiteral("emt3Components"),
+            QVariantList{QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("test_added_gfm")},
+                {QStringLiteral("kind"), QStringLiteral("ssn-gfm")},
+                {QStringLiteral("terminalCount"), 1},
+                {QStringLiteral("connections"),
+                 QVariantList{addedGeneratorBus}},
+                {QStringLiteral("parameters"),
+                 QVariantMap{
+                     {QStringLiteral("ratedApparentPowerVA"), 100e6},
+                     {QStringLiteral("activePowerW"), 25e6},
+                     {QStringLiteral("voltageV"), addedGeneratorVoltage}}}}});
+        const QVariantMap translated =
+            DpsimEmt3CaseGenerator::toNetworkConfiguration(addedConfiguration);
+        const QStringList translationErrors =
+            translated.value(QStringLiteral("errors")).toStringList();
+        if (!translationErrors.isEmpty())
+          throw std::runtime_error(
+              translationErrors.join(QLatin1Char('\n')).toStdString());
+        addedConfiguration.insert(
+            QStringLiteral("_canvasNetworkConfiguration"),
+            translated.value(QStringLiteral("configuration")));
+        const QVariantMap addedResult =
+            adapter.run(QStringLiteral("PF"), templateId, addedConfiguration);
+        const QVariantList addedVoltages =
+            addedResult.value(QStringLiteral("voltagePu")).toList();
+        bool addedComponentChangedResults =
+            addedVoltages.size() != baselineVoltages.size();
+        for (qsizetype i = 0;
+             !addedComponentChangedResults && i < addedVoltages.size(); ++i)
+          addedComponentChangedResults =
+              std::abs(addedVoltages[i].toDouble() -
+                       baselineVoltages[i].toDouble()) > 1e-9;
+        if (!addedComponentChangedResults)
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" did not include added GFM in "
+                                           "the next PF run"))
+                  .toStdString());
         std::cout << templateId.toStdString()
-                  << " benchmark edit propagation: loads and generator "
-                     "setpoints changed PF results\n";
+                  << " benchmark edit propagation: loads, generator "
+                     "setpoints, and added GFM changed PF results\n";
       }
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
@@ -328,6 +404,124 @@ int main(int argc, char *argv[]) {
         std::cout << "IEEE 9-bus " << kind.toStdString() << ' '
                   << id.toStdString() << " edit changes PF results\n";
       }
+      QVariantMap network = baselineConfiguration;
+      QVariantList buses =
+          network.value(QStringLiteral("layoutBuses")).toList();
+      QVariantList lines, transformers, loads, generators;
+      QVariantMap nominalVoltages;
+      QString sourceBus;
+      double sourceVoltage = 0.0;
+      for (const QVariant &value :
+           baselineConfiguration.value(QStringLiteral("baseComponents"))
+               .toList()) {
+        const QVariantMap component = value.toMap();
+        const QString kind = component.value(QStringLiteral("kind")).toString();
+        const QString id = component.value(QStringLiteral("id")).toString();
+        if (kind == QStringLiteral("source")) {
+          const QString bus = component.value(QStringLiteral("bus")).toString();
+          const double voltage =
+              component.value(QStringLiteral("voltageV")).toDouble();
+          nominalVoltages.insert(bus, voltage);
+          if (component.value(QStringLiteral("busType")).toString() ==
+              QStringLiteral("Slack")) {
+            sourceBus = bus;
+            sourceVoltage = voltage;
+          } else {
+            const double activePowerW =
+                component.value(QStringLiteral("activePowerKw")).toDouble() *
+                1000.0;
+            const double reactivePowerVar =
+                component.value(QStringLiteral("reactivePowerKvar"))
+                    .toDouble() *
+                1000.0;
+            generators.push_back(QVariantMap{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("bus"), bus},
+                {QStringLiteral("ratedPowerVA"),
+                 std::max(component.value(QStringLiteral("ratedPowerKVA"))
+                                  .toDouble() *
+                              1000.0,
+                          std::hypot(activePowerW, reactivePowerVar) * 1.01)},
+                {QStringLiteral("activePowerW"), activePowerW},
+                {QStringLiteral("reactivePowerVar"), reactivePowerVar},
+                {QStringLiteral("voltageV"), voltage}});
+          }
+        } else if (kind == QStringLiteral("load")) {
+          loads.push_back(QVariantMap{
+              {QStringLiteral("id"), id},
+              {QStringLiteral("bus"), component.value(QStringLiteral("bus"))},
+              {QStringLiteral("activePowerKw"),
+               component.value(QStringLiteral("activePowerMw")).toDouble() *
+                   1000.0},
+              {QStringLiteral("reactivePowerKvar"),
+               component.value(QStringLiteral("reactivePowerMvar")).toDouble() *
+                   1000.0}});
+        } else if (kind == QStringLiteral("line")) {
+          lines.push_back(component);
+        } else if (kind == QStringLiteral("transformer")) {
+          QVariantMap transformer = component;
+          transformer.insert(QStringLiteral("ratedPowerVA"), 100e6);
+          transformers.push_back(transformer);
+          nominalVoltages.insert(
+              component.value(QStringLiteral("from")).toString(),
+              component.value(QStringLiteral("nominalVoltagePrimaryV")));
+          nominalVoltages.insert(
+              component.value(QStringLiteral("to")).toString(),
+              component.value(QStringLiteral("nominalVoltageSecondaryV")));
+        }
+      }
+      for (QVariant &value : buses) {
+        QVariantMap bus = value.toMap();
+        bus.insert(QStringLiteral("nominalVoltageV"),
+                   nominalVoltages.value(
+                       bus.value(QStringLiteral("id")).toString(), 230000.0));
+        value = bus;
+      }
+      network.insert(QStringLiteral("buses"), buses);
+      network.insert(QStringLiteral("lines"), lines);
+      network.insert(QStringLiteral("transformers"), transformers);
+      network.insert(QStringLiteral("loads"), loads);
+      network.insert(QStringLiteral("generators"), generators);
+      network.insert(QStringLiteral("sourceBus"), sourceBus);
+      network.insert(QStringLiteral("sourceVoltageKv"), sourceVoltage / 1000.0);
+      network.insert(QStringLiteral("plotLine"), QStringLiteral("baseLine54"));
+      network.insert(QStringLiteral("_mergeExistingNetwork"), true);
+      network.insert(
+          QStringLiteral("emt3Components"),
+          QVariantList{QVariantMap{
+              {QStringLiteral("id"), QStringLiteral("test_added_gfm")},
+              {QStringLiteral("kind"), QStringLiteral("ssn-gfm")},
+              {QStringLiteral("terminalCount"), 1},
+              {QStringLiteral("connections"),
+               QVariantList{QStringLiteral("BUS4")}},
+              {QStringLiteral("parameters"),
+               QVariantMap{{QStringLiteral("ratedApparentPowerVA"), 100e6},
+                           {QStringLiteral("activePowerW"), 25e6},
+                           {QStringLiteral("voltageV"), 230000.0}}}}});
+      const QVariantMap translated =
+          DpsimEmt3CaseGenerator::toNetworkConfiguration(network);
+      const QStringList translationErrors =
+          translated.value(QStringLiteral("errors")).toStringList();
+      if (!translationErrors.isEmpty())
+        throw std::runtime_error(
+            translationErrors.join(QLatin1Char('\n')).toStdString());
+      network.insert(QStringLiteral("_canvasNetworkConfiguration"),
+                     translated.value(QStringLiteral("configuration")));
+      const QVariantMap addedResult = DpsimSimulationAdapter{}.run(
+          QStringLiteral("PF"), QStringLiteral("ieee9-pf"), network);
+      const QVariantList addedVoltages =
+          addedResult.value(QStringLiteral("voltagePu")).toList();
+      bool addedComponentChangedResults =
+          addedVoltages.size() != baselineVoltages.size();
+      for (qsizetype i = 0;
+           !addedComponentChangedResults && i < addedVoltages.size(); ++i)
+        addedComponentChangedResults =
+            std::abs(addedVoltages[i].toDouble() -
+                     baselineVoltages[i].toDouble()) > 1e-9;
+      if (!addedComponentChangedResults)
+        throw std::runtime_error(
+            "IEEE 9-bus did not include the added GFM in the next PF run");
+      std::cout << "IEEE 9-bus added GFM changes the next PF results\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "IEEE 9-bus edit verification failed: " << error.what()
@@ -3516,6 +3710,16 @@ int main(int argc, char *argv[]) {
     }
     window->requestActivate();
     QTest::qWait(150);
+    const bool networkFolderOpened = QMetaObject::invokeMethod(
+        window, "togglePaletteGroup",
+        Q_ARG(QVariant, QVariant(QStringLiteral("Network"))));
+    QVariant networkCollapsed;
+    QMetaObject::invokeMethod(
+        window, "paletteGroupCollapsed",
+        Q_RETURN_ARG(QVariant, networkCollapsed),
+        Q_ARG(QVariant, QVariant(QStringLiteral("Network"))));
+    QCoreApplication::processEvents();
+    QTest::qWait(80);
     QQuickItem *source = findVisualItem(
         window->contentItem(), QStringLiteral("componentPaletteBlock-bus"));
     QQuickItem *canvas =
@@ -3569,24 +3773,32 @@ int main(int argc, char *argv[]) {
                                 .value(QStringLiteral("layoutBuses"))
                                 .toList()
                                 .size();
-    QQuickItem *loadSource = findVisualItem(
-        window->contentItem(), QStringLiteral("componentPaletteBlock-load"));
-    const qsizetype beforeLoads = controller.configuration()
-                                      .value(QStringLiteral("extraLoads"))
-                                      .toList()
-                                      .size();
-    if (loadSource) {
+    QMetaObject::invokeMethod(
+        window, "togglePaletteGroup",
+        Q_ARG(QVariant, QVariant(QStringLiteral("Sources"))));
+    QCoreApplication::processEvents();
+    QTest::qWait(80);
+    QQuickItem *componentSource = findVisualItem(
+        window->contentItem(),
+        QStringLiteral("componentPaletteBlock-controlled-current-source"));
+    const qsizetype beforeComponents =
+        controller.configuration()
+            .value(QStringLiteral("emt3Components"))
+            .toList()
+            .size();
+    if (componentSource) {
       const QPoint loadTarget =
           viewport
               ->mapToScene(
                   QPointF(viewport->width() * 0.65, viewport->height() * 0.65))
               .toPoint();
-      dragPaletteItem(loadSource, loadTarget);
+      dragPaletteItem(componentSource, loadTarget);
     }
-    const qsizetype afterLoads = controller.configuration()
-                                     .value(QStringLiteral("extraLoads"))
-                                     .toList()
-                                     .size();
+    const qsizetype afterComponents =
+        controller.configuration()
+            .value(QStringLiteral("emt3Components"))
+            .toList()
+            .size();
     auto busX = [&controller]() {
       for (const QVariant &value : controller.configuration()
                                        .value(QStringLiteral("layoutBuses"))
@@ -3626,13 +3838,17 @@ int main(int argc, char *argv[]) {
       dragCommittedOnRelease = releasedDragPreview.isEmpty() &&
                                std::abs(busX() - busXBeforeDrag) > 1e-4;
     }
-    const bool passed = after == before + 1 && loadSource &&
-                        afterLoads == beforeLoads + 1 && busItem &&
+    const bool passed = after == before + 1 && componentSource &&
+                        afterComponents == beforeComponents + 1 && busItem &&
                         dragPreviewStayedLocal && dragCommittedOnRelease;
     QTextStream(stdout)
         << "Component palette drops: " << (passed ? "passed" : "failed")
-        << " (buses " << before << " -> " << after << ", loads " << beforeLoads
-        << " -> " << afterLoads << ")\n"
+        << " (folder toggle " << networkFolderOpened << ", bus visible "
+        << (source && source->isVisible() ? "yes" : "no") << ", bus height "
+        << (source ? source->height() : -1) << ", collapsed "
+        << networkCollapsed.toBool() << ")"
+        << " (buses " << before << " -> " << after << ", components "
+        << beforeComponents << " -> " << afterComponents << ")\n"
         << "Live wire drag preview: "
         << (dragPreviewStayedLocal && dragCommittedOnRelease ? "passed"
                                                              : "failed")

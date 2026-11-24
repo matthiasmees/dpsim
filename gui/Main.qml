@@ -335,6 +335,18 @@ ApplicationWindow {
 			append(config.generators || [], "source")
 		}
 		append(isIeee9 ? (config.extraLoads || []) : (config.loads || []), "load")
+		var addedComponents = config.emt3Components || []
+		for (var ai = 0; ai < addedComponents.length; ai++) {
+			var added = addedComponents[ai], addedEnds = added.connections || []
+			var oneEnd = Number(added.terminalCount) === 1
+			var firstBus = addedEnds.length > 0 ? busById(addedEnds[0]) : null
+			var secondBus = addedEnds.length > 1 ? busById(addedEnds[1]) : null
+			blocks.push({kind:added.kind, id:added.id, x:added.x === undefined ? (firstBus && secondBus ? (firstBus.x + secondBus.x) / 2 : (firstBus ? firstBus.x : 0.5)) : added.x,
+				y:added.y === undefined ? (firstBus && secondBus ? (firstBus.y + secondBus.y) / 2 : (firstBus ? firstBus.y : 0.5)) : added.y,
+				terminalCount:added.terminalCount, connections:addedEnds,
+				bus:oneEnd ? (addedEnds[0] || "") : "", from:!oneEnd ? (addedEnds[0] || "") : "", to:!oneEnd ? (addedEnds[1] || "") : "",
+				fromBusPort:-1, toBusPort:-1, busPort:-1, title:added.title || added.kind, removable:true, editable:true, emt3:true})
+		}
 		var overrides = config.diagramPositions || {}
 		for (var oi = 0; oi < blocks.length; oi++) {
 			var saved = overrides[blocks[oi].id]
@@ -477,11 +489,9 @@ ApplicationWindow {
 	function selectedComponentData() {
 		if (!selectedComponentId) return null
 		var config = guiController.configuration
-		if (rootWindow.isEmtCanvas()) {
-			var native = config.emt3Components || []
-			for (var ni = 0; ni < native.length; ni++) if (native[ni].id === selectedComponentId) return native[ni].parameters || {}
-			return null
-		}
+		var native = config.emt3Components || []
+		for (var ni = 0; ni < native.length; ni++)
+			if (native[ni].id === selectedComponentId) return native[ni].parameters || {}
 		var keys = ["baseComponents", "loads", "extraLoads", "generators", "transformers", "extraTransformers", "lines", "extraLines"]
 		for (var k = 0; k < keys.length; k++) {
 			var items = config[keys[k]] || []
@@ -493,6 +503,9 @@ ApplicationWindow {
 	function selectedParameterRows() {
 		var item = selectedComponentData(), rows = []
 		if (!item) return rows
+		var nativeComponents = guiController.configuration.emt3Components || [], isNative = false
+		for (var ni = 0; ni < nativeComponents.length; ni++)
+			if (nativeComponents[ni].id === selectedComponentId) { isNative = true; break }
 		var labels = {id:"Component ID", bus:"Connected bus", from:"From bus", to:"To bus",
 			activePowerKw:"Active power · kW", reactivePowerKvar:"Reactive power · kvar",
 			activePowerMw:"Active power · MW", reactivePowerMvar:"Reactive power · Mvar",
@@ -510,23 +523,27 @@ ApplicationWindow {
 				generatorSetpoint = true
 			if (selectedComponentKind === "source" && key === "activePowerKw" && item.busType === "Slack")
 				label = "Initial active power · kW (slack output is calculated)"
-			rows.push({label:label, value:String(item[key]), key:key, editable:generatorSetpoint})
+			rows.push({label:label, value:String(item[key]), key:key,
+				editable:generatorSetpoint || (isNative && typeof item[key] === "number"),
+				booleanValue:isNative && typeof item[key] === "boolean"})
 		}
 		return rows
 	}
 
 	function selectedComponentTitle() {
-		if (!selectedComponentId || !isEmtCanvas()) return ""
+		if (!selectedComponentId) return ""
 		var components = guiController.configuration.emt3Components || []
 		for (var i = 0; i < components.length; i++)
 			if (components[i].id === selectedComponentId) return components[i].title || components[i].kind
 		return ""
 	}
 
-	function paletteGroupCollapsed(group) { return !!collapsedPaletteGroups[group] }
+	function paletteGroupCollapsed(group) { return collapsedPaletteGroups[group] === undefined ? true : !!collapsedPaletteGroups[group] }
 	function togglePaletteGroup(group) {
-		var state = Object.assign({}, collapsedPaletteGroups)
-		state[group] = !state[group]
+		var key = String(group), state = {}
+		for (var existing in collapsedPaletteGroups)
+			state[existing] = collapsedPaletteGroups[existing]
+		state[key] = !paletteGroupCollapsed(key)
 		collapsedPaletteGroups = state
 	}
 
@@ -785,14 +802,11 @@ ApplicationWindow {
 							Layout.fillWidth: true; Layout.fillHeight: true
 							clip: true; spacing: 6
 							ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-							model: rootWindow.isEmtCanvas()
-							? [{kind:"bus", title:"Bus", mark:"B", group:"Network"}].concat(guiController.emt3Components)
-							: guiController.templateId === "ieee9-pf"
-							? [{kind:"bus", title:"Bus", mark:"B"}, {kind:"load", title:"PQ Load", mark:"P/Q"}, {kind:"line", title:"PiLine", mark:"L"}, {kind:"transformer", title:"Transformer", mark:"T"}]
-								: [{kind:"bus", title:"Bus", mark:"B"}, {kind:"line", title:"PiLine", mark:"L"}, {kind:"load", title:"PQ Load", mark:"P/Q"}]
+							model: [{kind:"bus", title:"Bus", mark:"B", group:"Network"}].concat(guiController.emt3Components)
 							section.property: "group"
 							section.criteria: ViewSection.FullString
 							section.delegate: Rectangle {
+								objectName: "componentPaletteFolder-" + section.toString()
 								width: ListView.view.width; height: 28; color: "transparent"
 								RowLayout { anchors.fill: parent; anchors.leftMargin: 3; anchors.rightMargin: 3
 									Label { text: rootWindow.paletteGroupCollapsed(section) ? "▸" : "▾"; color: rootWindow.colorAccent; font.pixelSize: 11 }
@@ -850,15 +864,6 @@ ApplicationWindow {
 										trackingPaletteDrag = false
 									}
 								}
-							}
-						}
-						Item { visible: !rootWindow.isEmtCanvas(); Layout.fillHeight: true }
-						Rectangle {
-							Layout.fillWidth: true; implicitHeight: 76; radius: 8
-							color: rootWindow.colorRaised
-							ColumnLayout { anchors.fill: parent; anchors.margins: 10; spacing: 4
-								Label { text: rootWindow.isEmtCanvas() ? "3-phase EMT library" : (rootWindow.isGenericCxxExample() ? "Standalone example" : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus case" : "Editable network")); color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold }
-								Label { text: rootWindow.isEmtCanvas() ? (guiController.mode === "EMT" ? "Drag blocks onto the canvas, then wire them to buses. Free ends of two-terminal parts are grounded." : "PF/DP supports sources, PiLine/RX lines, transformers, grounded R/L/C passives and shunts, switches, and PQ/RX loads. Other library blocks run in EMT.") : (rootWindow.isGenericCxxExample() ? "Runs the repository C++ executable as authored." : (guiController.templateId === "ieee9-pf" ? "Drag load, line, or transformer blocks; connect them to buses." : "Drag buses and components, then wire the ports.")); color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap }
 							}
 						}
 					}
@@ -1399,15 +1404,21 @@ ApplicationWindow {
 								Layout.fillWidth: true
 								spacing: 3
 								Label { Layout.fillWidth: true; text: modelData.label; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
+								CheckBox {
+									visible: modelData.booleanValue
+								text: modelData.value === "true" ? "Closed" : "Open"
+								checked: modelData.value === "true"
+								onToggled: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, checked ? 1 : 0)
+								}
 								TextField {
-									visible: modelData.editable; Layout.fillWidth: true; implicitHeight: 32
+									visible: modelData.editable && !modelData.booleanValue; Layout.fillWidth: true; implicitHeight: 32
 									text: modelData.value
 									validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 8 }
 									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
 									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
 									onAccepted: focus = false
 								}
-								Label { visible: !modelData.editable; Layout.fillWidth: true; text: modelData.value; color: rootWindow.colorText; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
+								Label { visible: !modelData.editable && !modelData.booleanValue; Layout.fillWidth: true; text: modelData.value; color: rootWindow.colorText; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
 							}
 						}
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected native block" : "C++ source example"; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
@@ -1432,11 +1443,11 @@ ApplicationWindow {
 							onEditingFinished: rootWindow.applyConfigurationValue("nominalVoltageV", Number(text))
 							onAccepted: focus = false
 						}
-						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Component parameters"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
-						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Canvas label"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: rootWindow.selectedComponentTitle() !== ""; text: "Component parameters"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
+						Label { visible: rootWindow.selectedComponentTitle() !== ""; text: "Component name"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							objectName: "componentDisplayNameInput"
-							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; Layout.fillWidth: true; implicitHeight: 32
+							visible: rootWindow.selectedComponentTitle() !== ""; Layout.fillWidth: true; implicitHeight: 32
 							text: rootWindow.selectedComponentTitle()
 							placeholderText: "Component name"
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentName(rootWindow.selectedComponentId, text)
@@ -2219,7 +2230,6 @@ ApplicationWindow {
 							}
 							onActivated: guiController.setConfigurationString("sourceBus", model[index].id)
 						}
-						Label { visible: guiController.templateId === "ieee9-pf" && rootWindow.selectedComponentId === ""; text: "IEEE 9-bus inputs come from its C++ example data."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Source voltage"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
