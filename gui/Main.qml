@@ -57,6 +57,21 @@ ApplicationWindow {
 	property string resultMetric: "Active power"
 	property int genericPrimaryIndex: 0
 	property int genericSecondaryIndex: 2
+	property bool plotWorkspaceVisible: false
+	property int plotWorkspaceRows: 2
+	property int plotWorkspaceColumns: 2
+	property int plotWorkspaceMaximizedTile: -1
+	property bool plotWorkspaceSyncX: false
+	property bool plotWorkspaceSyncingX: false
+	property var plotWorkspaceCharts: []
+	property var plotRuns: []
+	property var plotTileConfigurations: []
+	property color plotWorkspacePalette: "#d98b32"
+	property color plotWorkspaceSecondPalette: "#a65ad1"
+	property url plotWorkspaceExportPath
+	property var plotWorkspaceSavedLayouts: guiController.plotWorkspaceLayoutNames()
+	property string plotWorkspaceLayoutName: ""
+	property string selectedPlotWorkspaceLayout: ""
 	property string pendingDocumentAction: ""
 	property url pendingDocumentUrl
 	property string pendingTemplateId: ""
@@ -129,6 +144,7 @@ ApplicationWindow {
 	Connections {
 		target: guiController
 		function onResultsChanged() {
+			rootWindow.recordPlotRun()
 			if (rootWindow.genericSeriesList().length > 0) {
 				rootWindow.chooseDefaultGenericPlots()
 				if (!guiController.running) rootWindow.resultsExpanded = true
@@ -827,6 +843,147 @@ ApplicationWindow {
 	function genericSeries(index) {
 		var list = genericSeriesList()
 		return index >= 0 && index < list.length ? list[index] : ({name:"Logged signal", unit:"", values:[], times:[]})
+	}
+	function recordPlotRun() {
+		var result = guiController.results || {}
+		var runId = result.runId || ""
+		if (!runId || (!((result.plotSeries || []).length) && !((result.voltagePu || []).length)) ||
+			(plotRuns.length > 0 && plotRuns[0].runId === runId)) return
+		var updated = [{runId: runId, sequence: result.runSequence || 0,
+			mode: guiController.mode, templateId: guiController.templateId, result: result}]
+		for (var i = 0; i < plotRuns.length && updated.length < 2; i++)
+			if (plotRuns[i].runId !== runId) updated.push(plotRuns[i])
+		plotRuns = updated
+	}
+	function workspaceRunLabels() {
+		var labels = []
+		for (var i = 0; i < plotRuns.length; i++)
+			labels.push("Run " + plotRuns[i].sequence + " · " + plotRuns[i].mode)
+		return labels
+	}
+	function workspaceRunResult(index) {
+		if (index >= 0 && index < plotRuns.length) return plotRuns[index].result
+		return guiController.results || {}
+	}
+	function workspaceRunMode(index) {
+		return index >= 0 && index < plotRuns.length ? plotRuns[index].mode : guiController.mode
+	}
+	function workspaceSignals(index) {
+		var result = workspaceRunResult(index), mode = workspaceRunMode(index), list = []
+		if (mode === "PF") {
+			var labels = result.labels || []
+			function add(name, unit, key, bars) {
+				var values = result[key] || []
+				if (!values.length) return
+				list.push({name: name, unit: unit, values: values, times: [], labels: labels,
+					barProfile: !!bars, busProfile: true})
+			}
+			add("Voltage magnitude", "pu", "voltagePu", true)
+			add("Active power", "MW", "activePowerMw", true)
+			add("Reactive power", "Mvar", "reactivePowerMvar", true)
+			add("Load consumption", "MW", "loadConsumptionMw", true)
+			return list
+		}
+		var series = result.plotSeries || []
+		for (var s = 0; s < series.length; s++) {
+			var item = series[s]
+			list.push({name: item.name || ("Signal " + (s + 1)), unit: item.unit || "",
+				values: item.values || [], times: item.times || [], labels: [],
+				barProfile: false, busProfile: false})
+		}
+		return list
+	}
+	function tileConfiguration(index) {
+		if (index < plotTileConfigurations.length && plotTileConfigurations[index])
+			return plotTileConfigurations[index]
+		return {run: 0, signal: index, overlay: -1, compareRun: -1, title: ""}
+	}
+	function setTileConfiguration(index, key, value) {
+		var updated = plotTileConfigurations.slice(0)
+		while (updated.length <= index) updated.push(null)
+		var config = tileConfiguration(index), copy = {}
+		for (var existingKey in config) copy[existingKey] = config[existingKey]
+		copy[key] = value
+		updated[index] = copy
+		plotTileConfigurations = updated
+	}
+	function tileSignal(index) {
+		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
+		return config.signal >= 0 && config.signal < signals.length ? signals[config.signal]
+			: {name: "Simulation output", unit: "", values: [], times: [], labels: [], barProfile: false, busProfile: false}
+	}
+	function tileOverlays(index) {
+		var config = tileConfiguration(index), primary = tileSignal(index), overlays = []
+		var signals = workspaceSignals(config.run)
+		if (config.overlay >= 0 && config.overlay < signals.length &&
+			!primary.barProfile && signals[config.overlay].unit === primary.unit)
+			overlays.push({name: signals[config.overlay].name, unit: signals[config.overlay].unit,
+				values: signals[config.overlay].values, times: signals[config.overlay].times,
+				color: plotWorkspacePalette})
+		if (config.compareRun >= 0 && config.compareRun < plotRuns.length &&
+			!primary.barProfile && config.compareRun !== config.run) {
+			var compareSignals = workspaceSignals(config.compareRun), match = -1
+			for (var i = 0; i < compareSignals.length; i++)
+				if (compareSignals[i].name === primary.name && compareSignals[i].unit === primary.unit) { match = i; break }
+			if (match >= 0) overlays.push({name: "Run " + plotRuns[config.compareRun].sequence,
+				unit: compareSignals[match].unit, values: compareSignals[match].values,
+				times: compareSignals[match].times, color: plotWorkspaceSecondPalette})
+		}
+		return overlays
+	}
+	function openPlotWorkspace() {
+		rootWindow.recordPlotRun()
+		plotWorkspaceVisible = true
+		plotWorkspaceWindow.show()
+		plotWorkspaceWindow.raise()
+	}
+	function saveCurrentPlotWorkspaceLayout() {
+		var name = plotWorkspaceLayoutName.trim()
+		if (!name) return
+		var tiles = []
+		for (var i = 0; i < plotWorkspaceRows * plotWorkspaceColumns; i++) {
+			var config = tileConfiguration(i), copy = {}
+			for (var key in config) copy[key] = config[key]
+			tiles.push(copy)
+		}
+		guiController.savePlotWorkspaceLayout(name, {
+			rows: plotWorkspaceRows, columns: plotWorkspaceColumns,
+			tiles: tiles
+		})
+		plotWorkspaceSavedLayouts = guiController.plotWorkspaceLayoutNames()
+		selectedPlotWorkspaceLayout = name
+	}
+	function loadSelectedPlotWorkspaceLayout() {
+		if (!selectedPlotWorkspaceLayout) return
+		var saved = guiController.plotWorkspaceLayout(selectedPlotWorkspaceLayout)
+		if (!saved || !saved.rows || !saved.columns) return
+		plotWorkspaceRows = Math.max(1, Math.min(6, Number(saved.rows)))
+		plotWorkspaceColumns = Math.max(1, Math.min(6, Number(saved.columns)))
+		plotTileConfigurations = saved.tiles || []
+		plotWorkspaceMaximizedTile = -1
+	}
+	function removeSelectedPlotWorkspaceLayout() {
+		if (!selectedPlotWorkspaceLayout) return
+		guiController.removePlotWorkspaceLayout(selectedPlotWorkspaceLayout)
+		plotWorkspaceSavedLayouts = guiController.plotWorkspaceLayoutNames()
+		selectedPlotWorkspaceLayout = plotWorkspaceSavedLayouts.length ? plotWorkspaceSavedLayouts[0] : ""
+	}
+	function registerWorkspaceChart(index, chart) {
+		var updated = plotWorkspaceCharts.slice(0)
+		while (updated.length <= index) updated.push(null)
+		updated[index] = chart
+		plotWorkspaceCharts = updated
+	}
+	function syncWorkspaceXRange(source, start, end) {
+		if (!plotWorkspaceSyncX || plotWorkspaceSyncingX) return
+		plotWorkspaceSyncingX = true
+		for (var i = 0; i < plotWorkspaceCharts.length; i++) {
+			var chart = plotWorkspaceCharts[i]
+			if (!chart || chart === source) continue
+			chart.xViewStart = start
+			chart.xViewEnd = end
+		}
+		plotWorkspaceSyncingX = false
 	}
 	function eventTargets(type) {
 		var list = [], seen = {}, config = guiController.configuration, buses = {}
@@ -2626,6 +2783,12 @@ ApplicationWindow {
 								: (guiController.results.plotSeries || []).length > 0 || (guiController.results.time || []).length > 0)
 							onClicked: guiController.saveResultsCsv()
 						}
+						Button {
+							objectName: "plotWorkspaceButton"
+							visible: rootWindow.resultsExpanded
+							text: "Plot workspace"
+							onClicked: rootWindow.openPlotWorkspace()
+						}
 						Item { visible: rootWindow.resultsExpanded; Layout.fillWidth: true }
 						Label { visible: rootWindow.resultsExpanded && guiController.results.runSequence > 0; text: "Run " + guiController.results.runSequence; color: rootWindow.colorMuted; font.pixelSize: 10; ToolTip.text: guiController.results.runId; ToolTip.visible: hovered }
 						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact; text: guiController.status; color: guiController.running ? rootWindow.colorWarning : rootWindow.colorMuted; font.pixelSize: 10 }
@@ -2739,6 +2902,192 @@ ApplicationWindow {
 						Button { text: "Remove"; onClicked: guiController.removeCanvasEvent(index) }
 					}
 				}
+			}
+		}
+	}
+
+	Window {
+		id: plotWorkspaceWindow
+		objectName: "plotWorkspaceWindow"
+		title: "DPsim · Plot Workspace"
+		visible: false
+		width: Math.min(1280, Screen.width)
+		height: Math.min(820, Screen.height)
+		minimumWidth: 760
+		minimumHeight: 520
+		color: rootWindow.colorWindow
+		modality: Qt.NonModal
+		property url exportUrl
+		ColumnLayout {
+			id: plotWorkspaceContent
+			anchors.fill: parent
+			anchors.margins: 14
+			spacing: 10
+			RowLayout {
+				Layout.fillWidth: true
+				Label { text: "Plot Workspace"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold }
+				Item { Layout.fillWidth: true }
+				Label { text: "Rows"; color: rootWindow.colorMuted }
+				SpinBox { from: 1; to: 6; value: rootWindow.plotWorkspaceRows; onValueModified: rootWindow.plotWorkspaceRows = value }
+				Label { text: "Columns"; color: rootWindow.colorMuted }
+				SpinBox { from: 1; to: 6; value: rootWindow.plotWorkspaceColumns; onValueModified: rootWindow.plotWorkspaceColumns = value }
+				TextField {
+					Layout.preferredWidth: 130
+					placeholderText: "Layout name"
+					text: rootWindow.plotWorkspaceLayoutName
+					onTextEdited: rootWindow.plotWorkspaceLayoutName = text
+				}
+				Button { text: "Save layout"; enabled: rootWindow.plotWorkspaceLayoutName.trim().length > 0; onClicked: rootWindow.saveCurrentPlotWorkspaceLayout() }
+				ComboBox {
+					Layout.preferredWidth: 145
+					model: rootWindow.plotWorkspaceSavedLayouts
+					currentIndex: rootWindow.plotWorkspaceSavedLayouts.indexOf(rootWindow.selectedPlotWorkspaceLayout)
+					onActivated: rootWindow.selectedPlotWorkspaceLayout = currentText
+				}
+				Button { text: "Load"; enabled: rootWindow.selectedPlotWorkspaceLayout.length > 0; onClicked: rootWindow.loadSelectedPlotWorkspaceLayout() }
+				Button { text: "Delete"; enabled: rootWindow.selectedPlotWorkspaceLayout.length > 0; onClicked: rootWindow.removeSelectedPlotWorkspaceLayout() }
+				Button {
+					text: "Export PNG"
+					enabled: rootWindow.plotRuns.length > 0 || rootWindow.genericSeriesList().length > 0
+					onClicked: plotWorkspaceExportDialog.open()
+				}
+				Button { text: "Close"; onClicked: plotWorkspaceWindow.hide() }
+			}
+			Label {
+				Layout.fillWidth: true
+				text: rootWindow.plotRuns.length > 1
+					? "Choose a signal for each subplot; select another run to compare it as an overlay."
+					: "Choose a signal for each subplot. Run another case to add run comparisons."
+				color: rootWindow.colorMuted; wrapMode: Text.WordWrap
+			}
+			CheckBox { text: "Synchronize X axes"; checked: rootWindow.plotWorkspaceSyncX; onToggled: rootWindow.plotWorkspaceSyncX = checked }
+			GridLayout {
+				id: plotWorkspaceGrid
+				Layout.fillWidth: true; Layout.fillHeight: true
+				columns: rootWindow.plotWorkspaceColumns
+				rowSpacing: 10; columnSpacing: 10
+				Repeater {
+					model: rootWindow.plotWorkspaceRows * rootWindow.plotWorkspaceColumns
+					delegate: Rectangle {
+						id: workspaceTile
+						objectName: "plotWorkspaceTile_" + index
+						Layout.row: Math.floor(index / rootWindow.plotWorkspaceColumns)
+						Layout.column: index % rootWindow.plotWorkspaceColumns
+						Layout.fillWidth: true; Layout.fillHeight: true
+						Layout.minimumWidth: 300; Layout.minimumHeight: 220
+						visible: rootWindow.plotWorkspaceMaximizedTile < 0 || rootWindow.plotWorkspaceMaximizedTile === index
+						radius: 7; color: rootWindow.colorCanvas; border.color: rootWindow.colorLine
+						property var tileConfig: rootWindow.tileConfiguration(index)
+						property var tileSignal: rootWindow.tileSignal(index)
+						property var tileSignals: rootWindow.workspaceSignals(tileConfig.run)
+						ColumnLayout {
+							anchors.fill: parent; anchors.margins: 8; spacing: 6
+							RowLayout {
+								Layout.fillWidth: true
+								Label { text: "Run"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+								ComboBox {
+									Layout.preferredWidth: 120
+									model: rootWindow.workspaceRunLabels()
+									currentIndex: Math.max(0, Math.min(workspaceTile.tileConfig.run, model.length - 1))
+									enabled: model.length > 0
+									onActivated: function(selected) {
+										rootWindow.setTileConfiguration(index, "run", selected)
+										rootWindow.setTileConfiguration(index, "signal", 0)
+										rootWindow.setTileConfiguration(index, "overlay", -1)
+									}
+								}
+								Label { text: "Signal"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+								ComboBox {
+									Layout.fillWidth: true
+									model: workspaceTile.tileSignals.map(function(signal) { return signal.name + (signal.unit ? " (" + signal.unit + ")" : "") })
+									currentIndex: workspaceTile.tileSignals.length ? Math.max(0, Math.min(workspaceTile.tileConfig.signal, workspaceTile.tileSignals.length - 1)) : -1
+									enabled: model.length > 0
+									onActivated: function(selected) { rootWindow.setTileConfiguration(index, "signal", selected) }
+								}
+								ToolButton {
+									text: rootWindow.plotWorkspaceMaximizedTile === index ? "⤢" : "⛶"
+									Accessible.name: rootWindow.plotWorkspaceMaximizedTile === index ? "Restore subplot grid" : "Maximize subplot"
+									ToolTip.text: Accessible.name; ToolTip.visible: hovered
+									onClicked: rootWindow.plotWorkspaceMaximizedTile = rootWindow.plotWorkspaceMaximizedTile === index ? -1 : index
+								}
+							}
+							RowLayout {
+								Layout.fillWidth: true
+								Label { text: "Overlay"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+								ComboBox {
+									Layout.fillWidth: true
+									model: ["None"].concat(workspaceTile.tileSignals.map(function(signal) { return signal.name + (signal.unit ? " (" + signal.unit + ")" : "") }))
+									currentIndex: Math.max(0, Math.min(workspaceTile.tileConfig.overlay + 1, model.length - 1))
+									enabled: !workspaceTile.tileSignal.barProfile && workspaceTile.tileSignals.length > 0
+									onActivated: function(selected) { rootWindow.setTileConfiguration(index, "overlay", selected - 1) }
+								}
+								Label { text: "Compare"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+								ComboBox {
+									Layout.preferredWidth: 135
+									model: ["None"].concat(rootWindow.workspaceRunLabels())
+									currentIndex: workspaceTile.tileConfig.compareRun < 0 ? 0 : Math.min(workspaceTile.tileConfig.compareRun + 1, model.length - 1)
+									enabled: !workspaceTile.tileSignal.barProfile && rootWindow.plotRuns.length > 1
+									onActivated: function(selected) { rootWindow.setTileConfiguration(index, "compareRun", selected - 1) }
+								}
+								TextField {
+									Layout.preferredWidth: 145
+									placeholderText: "Plot title"
+									text: workspaceTile.tileConfig.title || ""
+									onEditingFinished: rootWindow.setTileConfiguration(index, "title", text.trim())
+								}
+							}
+							RowLayout {
+								Layout.fillWidth: true; spacing: 4
+								ToolButton { text: "X+"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom X axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomX(1.5) }
+								ToolButton { text: "X−"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom out X axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomX(1 / 1.5) }
+								ToolButton { text: "Y+"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom Y axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomY(1.5) }
+								ToolButton { text: "Y−"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom out Y axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomY(1 / 1.5) }
+								ToolButton { text: "Reset"; ToolTip.text: "Reset plot zoom"; ToolTip.visible: hovered; onClicked: workspaceChart.resetView() }
+								Label { Layout.fillWidth: true; text: "Drag to zoom · middle drag to pan"; color: rootWindow.colorMuted; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
+							}
+							ResultPlot {
+								id: workspaceChart
+								objectName: "plotWorkspaceResult_" + index
+								Layout.fillWidth: true; Layout.fillHeight: true
+								title: workspaceTile.tileConfig.title || workspaceTile.tileSignal.name
+								unit: workspaceTile.tileSignal.unit || ""
+								values: workspaceTile.tileSignal.values || []
+								times: workspaceTile.tileSignal.times || []
+								labels: workspaceTile.tileSignal.labels || []
+								barProfile: !!workspaceTile.tileSignal.barProfile
+								busProfile: !!workspaceTile.tileSignal.busProfile
+								mode: rootWindow.workspaceRunMode(workspaceTile.tileConfig.run)
+								emptyMessage: rootWindow.plotRuns.length ? "No data for this signal" : "Run a simulation to populate the workspace"
+								overlays: rootWindow.tileOverlays(index)
+								plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted
+								gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+								tooltipBackgroundColor: rootWindow.colorPanel
+							}
+							Connections {
+								target: workspaceChart
+								function onXViewStartChanged() { rootWindow.syncWorkspaceXRange(workspaceChart, workspaceChart.xViewStart, workspaceChart.xViewEnd) }
+								function onXViewEndChanged() { rootWindow.syncWorkspaceXRange(workspaceChart, workspaceChart.xViewStart, workspaceChart.xViewEnd) }
+							}
+							Component.onCompleted: rootWindow.registerWorkspaceChart(index, workspaceChart)
+							Component.onDestruction: rootWindow.registerWorkspaceChart(index, null)
+						}
+					}
+				}
+			}
+		}
+		FileDialog {
+			id: plotWorkspaceExportDialog
+			title: "Export plot workspace as PNG"
+			fileMode: FileDialog.SaveFile
+			defaultSuffix: "png"
+			nameFilters: ["PNG image (*.png)"]
+			onAccepted: {
+				plotWorkspaceWindow.exportUrl = selectedFile
+				plotWorkspaceContent.grabToImage(function(result) {
+					var path = plotWorkspaceWindow.exportUrl.toLocalFile()
+					if (!result.saveToFile(path)) guiController.appendLog("Could not export the plot workspace image.")
+					else guiController.appendLog("Exported plot workspace PNG to " + path)
+				})
 			}
 		}
 	}

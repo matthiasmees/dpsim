@@ -133,6 +133,11 @@ public:
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE QString saveResultsCsv();
+  Q_INVOKABLE QStringList plotWorkspaceLayoutNames() const;
+  Q_INVOKABLE QVariantMap plotWorkspaceLayout(const QString &name) const;
+  Q_INVOKABLE void savePlotWorkspaceLayout(const QString &name,
+                                           const QVariantMap &layout);
+  Q_INVOKABLE void removePlotWorkspaceLayout(const QString &name);
   Q_INVOKABLE bool loadCase(const QUrl &fileUrl);
   Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void importCimFiles(const QVariantList &fileUrls);

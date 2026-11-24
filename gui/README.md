@@ -155,6 +155,7 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --run-blank-emt3-transformer
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --run-emt3-ground-smoke
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --run-canvas-multidomain-smoke
 ```
+
 The transformer smoke also checks the Norton source's initialized three-phase
 voltage and PF-to-EMT transfer, a 400 V to 230 V SSN transformer in parallel
 with the conventional transformer, and finite EMT current waveforms for the
@@ -268,6 +269,13 @@ and parameter edit is passed to DPsim before a run. The runner rejects
 disconnected buses and invalid component references. Results are written to the
 user's DPsim application data directory under `results/`.
 
+The Results & Logs dock also opens a separate Plot Workspace. It can arrange
+up to six rows and columns of plots, select independent signals and runs, overlay
+matching signals for comparison, zoom each time plot on X and Y, synchronize X
+axes, and save named layouts in the user's application settings. Drag a box to
+zoom into a time range, middle-drag to pan, and use Export PNG or Save Run as
+CSV to take results out of the GUI.
+
 CLI smoke runs (no GUI window) are available with:
 
 ```sh
@@ -276,6 +284,7 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --solve-ieee9-pf
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-case-file-roundtrip
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-component-drop
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-emt3-canvas-ui
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-plot-workspace
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --run-blank-emt3-smoke
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --preview-cxx-example cpp-EMT_Ph3_SSN_Grid_Validation
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cxx-layout-plots cpp-DP_Slack_PiLine_PQLoad_with_PF_Init

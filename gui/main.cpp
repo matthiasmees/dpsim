@@ -17,6 +17,7 @@
 #include <QJsonDocument>
 #include <QMap>
 #include <QMouseEvent>
+#include <QPointF>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
@@ -25,6 +26,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+#include <QUuid>
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -3511,6 +3513,184 @@ int main(int argc, char *argv[]) {
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  if (app.arguments().contains(QStringLiteral("--verify-plot-workspace"))) {
+    try {
+      controller.setTemplateId(QStringLiteral("ieee39"));
+      controller.setMode(QStringLiteral("EMT"));
+      controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 5e-5);
+      controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
+                                       0.005);
+      const auto runAndWait = [&controller]() {
+        QEventLoop loop;
+        QObject::connect(&controller, &GuiController::runningChanged, &loop,
+                         [&controller, &loop]() {
+                           if (!controller.running())
+                             loop.quit();
+                         });
+        QTimer::singleShot(120000, &loop, &QEventLoop::quit);
+        controller.runSimulation();
+        if (controller.running())
+          loop.exec();
+        if (controller.running() || !controller.errorTitle().isEmpty())
+          throw std::runtime_error(
+              controller.errorDetails().isEmpty()
+                  ? "Timed out waiting for the plot-workspace simulation."
+                  : controller.errorDetails().toStdString());
+        return controller.results();
+      };
+      const QVariantMap first = runAndWait();
+      const QVariantList loads =
+          controller.configuration().value(QStringLiteral("loads")).toList();
+      if (loads.isEmpty())
+        throw std::runtime_error("The plot-workspace fixture has no loads.");
+      const QVariantMap firstLoad = loads.first().toMap();
+      const QString loadId = firstLoad.value(QStringLiteral("id")).toString();
+      controller.setComponentValue(
+          QStringLiteral("load"), loadId, QStringLiteral("activePowerKw"),
+          firstLoad.value(QStringLiteral("activePowerKw")).toDouble() * 1.35);
+      const QVariantMap second = runAndWait();
+      QObject *root = engine.rootObjects().first();
+      QCoreApplication::processEvents();
+      const QVariantList recordedRuns = root->property("plotRuns").toList();
+      if (first.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
+          second.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
+          recordedRuns.size() < 2)
+        throw std::runtime_error(
+            "The workspace did not retain results from both simulation runs.");
+      if (!QMetaObject::invokeMethod(root, "openPlotWorkspace"))
+        throw std::runtime_error("Could not open the plot workspace.");
+      QCoreApplication::processEvents();
+      QObject *workspace =
+          root->findChild<QObject *>(QStringLiteral("plotWorkspaceWindow"));
+      if (!workspace) {
+        for (QObject *candidate : engine.rootObjects())
+          if (candidate->objectName() == QStringLiteral("plotWorkspaceWindow"))
+            workspace = candidate;
+      }
+      auto *workspaceWindow = qobject_cast<QQuickWindow *>(workspace);
+      QQuickItem *tile =
+          workspaceWindow
+              ? findVisualItem(workspaceWindow->contentItem(),
+                               QStringLiteral("plotWorkspaceTile_0"))
+              : nullptr;
+      QQuickItem *chart =
+          workspaceWindow
+              ? findVisualItem(workspaceWindow->contentItem(),
+                               QStringLiteral("plotWorkspaceResult_0"))
+              : nullptr;
+      QQuickItem *secondChart =
+          workspaceWindow
+              ? findVisualItem(workspaceWindow->contentItem(),
+                               QStringLiteral("plotWorkspaceResult_1"))
+              : nullptr;
+      if (!workspace || !workspace->property("visible").toBool() || !tile)
+        throw std::runtime_error(
+            QStringLiteral("The separate plot window did not create its "
+                           "subplot grid (window=%1, visible=%2, tile=%3).")
+                .arg(workspace != nullptr)
+                .arg(workspace && workspace->property("visible").toBool())
+                .arg(tile != nullptr)
+                .toStdString());
+      if (!chart ||
+          !QMetaObject::invokeMethod(chart, "zoomX", Q_ARG(QVariant, 2.0)) ||
+          !QMetaObject::invokeMethod(chart, "zoomY", Q_ARG(QVariant, 2.0)))
+        throw std::runtime_error(
+            "The workspace plot zoom controls are unavailable.");
+      const double zoomedXSpan = chart->property("xViewEnd").toDouble() -
+                                 chart->property("xViewStart").toDouble();
+      const double zoomedYSpan = chart->property("yViewEnd").toDouble() -
+                                 chart->property("yViewStart").toDouble();
+      if (zoomedXSpan >= 1.0 || zoomedYSpan >= 1.0 ||
+          !QMetaObject::invokeMethod(chart, "resetView"))
+        throw std::runtime_error("Independent X/Y zoom or reset failed.");
+      root->setProperty("plotWorkspaceSyncX", true);
+      QMetaObject::invokeMethod(chart, "zoomX", Q_ARG(QVariant, 2.0));
+      const bool synchronizedAxes =
+          secondChart &&
+          std::abs(secondChart->property("xViewStart").toDouble() -
+                   chart->property("xViewStart").toDouble()) < 1e-9 &&
+          std::abs(secondChart->property("xViewEnd").toDouble() -
+                   chart->property("xViewEnd").toDouble()) < 1e-9;
+      QMetaObject::invokeMethod(chart, "zoomY", Q_ARG(QVariant, 2.0));
+      const bool yAxesRemainIndependent =
+          secondChart &&
+          std::abs(secondChart->property("yViewEnd").toDouble() -
+                   secondChart->property("yViewStart").toDouble() - 1.0) < 1e-9;
+      root->setProperty("plotWorkspaceSyncX", false);
+      QMetaObject::invokeMethod(chart, "resetView");
+      if (!synchronizedAxes || !yAxesRemainIndependent)
+        throw std::runtime_error("Synchronized X axes or independent Y axes "
+                                 "did not behave correctly.");
+      const bool rectangleZoomInvoked = QMetaObject::invokeMethod(
+          chart, "zoomToRectangle",
+          Q_ARG(QVariant, QVariant::fromValue(QPointF(85.0, 45.0))),
+          Q_ARG(QVariant, QVariant::fromValue(QPointF(240.0, 130.0))));
+      const bool rectangleZoomWorked =
+          rectangleZoomInvoked &&
+          chart->property("xViewEnd").toDouble() -
+                  chart->property("xViewStart").toDouble() <
+              1.0 &&
+          chart->property("yViewEnd").toDouble() -
+                  chart->property("yViewStart").toDouble() <
+              1.0;
+      QMetaObject::invokeMethod(chart, "resetView");
+      if (!rectangleZoomWorked)
+        throw std::runtime_error(
+            "Rectangle zoom did not restrict the plot ranges.");
+      QMetaObject::invokeMethod(
+          root, "setTileConfiguration", Q_ARG(QVariant, 0),
+          Q_ARG(QVariant, QStringLiteral("compareRun")), Q_ARG(QVariant, 1));
+      QVariant signalListValue;
+      QVariant overlayListValue;
+      const bool signalsInvoked = QMetaObject::invokeMethod(
+          root, "workspaceSignals", Q_RETURN_ARG(QVariant, signalListValue),
+          Q_ARG(QVariant, 0));
+      const bool overlaysInvoked = QMetaObject::invokeMethod(
+          root, "tileOverlays", Q_RETURN_ARG(QVariant, overlayListValue),
+          Q_ARG(QVariant, 0));
+      if (!signalsInvoked || !overlaysInvoked ||
+          signalListValue.toList().isEmpty() ||
+          overlayListValue.toList().isEmpty())
+        throw std::runtime_error(
+            "The workspace could not assign and compare plotted signals.");
+      const QString layoutName = QStringLiteral("workspace-test-%1")
+                                     .arg(QUuid::createUuid().toString());
+      root->setProperty("plotWorkspaceLayoutName", layoutName);
+      root->setProperty("plotWorkspaceRows", 2);
+      root->setProperty("plotWorkspaceColumns", 2);
+      const bool layoutSaved =
+          QMetaObject::invokeMethod(root, "saveCurrentPlotWorkspaceLayout");
+      root->setProperty("selectedPlotWorkspaceLayout", layoutName);
+      root->setProperty("plotWorkspaceRows", 1);
+      const bool layoutLoaded =
+          QMetaObject::invokeMethod(root, "loadSelectedPlotWorkspaceLayout");
+      const QVariantMap savedLayout =
+          controller.plotWorkspaceLayout(layoutName);
+      const bool layoutRoundTrip =
+          layoutSaved && layoutLoaded &&
+          root->property("plotWorkspaceRows").toInt() == 2 &&
+          controller.plotWorkspaceLayoutNames().contains(layoutName) &&
+          savedLayout.value(QStringLiteral("rows")).toInt() == 2 &&
+          savedLayout.value(QStringLiteral("tiles")).toList().size() == 4;
+      const bool layoutRemoved =
+          QMetaObject::invokeMethod(root, "removeSelectedPlotWorkspaceLayout");
+      if (!layoutRemoved)
+        controller.removePlotWorkspaceLayout(layoutName);
+      if (!layoutRoundTrip ||
+          controller.plotWorkspaceLayoutNames().contains(layoutName))
+        throw std::runtime_error(
+            "Saved plot workspace layouts did not persist correctly.");
+      QTextStream(stdout)
+          << "Plot workspace retains sequential runs, opens independent plots, "
+             "overlays matching signals, saves layouts, and supports axis "
+             "zoom/reset: passed\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      QTextStream(stderr) << "Plot workspace verification failed: "
+                          << error.what() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (app.arguments().contains(QStringLiteral("--verify-engineering-units"))) {
     QObject *root = engine.rootObjects().first();
     const auto format = [root](const QString &key, double value,
