@@ -56,13 +56,40 @@ ApplicationWindow {
 	property var pendingComponentEdit: null
 
 	function scheduleComponentValue(kind, id, key, value) {
-		pendingComponentEdit = {kind: kind, id: id, key: key, value: value}
+		pendingComponentEdit = {action: "component", kind: kind, id: id, key: key, value: value}
 		autoApplyComponentValue.restart()
 	}
 	function applyComponentValue(kind, id, key, value) {
 		autoApplyComponentValue.stop()
 		pendingComponentEdit = null
 		guiController.setComponentValue(kind, id, key, value)
+	}
+	function scheduleConfigurationValue(key, value) {
+		pendingComponentEdit = {action: "configuration", key: key, value: value}
+		autoApplyComponentValue.restart()
+	}
+	function applyConfigurationValue(key, value) {
+		autoApplyComponentValue.stop()
+		pendingComponentEdit = null
+		guiController.setConfigurationValue(key, value)
+	}
+	function scheduleCanvasEvent(index, key, value) {
+		pendingComponentEdit = {action: "event", index: index, key: key, value: value}
+		autoApplyComponentValue.restart()
+	}
+	function applyCanvasEvent(index, key, value) {
+		autoApplyComponentValue.stop()
+		pendingComponentEdit = null
+		guiController.updateCanvasEvent(index, key, value)
+	}
+	function scheduleComponentName(id, name) {
+		pendingComponentEdit = {action: "name", id: id, value: name}
+		autoApplyComponentValue.restart()
+	}
+	function applyComponentName(id, name) {
+		autoApplyComponentValue.stop()
+		pendingComponentEdit = null
+		guiController.setComponentName(id, name)
 	}
 
 	Timer {
@@ -72,7 +99,11 @@ ApplicationWindow {
 		onTriggered: {
 			var edit = rootWindow.pendingComponentEdit
 			rootWindow.pendingComponentEdit = null
-			if (edit) guiController.setComponentValue(edit.kind, edit.id, edit.key, edit.value)
+			if (!edit) return
+			if (edit.action === "component") guiController.setComponentValue(edit.kind, edit.id, edit.key, edit.value)
+			else if (edit.action === "configuration") guiController.setConfigurationValue(edit.key, edit.value)
+			else if (edit.action === "event") guiController.updateCanvasEvent(edit.index, edit.key, edit.value)
+			else if (edit.action === "name") guiController.setComponentName(edit.id, edit.value)
 		}
 	}
 
@@ -1300,6 +1331,7 @@ ApplicationWindow {
 									validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 8 }
 									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
 									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
+									onAccepted: focus = false
 								}
 								Label { visible: !modelData.editable; Layout.fillWidth: true; text: modelData.value; color: rootWindow.colorText; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
 							}
@@ -1313,28 +1345,36 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
 							text: String(guiController.configuration.frequencyHz || 50)
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
-							onEditingFinished: guiController.setConfigurationValue("frequencyHz", Number(text))
+							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("frequencyHz", Number(text))
+							onEditingFinished: rootWindow.applyConfigurationValue("frequencyHz", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas(); text: "Nominal bus voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
 							text: String(guiController.configuration.nominalVoltageV || 400)
 							validator: DoubleValidator { bottom: 0.000001; top: 1000000; decimals: 6 }
-							onEditingFinished: guiController.setConfigurationValue("nominalVoltageV", Number(text))
+							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("nominalVoltageV", Number(text))
+							onEditingFinished: rootWindow.applyConfigurationValue("nominalVoltageV", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: false; text: "Time step · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: false; Layout.fillWidth: true; implicitHeight: 32
 							text: String(guiController.configuration.timeStepSeconds || 0.00005)
 							validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
-							onEditingFinished: guiController.setConfigurationValue("timeStepSeconds", Number(text))
+							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("timeStepSeconds", Number(text))
+							onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: false; text: "Simulation time · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: false; Layout.fillWidth: true; implicitHeight: 32
 							text: String(guiController.configuration.simulationTimeSeconds || 0.1)
 							validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
-							onEditingFinished: guiController.setConfigurationValue("simulationTimeSeconds", Number(text))
+							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("simulationTimeSeconds", Number(text))
+							onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Component parameters"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Canvas label"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -1343,7 +1383,9 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; Layout.fillWidth: true; implicitHeight: 32
 							text: rootWindow.selectedComponentTitle()
 							placeholderText: "Component name"
-							onEditingFinished: guiController.setComponentName(rootWindow.selectedComponentId, text)
+							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentName(rootWindow.selectedComponentId, text)
+							onEditingFinished: rootWindow.applyComponentName(rootWindow.selectedComponentId, text)
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); text: "Line voltage · V RMS"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1352,6 +1394,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "voltage-source-norton"; text: "Norton source resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1360,6 +1403,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Rated apparent power · VA"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1368,6 +1412,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedApparentPowerVA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedApparentPowerVA", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Active power setpoint · W"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1376,6 +1421,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Voltage setpoint · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1384,6 +1430,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
+							onAccepted: focus = false
 						}
 						Repeater {
 							model: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-gfm" ? [
@@ -1406,6 +1453,7 @@ ApplicationWindow {
 									validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
 									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
 									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
+									onAccepted: focus = false
 								}
 							}
 						}
@@ -1417,6 +1465,7 @@ ApplicationWindow {
 							validator: IntValidator { bottom: 1; top: 100 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "poleNumber", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "poleNumber", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Nominal field current · A"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1426,6 +1475,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalFieldCurrentA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalFieldCurrentA", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Stator resistance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1435,6 +1485,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistancePu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Leakage inductance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1444,6 +1495,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "leakageInductancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "leakageInductancePu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "Inertia constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1452,6 +1504,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 10000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "d-axis inductance · pu" : "Synchronous d-axis reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1460,6 +1513,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "q-axis inductance · pu" : "Synchronous q-axis reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1468,6 +1522,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr"].includes(rootWindow.selectedComponentKind); text: "Zero-sequence reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1476,6 +1531,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "x0Pu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "x0Pu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "d-axis transient inductance · pu" : "d-axis transient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1484,6 +1540,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "q-axis transient inductance · pu" : "q-axis transient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1492,6 +1549,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "d-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1500,6 +1558,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "q-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1508,6 +1567,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "d-axis subtransient inductance · pu" : "d-axis subtransient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1516,6 +1576,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdSubtransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdSubtransientPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind) ? "q-axis subtransient inductance · pu" : "q-axis subtransient reactance · pu"); color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1524,6 +1585,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqSubtransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqSubtransientPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "d-axis subtransient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1532,6 +1594,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0SubtransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0SubtransientSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); text: "q-axis subtransient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1540,6 +1603,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0SubtransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0SubtransientSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind); text: "Inertia constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1549,6 +1613,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1e4; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind); text: "Armature resistance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1558,6 +1623,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 100; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistancePu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "synchronous-generator-transient-stability"; text: "Transient reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1567,6 +1633,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "transientReactancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "transientReactancePu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Transient d-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1576,6 +1643,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Transient q-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1585,6 +1653,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Synchronous d-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1594,6 +1663,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "Synchronous q-axis reactance · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1603,6 +1673,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "d-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1612,6 +1683,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1e5; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-synchronous-generator"; text: "q-axis transient time constant · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1621,6 +1693,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1e5; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(rootWindow.selectedComponentKind); text: "Mechanical damping · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1630,6 +1703,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "dampingPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "dampingPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Primary nominal voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1638,6 +1712,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltagePrimaryV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltagePrimaryV", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Secondary nominal voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1646,6 +1721,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltageSecondaryV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltageSecondaryV", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Rated apparent power · VA"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1654,6 +1730,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedPowerVA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedPowerVA", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Turns ratio magnitude"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1662,6 +1739,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratioAbs", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratioAbs", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Phase shift · rad (EMT supports 0)"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1670,6 +1748,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: -6.283185; top: 6.283185; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "phaseShiftRad", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "phaseShiftRad", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Series resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1678,6 +1757,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Leakage inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1686,6 +1766,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; text: "No-load current · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1694,6 +1775,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 10; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadCurrentPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadCurrentPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; text: "No-load loss · pu"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1702,6 +1784,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadLossPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadLossPu", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1710,6 +1793,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1718,6 +1802,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); text: "Capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1726,6 +1811,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); text: "Active power · W"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1734,6 +1820,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); text: "Reactive power · var"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1742,6 +1829,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: -1e12; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "reactivePowerVar", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "reactivePowerVar", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Pole pairs"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1751,6 +1839,7 @@ ApplicationWindow {
 							validator: IntValidator { bottom: 1; top: 100 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "polePairs", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "polePairs", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Stator resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1760,6 +1849,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Rotor resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1769,6 +1859,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 8 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorResistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Stator inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1778,6 +1869,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorInductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Rotor inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1787,6 +1879,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Mutual inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1796,6 +1889,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mutualInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mutualInductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Rotor inertia · kg m²"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1805,6 +1899,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInertiaKgM2", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInertiaKgM2", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-induction-motor"; text: "Mechanical damping · N m s/rad"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1814,6 +1909,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mechanicalDampingNmS", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mechanicalDampingNmS", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Filter inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1822,6 +1918,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1000; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterInductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Filter capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1830,6 +1927,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1000; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterCapacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterCapacitanceF", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Filter resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1838,6 +1936,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterResistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Coupling resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1846,6 +1945,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1000000; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "couplingResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "couplingResistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "resistor" || rootWindow.selectedComponentKind === "series-resistor"); text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1854,6 +1954,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "inductor"); text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1862,6 +1963,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Unsaturated inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1870,6 +1972,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Saturation knee current · A"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1878,6 +1981,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "kneeCurrentA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "kneeCurrentA", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Saturation current · A"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1886,6 +1990,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000002; top: 1e9; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationCurrentA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationCurrentA", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; text: "Saturated inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1894,6 +1999,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationInductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-inductor"; text: "SSN inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1902,6 +2008,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-capacitor"; text: "SSN capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1910,6 +2017,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000000001; top: 1; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "capacitor"; text: "Capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1918,6 +2026,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; text: "Conductance · S"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1926,6 +2035,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "conductanceS", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "conductanceS", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; text: "Susceptance · S"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
@@ -1934,6 +2044,7 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: -1e6; top: 1e6; decimals: 12 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "susceptanceS", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "susceptanceS", Number(text))
+							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); text: "Switch state"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						Switch {
@@ -1949,6 +2060,7 @@ ApplicationWindow {
 						validator: DoubleValidator { bottom: 0.000001; top: 1e12; decimals: 6 }
 						onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "openResistanceOhm", Number(text))
 						onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "openResistanceOhm", Number(text))
+						onAccepted: focus = false
 					}
 						Label { visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); text: "Closed resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 					TextField {
@@ -1957,6 +2069,7 @@ ApplicationWindow {
 						validator: DoubleValidator { bottom: 0.000001; top: 1e12; decimals: 9 }
 						onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "closedResistanceOhm", Number(text))
 						onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "closedResistanceOhm", Number(text))
+						onAccepted: focus = false
 					}
 						Label { visible: rootWindow.selectedComponentId !== ""; text: rootWindow.selectedName; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
 						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; text: "Active power · " + (guiController.templateId === "ieee9-pf" ? "MW" : "kW"); color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -1967,6 +2080,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0; top: 100000000; decimals: 4 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; text: "Reactive power · " + (guiController.templateId === "ieee9-pf" ? "Mvar" : "kvar"); color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -1977,6 +2091,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0; top: 100000000; decimals: 4 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -1987,6 +2102,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -1997,6 +2113,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; text: "Capacitance · F"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -2007,6 +2124,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0; top: 1; decimals: 9 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: rootWindow.selectedComponentId !== "" && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Resistance · Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -2017,6 +2135,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: rootWindow.selectedComponentId !== "" && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Inductance · H"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -2027,6 +2146,7 @@ ApplicationWindow {
 								validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
+								onAccepted: focus = false
 							}
 						}
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Case parameters · used by solver"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
@@ -2050,7 +2170,9 @@ ApplicationWindow {
 								text: guiController.configuration.sourceVoltageKv.toString(); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 1; top: 1000; decimals: 3 }
-								onEditingFinished: guiController.setConfigurationValue("sourceVoltageKv", Number(text))
+								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("sourceVoltageKv", Number(text))
+								onEditingFinished: rootWindow.applyConfigurationValue("sourceVoltageKv", Number(text))
+								onAccepted: focus = false
 							}
 							Label { text: "kV"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						}
@@ -2060,7 +2182,9 @@ ApplicationWindow {
 								text: guiController.configuration.loadActiveKw.toString(); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
-								onEditingFinished: guiController.setConfigurationValue("loadActiveKw", Number(text))
+								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("loadActiveKw", Number(text))
+								onEditingFinished: rootWindow.applyConfigurationValue("loadActiveKw", Number(text))
+								onAccepted: focus = false
 							}
 							Label { text: "kW"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						}
@@ -2070,7 +2194,9 @@ ApplicationWindow {
 								text: guiController.configuration.loadReactiveKvar.toString(); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
-								onEditingFinished: guiController.setConfigurationValue("loadReactiveKvar", Number(text))
+								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("loadReactiveKvar", Number(text))
+								onEditingFinished: rootWindow.applyConfigurationValue("loadReactiveKvar", Number(text))
+								onAccepted: focus = false
 							}
 							Label { text: "kvar"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						}
@@ -2080,7 +2206,9 @@ ApplicationWindow {
 								text: guiController.configuration.lineResistance.toString(); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
-								onEditingFinished: guiController.setConfigurationValue("lineResistance", Number(text))
+								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("lineResistance", Number(text))
+								onEditingFinished: rootWindow.applyConfigurationValue("lineResistance", Number(text))
+								onAccepted: focus = false
 							}
 							Label { text: "Ω"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						}
@@ -2244,13 +2372,17 @@ ApplicationWindow {
 						anchors.fill: parent; anchors.margins: 8; spacing: 6
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
 						TextField { Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
-							onEditingFinished: guiController.updateCanvasEvent(index, "timeSeconds", Number(text)) }
+							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "timeSeconds", Number(text))
+							onEditingFinished: rootWindow.applyCanvasEvent(index, "timeSeconds", Number(text))
+							onAccepted: focus = false }
 						ComboBox { Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
 							onActivated: guiController.updateCanvasEvent(index, "target", model[currentIndex].id) }
 						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
 							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
 						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: String(modelData.value); placeholderText: "Value"; validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
-							onEditingFinished: guiController.updateCanvasEvent(index, "value", Number(text)) }
+							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text))
+							onEditingFinished: rootWindow.applyCanvasEvent(index, "value", Number(text))
+							onAccepted: focus = false }
 						CheckBox { visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: guiController.updateCanvasEvent(index, "value", checked) }
 						Item { Layout.fillWidth: true }
 						Button { text: "Remove"; onClicked: guiController.removeCanvasEvent(index) }
@@ -2281,10 +2413,14 @@ ApplicationWindow {
 			Label { Layout.fillWidth: true; text: "Time step and duration are passed to the selected DPsim backend. Solver choice is determined by the simulation domain and model."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
 			Label { text: "Time step · seconds"; color: rootWindow.colorText }
 			TextField { objectName: "simulationTimeStepInput"; Layout.fillWidth: true; text: String(guiController.configuration.timeStepSeconds || (guiController.mode === "DP" ? 0.001 : 0.00005)); validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
-				onEditingFinished: guiController.setConfigurationValue("timeStepSeconds", Number(text)) }
+				onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("timeStepSeconds", Number(text))
+				onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text))
+				onAccepted: focus = false }
 			Label { text: "Duration · seconds"; color: rootWindow.colorText }
 			TextField { objectName: "simulationDurationInput"; Layout.fillWidth: true; text: String(guiController.configuration.simulationTimeSeconds || 0.1); validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
-				onEditingFinished: guiController.setConfigurationValue("simulationTimeSeconds", Number(text)) }
+				onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("simulationTimeSeconds", Number(text))
+				onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
+				onAccepted: focus = false }
 			Label { text: "Canvas label size · " + Math.round(guiController.canvasFontScale * 100) + "%"; color: rootWindow.colorText }
 			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.canvasFontScale; onMoved: guiController.setCanvasFontScale(value) }
 			Label { text: "Component size · " + Math.round(guiController.blockSizeScale * 100) + "%"; color: rootWindow.colorText }

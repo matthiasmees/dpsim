@@ -562,6 +562,7 @@ void GuiController::updateCanvasEvent(int index, const QString &key,
            .contains(key))
     return;
   QVariantMap event = events[index].toMap();
+  const QVariant previousValue = event.value(key);
   if (key == QStringLiteral("timeSeconds")) {
     const double time = value.toDouble();
     if (!std::isfinite(time) || time < 0.0)
@@ -577,6 +578,8 @@ void GuiController::updateCanvasEvent(int index, const QString &key,
   } else {
     event.insert(key, value);
   }
+  if (previousValue == event.value(key))
+    return;
   events[index] = event;
   m_configuration.insert(QStringLiteral("events"), events);
   invalidateResults();
