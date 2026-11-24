@@ -696,6 +696,42 @@ ApplicationWindow {
 					ToolTip.visible: hovered
 				}
 				Button { text: rootWindow.compact ? "■" : "■   Stop"; enabled: guiController.running && (rootWindow.isGenericCxxExample() || guiController.mode !== "PF"); onClicked: guiController.stopPreview(); ToolTip.text: rootWindow.isGenericCxxExample() ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"; ToolTip.visible: hovered }
+				RowLayout {
+					visible: !rootWindow.isGenericCxxExample()
+					spacing: 3
+					Label {
+						text: "Δt (s)"; color: rootWindow.colorMuted; font.pixelSize: 9
+						ToolTip.text: "Simulation time step in seconds"; ToolTip.visible: hovered
+					}
+					TextField {
+						objectName: "simulationTimeStepInput"
+						Layout.preferredWidth: rootWindow.compact ? 66 : 82; implicitHeight: 30
+						font.pixelSize: 10
+						text: String(guiController.configuration.timeStepSeconds || (guiController.mode === "DP" ? 0.001 : 0.00005))
+						validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
+						Accessible.name: "Simulation time step in seconds"
+						ToolTip.text: "Simulation time step in seconds"; ToolTip.visible: hovered
+						onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("timeStepSeconds", Number(text))
+						onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text))
+						onAccepted: focus = false
+					}
+					Label {
+						text: "T (s)"; color: rootWindow.colorMuted; font.pixelSize: 9
+						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
+					}
+					TextField {
+						objectName: "simulationDurationInput"
+						Layout.preferredWidth: rootWindow.compact ? 66 : 82; implicitHeight: 30
+						font.pixelSize: 10
+						text: String(guiController.configuration.simulationTimeSeconds || 0.1)
+						validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
+						Accessible.name: "Simulation duration in seconds"
+						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
+						onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("simulationTimeSeconds", Number(text))
+						onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
+						onAccepted: focus = false
+					}
+				}
 				Item { visible: !rootWindow.compact; Layout.fillWidth: true }
 				Label { visible: !rootWindow.compact; text: "Appearance"; color: rootWindow.colorMuted; font.pixelSize: 11 }
 				ComboBox {
@@ -1402,24 +1438,6 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0.000001; top: 1000000; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("nominalVoltageV", Number(text))
 							onEditingFinished: rootWindow.applyConfigurationValue("nominalVoltageV", Number(text))
-							onAccepted: focus = false
-						}
-						Label { visible: false; text: "Time step · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-						TextField {
-							visible: false; Layout.fillWidth: true; implicitHeight: 32
-							text: String(guiController.configuration.timeStepSeconds || 0.00005)
-							validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("timeStepSeconds", Number(text))
-							onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text))
-							onAccepted: focus = false
-						}
-						Label { visible: false; text: "Simulation time · s"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-						TextField {
-							visible: false; Layout.fillWidth: true; implicitHeight: 32
-							text: String(guiController.configuration.simulationTimeSeconds || 0.1)
-							validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("simulationTimeSeconds", Number(text))
-							onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
 							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Component parameters"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
@@ -2461,17 +2479,7 @@ ApplicationWindow {
 		ColumnLayout {
 			anchors.fill: parent; spacing: 10
 			RowLayout { Label { text: "Simulation & canvas settings"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: settingsPopup.close() } }
-			Label { Layout.fillWidth: true; text: "Time step and duration are passed to the selected DPsim backend. Solver choice is determined by the simulation domain and model."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
-			Label { text: "Time step · seconds"; color: rootWindow.colorText }
-			TextField { objectName: "simulationTimeStepInput"; Layout.fillWidth: true; text: String(guiController.configuration.timeStepSeconds || (guiController.mode === "DP" ? 0.001 : 0.00005)); validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
-				onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("timeStepSeconds", Number(text))
-				onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text))
-				onAccepted: focus = false }
-			Label { text: "Duration · seconds"; color: rootWindow.colorText }
-			TextField { objectName: "simulationDurationInput"; Layout.fillWidth: true; text: String(guiController.configuration.simulationTimeSeconds || 0.1); validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
-				onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("simulationTimeSeconds", Number(text))
-				onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
-				onAccepted: focus = false }
+			Label { Layout.fillWidth: true; text: "Time step and duration are always available beside Run and Stop. Solver choice is determined by the simulation domain and model."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
 			Label { text: "Canvas label size · " + Math.round(guiController.canvasFontScale * 100) + "%"; color: rootWindow.colorText }
 			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.canvasFontScale; onMoved: guiController.setCanvasFontScale(value) }
 			Label { text: "Component size · " + Math.round(guiController.blockSizeScale * 100) + "%"; color: rootWindow.colorText }
