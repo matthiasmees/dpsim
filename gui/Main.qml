@@ -836,12 +836,13 @@ ApplicationWindow {
 			var id = component.id || ""
 			var isSwitch = kind === "switch" || kind === "series-switch"
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
-			var bus = component.bus || component.busId || ""
-			var allowed = type === "switch" ? isSwitch : isLoad
+			var isSetpointInverter = kind === "vsi-average-dq" && guiController.mode === "EMT"
+			var bus = component.bus || component.busId || ((component.connections || [])[0] || "")
+			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter))
 			var toBus = component.to || component.toBus || ""
-			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
+			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch || isSetpointInverter) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
 			seen[id] = true
-			list.push({id:id, kind:isSwitch ? "switch" : "load", parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
+			list.push({id:id, kind:isSwitch ? "switch" : (isSetpointInverter ? "inverter" : "load"), parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
 		}
 		var base = config.baseComponents || []
 		for (var b = 0; b < base.length; b++) add(base[b], base[b].kind)
@@ -2703,7 +2704,7 @@ ApplicationWindow {
 			RowLayout {
 				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
 				Button { text: "+ Add event"; enabled: rootWindow.eventSupportAvailable(); onClicked: guiController.addCanvasEvent(newEventType.currentText) }
-				Label { visible: !rootWindow.eventSupportAvailable(); text: "Scheduled load and switch events are supported for editable networks, including IEEE benchmarks. Standalone C++ examples keep their authored setup."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+				Label { visible: !rootWindow.eventSupportAvailable(); text: "Load steps and switch actions are supported on editable networks. EMT also supports P/Q setpoint steps on VSI average dq inverters. Standalone C++ examples keep their authored setup."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 				Label { visible: rootWindow.eventSupportAvailable() && guiController.mode === "PF"; text: "Scheduled events run in DP or EMT mode."; color: rootWindow.colorWarning }
 			}
 			Label { visible: rootWindow.eventSupportAvailable() && (guiController.configuration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
@@ -2729,7 +2730,7 @@ ApplicationWindow {
 							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
 						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
 							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
-						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))
 							onEditingFinished: rootWindow.applyCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))
 							onAccepted: focus = false }

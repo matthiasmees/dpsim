@@ -637,11 +637,12 @@ CaseSpec parseCase(const QVariantMap &config) {
           event.parameter == QStringLiteral("activePowerW") ||
           event.parameter == QStringLiteral("reactivePowerVar");
       if (!loadExists || !loadParameter || !std::isfinite(event.value) ||
-          event.value < 0.0)
+          (event.parameter == QStringLiteral("activePowerW") &&
+           event.value < 0.0))
         throw std::invalid_argument(
             QStringLiteral("Load event '%1' needs an existing load target, "
-                           "active/reactive power field, and non-negative "
-                           "finite setpoint.")
+                           "active/reactive power field, and a finite "
+                           "setpoint (active power must be non-negative).")
                 .arg(event.target)
                 .toStdString());
     } else if (event.type == QStringLiteral("switch")) {

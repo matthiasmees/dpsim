@@ -3101,6 +3101,12 @@ int main() {
                  (branch.kind == QStringLiteral("switch") ||
                   branch.kind == QStringLiteral("series-switch"));
         });
+    const auto inverterTarget = std::find_if(
+        pqInverters.begin(), pqInverters.end(), [&](const Component &inverter) {
+          return inverter.id == target &&
+                 inverter.kind == QStringLiteral("vsi-average-dq");
+        });
+    const bool isSetpointInverter = inverterTarget != pqInverters.end();
     if (!std::isfinite(time) || time <= 0.0 || time >= duration) {
       errors << QStringLiteral("Event on %1 must occur after 0 and before the "
                                "simulation ends.")
@@ -3113,9 +3119,11 @@ int main() {
         (parameter == QStringLiteral("activePowerW") ||
          parameter == QStringLiteral("reactivePowerVar"))) {
       const double setpoint = event.value(QStringLiteral("value")).toDouble();
-      if (!std::isfinite(setpoint) || setpoint < 0.0) {
+      if (!std::isfinite(setpoint) ||
+          (parameter == QStringLiteral("activePowerW") && setpoint < 0.0)) {
         errors << QStringLiteral(
-                      "Load event on %1 needs a finite, non-negative setpoint.")
+                      "Load event on %1 needs a finite setpoint; active power "
+                      "cannot be negative.")
                       .arg(target);
         continue;
       }
@@ -3141,6 +3149,25 @@ int main() {
                 "%2EMT->%3, %4));\n")
                 .arg(number(time), safeId(target), attribute, number(setpoint));
       }
+    } else if (type == QStringLiteral("setpoint") && isSetpointInverter &&
+               (parameter == QStringLiteral("activePowerW") ||
+                parameter == QStringLiteral("reactivePowerVar"))) {
+      const double setpoint = event.value(QStringLiteral("value")).toDouble();
+      if (!std::isfinite(setpoint) ||
+          (parameter == QStringLiteral("activePowerW") && setpoint < 0.0)) {
+        errors << QStringLiteral(
+                      "Inverter event on %1 needs a finite setpoint; active "
+                      "power cannot be negative.")
+                      .arg(target);
+        continue;
+      }
+      const QString attribute = parameter == QStringLiteral("activePowerW")
+                                    ? QStringLiteral("mPref")
+                                    : QStringLiteral("mQref");
+      code +=
+          QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
+                         "%2EMT->%3, %4));\n")
+              .arg(number(time), safeId(target), attribute, number(setpoint));
     } else if (type == QStringLiteral("switch") && isSwitch &&
                parameter == QStringLiteral("closed")) {
       const bool seriesSwitch =

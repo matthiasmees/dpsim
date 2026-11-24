@@ -108,6 +108,8 @@ EMT::Ph3::AvVoltageSourceInverterDQ::AvVoltageSourceInverterDQ(
   mPowerControllerVSI->mVc_q->setReference(mVcq);
   mPowerControllerVSI->mIrc_d->setReference(mIrcd);
   mPowerControllerVSI->mIrc_q->setReference(mIrcq);
+  mPowerControllerVSI->mPref->setReference(mPref);
+  mPowerControllerVSI->mQref->setReference(mQref);
   // input, state and output vector for logging
   mPowerctrlInputs->setReference(mPowerControllerVSI->mInputCurr);
   mPowerctrlStates->setReference(mPowerControllerVSI->mStateCurr);

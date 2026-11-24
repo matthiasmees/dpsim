@@ -15,6 +15,7 @@
 #include <QFont>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QMap>
 #include <QMouseEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -598,6 +599,34 @@ int main(int argc, char *argv[]) {
     const QVariantMap excessiveSteps = NetworkValidator::validate(
         QStringLiteral("EMT"), QStringLiteral("test"),
         excessiveStepsConfiguration);
+    QVariantMap inverterEventConfiguration = validConfiguration;
+    inverterEventConfiguration.insert(
+        QStringLiteral("emt3Components"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("inv1")},
+            {QStringLiteral("kind"), QStringLiteral("vsi-average-dq")}}});
+    inverterEventConfiguration.insert(
+        QStringLiteral("events"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("setpoint")},
+            {QStringLiteral("target"), QStringLiteral("inv1")},
+            {QStringLiteral("parameter"), QStringLiteral("reactivePowerVar")},
+            {QStringLiteral("value"), -250.0},
+            {QStringLiteral("timeSeconds"), 0.05}}});
+    const bool inverterEventAccepted =
+        NetworkValidator::validate(QStringLiteral("EMT"),
+                                   QStringLiteral("test"),
+                                   inverterEventConfiguration)
+            .value(QStringLiteral("errors"))
+            .toStringList()
+            .isEmpty();
+    const bool inverterEventRejectedInDp =
+        !NetworkValidator::validate(QStringLiteral("DP"),
+                                    QStringLiteral("test"),
+                                    inverterEventConfiguration)
+             .value(QStringLiteral("errors"))
+             .toStringList()
+             .isEmpty();
     const QStringList invalidErrors =
         invalid.value(QStringLiteral("errors")).toStringList();
     const QStringList invalidComponentIds =
@@ -637,17 +666,22 @@ int main(int argc, char *argv[]) {
                        return line.contains(QStringLiteral("Starting run "));
                      });
     if (!validAccepted || !invalidRejected || !pfEventRejected ||
-        !excessiveStepsRejected || !rejectedBeforeLaunch) {
+        !excessiveStepsRejected || !rejectedBeforeLaunch ||
+        !inverterEventAccepted || !inverterEventRejectedInDp) {
       std::cerr << "Network validator failed: valid=" << validAccepted
                 << ", invalid=" << invalidRejected
                 << ", PF events=" << pfEventRejected
                 << ", step limit=" << excessiveStepsRejected
-                << ", preflight launch guard=" << rejectedBeforeLaunch << '\n';
+                << ", preflight launch guard=" << rejectedBeforeLaunch
+                << ", EMT inverter event=" << inverterEventAccepted
+                << ", DP inverter rejection=" << inverterEventRejectedInDp
+                << '\n';
       return EXIT_FAILURE;
     }
     std::cout << "Network validator: valid EMT accepted; invalid time, event "
                  "target, event time, PF events, and oversized runs rejected "
-                 "before solver start\n";
+                 "before solver start; supported VSI P/Q setpoints accepted "
+                 "in EMT only\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-undo-redo"))) {
@@ -3542,6 +3576,119 @@ int main(int argc, char *argv[]) {
                              QJsonDocument::fromVariant(inductance)
                                  .toJson(QJsonDocument::Compact)))
                          .arg(updatedSiValue, 0, 'g', 12))
+        << "\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-inverter-setpoint-events"))) {
+    GuiController controller;
+    controller.createStarterModel();
+    const QVariantList buses =
+        controller.configuration().value(QStringLiteral("buses")).toList();
+    if (buses.size() < 2)
+      throw std::runtime_error("Starter EMT model has no load bus.");
+    const QString inverterId = controller.createComponent(
+        QStringLiteral("vsi-average-dq"), 0.65, 0.35);
+    controller.connectComponent(
+        QStringLiteral("vsi-average-dq"), inverterId,
+        buses[1].toMap().value(QStringLiteral("id")).toString(), 0);
+    const int reactiveEvent =
+        controller.addCanvasEvent(QStringLiteral("setpoint"));
+    if (inverterId.isEmpty() || reactiveEvent < 0)
+      throw std::runtime_error(
+          "The connected VSI did not appear in setpoint event targets.");
+    controller.updateCanvasEvent(reactiveEvent, QStringLiteral("target"),
+                                 inverterId);
+    controller.updateCanvasEvent(reactiveEvent, QStringLiteral("parameter"),
+                                 QStringLiteral("reactivePowerVar"));
+    controller.updateCanvasEvent(reactiveEvent, QStringLiteral("timeSeconds"),
+                                 0.01);
+    controller.updateCanvasEvent(reactiveEvent, QStringLiteral("value"),
+                                 -500.0);
+    const int activeEvent =
+        controller.addCanvasEvent(QStringLiteral("setpoint"));
+    if (activeEvent < 0)
+      throw std::runtime_error("The active-power event could not be added.");
+    controller.updateCanvasEvent(activeEvent, QStringLiteral("target"),
+                                 inverterId);
+    controller.updateCanvasEvent(activeEvent, QStringLiteral("parameter"),
+                                 QStringLiteral("activePowerW"));
+    controller.updateCanvasEvent(activeEvent, QStringLiteral("timeSeconds"),
+                                 0.015);
+    controller.updateCanvasEvent(activeEvent, QStringLiteral("value"), 20000.0);
+    const QVariantMap generated =
+        DpsimEmt3CaseGenerator::generate(controller.configuration());
+    const QString generatedSource =
+        generated.value(QStringLiteral("source")).toString();
+    const bool generatedEvents =
+        generated.value(QStringLiteral("runnable")).toBool() &&
+        generatedSource.contains(QStringLiteral("mQref, -500")) &&
+        generatedSource.contains(QStringLiteral("mPref, 20000"));
+    DpsimSimulationAdapter adapter;
+    QVariantMap baselineConfiguration = controller.configuration();
+    baselineConfiguration.remove(QStringLiteral("events"));
+    const QVariantMap baseline =
+        adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+                    baselineConfiguration);
+    const QVariantMap stepped =
+        adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+                    controller.configuration());
+    const QString currentPrefix = QStringLiteral("i_") + inverterId;
+    QMap<QString, QVariantList> baselineCurrents;
+    for (const QVariant &entry :
+         baseline.value(QStringLiteral("plotSeries")).toList()) {
+      const QVariantMap series = entry.toMap();
+      const QString name = series.value(QStringLiteral("name")).toString();
+      if (name.contains(currentPrefix))
+        baselineCurrents.insert(
+            name, series.value(QStringLiteral("values")).toList());
+    }
+    double maximumCurrentChange = 0.0;
+    qsizetype comparedCurrentSeries = 0;
+    QStringList currentNames;
+    for (const QVariant &entry :
+         stepped.value(QStringLiteral("plotSeries")).toList()) {
+      const QVariantMap series = entry.toMap();
+      const QString name = series.value(QStringLiteral("name")).toString();
+      if (series.value(QStringLiteral("unit")).toString() ==
+          QStringLiteral("A"))
+        currentNames.push_back(name);
+      if (!name.contains(currentPrefix) || !baselineCurrents.contains(name))
+        continue;
+      ++comparedCurrentSeries;
+      const QVariantList current =
+          series.value(QStringLiteral("values")).toList();
+      const QVariantList prior = baselineCurrents.value(name);
+      const QVariantList times = series.value(QStringLiteral("times")).toList();
+      const qsizetype count =
+          std::min({current.size(), prior.size(), times.size()});
+      for (qsizetype i = 0; i < count; ++i)
+        if (times[i].toDouble() >= 0.016)
+          maximumCurrentChange =
+              std::max(maximumCurrentChange,
+                       std::abs(current[i].toDouble() - prior[i].toDouble()));
+    }
+    const bool plottedSetpoints =
+        stepped.value(QStringLiteral("sampleCount")).toInt() > 100 &&
+        maximumCurrentChange > 1e-6;
+    const bool passed = generatedEvents && plottedSetpoints;
+    QTextStream(stdout)
+        << "VSI average-dq P/Q event generation and plotted response: "
+        << (passed ? "passed" : "failed")
+        << (passed
+                ? QString()
+                : QStringLiteral(
+                      " (generation=%1, sample count=%2, maximum current "
+                      "change=%3 A, compared channels=%4, current channels=%5; "
+                      "errors: %6)")
+                      .arg(generatedEvents)
+                      .arg(stepped.value(QStringLiteral("sampleCount")).toInt())
+                      .arg(maximumCurrentChange, 0, 'g', 8)
+                      .arg(comparedCurrentSeries)
+                      .arg(currentNames.join(QStringLiteral(", ")))
+                      .arg(generated.value(QStringLiteral("errors"))
+                               .toStringList()
+                               .join(QStringLiteral("; "))))
         << "\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }

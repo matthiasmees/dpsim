@@ -682,18 +682,23 @@ int GuiController::addCanvasEvent(const QString &type) {
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
-    const bool typeAllows = (type == QStringLiteral("switch") && isSwitch) ||
-                            (type == QStringLiteral("load-step") && isLoad) ||
-                            (type == QStringLiteral("setpoint") && isLoad);
+    const bool isSetpointInverter = kind == QStringLiteral("vsi-average-dq");
+    const bool typeAllows =
+        (type == QStringLiteral("switch") && isSwitch) ||
+        (type == QStringLiteral("load-step") && isLoad) ||
+        (type == QStringLiteral("setpoint") && (isLoad || isSetpointInverter));
     if (id.isEmpty() || seen.contains(id) || !typeAllows ||
-        (!buses.isEmpty() && ((isLoad || isSwitch) && bus.isEmpty())) ||
+        (!buses.isEmpty() &&
+         ((isLoad || isSwitch || isSetpointInverter) && bus.isEmpty())) ||
         (!buses.isEmpty() && !bus.isEmpty() && !buses.contains(bus)))
       return;
     seen.insert(id);
     targets.push_back(QVariantMap{
         {QStringLiteral("id"), id},
         {QStringLiteral("kind"),
-         isSwitch ? QStringLiteral("switch") : QStringLiteral("load")},
+         isSwitch ? QStringLiteral("switch")
+                  : (isSetpointInverter ? QStringLiteral("inverter")
+                                        : QStringLiteral("load"))},
         {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)}});
   };
   for (const QVariant &value :
@@ -738,13 +743,18 @@ int GuiController::addCanvasEvent(const QString &type) {
     const QVariantMap component = value.toMap();
     const QVariantMap parameters =
         component.value(QStringLiteral("parameters")).toMap();
+    QString bus = component
+                      .value(QStringLiteral("bus"),
+                             component.value(QStringLiteral("busId")))
+                      .toString();
+    if (bus.isEmpty())
+      bus = component.value(QStringLiteral("connections"))
+                .toList()
+                .value(0)
+                .toString();
     appendTarget(
         component.value(QStringLiteral("id")).toString(),
-        component.value(QStringLiteral("kind")).toString(),
-        component
-            .value(QStringLiteral("bus"),
-                   component.value(QStringLiteral("busId")))
-            .toString(),
+        component.value(QStringLiteral("kind")).toString(), bus,
         parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble());
   }
   if (targets.isEmpty()) {
@@ -753,9 +763,13 @@ int GuiController::addCanvasEvent(const QString &type) {
             ? QStringLiteral(
                   "Add a switch with two bus connections before scheduling a "
                   "switch event.")
-            : QStringLiteral("Add a load with an existing bus connection "
-                             "before scheduling "
-                             "a load event."));
+            : (type == QStringLiteral("setpoint")
+                   ? QStringLiteral(
+                         "Connect a load or a VSI average dq inverter before "
+                         "scheduling a supported P/Q setpoint event.")
+                   : QStringLiteral("Add a load with an existing bus "
+                                    "connection before scheduling a load "
+                                    "step.")));
     return -1;
   }
   const QVariantMap defaultTarget = targets.first().toMap();
@@ -806,7 +820,10 @@ void GuiController::updateCanvasEvent(int index, const QString &key,
              event.value(QStringLiteral("type")).toString() !=
                  QStringLiteral("switch")) {
     const double numeric = value.toDouble();
-    if (!std::isfinite(numeric) || numeric < 0.0)
+    const bool activePower =
+        event.value(QStringLiteral("parameter")).toString() ==
+        QStringLiteral("activePowerW");
+    if (!std::isfinite(numeric) || (activePower && numeric < 0.0))
       return;
     event.insert(key, numeric);
   } else {

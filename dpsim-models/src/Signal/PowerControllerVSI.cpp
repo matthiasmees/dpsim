@@ -16,6 +16,8 @@ using namespace CPS::Signal;
 PowerControllerVSI::PowerControllerVSI(String name, Logger::Level logLevel)
     : SimSignalComp(name, name, logLevel),
       /// CHECK: Which of these really need to be attributes?
+      mPref(mAttributes->createDynamic<Real>("P_ref")),
+      mQref(mAttributes->createDynamic<Real>("Q_ref")),
       mInputPrev(mAttributes->create<Matrix>("input_prev", Matrix::Zero(6, 1))),
       mStatePrev(mAttributes->create<Matrix>("state_prev", Matrix::Zero(6, 1))),
       mOutputPrev(
@@ -33,12 +35,12 @@ PowerControllerVSI::PowerControllerVSI(String name, Logger::Level logLevel)
 }
 
 void PowerControllerVSI::setParameters(Real Pref, Real Qref) {
-  mPref = Pref;
-  mQref = Qref;
+  **mPref = Pref;
+  **mQref = Qref;
 
   SPDLOG_LOGGER_INFO(mSLog, "General Parameters:");
   SPDLOG_LOGGER_INFO(mSLog, "Active Power={} [W] Reactive Power={} [VAr]",
-                     mPref, mQref);
+                     **mPref, **mQref);
 
   // use Pref and Qref as init values for states P and Q
   // init values for other states remain zero (if not changed using setInitialStateValues)
@@ -153,7 +155,7 @@ void PowerControllerVSI::initializeStateSpaceModel(
   mTransformedB.noalias() = mF2Inverse * (mTimeStep / 2.) * mB;
 
   // initialization of input
-  **mInputCurr << mPref, mQref, **mVc_d, **mVc_q, **mIrc_d, **mIrc_q;
+  **mInputCurr << **mPref, **mQref, **mVc_d, **mVc_q, **mIrc_d, **mIrc_q;
   SPDLOG_LOGGER_INFO(mSLog, "Initialization of input: \n" +
                                 Logger::matrixToString(**mInputCurr));
 
@@ -193,6 +195,8 @@ void PowerControllerVSI::signalAddStepDependencies(
   attributeDependencies.push_back(mVc_q);
   attributeDependencies.push_back(mIrc_d);
   attributeDependencies.push_back(mIrc_q);
+  attributeDependencies.push_back(mPref);
+  attributeDependencies.push_back(mQref);
   modifiedAttributes.push_back(mInputCurr);
   modifiedAttributes.push_back(mOutputCurr);
 };
@@ -202,7 +206,7 @@ void PowerControllerVSI::signalStep(Real time, Int timeStepCount) {
   updateBMatrixStateSpaceModel();
 
   // get current inputs
-  **mInputCurr << mPref, mQref, **mVc_d, **mVc_q, **mIrc_d, **mIrc_q;
+  **mInputCurr << **mPref, **mQref, **mVc_d, **mVc_q, **mIrc_d, **mIrc_q;
   SPDLOG_LOGGER_DEBUG(
       mSLog,
       "Time {}\n: inputCurr = \n{}\n , inputPrev = \n{}\n , statePrev = \n{}",

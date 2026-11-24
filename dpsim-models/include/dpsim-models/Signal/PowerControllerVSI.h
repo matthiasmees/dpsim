@@ -23,10 +23,6 @@ protected:
   /// Simulation time step
   Real mTimeStep;
 
-  // Power parameters
-  Real mPref = 0;
-  Real mQref = 0;
-
   // Power controller
   Real mOmegaCutoff;
   Real mKiPowerCtrld;
@@ -65,6 +61,11 @@ protected:
   Matrix mInputSum = Matrix::Zero(6, 1);
 
 public:
+  /// Active and reactive power references; dynamic so scheduled events can
+  /// update controller setpoints during EMT simulation.
+  const Attribute<Real>::Ptr mPref;
+  const Attribute<Real>::Ptr mQref;
+
   // attributes of input references
   /// These are never explicitely set to reference anything, so the outside code is responsible for setting up the reference.
   const Attribute<Real>::Ptr mVc_d;

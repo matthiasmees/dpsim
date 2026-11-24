@@ -82,15 +82,23 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QSet<QString> allComponents;
   QSet<QString> loads;
   QSet<QString> switches;
+  QSet<QString> setpointInverters;
   collectComponents(configuration.value(QStringLiteral("loads")).toList(),
                     QStringLiteral("load"), allComponents, loads, switches);
   collectComponents(configuration.value(QStringLiteral("extraLoads")).toList(),
                     QStringLiteral("load"), allComponents, loads, switches);
   collectComponents(configuration.value(QStringLiteral("switches")).toList(),
                     QStringLiteral("switch"), allComponents, loads, switches);
-  collectComponents(
-      configuration.value(QStringLiteral("emt3Components")).toList(), {},
-      allComponents, loads, switches);
+  const QVariantList nativeComponents =
+      configuration.value(QStringLiteral("emt3Components")).toList();
+  collectComponents(nativeComponents, {}, allComponents, loads, switches);
+  for (const QVariant &entry : nativeComponents) {
+    const QVariantMap component = entry.toMap();
+    if (component.value(QStringLiteral("kind")).toString() ==
+        QStringLiteral("vsi-average-dq"))
+      setpointInverters.insert(
+          component.value(QStringLiteral("id")).toString());
+  }
   collectComponents(
       configuration.value(QStringLiteral("baseComponents")).toList(), {},
       allComponents, loads, switches);
@@ -124,19 +132,27 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         const QString parameter =
             event.value(QStringLiteral("parameter")).toString();
         const double value = event.value(QStringLiteral("value")).toDouble();
-        if (!loads.contains(target)) {
+        const bool inverterTarget = setpointInverters.contains(target);
+        const bool supportedTarget =
+            loads.contains(target) ||
+            (type == QStringLiteral("setpoint") && inverterTarget &&
+             mode == QStringLiteral("EMT"));
+        if (!supportedTarget) {
           issue = QStringLiteral(
-                      "Event target '%1' is not a load supported by this "
+                      "Event target '%1' is not a supported load or inverter "
+                      "setpoint target in this "
                       "backend.")
                       .arg(target);
         } else if (parameter != QStringLiteral("activePowerW") &&
                    parameter != QStringLiteral("reactivePowerVar")) {
-          issue = QStringLiteral("Load event '%1' uses an unsupported power "
-                                 "field.")
+          issue = QStringLiteral("Power event '%1' uses an unsupported "
+                                 "setpoint field.")
                       .arg(target);
-        } else if (!std::isfinite(value) || value < 0.0) {
-          issue = QStringLiteral("Load event '%1' needs a finite non-negative "
-                                 "power value.")
+        } else if (!std::isfinite(value) ||
+                   (parameter == QStringLiteral("activePowerW") &&
+                    value < 0.0)) {
+          issue = QStringLiteral("Power event '%1' needs a finite value; "
+                                 "active power cannot be negative.")
                       .arg(target);
         }
       } else {
