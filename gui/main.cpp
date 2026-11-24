@@ -5,6 +5,7 @@
 #include "GuiController.h"
 #include "NetworkValidator.h"
 #include "SimulationAdapter.h"
+#include "SvgSymbolImageProvider.h"
 
 #include <dpsim-models/Config.h>
 
@@ -13,8 +14,11 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
+#include <QImage>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
@@ -3842,6 +3846,8 @@ int main(int argc, char *argv[]) {
       app.arguments().size() > openBenchmarkIndex + 1)
     controller.setTemplateId(app.arguments().at(openBenchmarkIndex + 1));
   QQmlApplicationEngine engine;
+  engine.addImageProvider(QStringLiteral("dpsim-symbols"),
+                          new SvgSymbolImageProvider());
   engine.rootContext()->setContextProperty(QStringLiteral("guiController"),
                                            &controller);
   QObject::connect(
@@ -3884,6 +3890,103 @@ int main(int argc, char *argv[]) {
                                   ", got " + result.toString().toStdString())
                                      .c_str());
     }
+    // Exercise the symbols using the actual benchmark component blocks too.
+    // This catches regressions where the component palette is correctly
+    // mapped, but benchmark topology blocks all arrive with the same kind.
+    const QStringList benchmarkIds{QStringLiteral("ieee9-pf"),
+                                   QStringLiteral("ieee39"),
+                                   QStringLiteral("ieee118")};
+    for (const QString &benchmarkId : benchmarkIds) {
+      controller.setTemplateId(benchmarkId);
+      QCoreApplication::processEvents();
+      QVariant blocksValue;
+      if (!QMetaObject::invokeMethod(root, "componentBlocks",
+                                     Q_RETURN_ARG(QVariant, blocksValue)))
+        throw std::runtime_error(
+            "Could not read benchmark canvas component blocks.");
+      const QVariantList blocks = blocksValue.toList();
+      QSet<QString> resolvedSymbols;
+      for (const QVariant &blockValue : blocks) {
+        const QString kind =
+            blockValue.toMap().value(QStringLiteral("kind")).toString();
+        QVariant symbolValue;
+        if (!QMetaObject::invokeMethod(root, "componentSymbolName",
+                                       Q_RETURN_ARG(QVariant, symbolValue),
+                                       Q_ARG(QVariant, QVariant(kind))))
+          throw std::runtime_error(
+              ("Could not resolve canvas symbol for " + kind.toStdString())
+                  .c_str());
+        resolvedSymbols.insert(symbolValue.toString());
+      }
+      if (resolvedSymbols.contains(QStringLiteral("line")) &&
+          resolvedSymbols.size() == 1)
+        throw std::runtime_error(
+            (benchmarkId.toStdString() +
+             " maps every component block to the line SVG.")
+                .c_str());
+      QTextStream(stdout) << benchmarkId << ": " << blocks.size()
+                          << " component blocks use "
+                          << resolvedSymbols.values().join(QStringLiteral(", "))
+                          << " SVG types\n";
+    }
+    const QStringList svgAssets{
+        QStringLiteral("bus"),        QStringLiteral("capacitor"),
+        QStringLiteral("converter"),  QStringLiteral("generator"),
+        QStringLiteral("inductor"),   QStringLiteral("line"),
+        QStringLiteral("load"),       QStringLiteral("resistor"),
+        QStringLiteral("source"),     QStringLiteral("switch"),
+        QStringLiteral("transformer")};
+    SvgSymbolImageProvider tintedSymbols;
+    for (const QString &asset : svgAssets) {
+      const QString assetPath =
+          QStringLiteral(":/qt/qml/DPsim/Gui/data/symbols/%1.svg").arg(asset);
+      if (!QFileInfo::exists(assetPath))
+        throw std::runtime_error(
+            ("The packaged " + asset.toStdString() +
+             " SVG is missing from the application resources.")
+                .c_str());
+      QImageReader reader(assetPath);
+      reader.setScaledSize(QSize(128, 88));
+      const QImage rendered = reader.read();
+      if (rendered.isNull())
+        throw std::runtime_error(
+            ("Qt cannot render the " + asset.toStdString() +
+             " SVG asset: " + reader.errorString().toStdString())
+                .c_str());
+      bool containsArtwork = false;
+      for (int y = 0; y < rendered.height() && !containsArtwork; ++y)
+        for (int x = 0; x < rendered.width(); ++x)
+          if (qAlpha(rendered.pixel(x, y)) != 0) {
+            containsArtwork = true;
+            break;
+          }
+      if (!containsArtwork)
+        throw std::runtime_error(
+            ("The " + asset.toStdString() + " SVG renders as empty.").c_str());
+      const QImage tinted = tintedSymbols.requestImage(
+          asset + QStringLiteral("?tint=%23087e70"), nullptr, QSize{});
+      if (tinted.isNull())
+        throw std::runtime_error(
+            ("The " + asset.toStdString() + " tinted SVG did not render.")
+                .c_str());
+      bool containsTint = false;
+      for (int y = 0; y < tinted.height() && !containsTint; ++y)
+        for (int x = 0; x < tinted.width(); ++x) {
+          const QColor pixel = tinted.pixelColor(x, y);
+          if (pixel.alpha() > 180 && pixel.green() > pixel.red() + 25 &&
+              pixel.green() > pixel.blue() + 10) {
+            containsTint = true;
+            break;
+          }
+        }
+      if (!containsTint)
+        throw std::runtime_error(
+            ("The " + asset.toStdString() +
+             " SVG did not receive the requested theme tint.")
+                .c_str());
+    }
+    QTextStream(stdout) << "All " << svgAssets.size()
+                        << " SVGs render distinctly with the requested tint.\n";
     QTextStream(stdout) << "PiLine, passive, source, generator, transformer, "
                            "load, and converter "
                            "kinds map to their own SVG assets: passed\n";

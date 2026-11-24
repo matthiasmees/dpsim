@@ -1,22 +1,22 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="715.5 445.5 49 49" version="1.1"><ns0:title>Transformer IEC schematic symbol</ns0:title><ns0:g id="g8463">
-		<ns0:g id="g5576-4-2" transform="matrix(0,1,-1,0,1207,-170.5)">
-			<ns0:path id="path5346-0-5-9-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m630.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5346-5-5-5-9-04" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m640.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5346-2-2-2-2-8" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m650.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5346-2-2-7-8-2-6" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m660.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5523-1-4" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m620.5 469.4h40" />
-		</ns0:g>
-		<ns0:g id="g5576-4-9-9" transform="matrix(0,1,1,0,272.6,-170.5)">
-			<ns0:path id="path5346-0-5-9-4-5" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m630.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5346-5-5-5-9-0-9" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m640.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5346-2-2-2-2-7-2" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m650.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5346-2-2-7-8-2-9-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m660.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-			<ns0:path id="path5523-1-8-6" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m620.5 468.9h40" />
-		</ns0:g>
-		<ns0:path id="path5914" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 450h10" />
-		<ns0:path id="path5914-4" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 470h10" />
-		<ns0:path id="path5914-8" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 490h10" />
-		<ns0:path id="path5914-6" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m750 490h10" />
-		<ns0:path id="path5914-1" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m750 450h10" />
-	</ns0:g></ns0:svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="715.5 445.5 49 49" version="1.1"><title>Transformer IEC schematic symbol</title><g id="g8463">
+		<g id="g5576-4-2" transform="matrix(0,1,-1,0,1207,-170.5)">
+			<path id="path5346-0-5-9-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m630.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5346-5-5-5-9-04" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m640.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5346-2-2-2-2-8" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m650.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5346-2-2-7-8-2-6" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m660.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5523-1-4" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m620.5 469.4h40" />
+		</g>
+		<g id="g5576-4-9-9" transform="matrix(0,1,1,0,272.6,-170.5)">
+			<path id="path5346-0-5-9-4-5" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m630.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5346-5-5-5-9-0-9" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m640.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5346-2-2-2-2-7-2" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m650.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5346-2-2-7-8-2-9-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m660.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<path id="path5523-1-8-6" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m620.5 468.9h40" />
+		</g>
+		<path id="path5914" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 450h10" />
+		<path id="path5914-4" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 470h10" />
+		<path id="path5914-8" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 490h10" />
+		<path id="path5914-6" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m750 490h10" />
+		<path id="path5914-1" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m750 450h10" />
+	</g></svg>

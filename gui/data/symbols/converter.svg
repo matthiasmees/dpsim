@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="785.5 255.5 49 49" version="1.1"><ns0:title>Converter IEC schematic symbol</ns0:title><ns0:g id="g8520">
-		<ns0:rect id="rect5426-1" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" height="40" width="40" y="260" x="790" />
-		<ns0:path id="path5449-7" style="stroke:#000;stroke-width:1px;fill:none" d="m790 300 40-40" />
-		<ns0:path id="path5451-8" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m795 265h20" />
-		<ns0:path id="path5453-4" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m795 270h7" />
-		<ns0:path id="path5453-1-7" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m808 270h7" />
-		<ns0:path id="path5752-3" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m804.6 290.4c4-4 6-4 10 0s6 4 10 0" />
-	</ns0:g></ns0:svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="785.5 255.5 49 49" version="1.1"><title>Converter IEC schematic symbol</title><g id="g8520">
+		<rect id="rect5426-1" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" height="40" width="40" y="260" x="790" />
+		<path id="path5449-7" style="stroke:#000;stroke-width:1px;fill:none" d="m790 300 40-40" />
+		<path id="path5451-8" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m795 265h20" />
+		<path id="path5453-4" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m795 270h7" />
+		<path id="path5453-1-7" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m808 270h7" />
+		<path id="path5752-3" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m804.6 290.4c4-4 6-4 10 0s6 4 10 0" />
+	</g></svg>

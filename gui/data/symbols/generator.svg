@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="75.505 655.5 28.99 49" version="1.1"><ns0:title>Generator IEC schematic symbol</ns0:title><ns0:g id="g7334">
-		<ns0:path id="path1450-1-5-3-4-1-6-1-6-1-5-3" style="stroke-linejoin:round;fill-rule:evenodd;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:#fff" d="m90 660v40" />
-		<ns0:ellipse id="path5396-0" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:none" rx="9.995" ry="9.999" cy="680" cx="90" />
-	</ns0:g></ns0:svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="75.505 655.5 28.99 49" version="1.1"><title>Generator IEC schematic symbol</title><g id="g7334">
+		<path id="path1450-1-5-3-4-1-6-1-6-1-5-3" style="stroke-linejoin:round;fill-rule:evenodd;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:#fff" d="m90 660v40" />
+		<ellipse id="path5396-0" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:none" rx="9.995" ry="9.999" cy="680" cx="90" />
+	</g></svg>

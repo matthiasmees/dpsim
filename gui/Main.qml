@@ -487,7 +487,7 @@ ApplicationWindow {
 		return symbol
 	}
 	function componentSymbolUrl(kind) {
-		return Qt.resolvedUrl("data/symbols/" + componentSymbolName(kind) + ".svg")
+		return componentSymbolName(kind)
 	}
 
 	function componentSymbolTint(kind) {

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="35.5 230.5 49 13.9996" version="1.1"><ns0:title>Inductor IEC schematic symbol</ns0:title><ns0:g id="g8686">
-		<ns0:path id="path5346-0" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m50-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.3" />
-		<ns0:path id="path5346-5-5" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m60-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-		<ns0:path id="path5346-2-2" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m70-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
-		<ns0:path id="path5346-2-2-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m80-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.3" />
-	</ns0:g></ns0:svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="35.5 230.5 49 13.9996" version="1.1"><title>Inductor IEC schematic symbol</title><g id="g8686">
+		<path id="path5346-0" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m50-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.3" />
+		<path id="path5346-5-5" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m60-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+		<path id="path5346-2-2" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m70-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+		<path id="path5346-2-2-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m80-240a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.3" />
+	</g></svg>

@@ -23,6 +23,8 @@ qt_add_executable(dpsim-gui
 	DpsimEmt3CaseGenerator.h
 	DpsimTopologyLayout.cpp
 	DpsimTopologyLayout.h
+	SvgSymbolImageProvider.cpp
+	SvgSymbolImageProvider.h
 	Emt3ComponentCatalog.cpp
 	Emt3ComponentCatalog.h
 	SimulationAdapter.h

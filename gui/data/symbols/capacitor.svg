@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="225.5 85 49 30" version="1.1"><ns0:title>Capacitor IEC schematic symbol</ns0:title><ns0:g id="g7358">
-		<ns0:path id="path5094-5-86" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m230 100h17" />
-		<ns0:path id="path5104-8-6" style="stroke:#000;stroke-width:2;stroke-linecap:round;fill:none" d="m247 90v20" />
-		<ns0:path id="path5104-8-8-9" style="stroke:#000;stroke-width:2;stroke-linecap:round;fill:none" d="m253 90v20" />
-		<ns0:path id="path5094-5-8-2" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m253 100h17" />
-	</ns0:g></ns0:svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="225.5 85 49 30" version="1.1"><title>Capacitor IEC schematic symbol</title><g id="g7358">
+		<path id="path5094-5-86" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m230 100h17" />
+		<path id="path5104-8-6" style="stroke:#000;stroke-width:2;stroke-linecap:round;fill:none" d="m247 90v20" />
+		<path id="path5104-8-8-9" style="stroke:#000;stroke-width:2;stroke-linecap:round;fill:none" d="m253 90v20" />
+		<path id="path5094-5-8-2" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m253 100h17" />
+	</g></svg>

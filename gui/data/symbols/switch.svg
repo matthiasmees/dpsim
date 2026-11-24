@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="756 565 68 30" version="1.1"><ns0:title>Switch IEC schematic symbol</ns0:title><ns0:g id="g8604">
-		<ns0:path id="path5307-7" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m760 580h15" />
-		<ns0:path id="path5309-2" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m775 570 30 10h15" />
-		</ns0:g></ns0:svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="756 565 68 30" version="1.1"><title>Switch IEC schematic symbol</title><g id="g8604">
+		<path id="path5307-7" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m760 580h15" />
+		<path id="path5309-2" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m775 570 30 10h15" />
+		</g></svg>

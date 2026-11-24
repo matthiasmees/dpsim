@@ -1,0 +1,99 @@
+#include "SvgSymbolImageProvider.h"
+
+#include <QBuffer>
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QImageReader>
+#include <QMutexLocker>
+#include <QRegularExpression>
+#include <QUrlQuery>
+
+SvgSymbolImageProvider::SvgSymbolImageProvider()
+    : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
+                                            const QSize &requestedSize) {
+  const qsizetype queryPosition = id.indexOf(QLatin1Char('?'));
+  const QString symbolName = id.left(queryPosition);
+  const QUrlQuery query(queryPosition < 0 ? QString{}
+                                          : id.mid(queryPosition + 1));
+  const QColor tint(query.queryItemValue(QStringLiteral("tint")));
+  static const QRegularExpression validName(QStringLiteral("^[a-z-]+$"));
+  if (!validName.match(symbolName).hasMatch() || !tint.isValid())
+    return {};
+
+  const QString cacheKey = symbolName + QLatin1Char('|') + tint.name();
+  {
+    QMutexLocker lock(&m_cacheMutex);
+    const auto cached = m_cache.constFind(cacheKey);
+    if (cached != m_cache.cend()) {
+      if (size)
+        *size = cached->size();
+      return *cached;
+    }
+  }
+
+  const QString resourcePath =
+      QStringLiteral(":/qt/qml/DPsim/Gui/data/symbols/%1.svg").arg(symbolName);
+  QFile svgFile(resourcePath);
+  if (!svgFile.open(QIODevice::ReadOnly)) {
+    svgFile.setFileName(
+        QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+            .filePath(QStringLiteral("symbols/%1.svg").arg(symbolName)));
+    if (!svgFile.open(QIODevice::ReadOnly))
+      return {};
+  }
+
+  QString svg = QString::fromUtf8(svgFile.readAll());
+  const QString tintName = tint.name(QColor::HexRgb);
+  static const QRegularExpression blackColor(
+      QStringLiteral("#000000|#000|black|currentColor"),
+      QRegularExpression::CaseInsensitiveOption);
+  svg.replace(blackColor, tintName);
+  QByteArray svgBytes = svg.toUtf8();
+
+  static const QRegularExpression viewBoxPattern(
+      QStringLiteral("viewBox\\s*=\\s*[\"']([^\"']+)[\"']"));
+  const QRegularExpressionMatch viewBoxMatch = viewBoxPattern.match(svg);
+  const QStringList viewBoxValues =
+      viewBoxMatch.hasMatch()
+          ? viewBoxMatch.captured(1).split(
+                QRegularExpression(QStringLiteral("[,\\s]+")),
+                Qt::SkipEmptyParts)
+          : QStringList{};
+  double aspectRatio = 64.0 / 44.0;
+  if (viewBoxValues.size() == 4) {
+    bool widthOk = false;
+    bool heightOk = false;
+    const double viewWidth = viewBoxValues[2].toDouble(&widthOk);
+    const double viewHeight = viewBoxValues[3].toDouble(&heightOk);
+    if (widthOk && heightOk && viewWidth > 0.0 && viewHeight > 0.0)
+      aspectRatio = viewWidth / viewHeight;
+  }
+  const QSize bounds =
+      requestedSize.isValid() ? requestedSize : QSize(256, 256);
+  int renderWidth = bounds.width();
+  int renderHeight = bounds.height();
+  if (static_cast<double>(renderWidth) / renderHeight > aspectRatio)
+    renderWidth = qMax(1, qRound(renderHeight * aspectRatio));
+  else
+    renderHeight = qMax(1, qRound(renderWidth / aspectRatio));
+
+  QBuffer buffer(&svgBytes);
+  if (!buffer.open(QIODevice::ReadOnly))
+    return {};
+  QImageReader reader(&buffer, "svg");
+  reader.setScaledSize(QSize(renderWidth, renderHeight));
+  QImage image = reader.read();
+  if (image.isNull())
+    return {};
+
+  {
+    QMutexLocker lock(&m_cacheMutex);
+    m_cache.insert(cacheKey, image);
+  }
+  if (size)
+    *size = image.size();
+  return image;
+}
