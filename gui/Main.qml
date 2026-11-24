@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import DPsim.Gui
+import "EngineeringUnits.js" as EngineeringUnits
 
 ApplicationWindow {
 	id: rootWindow
@@ -40,7 +41,7 @@ ApplicationWindow {
 	property bool resultsExpanded: true
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
-	function isIeeeSymbolStyle() { return guiController.symbolStyle === "IEEE" }
+	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
 
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
@@ -470,7 +471,7 @@ ApplicationWindow {
 		return blocks
 	}
 
-	function componentSymbolUrl(kind) {
+	function componentSymbolName(kind) {
 		var key = String(kind || "").toLowerCase()
 		var symbol = "source"
 		if (key === "bus") symbol = "bus"
@@ -483,7 +484,10 @@ ApplicationWindow {
 		else if (key.indexOf("inductor") >= 0) symbol = "inductor"
 		else if (key.indexOf("resistor") >= 0 || key === "ssn-rlc" || key === "ssn-impedance-load") symbol = "resistor"
 		else if (key.indexOf("gfl") >= 0 || key.indexOf("gfm") >= 0 || key.indexOf("vsi") >= 0 || key.indexOf("converter") >= 0) symbol = "converter"
-		return Qt.resolvedUrl("data/symbols/" + symbol + ".svg")
+		return symbol
+	}
+	function componentSymbolUrl(kind) {
+		return Qt.resolvedUrl("data/symbols/" + componentSymbolName(kind) + ".svg")
 	}
 
 	function componentSymbolTint(kind) {
@@ -814,33 +818,10 @@ ApplicationWindow {
 	// presentation; writes convert back through displayFactor before reaching
 	// the model. Benchmark data already expressed in kW/MW stays untouched.
 	function engineeringParameterView(key, value, label) {
-		if (!isFinite(value)) return null
-		var units = {
-			activePowerW:{unit:"W", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
-			reactivePowerVar:{unit:"var", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
-			voltageV:{unit:"V", prefixes:["µ", "m", "", "k", "M"], exponents:[-6, -3, 0, 3, 6]},
-			ratedApparentPowerVA:{unit:"VA", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
-			resistanceOhm:{unit:"Ω", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
-			inductanceH:{unit:"H", prefixes:["p", "n", "µ", "m", "", "k"], exponents:[-12, -9, -6, -3, 0, 3]},
-			capacitanceF:{unit:"F", prefixes:["p", "n", "µ", "m", "", "k"], exponents:[-12, -9, -6, -3, 0, 3]},
-			td0TransientSeconds:{unit:"s", prefixes:["µ", "m", "", "k"], exponents:[-6, -3, 0, 3]},
-			tq0TransientSeconds:{unit:"s", prefixes:["µ", "m", "", "k"], exponents:[-6, -3, 0, 3]}
-		}
-		var spec = units[key]
-		if (!spec) return null
-		var exponent = 0
-		if (value !== 0) {
-			var order = Math.floor(Math.log(Math.abs(value)) / Math.LN10 / 3) * 3
-			var minimum = spec.exponents[0], maximum = spec.exponents[spec.exponents.length - 1]
-			exponent = Math.max(minimum, Math.min(maximum, order))
-		}
-		var prefixIndex = spec.exponents.indexOf(exponent)
-		var factor = Math.pow(10, -exponent)
-		var shown = value * factor
-		var text = Number(shown.toPrecision(5)).toString()
-		var suffix = spec.prefixes[prefixIndex] + spec.unit
-		var labelPrefix = label.replace(/\s*·\s*[^·]+$/, "")
-		return {value:text, factor:factor, label:labelPrefix + " · " + suffix}
+		return EngineeringUnits.parameterView(key, value, label)
+	}
+	function engineeringPlotScale(values, unit, overlays) {
+		return EngineeringUnits.plotScale(values, unit, overlays || [])
 	}
 	function themePaletteSnapshot() {
 		return {window: palette.window, base: palette.base, text: palette.text,
@@ -1646,10 +1627,10 @@ ApplicationWindow {
 											var color = block.kind === "transformer" || block.kind === "source"
 												? (rootWindow.dark ? "#6398d7" : "#467fc2")
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-							var start = rootWindow.isIeeeSymbolStyle()
+							var start = rootWindow.isIecSymbolStyle()
 								? rectangleEdge(busPoint, componentPoint, 32, 4)
 								: rectangleEdge(busPoint, componentPoint, 56, 26)
-							var end = rootWindow.isIeeeSymbolStyle()
+							var end = rootWindow.isIecSymbolStyle()
 								? rectangleEdge(componentPoint, busPoint, 42, 28)
 								: rectangleEdge(componentPoint, busPoint, 43, 20)
 											var route = routes[block.id + "|" + busId]
@@ -1679,7 +1660,7 @@ ApplicationWindow {
 											var componentColor = component.kind === "source" || component.kind === "transformer"
 												? (rootWindow.dark ? "#6398d7" : "#467fc2")
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-							if (!rootWindow.isIeeeSymbolStyle()) {
+							if (!rootWindow.isIecSymbolStyle()) {
 								roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
 								ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
 								ctx.lineWidth = component.id === rootWindow.selectedComponentId ? 3 : 1.5
@@ -1690,7 +1671,7 @@ ApplicationWindow {
 											else if (componentLabel === "Transformer") componentLabel = "Transformer " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "PQ Load") componentLabel = "Load " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "Generator") componentLabel = "Generator " + (component.id.match(/\d+$/) || [""])[0]
-							if (!rootWindow.isIeeeSymbolStyle()) {
+							if (!rootWindow.isIecSymbolStyle()) {
 								ctx.fillStyle = rootWindow.colorText; ctx.font = "13px sans-serif"; ctx.fillText(componentLabel, componentCenter.x, componentCenter.y, componentWidth - 8)
 							}
 										}
@@ -1698,7 +1679,7 @@ ApplicationWindow {
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
 											var busWidth = 112, busHeight = 52
-							if (!rootWindow.isIeeeSymbolStyle()) {
+							if (!rootWindow.isIecSymbolStyle()) {
 								roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
 								ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
 								ctx.lineWidth = 2; ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.stroke()
@@ -1776,7 +1757,7 @@ ApplicationWindow {
 									}
 								}
 							Repeater {
-								model: rootWindow.largeNetworkView() && rootWindow.isIeeeSymbolStyle() ? guiController.configuration.buses || [] : []
+								model: rootWindow.largeNetworkView() && rootWindow.isIecSymbolStyle() ? guiController.configuration.buses || [] : []
 								z: 3.2
 								delegate: Item {
 									property var bus: modelData
@@ -1788,7 +1769,7 @@ ApplicationWindow {
 								}
 							}
 							Repeater {
-								model: rootWindow.largeNetworkView() && rootWindow.isIeeeSymbolStyle() ? rootWindow.componentBlocks() : []
+								model: rootWindow.largeNetworkView() && rootWindow.isIecSymbolStyle() ? rootWindow.componentBlocks() : []
 								z: 3.3
 								delegate: Item {
 									property var block: modelData
@@ -1869,12 +1850,12 @@ ApplicationWindow {
 										onYChanged: busMouseArea.updateWirePreview()
 										Rectangle {
 										anchors.centerIn: parent; width: 64 * rootWindow.blockSizeScale; height: 34 * rootWindow.blockSizeScale; radius: 6
-									visible: !rootWindow.isIeeeSymbolStyle()
+									visible: !rootWindow.isIecSymbolStyle()
 											color: nodeDelegate.isSelected ? rootWindow.colorAccentSoft : rootWindow.colorPanel
 											border.width: rootWindow.hasValidationIssue(bus.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(bus.id) ? rootWindow.colorWarning : (nodeDelegate.isSelected ? rootWindow.colorAccent : rootWindow.colorBlue)
 											Label {
 												objectName: "networkBusLabel-" + bus.id
-												visible: !rootWindow.isIeeeSymbolStyle()
+												visible: !rootWindow.isIecSymbolStyle()
 												anchors.fill: parent; leftPadding: 13
 												z: 2
 												text: bus.name || bus.id
@@ -1882,15 +1863,15 @@ ApplicationWindow {
 												font.pixelSize: 10 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
 												horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
 											}
-										SymbolImage { visible: !rootWindow.isIeeeSymbolStyle(); anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
+										SymbolImage { visible: !rootWindow.isIecSymbolStyle(); anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
 										}
 									SymbolImage {
-									visible: rootWindow.isIeeeSymbolStyle()
+									visible: rootWindow.isIecSymbolStyle()
 									anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 54 * rootWindow.blockSizeScale
 									source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus")
 								}
 									Label {
-									visible: rootWindow.isIeeeSymbolStyle()
+									visible: rootWindow.isIecSymbolStyle()
 									anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top
 									text: bus.name || bus.id; color: rootWindow.colorText
 									font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
@@ -1975,7 +1956,7 @@ ApplicationWindow {
 									onYChanged: componentMouseArea.updateWirePreview()
 										Rectangle {
 										anchors.centerIn: parent; width: 76 * rootWindow.blockSizeScale; height: 38 * rootWindow.blockSizeScale; radius: 7
-									visible: !rootWindow.isIeeeSymbolStyle()
+									visible: !rootWindow.isIecSymbolStyle()
 										rotation: block.rotationDeg || 0
 										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
@@ -1987,13 +1968,13 @@ ApplicationWindow {
 										}
 									}
 									SymbolImage {
-										visible: rootWindow.isIeeeSymbolStyle()
+										visible: rootWindow.isIecSymbolStyle()
 										anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
 										source: rootWindow.componentSymbolUrl(block.kind); tint: rootWindow.componentSymbolTint(block.kind)
 										symbolRotation: block.rotationDeg || 0
 									}
 									Label {
-										visible: rootWindow.isIeeeSymbolStyle()
+										visible: rootWindow.isIecSymbolStyle()
 										anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
 										text: block.title || block.id; color: rootWindow.colorText
 										font.pixelSize: 8 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
@@ -3424,9 +3405,9 @@ ApplicationWindow {
 			RowLayout {
 				Label { text: "Canvas symbols"; color: rootWindow.colorText }
 				ComboBox {
-					model: ["Rectangle blocks", "Professional IEEE symbols"]
-					currentIndex: guiController.symbolStyle === "IEEE" ? 1 : 0
-					onActivated: guiController.setSymbolStyle(currentIndex === 1 ? "IEEE" : "Rectangle")
+					model: ["Rectangle blocks", "IEC teaching symbols"]
+					currentIndex: rootWindow.isIecSymbolStyle() ? 1 : 0
+					onActivated: guiController.setSymbolStyle(currentIndex === 1 ? "IEC" : "Rectangle")
 				}
 			}
 			Item { Layout.fillHeight: true }

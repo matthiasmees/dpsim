@@ -1,37 +1,6 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="44" viewBox="0 0 8.20208260 8.20208260">
-  <!-- Symbol artwork adapted from Inkscape Electrical Drawing Symbols by upb-lea (CC0 1.0). -->
-  <defs>
-    <symbol xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" id="g6521">
-      <title id="title7546">Load_RL</title>
-      <g transform="translate(-17.197914,-57.552057)" id="g5731-36-6">
-        <path inkscape:connector-curvature="0" id="path5633-92-75-7" d="m 129.64583,54.90624 h 7.9375" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-        <path inkscape:connector-curvature="0" id="path5635-28-3-5" d="m 137.58333,46.96874 h -7.9375" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-        <path inkscape:connector-curvature="0" id="path5637-97-562-3" d="m 137.58333,54.90624 v -7.9375" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-        <path inkscape:connector-curvature="0" id="path5639-36-91-5" d="m 129.64583,54.90624 v -7.9375" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-      </g>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 115.09375,-9.260402 v 1.058338" id="path5971-6" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="M 115.09375,-3.968733 V -5.027059" id="path5973-2" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="m 115.8875,-6.614568 v -1.5875 H 114.3 v 3.175 h 1.5875 z" id="path5975-9" inkscape:connector-curvature="0"/>
-      <path sodipodi:arc-type="arc" style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" id="path6265-5-0-8" sodipodi:type="arc" sodipodi:cx="7.9374757" sodipodi:cy="117.73943" sodipodi:rx="0.66145831" sodipodi:ry="0.66145831" sodipodi:start="0" sodipodi:end="3.1415927" sodipodi:open="true" transform="rotate(-90)" d="m 8.598934,117.73943 a 0.66145831,0.66145831 0 0 1 -0.3307292,0.57284 0.66145831,0.66145831 0 0 1 -0.6614583,0 0.66145831,0.66145831 0 0 1 -0.3307291,-0.57284"/>
-      <path sodipodi:arc-type="arc" style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" id="path6265-2-4-9-9" sodipodi:type="arc" sodipodi:cx="6.6145539" sodipodi:cy="117.73943" sodipodi:rx="0.66145831" sodipodi:ry="0.66145831" sodipodi:start="0" sodipodi:end="3.1415927" sodipodi:open="true" transform="rotate(-90)" d="m 7.2760122,117.73943 a 0.66145831,0.66145831 0 0 1 -0.3307291,0.57284 0.66145831,0.66145831 0 0 1 -0.6614583,0 0.66145831,0.66145831 0 0 1 -0.3307292,-0.57284"/>
-      <path sodipodi:arc-type="arc" style="fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" id="path6265-7-7-36-7" sodipodi:type="arc" sodipodi:cx="5.2916474" sodipodi:cy="117.73943" sodipodi:rx="0.66145831" sodipodi:ry="0.66145831" sodipodi:start="0" sodipodi:end="3.1415927" sodipodi:open="true" transform="rotate(-90)" d="m 5.9531057,117.73943 a 0.66145831,0.66145831 0 0 1 -0.3307291,0.57284 0.66145831,0.66145831 0 0 1 -0.6614583,0 0.66145831,0.66145831 0 0 1 -0.3307292,-0.57284"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 117.73958,-9.260402 v 0.52917" id="path6292-6-06-3" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 117.73958,-3.968732 v -0.52917" id="path6294-5-26-6" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" d="m 117.73958,-4.497902 v -0.26458" id="path6296-6-1-1" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" d="m 117.73958,-8.466652 v -0.26458" id="path6298-9-8-2" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 115.09375,-9.2604 h 2.64583" id="path5971-6-9" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 115.09375,-3.968733 h 2.64583" id="path5971-6-9-3" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="M 116.41666,-9.789567 V -9.2604" id="path5971-6-1" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 116.41666,-3.968733 v 0.52916" id="path5971-6-1-9" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <circle r="0.099061742" cy="-3.9687333" cx="116.41666" id="path6793-9-0-8-3" style="fill:#000000;fill-opacity:1;stroke:#000000;stroke-width:0.264999;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"/>
-      <circle r="0.099061742" cy="-9.2603998" cx="116.41666" id="path6793-9-0-8-6" style="fill:#000000;fill-opacity:1;stroke:#000000;stroke-width:0.264999;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"/>
-      <title id="title47472">Load_RL</title>
-    </symbol>
-  </defs>
-  <g transform="translate(-0.00000000,-0.00000000)">
-    <g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" transform="translate(-112.31562,-51.461476)" id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
-    <use xlink:href="#g6521" id="use47496" transform="translate(-3.3333658e-7,62.177084)"/>
-  </g>
-  </g>
-</svg>
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="35.5 90.5 48.99 19" version="1.1"><ns0:title>Load IEC schematic symbol</ns0:title><ns0:g id="Resistor" transform="translate(-10,-302.4)">
+		<ns0:rect id="rect10224-9-8-2-43-72-6-2-6-3-9-5-66-1-29" style="stroke-linejoin:round;color:#000000;stroke-dashoffset:1.76;stroke:#000;stroke-linecap:round;fill:none" height="10" width="30" y="397.4" x="55" />
+		<ns0:path id="path1450-1-5-3-4-1-0-3-3-6-5-90-3-0" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:#fff;fill-rule:evenodd" d="m85.01 402.4h4.98" />
+		<ns0:path id="path1450-1-5-3-4-1-0-3-8-8-0-2-2-8-3" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:#fff;fill-rule:evenodd" d="m50 402.4h5" />
+	</ns0:g></ns0:svg>

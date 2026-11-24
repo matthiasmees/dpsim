@@ -228,9 +228,11 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   const QString storedSymbolStyle =
       settings.value(QStringLiteral("canvas/symbolStyle"), m_symbolStyle)
           .toString();
-  if (storedSymbolStyle == QStringLiteral("Rectangle") ||
-      storedSymbolStyle == QStringLiteral("IEEE"))
+  if (storedSymbolStyle == QStringLiteral("Rectangle"))
     m_symbolStyle = storedSymbolStyle;
+  else if (storedSymbolStyle == QStringLiteral("IEC") ||
+           storedSymbolStyle == QStringLiteral("IEEE"))
+    m_symbolStyle = QStringLiteral("IEC");
   const auto invalidate = [this]() { invalidateResults(); };
   connect(this, &GuiController::modeChanged, this, invalidate);
   connect(this, &GuiController::templateChanged, this, invalidate);
@@ -446,12 +448,15 @@ void GuiController::setBlockSizeScale(double value) {
 }
 
 void GuiController::setSymbolStyle(const QString &style) {
-  if (style != QStringLiteral("Rectangle") && style != QStringLiteral("IEEE"))
+  const QString normalizedStyle =
+      style == QStringLiteral("IEEE") ? QStringLiteral("IEC") : style;
+  if (normalizedStyle != QStringLiteral("Rectangle") &&
+      normalizedStyle != QStringLiteral("IEC"))
     return;
-  if (m_symbolStyle == style)
+  if (m_symbolStyle == normalizedStyle)
     return;
-  m_symbolStyle = style;
-  QSettings().setValue(QStringLiteral("canvas/symbolStyle"), style);
+  m_symbolStyle = normalizedStyle;
+  QSettings().setValue(QStringLiteral("canvas/symbolStyle"), normalizedStyle);
   emit canvasAppearanceChanged();
   updateProjectModified();
 }
@@ -3606,6 +3611,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   const QString savedSymbolStyle =
       appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
   if (savedSymbolStyle == QStringLiteral("Rectangle") ||
+      savedSymbolStyle == QStringLiteral("IEC") ||
       savedSymbolStyle == QStringLiteral("IEEE"))
     setSymbolStyle(savedSymbolStyle);
   emit workspaceStateChanged();

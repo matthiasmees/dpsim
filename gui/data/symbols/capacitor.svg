@@ -1,19 +1,7 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="44" viewBox="0 0 10.84791600 5.55624910">
-  <!-- Symbol artwork adapted from Inkscape Electrical Drawing Symbols by upb-lea (CC0 1.0). -->
-  <defs>
-    <symbol xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" id="g8210">
-      <title id="title13792">Capacitor</title>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 30.427082,-23.812483 v 4.497916" id="path5835" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 30.427082,-17.727067 v 4.497917" id="path5839" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 27.781249,-19.314567 h 5.291666" id="path5841" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 27.781249,-17.727067 h 5.291666" id="path5843" inkscape:connector-curvature="0"/>
-      <title id="title33616">Capacitor</title>
-    </symbol>
-  </defs>
-  <g transform="translate(10.84791600,0) rotate(90) translate(-0.00000000,-0.00000000)">
-    <g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" transform="translate(-27.648959,8.0697645)" id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
-    <use xlink:href="#g8210" id="use33623" transform="translate(1.8209431e-6,15.87501)"/>
-  </g>
-  </g>
-</svg>
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="225.5 85 49 30" version="1.1"><ns0:title>Capacitor IEC schematic symbol</ns0:title><ns0:g id="g7358">
+		<ns0:path id="path5094-5-86" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m230 100h17" />
+		<ns0:path id="path5104-8-6" style="stroke:#000;stroke-width:2;stroke-linecap:round;fill:none" d="m247 90v20" />
+		<ns0:path id="path5104-8-8-9" style="stroke:#000;stroke-width:2;stroke-linecap:round;fill:none" d="m253 90v20" />
+		<ns0:path id="path5094-5-8-2" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m253 100h17" />
+	</ns0:g></ns0:svg>

@@ -5545,23 +5545,17 @@ String postProcessSvg(String svg, const SystemTopology &system,
 
   std::vector<SvgBounds> labelBounds;
 
-  std::vector<LabelSide> componentPreference;
-  std::vector<LabelSide> busPreference;
-
-  if (options.layout == SystemTopologyRenderer::Layout::LeftToRight) {
-
-    componentPreference = {LabelSide::Below, LabelSide::Above, LabelSide::Right,
-                           LabelSide::Left};
-
-    busPreference = componentPreference;
-
-  } else {
-    componentPreference = {LabelSide::Right, LabelSide::Left, LabelSide::Below,
-                           LabelSide::Above};
-
-    busPreference = {LabelSide::Below, LabelSide::Right, LabelSide::Left,
-                     LabelSide::Above};
-  }
+  const Bool leftToRight =
+      options.layout == SystemTopologyRenderer::Layout::LeftToRight;
+  const std::vector<LabelSide> componentPreference =
+      leftToRight ? std::vector<LabelSide>{LabelSide::Below, LabelSide::Above,
+                                           LabelSide::Right, LabelSide::Left}
+                  : std::vector<LabelSide>{LabelSide::Right, LabelSide::Left,
+                                           LabelSide::Below, LabelSide::Above};
+  const std::vector<LabelSide> busPreference =
+      leftToRight ? componentPreference
+                  : std::vector<LabelSide>{LabelSide::Below, LabelSide::Right,
+                                           LabelSide::Left, LabelSide::Above};
 
   const auto labelStart = std::chrono::steady_clock::now();
 

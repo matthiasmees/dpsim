@@ -1,21 +1,7 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="44" viewBox="0 0 5.55666640 10.84791300">
-  <!-- Symbol artwork adapted from Inkscape Electrical Drawing Symbols by upb-lea (CC0 1.0). -->
-  <defs>
-    <symbol xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" id="g3650">
-      <title id="title13854">Voltage_source_AC</title>
-      <g id="g11181-1" transform="translate(-18.520833,86.64584)">
-        <path sodipodi:nodetypes="cc" inkscape:connector-curvature="0" id="path6382-6-2" d="m 60.854166,81.364573 v 2.645834" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-        <circle r="2.6458333" cy="78.718742" cx="60.854168" id="path6384-7-9-7" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal"/>
-        <path sodipodi:nodetypes="cc" inkscape:connector-curvature="0" id="path6382-6-5-0" d="m 60.854166,73.427077 v 2.64583" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-      </g>
-      <path style="fill:none;stroke:#000000;stroke-width:0.265001;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="m 41.010417,165.36458 c 0.396817,-1.73608 0.925912,-1.73608 1.322438,3.1e-4 0.396419,1.7359 0.926197,1.73577 1.323395,-3.1e-4" id="path6584-7-6-9" inkscape:connector-curvature="0" sodipodi:nodetypes="csc"/>
-      <title id="title11401">Voltage_source_AC</title>
-    </symbol>
-  </defs>
-  <g transform="translate(-0.00000000,-0.00000000)">
-    <g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" transform="translate(-42.200839,-277.68024)" id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
-    <use xlink:href="#g3650" id="use11409" transform="translate(2.6458371,117.73961)"/>
-  </g>
-  </g>
-</svg>
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="35.5 655.5 29 49" version="1.1"><ns0:title>Source IEC schematic symbol</ns0:title><ns0:g id="g7326">
+		<ns0:path id="path1450-1-5-3-4-1-6-1-6-1-5" style="stroke-linejoin:round;fill-rule:evenodd;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:#fff" d="m50 660v10" />
+		<ns0:path id="path1450-1-5-3-4-1-6-1-6-6-2-2" style="stroke-linejoin:round;fill-rule:evenodd;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:#fff" d="m50 690v10" />
+		<ns0:path id="path1450-1-5-3-4-1-6-1-6-0-1-6" style="stroke-linejoin:round;fill-rule:evenodd;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:#fff" d="m40 680h20" />
+		<ns0:ellipse id="path5396" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;stroke-miterlimit:9.425;fill:none" rx="9.995" ry="9.999" cy="680" cx="50" />
+	</ns0:g></ns0:svg>

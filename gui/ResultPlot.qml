@@ -1,4 +1,5 @@
 import QtQuick
+import "EngineeringUnits.js" as EngineeringUnits
 
 Rectangle {
 	id: card
@@ -74,6 +75,9 @@ Rectangle {
 			var top = 27, bottom = Math.max(top + 20, h - 34)
 			var series = card.values || [], plotLabels = card.labels || []
 			var plotTimes = card.times || []
+			var plotOverlays = card.overlays || []
+			var unitScale = EngineeringUnits.plotScale(series, card.unit, plotOverlays)
+			function displayValue(value) { return Number(value) * unitScale.factor }
 			function tickText(value) {
 				if (!isFinite(value)) return "—"
 				if (Math.abs(value) >= 10000 || (Math.abs(value) > 0 && Math.abs(value) < 0.001))
@@ -94,7 +98,7 @@ Rectangle {
 			c.fillStyle = card.textColor
 			c.textAlign = "left"
 			c.textBaseline = "alphabetic"
-			c.fillText(card.title + " (" + card.unit + ")", left, 13)
+			c.fillText(card.title + (unitScale.unit ? " (" + unitScale.unit + ")" : ""), left, 13)
 			if (series.length === 0) {
 				c.font = "11px sans-serif"
 				c.fillText(card.emptyMessage, left + 5, Math.max(top + 16, h * 0.56))
@@ -103,15 +107,14 @@ Rectangle {
 
 			var low = Infinity, high = -Infinity
 			for (var i = 0; i < series.length; i++) {
-				var sample = Number(series[i])
+				var sample = displayValue(series[i])
 				if (!isFinite(sample)) continue
 				low = Math.min(low, sample); high = Math.max(high, sample)
 			}
-			var plotOverlays = card.overlays || []
 			for (var overlayIndex = 0; overlayIndex < plotOverlays.length; overlayIndex++) {
 				var overlayValues = plotOverlays[overlayIndex].values || []
 				for (var overlayValueIndex = 0; overlayValueIndex < overlayValues.length; overlayValueIndex++) {
-					var overlayValue = Number(overlayValues[overlayValueIndex])
+					var overlayValue = displayValue(overlayValues[overlayValueIndex])
 					if (!isFinite(overlayValue)) continue
 					low = Math.min(low, overlayValue); high = Math.max(high, overlayValue)
 				}
@@ -221,7 +224,7 @@ Rectangle {
 				var slot = (right - left) / series.length
 				var barW = Math.max(1, Math.min(12, slot * 0.68))
 				for (var b = 0; b < series.length; b++) {
-					var barValue = Number(series[b])
+					var barValue = displayValue(series[b])
 					if (!isFinite(barValue)) continue
 					var xBar = left + slot * b + (slot - barW) / 2
 					var valueY = yFor(barValue)
@@ -245,7 +248,7 @@ Rectangle {
 						Math.floor((column + 1) * series.length / columns))
 					var minValue = Infinity, maxValue = -Infinity
 					for (var scan = startIndex; scan < endIndex; scan++) {
-						var value = Number(series[scan])
+						var value = displayValue(series[scan])
 						if (!isFinite(value)) continue
 						minValue = Math.min(minValue, value); maxValue = Math.max(maxValue, value)
 					}
@@ -258,7 +261,7 @@ Rectangle {
 				c.beginPath(); c.strokeStyle = card.plotColor; c.lineWidth = 1.8
 				var started = false
 				for (var n = 0; n < series.length; n++) {
-					var lineValue = Number(series[n])
+					var lineValue = displayValue(series[n])
 					if (!isFinite(lineValue)) { started = false; continue }
 					if (started) c.lineTo(xFor(n), yFor(lineValue))
 					else { c.moveTo(xFor(n), yFor(lineValue)); started = true }
@@ -273,7 +276,7 @@ Rectangle {
 					c.beginPath(); c.strokeStyle = overlay.color || "#d98b32"; c.lineWidth = 1.8
 					var overlayStarted = false
 					for (var overlayPointIndex = 0; overlayPointIndex < overlayLineValues.length; overlayPointIndex++) {
-						var overlayPoint = Number(overlayLineValues[overlayPointIndex])
+						var overlayPoint = displayValue(overlayLineValues[overlayPointIndex])
 						if (!isFinite(overlayPoint)) { overlayStarted = false; continue }
 						var overlayX = xForSeries(overlayPointIndex, overlayLineValues.length, overlayLineTimes)
 						if (overlayStarted) c.lineTo(overlayX, yFor(overlayPoint))
@@ -316,7 +319,7 @@ Rectangle {
 
 			if (card.hoverX >= left && card.hoverX <= right && series.length > 0) {
 				var hoveredIndex = sampleAtX(card.hoverX)
-				var hoveredValue = Number(series[hoveredIndex])
+				var hoveredValue = displayValue(series[hoveredIndex])
 				if (isFinite(hoveredValue)) {
 					var hoverX = xFor(hoveredIndex), hoverY = yFor(hoveredValue)
 					c.beginPath(); c.moveTo(hoverX, top); c.lineTo(hoverX, bottom)
@@ -329,7 +332,7 @@ Rectangle {
 					else if (plotTimes.length === series.length)
 						xText = tickText(Number(plotTimes[hoveredIndex])) + " s"
 					else xText = "Sample " + (hoveredIndex + 1)
-					var tooltipText = xText + "  ·  " + tickText(hoveredValue) + " " + card.unit
+					var tooltipText = xText + "  ·  " + tickText(hoveredValue) + " " + unitScale.unit
 					c.font = "9px sans-serif"
 					var tooltipWidth = Math.min(right - left, c.measureText(tooltipText).width + 14)
 					var tooltipX = Math.max(left, Math.min(right - tooltipWidth, hoverX + 9))

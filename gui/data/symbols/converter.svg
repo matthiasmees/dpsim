@@ -1,24 +1,9 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="44" viewBox="0 0 8.20208260 8.20208260">
-  <!-- Symbol artwork adapted from Inkscape Electrical Drawing Symbols by upb-lea (CC0 1.0). -->
-  <defs>
-    <symbol xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" id="g26239">
-      <title id="title103618">DC_AC</title>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 123.03125,-65.479174 h 7.9375" id="path5633-5" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 130.96875,-73.416674 h -7.9375" id="path5635-62" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 130.96875,-65.479174 v -7.9375" id="path5637-9" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 123.03125,-65.479174 v -7.9375" id="path5639-1" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 123.03125,-65.479174 7.9375,-7.9375" id="path5641-2" inkscape:connector-curvature="0"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="M 124.35417,-71.829177 H 127" id="path5718-8-22" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="m 124.35417,-71.167937 h 1.05833" id="path5718-8-0-2" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="M 125.94167,-71.167937 H 127" id="path5718-8-0-4-0" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <path style="fill:none;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="m 127,-67.066677 c 1.32292,-1.32291 1.32292,1.32292 2.64584,0" id="path5718-8-5-9" inkscape:connector-curvature="0" sodipodi:nodetypes="cc"/>
-      <title id="title16079">DC_AC</title>
-    </symbol>
-  </defs>
-  <g transform="translate(-0.00000000,-0.00000000)">
-    <g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" transform="translate(-122.89896,22.621855)" id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
-    <use xlink:href="#g26239" id="use16091" transform="translate(2.33333e-6,50.92711)"/>
-  </g>
-  </g>
-</svg>
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="785.5 255.5 49 49" version="1.1"><ns0:title>Converter IEC schematic symbol</ns0:title><ns0:g id="g8520">
+		<ns0:rect id="rect5426-1" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" height="40" width="40" y="260" x="790" />
+		<ns0:path id="path5449-7" style="stroke:#000;stroke-width:1px;fill:none" d="m790 300 40-40" />
+		<ns0:path id="path5451-8" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m795 265h20" />
+		<ns0:path id="path5453-4" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m795 270h7" />
+		<ns0:path id="path5453-1-7" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m808 270h7" />
+		<ns0:path id="path5752-3" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m804.6 290.4c4-4 6-4 10 0s6 4 10 0" />
+	</ns0:g></ns0:svg>

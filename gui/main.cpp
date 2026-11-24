@@ -633,7 +633,7 @@ int main(int argc, char *argv[]) {
       if (controller.projectPath() != projectUrl.toLocalFile() ||
           controller.templateId() != QStringLiteral("slack-piline-load") ||
           controller.mode() != QStringLiteral("EMT") ||
-          controller.symbolStyle() != QStringLiteral("IEEE") ||
+          controller.symbolStyle() != QStringLiteral("IEC") ||
           restoredConfiguration != expectedConfiguration ||
           restoredWorkspace != expectedWorkspace || events.size() != 1 ||
           controller.loadPlotRunSnapshot(resultReference) !=
@@ -659,7 +659,7 @@ int main(int argc, char *argv[]) {
                   .value(QStringLiteral("appearance"))
                   .toObject()
                   .value(QStringLiteral("canvasSymbolStyle"))
-                  .toString() != QStringLiteral("IEEE"))
+                  .toString() != QStringLiteral("IEC"))
         throw std::runtime_error(
             "Saving did not write the version 2 project schema.");
       QJsonObject legacyProject = savedProjectDocument.object();
@@ -3816,7 +3816,7 @@ int main(int argc, char *argv[]) {
     const bool settingsPersisted =
         std::abs(reloadedController.canvasFontScale() - 1.23) < 1e-9 &&
         std::abs(reloadedController.blockSizeScale() - 1.31) < 1e-9 &&
-        reloadedController.symbolStyle() == QStringLiteral("IEEE");
+        reloadedController.symbolStyle() == QStringLiteral("IEC");
     const bool scalesClamped = [&controller]() {
       controller.setCanvasFontScale(3.0);
       controller.setBlockSizeScale(0.1);
@@ -3859,6 +3859,36 @@ int main(int argc, char *argv[]) {
   engine.loadFromModule("DPsim.Gui", "Main");
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
+  if (app.arguments().contains(QStringLiteral("--verify-symbol-assets"))) {
+    QObject *root = engine.rootObjects().first();
+    const QVariantMap expectedSymbols{
+        {QStringLiteral("PiLine"), QStringLiteral("line")},
+        {QStringLiteral("emt-ph3-pi-line"), QStringLiteral("line")},
+        {QStringLiteral("emt-ph3-resistor"), QStringLiteral("resistor")},
+        {QStringLiteral("emt-ph3-capacitor"), QStringLiteral("capacitor")},
+        {QStringLiteral("emt-ph3-inductor"), QStringLiteral("inductor")},
+        {QStringLiteral("emt-ph3-transformer"), QStringLiteral("transformer")},
+        {QStringLiteral("synchronous-generator"), QStringLiteral("generator")},
+        {QStringLiteral("emt-ph3-pq-load"), QStringLiteral("load")},
+        {QStringLiteral("gfm-inverter"), QStringLiteral("converter")}};
+    for (auto it = expectedSymbols.cbegin(); it != expectedSymbols.cend();
+         ++it) {
+      QVariant result;
+      const bool invoked = QMetaObject::invokeMethod(
+          root, "componentSymbolName", Q_RETURN_ARG(QVariant, result),
+          Q_ARG(QVariant, QVariant(it.key())));
+      if (!invoked || result.toString() != it.value().toString())
+        throw std::runtime_error(("Wrong SVG for " + it.key().toStdString() +
+                                  ": expected " +
+                                  it.value().toString().toStdString() +
+                                  ", got " + result.toString().toStdString())
+                                     .c_str());
+    }
+    QTextStream(stdout) << "PiLine, passive, source, generator, transformer, "
+                           "load, and converter "
+                           "kinds map to their own SVG assets: passed\n";
+    return EXIT_SUCCESS;
+  }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   if (app.arguments().contains(QStringLiteral("--verify-theme-consistency"))) {
     QObject *root = engine.rootObjects().first();
@@ -4303,6 +4333,27 @@ int main(int argc, char *argv[]) {
                QStringLiteral("Capacitance · F"));
     const double updatedSiValue =
         600.0 / inductance.value(QStringLiteral("factor")).toDouble();
+    const auto plotScale = [root](const QVariantList &values,
+                                  const QString &unit,
+                                  const QVariantList &overlays) {
+      QVariant result;
+      const bool invoked = QMetaObject::invokeMethod(
+          root, "engineeringPlotScale", Q_RETURN_ARG(QVariant, result),
+          Q_ARG(QVariant, QVariant(values)), Q_ARG(QVariant, QVariant(unit)),
+          Q_ARG(QVariant, QVariant(overlays)));
+      if (!invoked)
+        throw std::runtime_error("Could not invoke QML plot unit formatter.");
+      return result.toMap();
+    };
+    const QVariantMap scaledVoltage =
+        plotScale({330000.0, 400000.0}, QStringLiteral("V"), {});
+    const QVariantMap scaledPower =
+        plotScale({100.0}, QStringLiteral("MW"), {});
+    const QVariantMap perUnit =
+        plotScale({0.98, 1.02}, QStringLiteral("pu"), {});
+    const QVariantMap overlayScale = plotScale(
+        {1.0}, QStringLiteral("A"),
+        {QVariantMap{{QStringLiteral("values"), QVariantList{2500.0}}}});
     const bool passed =
         power.value(QStringLiteral("value")).toString() ==
             QStringLiteral("3") &&
@@ -4326,7 +4377,23 @@ int main(int argc, char *argv[]) {
         capacitance.value(QStringLiteral("value")).toString() ==
             QStringLiteral("2.2") &&
         capacitance.value(QStringLiteral("label")).toString() ==
-            QStringLiteral("Capacitance · µF");
+            QStringLiteral("Capacitance · µF") &&
+        scaledVoltage.value(QStringLiteral("unit")).toString() ==
+            QStringLiteral("kV") &&
+        std::abs(scaledVoltage.value(QStringLiteral("factor")).toDouble() -
+                 1e-3) < 1e-15 &&
+        scaledPower.value(QStringLiteral("unit")).toString() ==
+            QStringLiteral("MW") &&
+        std::abs(scaledPower.value(QStringLiteral("factor")).toDouble() - 1.0) <
+            1e-15 &&
+        perUnit.value(QStringLiteral("unit")).toString() ==
+            QStringLiteral("pu") &&
+        std::abs(perUnit.value(QStringLiteral("factor")).toDouble() - 1.0) <
+            1e-15 &&
+        overlayScale.value(QStringLiteral("unit")).toString() ==
+            QStringLiteral("kA") &&
+        std::abs(overlayScale.value(QStringLiteral("factor")).toDouble() -
+                 1e-3) < 1e-15;
     QTextStream(stdout)
         << "Engineering unit display and SI writeback: "
         << (passed ? "passed" : "failed")

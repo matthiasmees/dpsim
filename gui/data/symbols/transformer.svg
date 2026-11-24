@@ -1,33 +1,22 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="44" viewBox="0 0 10.84792300 6.87960290">
-  <!-- Symbol artwork adapted from Inkscape Electrical Drawing Symbols by upb-lea (CC0 1.0). -->
-  <defs>
-    <symbol xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" id="g7138">
-      <path inkscape:connector-curvature="0" id="path5742" d="M 56.72884,25.450645 V 14.867311" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-      <path inkscape:connector-curvature="0" id="path5744" d="M 58.053546,14.867317 V 25.450645" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-      <g transform="translate(-22.644371,-38.716002)" id="g6472-8">
-        <path sodipodi:arc-type="arc" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal" id="path6410-7" inkscape:transform-center-x="-0.85988921" inkscape:transform-center-y="-0.64492188" sodipodi:type="arc" sodipodi:cx="76.729156" sodipodi:cy="62.049992" sodipodi:rx="1.0583333" sodipodi:ry="1.0583333" sodipodi:start="4.712389" sodipodi:end="1.5707963" sodipodi:open="true" d="m 76.729156,60.991658 a 1.0583333,1.0583333 0 0 1 1.058334,1.058334 1.0583333,1.0583333 0 0 1 -1.058334,1.058333"/>
-        <path sodipodi:arc-type="arc" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal" id="path6410-6-9" inkscape:transform-center-x="-0.85988921" inkscape:transform-center-y="-0.64492188" sodipodi:type="arc" sodipodi:cx="76.729164" sodipodi:cy="59.933323" sodipodi:rx="1.0583333" sodipodi:ry="1.0583333" sodipodi:start="4.712389" sodipodi:end="1.5707963" sodipodi:open="true" d="m 76.729164,58.87499 a 1.0583333,1.0583333 0 0 1 1.058333,1.058333 1.0583333,1.0583333 0 0 1 -1.058333,1.058333"/>
-        <path sodipodi:arc-type="arc" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal" id="path6410-2-2" inkscape:transform-center-x="-0.85988921" inkscape:transform-center-y="-0.64492188" sodipodi:type="arc" sodipodi:cx="76.729164" sodipodi:cy="57.816658" sodipodi:rx="1.0583333" sodipodi:ry="1.0583333" sodipodi:start="4.712389" sodipodi:end="1.5707963" d="m 76.729164,56.758325 a 1.0583333,1.0583333 0 0 1 1.058333,1.058333 1.0583333,1.0583333 0 0 1 -1.058333,1.058333" sodipodi:open="true"/>
-        <path sodipodi:arc-type="arc" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal" id="path6410-61-0" inkscape:transform-center-x="-0.85988921" inkscape:transform-center-y="-0.64492188" sodipodi:type="arc" sodipodi:cx="76.729164" sodipodi:cy="55.699989" sodipodi:rx="1.0583333" sodipodi:ry="1.0583333" sodipodi:start="4.712389" sodipodi:end="1.5707963" sodipodi:open="true" d="m 76.729164,54.641656 a 1.0583333,1.0583333 0 0 1 1.058333,1.058333 1.0583333,1.0583333 0 0 1 -1.058333,1.058334"/>
-        <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="M 76.729166,64.166653 V 63.10832" id="path6448-2" inkscape:connector-curvature="0"/>
-        <path style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1" d="m 76.729166,53.58332 v 1.058333" id="path6450-3" inkscape:connector-curvature="0"/>
-      </g>
-      <g transform="translate(-26.613121,-33.424342)" id="g6472-7">
-        <g transform="rotate(180,82.020833,56.229153)" id="g6549">
-          <path sodipodi:arc-type="arc" d="m 76.729156,60.991658 a 1.0583333,1.0583333 0 0 1 1.058334,1.058334 1.0583333,1.0583333 0 0 1 -1.058334,1.058333" sodipodi:open="true" sodipodi:end="1.5707963" sodipodi:start="4.712389" sodipodi:ry="1.0583333" sodipodi:rx="1.0583333" sodipodi:cy="62.049992" sodipodi:cx="76.729156" sodipodi:type="arc" inkscape:transform-center-y="-0.64492188" inkscape:transform-center-x="-0.85988921" id="path6410-5" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal"/>
-          <path sodipodi:arc-type="arc" d="m 76.729164,58.87499 a 1.0583333,1.0583333 0 0 1 1.058333,1.058333 1.0583333,1.0583333 0 0 1 -1.058333,1.058333" sodipodi:open="true" sodipodi:end="1.5707963" sodipodi:start="4.712389" sodipodi:ry="1.0583333" sodipodi:rx="1.0583333" sodipodi:cy="59.933323" sodipodi:cx="76.729164" sodipodi:type="arc" inkscape:transform-center-y="-0.64492188" inkscape:transform-center-x="-0.85988921" id="path6410-6-92" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal"/>
-          <path sodipodi:arc-type="arc" sodipodi:open="true" d="m 76.729164,56.758325 a 1.0583333,1.0583333 0 0 1 1.058333,1.058333 1.0583333,1.0583333 0 0 1 -1.058333,1.058333" sodipodi:end="1.5707963" sodipodi:start="4.712389" sodipodi:ry="1.0583333" sodipodi:rx="1.0583333" sodipodi:cy="57.816658" sodipodi:cx="76.729164" sodipodi:type="arc" inkscape:transform-center-y="-0.64492188" inkscape:transform-center-x="-0.85988921" id="path6410-2-28" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal"/>
-          <path sodipodi:arc-type="arc" d="m 76.729164,54.641656 a 1.0583333,1.0583333 0 0 1 1.058333,1.058333 1.0583333,1.0583333 0 0 1 -1.058333,1.058334" sodipodi:open="true" sodipodi:end="1.5707963" sodipodi:start="4.712389" sodipodi:ry="1.0583333" sodipodi:rx="1.0583333" sodipodi:cy="55.699989" sodipodi:cx="76.729164" sodipodi:type="arc" inkscape:transform-center-y="-0.64492188" inkscape:transform-center-x="-0.85988921" id="path6410-61-9" style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal"/>
-          <path inkscape:connector-curvature="0" id="path6448-7" d="M 76.729166,64.166653 V 63.10832" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-          <path inkscape:connector-curvature="0" id="path6450-36" d="m 76.729166,53.58332 v 1.058333" style="fill:none;stroke:#000000;stroke-width:0.264583px;stroke-linecap:round;stroke-linejoin:miter;stroke-opacity:1"/>
-        </g>
-      </g>
-      </symbol>
-  </defs>
-  <g transform="translate(10.84792300,0) rotate(90) translate(-0.00000000,-0.00000000)">
-    <g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" transform="translate(-54.107073,-14.419808)" id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
-    <use xlink:href="#g7138" id="use46228" transform="translate(0.15478745,-0.31521188)"/>
-  </g>
-  </g>
-</svg>
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="64" height="44" viewBox="715.5 445.5 49 49" version="1.1"><ns0:title>Transformer IEC schematic symbol</ns0:title><ns0:g id="g8463">
+		<ns0:g id="g5576-4-2" transform="matrix(0,1,-1,0,1207,-170.5)">
+			<ns0:path id="path5346-0-5-9-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m630.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5346-5-5-5-9-04" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m640.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5346-2-2-2-2-8" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m650.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5346-2-2-7-8-2-6" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m660.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5523-1-4" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m620.5 469.4h40" />
+		</ns0:g>
+		<ns0:g id="g5576-4-9-9" transform="matrix(0,1,1,0,272.6,-170.5)">
+			<ns0:path id="path5346-0-5-9-4-5" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m630.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5346-5-5-5-9-0-9" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m640.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5346-2-2-2-2-7-2" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m650.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5346-2-2-7-8-2-9-7" style="stroke-linejoin:round;stroke:#000;stroke-linecap:round;fill:none" transform="scale(1,-1)" d="m660.5-476.9a5 5 0 0 1 -2.5 4.33 5 5 0 0 1 -5 0 5 5 0 0 1 -2.5 -4.33" />
+			<ns0:path id="path5523-1-8-6" style="stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m620.5 468.9h40" />
+		</ns0:g>
+		<ns0:path id="path5914" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 450h10" />
+		<ns0:path id="path5914-4" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 470h10" />
+		<ns0:path id="path5914-8" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m720 490h10" />
+		<ns0:path id="path5914-6" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m750 490h10" />
+		<ns0:path id="path5914-1" style="stroke-linejoin:round;stroke:#000;stroke-width:1px;stroke-linecap:round;fill:none" d="m750 450h10" />
+	</ns0:g></ns0:svg>

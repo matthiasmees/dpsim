@@ -204,7 +204,7 @@ private:
   QString m_theme = QStringLiteral("System");
   double m_canvasFontScale = 1.0;
   double m_blockSizeScale = 1.0;
-  QString m_symbolStyle = QStringLiteral("IEEE");
+  QString m_symbolStyle = QStringLiteral("IEC");
   QString m_status = QStringLiteral("Ready · EMT simulation");
   QString m_errorTitle;
   QString m_errorDetails;
