@@ -144,6 +144,11 @@ public:
                                              const QVariantMap &result);
   Q_INVOKABLE QVariantMap loadPlotRunSnapshot(const QString &filePath);
   Q_INVOKABLE QString saveResultsCsv();
+  Q_INVOKABLE bool exportPlotWorkspaceCsv(const QString &path,
+                                          const QVariantList &columns);
+  Q_INVOKABLE bool exportPlotWorkspaceImage(const QString &pngPath,
+                                            const QString &path);
+  Q_INVOKABLE QString temporaryPlotWorkspaceImagePath() const;
   Q_INVOKABLE QStringList plotWorkspaceLayoutNames() const;
   Q_INVOKABLE QVariantMap plotWorkspaceLayout(const QString &name) const;
   Q_INVOKABLE void savePlotWorkspaceLayout(const QString &name,

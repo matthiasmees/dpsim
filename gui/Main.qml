@@ -1084,6 +1084,7 @@ ApplicationWindow {
 			!primary.barProfile && signals[config.overlay].unit === primary.unit)
 			overlays.push({name: signals[config.overlay].name, unit: signals[config.overlay].unit,
 				values: signals[config.overlay].values, times: signals[config.overlay].times,
+				labels: signals[config.overlay].labels || [], runIndex: config.run,
 				color: plotColorValue(config.overlayColor || "Orange")})
 		if (config.compareRun >= 0 && config.compareRun < plotRuns.length &&
 			!primary.barProfile && config.compareRun !== config.run) {
@@ -1092,7 +1093,8 @@ ApplicationWindow {
 				if (compareSignals[i].name === primary.name && compareSignals[i].unit === primary.unit) { match = i; break }
 			if (match >= 0) overlays.push({name: "Run " + plotRuns[config.compareRun].sequence,
 				unit: compareSignals[match].unit, values: compareSignals[match].values,
-				times: compareSignals[match].times,
+				times: compareSignals[match].times, labels: compareSignals[match].labels || [],
+				runIndex: config.compareRun,
 				color: plotColorValue(config.overlayColor || "Orange")})
 		}
 		return overlays
@@ -1103,12 +1105,39 @@ ApplicationWindow {
 		plotWorkspaceWindow.show()
 		plotWorkspaceWindow.raise()
 	}
-	function exportPlotWorkspace(path) {
-		return plotWorkspaceContent.grabToImage(function(result) {
-			var saved = result.saveToFile(path)
-			if (!saved) guiController.appendLog("Could not export the plot workspace image.")
-			else guiController.appendLog("Exported plot workspace PNG to " + path)
+	function plotWorkspaceCsvColumns() {
+		var columns = [], count = plotWorkspaceRows * plotWorkspaceColumns
+		var runLabels = workspaceRunLabels()
+		for (var i = 0; i < count; i++) {
+			var config = tileConfiguration(i), signal = tileSignal(i)
+			if (!signal.values || !signal.values.length) continue
+			var runName = config.run >= 0 && config.run < runLabels.length ? runLabels[config.run] : "Current run"
+			var title = config.title || signal.name
+			columns.push({run: runName, plot: title + " · " + signal.name, unit: signal.unit,
+				values: signal.values, times: signal.times || [], labels: signal.labels || []})
+			var overlays = tileOverlays(i)
+			for (var oi = 0; oi < overlays.length; oi++) {
+				var overlay = overlays[oi]
+				var overlayRun = overlay.runIndex >= 0 && overlay.runIndex < runLabels.length ? runLabels[overlay.runIndex] : runName
+				columns.push({run: overlayRun, plot: title + " · " + overlay.name, unit: overlay.unit,
+					values: overlay.values, times: overlay.times || [], labels: overlay.labels || []})
+			}
+		}
+		return columns
+	}
+	function exportPlotWorkspace(fileUrl) {
+		var path = String(fileUrl)
+		if (path.toLowerCase().endsWith(".csv"))
+			return guiController.exportPlotWorkspaceCsv(path, plotWorkspaceCsvColumns())
+		var imagePath = guiController.temporaryPlotWorkspaceImagePath()
+		plotWorkspaceContent.grabToImage(function(result) {
+			if (!result.saveToFile(imagePath)) {
+				guiController.appendLog("Could not render the Plot Workspace export image.")
+				return
+			}
+			guiController.exportPlotWorkspaceImage(imagePath, path)
 		})
+		return true
 	}
 	function saveCurrentPlotWorkspaceLayout() {
 		var name = plotWorkspaceLayoutName.trim()
@@ -3196,8 +3225,10 @@ ApplicationWindow {
 				Button { text: "Load"; enabled: rootWindow.selectedPlotWorkspaceLayout.length > 0; onClicked: rootWindow.loadSelectedPlotWorkspaceLayout() }
 				Button { text: "Delete"; enabled: rootWindow.selectedPlotWorkspaceLayout.length > 0; onClicked: rootWindow.removeSelectedPlotWorkspaceLayout() }
 				Button {
-					text: "Export PNG"
+					text: "Export…"
 					enabled: rootWindow.plotRuns.length > 0 || rootWindow.genericSeriesList().length > 0
+					ToolTip.text: "PNG, PDF and SVG snapshots; CSV exports selected plot data. PDF/SVG are raster snapshots."
+					ToolTip.visible: hovered
 					onClicked: plotWorkspaceExportDialog.open()
 				}
 				Button { text: "Close"; onClicked: plotWorkspaceWindow.hide() }
@@ -3340,13 +3371,20 @@ ApplicationWindow {
 		}
 		FileDialog {
 			id: plotWorkspaceExportDialog
-			title: "Export plot workspace as PNG"
+			title: "Export Plot Workspace"
 			fileMode: FileDialog.SaveFile
 			defaultSuffix: "png"
-			nameFilters: ["PNG image (*.png)"]
+			nameFilters: ["PNG image (*.png)", "PDF document (*.pdf)", "SVG image (*.svg)", "CSV data (*.csv)"]
 			onAccepted: {
 				plotWorkspaceWindow.exportUrl = selectedFile
-				rootWindow.exportPlotWorkspace(plotWorkspaceWindow.exportUrl.toLocalFile())
+				var path = plotWorkspaceWindow.exportUrl.toLocalFile()
+				if (!/\.[a-z0-9]+$/i.test(path)) {
+					var suffix = selectedNameFilter.indexOf("PDF") >= 0 ? "pdf" :
+						(selectedNameFilter.indexOf("SVG") >= 0 ? "svg" :
+						(selectedNameFilter.indexOf("CSV") >= 0 ? "csv" : "png"))
+					path += "." + suffix
+				}
+				rootWindow.exportPlotWorkspace(path)
 			}
 		}
 	}

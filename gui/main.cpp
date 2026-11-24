@@ -29,6 +29,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
+#include <QXmlStreamReader>
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -3785,11 +3786,50 @@ int main(int argc, char *argv[]) {
       exportPoll.stop();
       exportTimeout.stop();
       QFile exportedImage(pngPath);
-      if (!exportedImage.open(QIODevice::ReadOnly) ||
-          !exportedImage.read(8).startsWith(
-              QByteArray::fromHex("89504e470d0a1a0a")))
+      if (!exportedImage.open(QIODevice::ReadOnly))
+        throw std::runtime_error(
+            "The plot workspace did not produce a PNG snapshot.");
+      const QByteArray pngBytes = exportedImage.readAll();
+      if (!pngBytes.startsWith(QByteArray::fromHex("89504e470d0a1a0a")))
         throw std::runtime_error(
             "The plot workspace did not produce a valid PNG.");
+      const auto writePngFixture = [&pngBytes](const QString &path) {
+        QFile fixture(path);
+        if (!fixture.open(QIODevice::WriteOnly) ||
+            fixture.write(pngBytes) != pngBytes.size())
+          throw std::runtime_error("Could not create an image export fixture.");
+      };
+      const QString pdfInput =
+          exportFolder.filePath(QStringLiteral("pdf-input.png"));
+      const QString pdfPath =
+          exportFolder.filePath(QStringLiteral("workspace.pdf"));
+      writePngFixture(pdfInput);
+      if (!controller.exportPlotWorkspaceImage(pdfInput, pdfPath))
+        throw std::runtime_error("The plot workspace PDF export failed.");
+      QFile exportedPdf(pdfPath);
+      if (!exportedPdf.open(QIODevice::ReadOnly) ||
+          !exportedPdf.read(5).startsWith(QByteArray("%PDF-")))
+        throw std::runtime_error("The plot workspace PDF is invalid.");
+      const QString svgInput =
+          exportFolder.filePath(QStringLiteral("svg-input.png"));
+      const QString svgPath =
+          exportFolder.filePath(QStringLiteral("workspace.svg"));
+      writePngFixture(svgInput);
+      if (!controller.exportPlotWorkspaceImage(svgInput, svgPath))
+        throw std::runtime_error("The plot workspace SVG export failed.");
+      QFile exportedSvg(svgPath);
+      if (!exportedSvg.open(QIODevice::ReadOnly))
+        throw std::runtime_error("The plot workspace SVG was not written.");
+      QXmlStreamReader svgReader(exportedSvg.readAll());
+      bool foundSvgRoot = false;
+      while (!svgReader.atEnd()) {
+        svgReader.readNext();
+        if (svgReader.isStartElement() &&
+            svgReader.name() == QStringLiteral("svg"))
+          foundSvgRoot = true;
+      }
+      if (svgReader.hasError() || !foundSvgRoot)
+        throw std::runtime_error("The plot workspace SVG is invalid.");
       if (!chart ||
           !QMetaObject::invokeMethod(chart, "zoomX", Q_ARG(QVariant, 2.0)) ||
           !QMetaObject::invokeMethod(chart, "zoomY", Q_ARG(QVariant, 2.0)))
@@ -3852,6 +3892,30 @@ int main(int argc, char *argv[]) {
           overlayListValue.toList().isEmpty())
         throw std::runtime_error(
             "The workspace could not assign and compare plotted signals.");
+      QVariant workspaceColumnsValue;
+      const bool workspaceColumnsInvoked = QMetaObject::invokeMethod(
+          root, "plotWorkspaceCsvColumns",
+          Q_RETURN_ARG(QVariant, workspaceColumnsValue));
+      const QString csvPath =
+          exportFolder.filePath(QStringLiteral("workspace.csv"));
+      QVariant csvExportValue;
+      const bool csvExportInvoked = QMetaObject::invokeMethod(
+          root, "exportPlotWorkspace", Q_RETURN_ARG(QVariant, csvExportValue),
+          Q_ARG(QVariant, csvPath));
+      if (!workspaceColumnsInvoked ||
+          workspaceColumnsValue.toList().isEmpty() || !csvExportInvoked ||
+          !csvExportValue.toBool())
+        throw std::runtime_error(
+            "The selected Plot Workspace data could not be exported as CSV.");
+      QFile exportedCsv(csvPath);
+      if (!exportedCsv.open(QIODevice::ReadOnly | QIODevice::Text))
+        throw std::runtime_error(
+            "The Plot Workspace CSV file was not written.");
+      const QByteArray csvContents = exportedCsv.readAll();
+      if (!csvContents.startsWith("Run,Plot,Time (s),Category,Value,Unit\n") ||
+          csvContents.count('\n') < 2)
+        throw std::runtime_error(
+            "The Plot Workspace CSV did not contain its selected signal data.");
       const QString layoutName = QStringLiteral("workspace-test-%1")
                                      .arg(QUuid::createUuid().toString());
       QMetaObject::invokeMethod(root, "setTileConfiguration",
@@ -3971,8 +4035,9 @@ int main(int argc, char *argv[]) {
                                  "restore its panels, plots, and canvas zoom.");
       QTextStream(stdout)
           << "Plot workspace retains sequential runs, opens independent plots, "
-             "overlays matching signals, saves layouts, exports PNG, restores "
-             "project workspace state, and supports axis zoom/reset: passed\n";
+             "overlays matching signals, exports selected CSV and PNG/PDF/SVG "
+             "snapshots, saves layouts, restores project state, and supports "
+             "axis zoom/reset: passed\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       QTextStream(stderr) << "Plot workspace verification failed: "

@@ -3,25 +3,33 @@
 #include "DpsimPowerFlow.h"
 #include "NetworkValidator.h"
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFutureWatcher>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QPointF>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QSettings>
+#include <QSizeF>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
 #include <QUndoCommand>
 #include <QUuid>
 #include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
@@ -3224,6 +3232,150 @@ QString GuiController::saveResultsCsv() {
   appendLog(QStringLiteral("Saved current run results to %1").arg(path));
   emit statusChanged();
   return path;
+}
+
+bool GuiController::exportPlotWorkspaceCsv(const QString &path,
+                                           const QVariantList &columns) {
+  if (path.isEmpty() || columns.isEmpty()) {
+    appendLog(QStringLiteral(
+        "Choose a local CSV file and select at least one plotted signal."));
+    return false;
+  }
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    appendLog(QStringLiteral("Could not export Plot Workspace CSV: %1")
+                  .arg(output.errorString()));
+    return false;
+  }
+  QTextStream stream(&output);
+  const auto csvField = [](QString value) {
+    value.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    if (value.contains(QLatin1Char(',')) || value.contains(QLatin1Char('"')) ||
+        value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\r')))
+      value = QLatin1Char('"') + value + QLatin1Char('"');
+    return value;
+  };
+  const auto csvNumber = [](const QVariant &value) {
+    bool ok = false;
+    const double number = value.toDouble(&ok);
+    return ok && std::isfinite(number) ? QString::number(number, 'g', 16)
+                                       : QString{};
+  };
+  stream << "Run,Plot,Time (s),Category,Value,Unit\n";
+  for (const QVariant &columnValue : columns) {
+    const QVariantMap column = columnValue.toMap();
+    const QString run =
+        csvField(column.value(QStringLiteral("run")).toString());
+    const QString plot =
+        csvField(column.value(QStringLiteral("plot")).toString());
+    const QString unit =
+        csvField(column.value(QStringLiteral("unit")).toString());
+    const QVariantList values = column.value(QStringLiteral("values")).toList();
+    const QVariantList times = column.value(QStringLiteral("times")).toList();
+    const QVariantList labels = column.value(QStringLiteral("labels")).toList();
+    for (qsizetype row = 0; row < values.size(); ++row) {
+      const QString time =
+          row < times.size() ? csvNumber(times[row]) : QString{};
+      const QString category =
+          row < labels.size() ? csvField(labels[row].toString()) : QString{};
+      stream << run << ',' << plot << ',' << time << ',' << category << ','
+             << csvNumber(values[row]) << ',' << unit << '\n';
+    }
+  }
+  stream.flush();
+  if (stream.status() != QTextStream::Ok || !output.commit()) {
+    appendLog(QStringLiteral("Could not finish Plot Workspace CSV: %1")
+                  .arg(output.errorString()));
+    return false;
+  }
+  m_status = QStringLiteral("Plot Workspace CSV exported");
+  appendLog(
+      QStringLiteral("Exported selected Plot Workspace data to %1").arg(path));
+  emit statusChanged();
+  return true;
+}
+
+bool GuiController::exportPlotWorkspaceImage(const QString &pngPath,
+                                             const QString &path) {
+  const QString format = QFileInfo(path).suffix().toLower();
+  if (path.isEmpty() || !QFileInfo::exists(pngPath) ||
+      (format != QStringLiteral("png") && format != QStringLiteral("pdf") &&
+       format != QStringLiteral("svg"))) {
+    appendLog(QStringLiteral(
+        "Choose a PNG, PDF, or SVG file and wait for the plot image."));
+    return false;
+  }
+  const QImage image(pngPath);
+  QFile::remove(pngPath);
+  if (image.isNull()) {
+    appendLog(QStringLiteral("Could not read the Plot Workspace snapshot."));
+    return false;
+  }
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly)) {
+    appendLog(QStringLiteral("Could not export Plot Workspace image: %1")
+                  .arg(output.errorString()));
+    return false;
+  }
+  bool saved = false;
+  if (format == QStringLiteral("png")) {
+    saved = image.save(&output, "PNG");
+  } else if (format == QStringLiteral("pdf")) {
+    QPdfWriter writer(&output);
+    writer.setResolution(144);
+    writer.setPageSize(
+        QPageSize(QSizeF(image.width(), image.height()), QPageSize::Point));
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0));
+    QPainter painter(&writer);
+    if (painter.isActive()) {
+      painter.drawImage(
+          writer.pageLayout().paintRectPixels(writer.resolution()), image);
+      painter.end();
+      saved = true;
+    }
+  } else {
+    QByteArray pngBytes;
+    QBuffer buffer(&pngBytes);
+    if (buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG")) {
+      QXmlStreamWriter xml(&output);
+      xml.writeStartDocument();
+      xml.writeStartElement(QStringLiteral("svg"));
+      xml.writeDefaultNamespace(QStringLiteral("http://www.w3.org/2000/svg"));
+      xml.writeAttribute(QStringLiteral("width"),
+                         QString::number(image.width()));
+      xml.writeAttribute(QStringLiteral("height"),
+                         QString::number(image.height()));
+      xml.writeAttribute(
+          QStringLiteral("viewBox"),
+          QStringLiteral("0 0 %1 %2").arg(image.width()).arg(image.height()));
+      xml.writeStartElement(QStringLiteral("image"));
+      xml.writeAttribute(QStringLiteral("width"),
+                         QString::number(image.width()));
+      xml.writeAttribute(QStringLiteral("height"),
+                         QString::number(image.height()));
+      xml.writeAttribute(QStringLiteral("href"),
+                         QStringLiteral("data:image/png;base64,%1")
+                             .arg(QString::fromLatin1(pngBytes.toBase64())));
+      xml.writeEndElement();
+      xml.writeEndElement();
+      xml.writeEndDocument();
+      saved = !xml.hasError();
+    }
+  }
+  if (!saved || !output.commit()) {
+    output.cancelWriting();
+    appendLog(QStringLiteral("Could not finish Plot Workspace export: %1")
+                  .arg(output.errorString()));
+    return false;
+  }
+  appendLog(QStringLiteral("Exported Plot Workspace snapshot to %1").arg(path));
+  return true;
+}
+
+QString GuiController::temporaryPlotWorkspaceImagePath() const {
+  return QDir(QDir::tempPath())
+      .filePath(QStringLiteral("dpsim-plot-%1.png")
+                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
 }
 
 QStringList GuiController::plotWorkspaceLayoutNames() const {
