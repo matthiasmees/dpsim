@@ -4154,6 +4154,21 @@ int main(int argc, char *argv[]) {
               ? findVisualItem(workspaceWindow->contentItem(),
                                QStringLiteral("plotWorkspaceResult_1"))
               : nullptr;
+      QQuickItem *timeStartField =
+          workspaceWindow
+              ? findVisualItem(workspaceWindow->contentItem(),
+                               QStringLiteral("plotWorkspaceTimeStart_0"))
+              : nullptr;
+      QQuickItem *timeEndField =
+          workspaceWindow
+              ? findVisualItem(workspaceWindow->contentItem(),
+                               QStringLiteral("plotWorkspaceTimeEnd_0"))
+              : nullptr;
+      QQuickItem *applyTimeRangeButton =
+          workspaceWindow
+              ? findVisualItem(workspaceWindow->contentItem(),
+                               QStringLiteral("plotWorkspaceApplyTimeRange_0"))
+              : nullptr;
       if (!workspace || !workspace->property("visible").toBool() || !tile)
         throw std::runtime_error(
             QStringLiteral("The separate plot window did not create its "
@@ -4162,6 +4177,9 @@ int main(int argc, char *argv[]) {
                 .arg(workspace && workspace->property("visible").toBool())
                 .arg(tile != nullptr)
                 .toStdString());
+      if (!timeStartField || !timeEndField || !applyTimeRangeButton)
+        throw std::runtime_error("The Plot Workspace did not create the "
+                                 "transient time-range controls.");
       QTemporaryDir exportFolder;
       const QString pngPath =
           exportFolder.filePath(QStringLiteral("workspace.png"));
@@ -4296,6 +4314,50 @@ int main(int argc, char *argv[]) {
           overlayListValue.toList().isEmpty())
         throw std::runtime_error(
             "The workspace could not assign and compare plotted signals.");
+      QVariant primarySignalValue;
+      if (!QMetaObject::invokeMethod(root, "tileSignal",
+                                     Q_RETURN_ARG(QVariant, primarySignalValue),
+                                     Q_ARG(QVariant, 0)))
+        throw std::runtime_error(
+            "The workspace could not read its selected transient signal.");
+      const QVariantMap primarySignal = primarySignalValue.toMap();
+      const QVariantList primaryTimes =
+          primarySignal.value(QStringLiteral("times")).toList();
+      if (primaryTimes.size() < 2)
+        throw std::runtime_error(
+            "The selected transient signal has no usable time range.");
+      const double firstTime = primaryTimes.first().toDouble();
+      const double lastTime = primaryTimes.last().toDouble();
+      const double requestedStart = firstTime + (lastTime - firstTime) * 0.2;
+      const double requestedEnd = firstTime + (lastTime - firstTime) * 0.8;
+      QVariant normalizedRangeValue;
+      if (!QMetaObject::invokeMethod(
+              root, "normalizedTimeRange",
+              Q_RETURN_ARG(QVariant, normalizedRangeValue),
+              Q_ARG(QVariant, primarySignalValue),
+              Q_ARG(QVariant, requestedStart), Q_ARG(QVariant, requestedEnd)))
+        throw std::runtime_error("The workspace could not normalize a selected "
+                                 "transient time range.");
+      const QVariantMap normalizedRange = normalizedRangeValue.toMap();
+      if (!normalizedRange.value(QStringLiteral("valid")).toBool() ||
+          std::abs(normalizedRange.value(QStringLiteral("start")).toDouble() -
+                   0.2) > 1e-6 ||
+          std::abs(normalizedRange.value(QStringLiteral("end")).toDouble() -
+                   0.8) > 1e-6)
+        throw std::runtime_error(
+            "The workspace transient time range did not map to its plot axes.");
+      QVariant appliedTimeRangeValue;
+      if (!QMetaObject::invokeMethod(
+              root, "applyTileTimeRange",
+              Q_RETURN_ARG(QVariant, appliedTimeRangeValue), Q_ARG(QVariant, 0),
+              Q_ARG(QVariant,
+                    QVariant::fromValue(static_cast<QObject *>(chart))),
+              Q_ARG(QVariant, requestedStart), Q_ARG(QVariant, requestedEnd)) ||
+          !appliedTimeRangeValue.toBool() ||
+          std::abs(chart->property("xViewStart").toDouble() - 0.2) > 1e-6 ||
+          std::abs(chart->property("xViewEnd").toDouble() - 0.8) > 1e-6)
+        throw std::runtime_error("Applying a transient time-range selection "
+                                 "did not update the subplot.");
       QVariant overlayOptionsValue;
       if (!QMetaObject::invokeMethod(
               root, "tileOverlayOptions",

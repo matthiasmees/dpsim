@@ -1105,6 +1105,49 @@ ApplicationWindow {
 		if (position <= 0) return config.overlayColor || "Orange"
 		return ["Orange", "Purple", "Blue", "Green", "Accent"][position % 5]
 	}
+	function signalTimeBounds(signal) {
+		var times = signal ? signal.times || [] : []
+		if (times.length < 2) return {valid: false, start: 0, end: 0}
+		var first = Number(times[0]), last = Number(times[times.length - 1])
+		if (!isFinite(first) || !isFinite(last) || last <= first)
+			return {valid: false, start: 0, end: 0}
+		return {valid: true, start: first, end: last}
+	}
+	function normalizedTimeRange(signal, startTime, endTime) {
+		var bounds = signalTimeBounds(signal), start = Number(startTime), end = Number(endTime)
+		if (!bounds.valid || !isFinite(start) || !isFinite(end) || start >= end ||
+			start < bounds.start || end > bounds.end) return {valid: false, start: 0, end: 1}
+		var span = bounds.end - bounds.start
+		return {valid: true, start: (start - bounds.start) / span, end: (end - bounds.start) / span}
+	}
+	function plotTimeAtView(chart, signal, isEnd) {
+		var bounds = signalTimeBounds(signal)
+		if (!bounds.valid) return ""
+		var fraction = isEnd ? chart.xViewEnd : chart.xViewStart
+		var value = bounds.start + fraction * (bounds.end - bounds.start)
+		return Number(value.toPrecision(6)).toString()
+	}
+	function applyTileTimeRange(index, chart, startTime, endTime) {
+		var range = normalizedTimeRange(tileSignal(index), startTime, endTime)
+		if (!range.valid) return false
+		chart.xViewStart = range.start
+		chart.xViewEnd = range.end
+		setTileConfiguration(index, "timeRangeStart", Number(startTime))
+		setTileConfiguration(index, "timeRangeEnd", Number(endTime))
+		return true
+	}
+	function restoreTileTimeRange(index, chart) {
+		var config = tileConfiguration(index)
+		if (config.timeRangeStart === undefined || config.timeRangeEnd === undefined) return
+		var range = normalizedTimeRange(tileSignal(index), config.timeRangeStart, config.timeRangeEnd)
+		if (range.valid) { chart.xViewStart = range.start; chart.xViewEnd = range.end }
+		else chart.resetView()
+	}
+	function clearTileTimeRange(index, chart) {
+		setTileConfiguration(index, "timeRangeStart", null)
+		setTileConfiguration(index, "timeRangeEnd", null)
+		chart.resetView()
+	}
 	function tileEmptyMessage(index) {
 		if (!plotRuns.length) return "Run a simulation to populate the workspace"
 		var runIndex = tileConfiguration(index).run
@@ -3311,6 +3354,7 @@ ApplicationWindow {
 						Layout.minimumWidth: 300; Layout.minimumHeight: 220
 						visible: rootWindow.plotWorkspaceMaximizedTile < 0 || rootWindow.plotWorkspaceMaximizedTile === index
 						radius: 7; color: rootWindow.colorCanvas; border.color: rootWindow.colorLine
+										property string timeRangeError: ""
 						property var tileConfig: rootWindow.tileConfiguration(index)
 						property var tileSignal: rootWindow.tileSignal(index)
 						property var tileSignals: rootWindow.workspaceSignals(tileConfig.run)
@@ -3330,6 +3374,10 @@ ApplicationWindow {
 										rootWindow.setTileConfiguration(index, "overlay", -1)
 										rootWindow.setTileConfiguration(index, "overlaySignals", [])
 										rootWindow.setTileConfiguration(index, "overlayColors", ({}))
+											rootWindow.setTileConfiguration(index, "timeRangeStart", null)
+											rootWindow.setTileConfiguration(index, "timeRangeEnd", null)
+										workspaceTile.timeRangeError = ""
+											workspaceChart.resetView()
 									}
 								}
 								Label { text: "Signal"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -3338,7 +3386,11 @@ ApplicationWindow {
 									model: workspaceTile.tileSignals.map(function(signal) { return signal.name + (signal.unit ? " (" + signal.unit + ")" : "") })
 									currentIndex: workspaceTile.tileSignals.length ? Math.max(0, Math.min(workspaceTile.tileConfig.signal, workspaceTile.tileSignals.length - 1)) : -1
 									enabled: model.length > 0
-									onActivated: function(selected) { rootWindow.setTileConfiguration(index, "signal", selected) }
+									onActivated: function(selected) {
+										rootWindow.setTileConfiguration(index, "signal", selected)
+										rootWindow.clearTileTimeRange(index, workspaceChart)
+										workspaceTile.timeRangeError = ""
+									}
 								}
 								ToolButton {
 									text: rootWindow.plotWorkspaceMaximizedTile === index ? "⤢" : "⛶"
@@ -3418,7 +3470,7 @@ ApplicationWindow {
 								ToolButton { text: "X−"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom out X axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomX(1 / 1.5) }
 								ToolButton { text: "Y+"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom Y axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomY(1.5) }
 								ToolButton { text: "Y−"; enabled: !workspaceTile.tileSignal.barProfile; ToolTip.text: "Zoom out Y axis"; ToolTip.visible: hovered; onClicked: workspaceChart.zoomY(1 / 1.5) }
-								ToolButton { text: "Reset"; ToolTip.text: "Reset plot zoom"; ToolTip.visible: hovered; onClicked: workspaceChart.resetView() }
+										ToolButton { text: "Reset"; ToolTip.text: "Reset plot zoom"; ToolTip.visible: hovered; onClicked: { rootWindow.clearTileTimeRange(index, workspaceChart); workspaceTile.timeRangeError = "" } }
 								Label { text: "Line"; color: rootWindow.colorMuted; font.pixelSize: 9 }
 								ComboBox {
 									Layout.preferredWidth: 88
@@ -3435,6 +3487,45 @@ ApplicationWindow {
 								}
 								Label { Layout.fillWidth: true; text: "Drag to zoom · middle drag to pan"; color: rootWindow.colorMuted; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
 							}
+							RowLayout {
+								Layout.fillWidth: true
+								visible: rootWindow.signalTimeBounds(workspaceTile.tileSignal).valid && !workspaceTile.tileSignal.barProfile
+								Label { text: "Time range (s)"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+								TextField {
+									id: plotTimeStartField
+									objectName: "plotWorkspaceTimeStart_" + index
+									Layout.preferredWidth: 96
+									text: rootWindow.plotTimeAtView(workspaceChart, workspaceTile.tileSignal, false)
+									validator: DoubleValidator { notation: DoubleValidator.ScientificNotation; decimals: 12 }
+									Accessible.name: "Plot start time in seconds"
+								}
+								Label { text: "to"; color: rootWindow.colorMuted; font.pixelSize: 9 }
+								TextField {
+									id: plotTimeEndField
+									objectName: "plotWorkspaceTimeEnd_" + index
+									Layout.preferredWidth: 96
+									text: rootWindow.plotTimeAtView(workspaceChart, workspaceTile.tileSignal, true)
+									validator: DoubleValidator { notation: DoubleValidator.ScientificNotation; decimals: 12 }
+									Accessible.name: "Plot end time in seconds"
+								}
+								Button {
+									objectName: "plotWorkspaceApplyTimeRange_" + index
+									text: "Apply"
+									ToolTip.text: "Show only this transient time range"; ToolTip.visible: hovered
+											onClicked: {
+											if (rootWindow.applyTileTimeRange(index, workspaceChart, plotTimeStartField.text, plotTimeEndField.text))
+												workspaceTile.timeRangeError = ""
+											else workspaceTile.timeRangeError = "Choose an increasing range within the run duration."
+										}
+								}
+								Label { Layout.fillWidth: true; text: "Set both endpoints within the run duration"; color: rootWindow.colorMuted; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
+							}
+								Label {
+									Layout.fillWidth: true
+									visible: workspaceTile.timeRangeError.length > 0
+									text: workspaceTile.timeRangeError
+									color: rootWindow.colorWarning; font.pixelSize: 9
+								}
 							ResultPlot {
 								id: workspaceChart
 								objectName: "plotWorkspaceResult_" + index
@@ -3452,6 +3543,7 @@ ApplicationWindow {
 								plotColor: rootWindow.plotColorValue(workspaceTile.tileConfig.plotColor || "Accent"); textColor: rootWindow.colorMuted
 								gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
 								tooltipBackgroundColor: rootWindow.colorPanel
+								Component.onCompleted: rootWindow.restoreTileTimeRange(index, workspaceChart)
 							}
 							Connections {
 								target: workspaceChart
