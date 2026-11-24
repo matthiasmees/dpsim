@@ -8,6 +8,7 @@
 
 #include <dpsim-models/Config.h>
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
@@ -3513,6 +3514,40 @@ int main(int argc, char *argv[]) {
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  if (app.arguments().contains(QStringLiteral("--verify-theme-consistency"))) {
+    QObject *root = engine.rootObjects().first();
+    const QString originalTheme = controller.theme();
+    const auto snapshot = [root]() {
+      QVariant value;
+      if (!QMetaObject::invokeMethod(root, "themePaletteSnapshot",
+                                     Q_RETURN_ARG(QVariant, value)))
+        throw std::runtime_error("Could not read the QML control palette.");
+      return value.toMap();
+    };
+    controller.setTheme(QStringLiteral("Light"));
+    QCoreApplication::processEvents();
+    const QVariantMap light = snapshot();
+    const bool lightWorked =
+        !root->property("dark").toBool() &&
+        light.value(QStringLiteral("base")).value<QColor>() ==
+            QColor(QStringLiteral("#ffffff")) &&
+        light.value(QStringLiteral("text")).value<QColor>() ==
+            QColor(QStringLiteral("#202a35"));
+    controller.setTheme(QStringLiteral("Dark"));
+    QCoreApplication::processEvents();
+    const QVariantMap dark = snapshot();
+    const bool darkWorked =
+        root->property("dark").toBool() &&
+        dark.value(QStringLiteral("base")).value<QColor>() ==
+            QColor(QStringLiteral("#111923")) &&
+        dark.value(QStringLiteral("text")).value<QColor>() ==
+            QColor(QStringLiteral("#e7edf4"));
+    controller.setTheme(originalTheme);
+    QTextStream(stdout) << "Qt Quick Controls Light/Dark palette: "
+                        << (lightWorked && darkWorked ? "passed" : "failed")
+                        << '\n';
+    return lightWorked && darkWorked ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-plot-workspace"))) {
     try {
       controller.setTemplateId(QStringLiteral("ieee39"));

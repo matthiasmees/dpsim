@@ -48,6 +48,23 @@ ApplicationWindow {
 	property color colorWarning: dark ? "#e8bd69" : "#98701d"
 	property color colorInput: dark ? "#111923" : "#ffffff"
 	color: rootWindow.colorWindow
+	palette.window: rootWindow.colorPanel
+	palette.windowText: rootWindow.colorText
+	palette.base: rootWindow.colorInput
+	palette.alternateBase: rootWindow.colorRaised
+	palette.text: rootWindow.colorText
+	palette.button: rootWindow.colorRaised
+	palette.buttonText: rootWindow.colorText
+	palette.highlight: rootWindow.colorAccent
+	palette.highlightedText: "#ffffff"
+	palette.placeholderText: rootWindow.colorMuted
+	palette.mid: rootWindow.colorLine
+	palette.midlight: rootWindow.colorRaised
+	palette.dark: rootWindow.colorWindow
+	palette.light: rootWindow.colorPanel
+	palette.toolTipBase: rootWindow.colorPanel
+	palette.toolTipText: rootWindow.colorText
+	palette.brightText: rootWindow.colorAccent
 	property string selectedName: "Bus 5"
 	property string selectedType: "Bus"
 	property string selectedBusId: "BUS5"
@@ -698,7 +715,7 @@ ApplicationWindow {
 			capacitanceF:"Capacitance · F", ratioAbs:"Turns ratio", phaseShiftRad:"Phase shift · rad",
 			noLoadCurrentPu:"No-load current · pu", noLoadLossPu:"No-load loss · pu"}
 		for (var key in item) {
-			if (key === "x" || key === "y" || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
+			if (key === "x" || key === "y" || key === "name" || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
 			var label = labels[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, function(c) { return c.toUpperCase() })
 			var generatorSetpoint = selectedComponentKind === "source" &&
 				["voltageV", "ratedPowerKVA"].includes(key)
@@ -747,6 +764,11 @@ ApplicationWindow {
 		var suffix = spec.prefixes[prefixIndex] + spec.unit
 		var labelPrefix = label.replace(/\s*·\s*[^·]+$/, "")
 		return {value:text, factor:factor, label:labelPrefix + " · " + suffix}
+	}
+	function themePaletteSnapshot() {
+		return {window: palette.window, base: palette.base, text: palette.text,
+			button: palette.button, buttonText: palette.buttonText,
+			highlight: palette.highlight, placeholder: palette.placeholderText}
 	}
 
 	function selectedComponentTitle() {

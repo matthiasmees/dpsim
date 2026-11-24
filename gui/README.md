@@ -285,6 +285,7 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-case-file-roundtrip
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-component-drop
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-emt3-canvas-ui
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-plot-workspace
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-theme-consistency
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --run-blank-emt3-smoke
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --preview-cxx-example cpp-EMT_Ph3_SSN_Grid_Validation
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cxx-layout-plots cpp-DP_Slack_PiLine_PQLoad_with_PF_Init
