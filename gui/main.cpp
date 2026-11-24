@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFont>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QMouseEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -3476,6 +3477,74 @@ int main(int argc, char *argv[]) {
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  if (app.arguments().contains(QStringLiteral("--verify-engineering-units"))) {
+    QObject *root = engine.rootObjects().first();
+    const auto format = [root](const QString &key, double value,
+                               const QString &label) {
+      QVariant result;
+      const bool invoked = QMetaObject::invokeMethod(
+          root, "engineeringParameterView", Q_RETURN_ARG(QVariant, result),
+          Q_ARG(QVariant, QVariant(key)), Q_ARG(QVariant, QVariant(value)),
+          Q_ARG(QVariant, QVariant(label)));
+      if (!invoked)
+        throw std::runtime_error(
+            "Could not invoke QML engineering unit formatter.");
+      return result.toMap();
+    };
+    const QVariantMap power = format(QStringLiteral("activePowerW"), 3e6,
+                                     QStringLiteral("Active power · W"));
+    const QVariantMap inductance = format(QStringLiteral("inductanceH"), 5e-4,
+                                          QStringLiteral("Inductance · H"));
+    const QVariantMap voltage = format(QStringLiteral("voltageV"), 132000.0,
+                                       QStringLiteral("Voltage setpoint · V"));
+    const QVariantMap resistance =
+        format(QStringLiteral("resistanceOhm"), 0.004,
+               QStringLiteral("Resistance · Ω"));
+    const QVariantMap capacitance =
+        format(QStringLiteral("capacitanceF"), 2.2e-6,
+               QStringLiteral("Capacitance · F"));
+    const double updatedSiValue =
+        600.0 / inductance.value(QStringLiteral("factor")).toDouble();
+    const bool passed =
+        power.value(QStringLiteral("value")).toString() ==
+            QStringLiteral("3") &&
+        power.value(QStringLiteral("label")).toString() ==
+            QStringLiteral("Active power · MW") &&
+        std::abs(power.value(QStringLiteral("factor")).toDouble() - 1e-6) <
+            1e-15 &&
+        inductance.value(QStringLiteral("value")).toString() ==
+            QStringLiteral("500") &&
+        inductance.value(QStringLiteral("label")).toString() ==
+            QStringLiteral("Inductance · µH") &&
+        std::abs(updatedSiValue - 6e-4) < 1e-15 &&
+        voltage.value(QStringLiteral("value")).toString() ==
+            QStringLiteral("132") &&
+        voltage.value(QStringLiteral("label")).toString() ==
+            QStringLiteral("Voltage setpoint · kV") &&
+        resistance.value(QStringLiteral("value")).toString() ==
+            QStringLiteral("4") &&
+        resistance.value(QStringLiteral("label")).toString() ==
+            QStringLiteral("Resistance · mΩ") &&
+        capacitance.value(QStringLiteral("value")).toString() ==
+            QStringLiteral("2.2") &&
+        capacitance.value(QStringLiteral("label")).toString() ==
+            QStringLiteral("Capacitance · µF");
+    QTextStream(stdout)
+        << "Engineering unit display and SI writeback: "
+        << (passed ? "passed" : "failed")
+        << (passed ? QString()
+                   : QStringLiteral(
+                         " (power: %1; inductance: %2; SI writeback: %3)")
+                         .arg(QString::fromUtf8(
+                             QJsonDocument::fromVariant(power).toJson(
+                                 QJsonDocument::Compact)))
+                         .arg(QString::fromUtf8(
+                             QJsonDocument::fromVariant(inductance)
+                                 .toJson(QJsonDocument::Compact)))
+                         .arg(updatedSiValue, 0, 'g', 12))
+        << "\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-ieee118-open"))) {
     const auto started = std::chrono::steady_clock::now();
     controller.setTemplateId(QStringLiteral("ieee118"));

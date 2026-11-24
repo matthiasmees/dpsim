@@ -690,11 +690,47 @@ ApplicationWindow {
 				generatorSetpoint = true
 			if (selectedComponentKind === "source" && key === "activePowerKw" && item.busType === "Slack")
 				label = "Initial active power · kW (slack output is calculated)"
-			rows.push({label:label, value:String(item[key]), key:key,
+			var unitView = isNative ? engineeringParameterView(key, Number(item[key]), label) : null
+			if (unitView) label = unitView.label
+			rows.push({label:label, value:String(item[key]), displayValue:unitView ? unitView.value : String(item[key]),
+				displayFactor:unitView ? unitView.factor : 1, key:key,
 				editable:generatorSetpoint || (isNative && typeof item[key] === "number"),
 				booleanValue:isNative && typeof item[key] === "boolean"})
 		}
 		return rows
+	}
+
+	// Native EMT component parameters are stored in SI. Scale only their
+	// presentation; writes convert back through displayFactor before reaching
+	// the model. Benchmark data already expressed in kW/MW stays untouched.
+	function engineeringParameterView(key, value, label) {
+		if (!isFinite(value)) return null
+		var units = {
+			activePowerW:{unit:"W", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
+			reactivePowerVar:{unit:"var", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
+			voltageV:{unit:"V", prefixes:["µ", "m", "", "k", "M"], exponents:[-6, -3, 0, 3, 6]},
+			ratedApparentPowerVA:{unit:"VA", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
+			resistanceOhm:{unit:"Ω", prefixes:["µ", "m", "", "k", "M", "G"], exponents:[-6, -3, 0, 3, 6, 9]},
+			inductanceH:{unit:"H", prefixes:["p", "n", "µ", "m", "", "k"], exponents:[-12, -9, -6, -3, 0, 3]},
+			capacitanceF:{unit:"F", prefixes:["p", "n", "µ", "m", "", "k"], exponents:[-12, -9, -6, -3, 0, 3]},
+			td0TransientSeconds:{unit:"s", prefixes:["µ", "m", "", "k"], exponents:[-6, -3, 0, 3]},
+			tq0TransientSeconds:{unit:"s", prefixes:["µ", "m", "", "k"], exponents:[-6, -3, 0, 3]}
+		}
+		var spec = units[key]
+		if (!spec) return null
+		var exponent = 0
+		if (value !== 0) {
+			var order = Math.floor(Math.log(Math.abs(value)) / Math.LN10 / 3) * 3
+			var minimum = spec.exponents[0], maximum = spec.exponents[spec.exponents.length - 1]
+			exponent = Math.max(minimum, Math.min(maximum, order))
+		}
+		var prefixIndex = spec.exponents.indexOf(exponent)
+		var factor = Math.pow(10, -exponent)
+		var shown = value * factor
+		var text = Number(shown.toPrecision(5)).toString()
+		var suffix = spec.prefixes[prefixIndex] + spec.unit
+		var labelPrefix = label.replace(/\s*·\s*[^·]+$/, "")
+		return {value:text, factor:factor, label:labelPrefix + " · " + suffix}
 	}
 
 	function selectedComponentTitle() {
@@ -1650,13 +1686,13 @@ ApplicationWindow {
 								}
 								TextField {
 									visible: modelData.editable && !modelData.booleanValue; Layout.fillWidth: true; implicitHeight: 32
-									text: modelData.value
+									text: modelData.displayValue
 									validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 8 }
-									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
-									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
+									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text) / modelData.displayFactor)
+									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text) / modelData.displayFactor)
 									onAccepted: focus = false
 								}
-								Label { visible: !modelData.editable && !modelData.booleanValue; Layout.fillWidth: true; text: modelData.value; color: rootWindow.colorText; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
+								Label { visible: !modelData.editable && !modelData.booleanValue; Layout.fillWidth: true; text: modelData.displayValue; color: rootWindow.colorText; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
 							}
 						}
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected native block" : "C++ source example"; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
@@ -2679,6 +2715,9 @@ ApplicationWindow {
 				delegate: Rectangle {
 					width: ListView.view.width; height: 64; radius: 7; color: rootWindow.colorRaised; border.color: rootWindow.colorLine
 					property string eventType: modelData.type
+					property var eventValueView: rootWindow.engineeringParameterView(modelData.parameter,
+						Number(modelData.value), modelData.parameter === "voltageV" ? "Voltage setpoint · V" :
+						(modelData.parameter === "reactivePowerVar" ? "Reactive power · var" : "Active power · W"))
 					RowLayout {
 						anchors.fill: parent; anchors.margins: 8; spacing: 6
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
@@ -2690,9 +2729,9 @@ ApplicationWindow {
 							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
 						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
 							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
-						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: String(modelData.value); placeholderText: "Value"; validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text))
-							onEditingFinished: rootWindow.applyCanvasEvent(index, "value", Number(text))
+						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
+							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))
+							onEditingFinished: rootWindow.applyCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))
 							onAccepted: focus = false }
 						CheckBox { visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: guiController.updateCanvasEvent(index, "value", checked) }
 						Item { Layout.fillWidth: true }
