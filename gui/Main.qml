@@ -1184,6 +1184,29 @@ ApplicationWindow {
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 6 }
 							onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 						}
+						Repeater {
+							model: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-gfm" ? [
+								{ key: "virtualInertia", label: "Virtual inertia · s", value: 0.2 },
+								{ key: "dampingCoefficient", label: "Damping coefficient", value: 25.0 },
+								{ key: "voltageDroopGain", label: "PCC voltage droop gain", value: 1.0 / 15.0 },
+								{ key: "reactiveIntegralGain", label: "Reactive power integral gain", value: 0.3 },
+								{ key: "reactivePowerDroopGain", label: "Reactive power droop · V/var", value: 1.0 / 15.0 },
+								{ key: "reactiveDroopCutoffHz", label: "Reactive droop cutoff · Hz", value: 10.0 }
+							] : []
+							delegate: ColumnLayout {
+								required property var modelData
+								Layout.fillWidth: true
+								spacing: 4
+								Label { text: modelData.label; color: rootWindow.colorMuted; font.pixelSize: 10 }
+								TextField {
+									objectName: "gfmParameter_" + modelData.key
+									Layout.fillWidth: true; implicitHeight: 32
+									text: String(rootWindow.selectedComponentValue(modelData.key, modelData.value))
+									validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
+									onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
+								}
+							}
+						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind); text: "Pole count"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(rootWindow.selectedComponentKind)

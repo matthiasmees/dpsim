@@ -667,7 +667,13 @@ void GuiController::setComponentValue(const QString &kind,
         : kind == QStringLiteral("ssn-gfm")
             ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
                             QStringLiteral("activePowerW"),
-                            QStringLiteral("voltageV")}
+                            QStringLiteral("voltageV"),
+                            QStringLiteral("virtualInertia"),
+                            QStringLiteral("dampingCoefficient"),
+                            QStringLiteral("voltageDroopGain"),
+                            QStringLiteral("reactiveIntegralGain"),
+                            QStringLiteral("reactivePowerDroopGain"),
+                            QStringLiteral("reactiveDroopCutoffHz")}
         : kind == QStringLiteral("vsi-state-space")
             ? QSet<QString>{QStringLiteral("activePowerW"),
                             QStringLiteral("reactivePowerVar"),
@@ -1573,6 +1579,19 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"mutualInductanceH", 0.15},
                     {"rotorInertiaKgM2", 0.05},
                     {"mechanicalDampingNmS", 0.003183098861837907}};
+    else if (kind == QStringLiteral("ssn-gfm"))
+      parameters = {
+          {"ratedApparentPowerVA", 100000.0},
+          {"activePowerW", 30000.0},
+          {"voltageV",
+           m_configuration.value(QStringLiteral("nominalVoltageV"), 400.0)
+               .toDouble()},
+          {"virtualInertia", 0.2},
+          {"dampingCoefficient", 25.0},
+          {"voltageDroopGain", 1.0 / 15.0},
+          {"reactiveIntegralGain", 0.3},
+          {"reactivePowerDroopGain", 1.0 / 15.0},
+          {"reactiveDroopCutoffHz", 10.0}};
     else if (kind == QStringLiteral("synchronous-generator-dq-trapezoidal") ||
              kind == QStringLiteral("synchronous-generator-dq-ode") ||
              kind == QStringLiteral("synchronous-generator-vbr"))
@@ -2500,6 +2519,11 @@ void GuiController::runSimulation() {
       [this, watcher, mode, templateId, caseRevision, configuration]() {
         try {
           const QVariantMap completedResults = watcher->result();
+          if (completedResults.contains(QStringLiteral("_adapterException")))
+            throw std::runtime_error(
+                completedResults.value(QStringLiteral("_adapterException"))
+                    .toString()
+                    .toStdString());
           if (caseRevision != m_caseRevision || mode != m_mode ||
               templateId != m_templateId) {
             m_status = QStringLiteral("Case changed · run to refresh results");
@@ -2722,7 +2746,16 @@ void GuiController::runSimulation() {
       });
   watcher->setFuture(QtConcurrent::run(
       [this, mode, templateId, configuration, stopRequested]() {
-        return m_adapter.run(mode, templateId, configuration, stopRequested);
+        try {
+          return m_adapter.run(mode, templateId, configuration, stopRequested);
+        } catch (const std::exception &error) {
+          return QVariantMap{
+              {QStringLiteral("_adapterException"), exceptionDetails(error)}};
+        } catch (...) {
+          return QVariantMap{
+              {QStringLiteral("_adapterException"),
+               QStringLiteral("The backend raised a non-standard exception.")}};
+        }
       }));
 }
 

@@ -684,6 +684,42 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
                         "plus non-negative resistance and damping.")
                         .arg(component.id);
       }
+      if (component.kind == QStringLiteral("ssn-gfm")) {
+        const double virtualInertia =
+            component.parameters.value(QStringLiteral("virtualInertia"), 0.2)
+                .toDouble();
+        const double damping =
+            component.parameters
+                .value(QStringLiteral("dampingCoefficient"), 25.0)
+                .toDouble();
+        const double voltageDroop =
+            component.parameters
+                .value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
+                .toDouble();
+        const double reactiveIntegralGain =
+            component.parameters
+                .value(QStringLiteral("reactiveIntegralGain"), 0.3)
+                .toDouble();
+        const double reactiveDroop =
+            component.parameters
+                .value(QStringLiteral("reactivePowerDroopGain"), 1.0 / 15.0)
+                .toDouble();
+        const double reactiveDroopCutoffHz =
+            component.parameters
+                .value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
+                .toDouble();
+        if (!std::isfinite(virtualInertia) || virtualInertia <= 0.0 ||
+            !std::isfinite(damping) || damping < 0.0 ||
+            !std::isfinite(voltageDroop) || voltageDroop < 0.0 ||
+            !std::isfinite(reactiveIntegralGain) ||
+            reactiveIntegralGain < 0.0 || !std::isfinite(reactiveDroop) ||
+            reactiveDroop < 0.0 || !std::isfinite(reactiveDroopCutoffHz) ||
+            reactiveDroopCutoffHz < 0.0)
+          errors << QStringLiteral(
+                        "%1 needs positive virtual inertia and finite, "
+                        "non-negative damping and droop settings.")
+                        .arg(component.id);
+      }
       if (component.kind ==
           QStringLiteral("synchronous-generator-transient-stability")) {
         const double inertia =
@@ -1189,8 +1225,8 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
                component.kind == QStringLiteral("controlled-current-source")) {
       if (component.connections.size() != 1 ||
           !busIndex.count(component.connections.value(0))) {
-        errors << QStringLiteral(
-            "Each one-terminal load must connect to exactly one existing bus.");
+        errors << QStringLiteral("%1 must connect to exactly one existing bus.")
+                      .arg(component.id);
         continue;
       }
       const double active =
@@ -1260,11 +1296,51 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
     }
   }
 
-  if (sources.size() != 1)
+  if (sources.size() > 1)
     errors << QStringLiteral(
-        "Use exactly one voltage source as the initial VD bus.");
+        "Use one voltage source, or remove the voltage sources and let the "
+        "highest-rated generator or grid-forming inverter anchor EMT "
+        "initialization.");
+  const Component *slackGenerator = nullptr;
+  if (sources.empty()) {
+    for (const Component &generator : pvGenerators) {
+      const double rated =
+          generator.parameters
+              .value(
+                  QStringLiteral("ratedApparentPowerVA"),
+                  std::hypot(generator.parameters
+                                 .value(QStringLiteral("activePowerW"), 0.0)
+                                 .toDouble(),
+                             generator.parameters
+                                 .value(QStringLiteral("reactivePowerVar"), 0.0)
+                                 .toDouble()))
+              .toDouble();
+      const double previousRating =
+          slackGenerator
+              ? slackGenerator->parameters
+                    .value(
+                        QStringLiteral("ratedApparentPowerVA"),
+                        std::hypot(
+                            slackGenerator->parameters
+                                .value(QStringLiteral("activePowerW"), 0.0)
+                                .toDouble(),
+                            slackGenerator->parameters
+                                .value(QStringLiteral("reactivePowerVar"), 0.0)
+                                .toDouble()))
+                    .toDouble()
+              : -1.0;
+      if (!slackGenerator || rated > previousRating)
+        slackGenerator = &generator;
+    }
+  }
+  if (sources.empty() && !slackGenerator)
+    errors << QStringLiteral(
+        "Add a voltage source or a voltage-forming generator/grid-forming "
+        "inverter before running EMT.");
   double sourceVoltage = nominalVoltage;
+  QString slackBus;
   if (sources.size() == 1) {
+    slackBus = sources.front().connections.front();
     sourceVoltage =
         sources.front()
             .parameters.value(QStringLiteral("voltageV"), nominalVoltage)
@@ -1275,13 +1351,20 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
     else if (sourceVoltage < 1.0)
       warnings << QStringLiteral(
           "The VD source voltage is below 1 V; check its initial value.");
+  } else if (slackGenerator) {
+    slackBus = slackGenerator->connections.front();
+    sourceVoltage = slackGenerator->parameters
+                        .value(QStringLiteral("voltageV"), nominalVoltage)
+                        .toDouble();
+    if (!std::isfinite(sourceVoltage) || sourceVoltage <= 0.0)
+      errors << QStringLiteral("%1 voltage setpoint must be greater than zero.")
+                    .arg(slackGenerator->id);
   }
   std::map<QString, double> busNominalVoltages;
   QSet<QString> knownBusNominalVoltages;
-  if (sources.size() == 1) {
-    const QString sourceBus = sources.front().connections.front();
-    busNominalVoltages[sourceBus] = nominalVoltage;
-    knownBusNominalVoltages.insert(sourceBus);
+  if (!slackBus.isEmpty()) {
+    busNominalVoltages[slackBus] = sourceVoltage;
+    knownBusNominalVoltages.insert(slackBus);
   }
   for (std::size_t pass = 0; pass < buses.size(); ++pass) {
     bool changed = false;
@@ -1395,8 +1478,8 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
         errors << QStringLiteral(
                       "A PV generator cannot share the VD source bus (%1).")
                       .arg(generator.connections.front());
-  if (sources.size() == 1 && !buses.empty()) {
-    const std::size_t start = busIndex.at(sources.front().connections.front());
+  if (!slackBus.isEmpty() && !buses.empty()) {
+    const std::size_t start = busIndex.at(slackBus);
     std::vector<bool> visited(buses.size(), false);
     std::vector<std::size_t> stack{start};
     while (!stack.empty()) {
@@ -1448,16 +1531,15 @@ int main() {
             "  auto %1PF = SimNode<Complex>::make(%2, PhaseType::Single);\n")
             .arg(bus.variable, cppString(bus.id));
   code += QLatin1Char('\n');
-  code +=
-      QStringLiteral("  auto sourcePF = SP::Ph1::NetworkInjection::make(%1);\n")
-          .arg(cppString(sources.front().id));
-  code += QStringLiteral(
-              "  sourcePF->setParameters(sourceVoltageRms);\n"
-              "  sourcePF->setBaseVoltage(%1);\n"
-              "  sourcePF->modifyPowerFlowBusType(PowerflowBusType::VD);\n"
-              "  sourcePF->connect({%2PF});\n")
-              .arg(number(nominalVoltage),
-                   busVariables.at(sources.front().connections.front()));
+  if (!sources.empty())
+    code += QStringLiteral(
+                "  auto sourcePF = SP::Ph1::NetworkInjection::make(%1);\n"
+                "  sourcePF->setParameters(sourceVoltageRms);\n"
+                "  sourcePF->setBaseVoltage(%2);\n"
+                "  sourcePF->modifyPowerFlowBusType(PowerflowBusType::VD);\n"
+                "  sourcePF->connect({%3PF});\n")
+                .arg(cppString(sources.front().id), number(sourceVoltage),
+                     busVariables.at(sources.front().connections.front()));
   for (const Component &generator : pvGenerators) {
     const QString variable = safeId(generator.id);
     const double rated =
@@ -1469,6 +1551,10 @@ int main() {
             .toDouble();
     const double busVoltage =
         busNominalVoltages.at(generator.connections.front());
+    const QString generatorBusType =
+        slackGenerator && generator.id == slackGenerator->id
+            ? QStringLiteral("VD")
+            : QStringLiteral("PV");
     const double voltage =
         generator.parameters.value(QStringLiteral("voltageV"), busVoltage)
             .toDouble();
@@ -1476,12 +1562,12 @@ int main() {
         QStringLiteral("  auto %1PF = SP::Ph1::SynchronGenerator::make(%2);\n")
             .arg(variable, cppString(generator.id));
     code += QStringLiteral(
-                "  %1PF->setParameters(%2, %5, %3, %4, PowerflowBusType::PV);\n"
+                "  %1PF->setParameters(%2, %5, %3, %4, PowerflowBusType::%6);\n"
                 "  %1PF->setBaseVoltage(%5);\n"
-                "  %1PF->modifyPowerFlowBusType(PowerflowBusType::PV);\n"
-                "  %1PF->connect({%6PF});\n")
+                "  %1PF->modifyPowerFlowBusType(PowerflowBusType::%6);\n"
+                "  %1PF->connect({%7PF});\n")
                 .arg(variable, number(rated), number(active), number(voltage),
-                     number(busVoltage),
+                     number(busVoltage), generatorBusType,
                      busVariables.at(generator.connections.front()));
   }
   for (const Component &inverter : pqInverters) {
@@ -1695,7 +1781,9 @@ int main() {
                      number(busNominalVoltages.at(passive.connections.front())),
                      busVariables.at(passive.connections.front()));
   }
-  code += QStringLiteral("\n  SystemComponentList componentsPF{sourcePF};\n");
+  code += QStringLiteral("\n  SystemComponentList componentsPF;\n");
+  if (!sources.empty())
+    code += QStringLiteral("  componentsPF.push_back(sourcePF);\n");
   for (const Component &line : lines)
     code += QStringLiteral("  componentsPF.push_back(%1PF);\n")
                 .arg(safeId(line.id));
@@ -1746,15 +1834,18 @@ int main() {
                        "SHIFT_TO_PHASE_B, %1Phasor * SHIFT_TO_PHASE_C});\n")
             .arg(bus.variable, cppString(bus.id));
   }
-  if (sources.front().kind == QStringLiteral("voltage-source"))
+  if (!sources.empty() &&
+      sources.front().kind == QStringLiteral("voltage-source"))
     code += QStringLiteral(
                 "\n  auto sourceEMT = EMT::Ph3::VoltageSource::make(%1);\n")
                 .arg(cppString(sources.front().id));
-  else if (sources.front().kind == QStringLiteral("controlled-voltage-source"))
+  else if (!sources.empty() &&
+           sources.front().kind == QStringLiteral("controlled-voltage-source"))
     code += QStringLiteral("\n  auto sourceEMT = "
                            "EMT::Ph3::ControlledVoltageSource::make(%1);\n")
                 .arg(cppString(sources.front().id));
-  else if (sources.front().kind == QStringLiteral("voltage-source-norton"))
+  else if (!sources.empty() &&
+           sources.front().kind == QStringLiteral("voltage-source-norton"))
     code +=
         QStringLiteral(
             "\n  auto sourceEMT = EMT::Ph3::VoltageSourceNorton::make(%1);\n")
@@ -1762,15 +1853,17 @@ int main() {
             // copy: it is paired with a PF network injection, a different
             // model whose internal voltage/current matrices do not match.
             .arg(cppString(sources.front().id + QStringLiteral("_EMT")));
-  else
+  else if (!sources.empty())
     code += QStringLiteral(
                 "\n  auto sourceEMT = EMT::Ph3::NetworkInjection::make(%1);\n")
                 .arg(cppString(sources.front().id));
-  if (sources.front().kind == QStringLiteral("controlled-voltage-source"))
+  if (!sources.empty() &&
+      sources.front().kind == QStringLiteral("controlled-voltage-source"))
     code += QStringLiteral("  sourceEMT->setParameters((RMS3PH_TO_PEAK1PH * "
                            "Math::singlePhaseVariableToThreePhase(Complex("
                            "sourceVoltageRms, 0.0))).real());\n");
-  else if (sources.front().kind == QStringLiteral("voltage-source-norton")) {
+  else if (!sources.empty() &&
+           sources.front().kind == QStringLiteral("voltage-source-norton")) {
     const double resistance =
         sources.front()
             .parameters.value(QStringLiteral("resistanceOhm"), 0.1)
@@ -1779,16 +1872,17 @@ int main() {
         QStringLiteral("  sourceEMT->setParameters(Complex(RMS3PH_TO_PEAK1PH * "
                        "sourceVoltageRms, 0.0), frequency, %1);\n")
             .arg(number(resistance));
-  } else
+  } else if (!sources.empty())
     code += QStringLiteral(
         "  sourceEMT->setParameters(sourceVoltage, frequency);\n");
-  if (sources.front().kind == QStringLiteral("voltage-source") ||
-      sources.front().kind == QStringLiteral("controlled-voltage-source") ||
-      sources.front().kind == QStringLiteral("voltage-source-norton"))
+  if (!sources.empty() &&
+      (sources.front().kind == QStringLiteral("voltage-source") ||
+       sources.front().kind == QStringLiteral("controlled-voltage-source") ||
+       sources.front().kind == QStringLiteral("voltage-source-norton")))
     code +=
         QStringLiteral("  sourceEMT->connect({EMT::SimNode::GND, %1EMT});\n")
             .arg(busVariables.at(sources.front().connections.front()));
-  else
+  else if (!sources.empty())
     code += QStringLiteral("  sourceEMT->connect({%1EMT});\n")
                 .arg(busVariables.at(sources.front().connections.front()));
   for (const Component &generator : pvGenerators) {
@@ -1803,6 +1897,28 @@ int main() {
                      busNominalVoltages.at(generator.connections.front()))
               .toDouble();
       const double nominalPeakPhaseVoltage = std::sqrt(2.0 / 3.0) * voltage;
+      const double virtualInertia =
+          generator.parameters.value(QStringLiteral("virtualInertia"), 0.2)
+              .toDouble();
+      const double dampingCoefficient =
+          generator.parameters.value(QStringLiteral("dampingCoefficient"), 25.0)
+              .toDouble();
+      const double voltageDroopGain =
+          generator.parameters
+              .value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
+              .toDouble();
+      const double reactiveIntegralGain =
+          generator.parameters
+              .value(QStringLiteral("reactiveIntegralGain"), 0.3)
+              .toDouble();
+      const double reactivePowerDroopGain =
+          generator.parameters
+              .value(QStringLiteral("reactivePowerDroopGain"), 1.0 / 15.0)
+              .toDouble();
+      const double reactiveDroopCutoffHz =
+          generator.parameters
+              .value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
+              .toDouble();
       code +=
           QStringLiteral(
               "  const Real %1ReactivePowerFromPF = "
@@ -1820,18 +1936,26 @@ int main() {
               "  %1EMT->setNumericalLinearizationParameters(1e-6, 1e-8);\n"
               "  %1EMT->setParameters(%1Lf, %1Cf, %1Rf, %1Rc, %3, %1Omega, "
               "%4,\n"
-              "      %1ReactivePowerFromPF, 0.2, 25.0, 1.0 / 15.0, 0.3,\n"
+              "      %1ReactivePowerFromPF, %6, %7, %8, %9,\n"
               "      2.0 * %1Damping * %1VoltageBandwidth * %1Cf,\n"
               "      %1VoltageBandwidth * %1VoltageBandwidth * %1Cf,\n"
               "      %1CurrentBandwidth * %1Lf, %1CurrentBandwidth * %1Rf,\n"
               "      15.0, 100.0, 2.0 * 3.14159265358979323846 * 20e3 / 1.5);\n"
               "  %1EMT->setGridCurrentFeedforward(0.0);\n"
-              "  %1EMT->setReactivePowerDroop(1.0 / 15.0, 2.0 * "
-              "3.14159265358979323846 * 10.0);\n"
+              "  %1EMT->setReactivePowerDroop(%10, 2.0 * "
+              "3.14159265358979323846 * %11);\n"
               "  %1EMT->connect({EMT::SimNode::GND, %5EMT});\n")
-              .arg(variable, cppString(generator.id + QStringLiteral("_EMT")),
-                   number(nominalPeakPhaseVoltage), number(active),
-                   busVariables.at(generator.connections.front()));
+              .arg(variable)
+              .arg(cppString(generator.id + QStringLiteral("_EMT")))
+              .arg(number(nominalPeakPhaseVoltage))
+              .arg(number(active))
+              .arg(busVariables.at(generator.connections.front()))
+              .arg(number(virtualInertia))
+              .arg(number(dampingCoefficient))
+              .arg(number(voltageDroopGain))
+              .arg(number(reactiveIntegralGain))
+              .arg(number(reactivePowerDroopGain))
+              .arg(number(reactiveDroopCutoffHz));
     } else if (generator.kind == QStringLiteral("ssn-synchronous-generator")) {
       const double rated =
           generator.parameters
@@ -2761,7 +2885,9 @@ int main() {
                  cppString(passive.id + QStringLiteral("_EMT")), number(value),
                  busVariables.at(passive.connections.front()));
   }
-  code += QStringLiteral("\n  SystemComponentList componentsEMT{sourceEMT};\n");
+  code += QStringLiteral("\n  SystemComponentList componentsEMT;\n");
+  if (!sources.empty())
+    code += QStringLiteral("  componentsEMT.push_back(sourceEMT);\n");
   for (const Component &line : lines) {
     code += QStringLiteral("  componentsEMT.push_back(%1EMT);\n")
                 .arg(safeId(line.id));
@@ -2933,10 +3059,16 @@ int main() {
       }
     } else if (type == QStringLiteral("switch") && isSwitch &&
                parameter == QStringLiteral("closed")) {
+      const bool seriesSwitch =
+          std::any_of(lines.begin(), lines.end(), [&](const Component &branch) {
+            return branch.id == target &&
+                   branch.kind == QStringLiteral("series-switch");
+          });
       code +=
-          QStringLiteral(
-              "  sim.addEvent(DPsim::SwitchEvent3Ph::make(%1, %2EMT, %3));\n")
-              .arg(number(time), safeId(target),
+          QStringLiteral("  sim.addEvent(DPsim::%1::make(%2, %3EMT, %4));\n")
+              .arg(seriesSwitch ? QStringLiteral("SwitchEvent")
+                                : QStringLiteral("SwitchEvent3Ph"),
+                   number(time), safeId(target),
                    event.value(QStringLiteral("value")).toBool()
                        ? QStringLiteral("true")
                        : QStringLiteral("false"));
