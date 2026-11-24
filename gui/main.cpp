@@ -16,6 +16,7 @@
 #include <QFont>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 #include <QMouseEvent>
 #include <QPointF>
@@ -644,10 +645,47 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "Project round-trip changed the network, layout, parameters, or "
             "scheduled event.");
+      QFile savedProject(projectUrl.toLocalFile());
+      if (!savedProject.open(QIODevice::ReadOnly))
+        throw std::runtime_error("Could not inspect the saved project schema.");
+      QJsonParseError savedProjectError{};
+      const QJsonDocument savedProjectDocument =
+          QJsonDocument::fromJson(savedProject.readAll(), &savedProjectError);
+      if (savedProjectError.error != QJsonParseError::NoError ||
+          savedProjectDocument.object()
+                  .value(QStringLiteral("schemaVersion"))
+                  .toInt() != 2 ||
+          savedProjectDocument.object()
+                  .value(QStringLiteral("appearance"))
+                  .toObject()
+                  .value(QStringLiteral("canvasSymbolStyle"))
+                  .toString() != QStringLiteral("IEEE"))
+        throw std::runtime_error(
+            "Saving did not write the version 2 project schema.");
+      QJsonObject legacyProject = savedProjectDocument.object();
+      legacyProject.insert(QStringLiteral("schemaVersion"), 1);
+      legacyProject.remove(QStringLiteral("appearance"));
+      const QUrl legacyUrl = QUrl::fromLocalFile(
+          temporary.filePath(QStringLiteral("legacy-v1.dpsim.json")));
+      QFile legacyFile(legacyUrl.toLocalFile());
+      const QByteArray legacyBytes = QJsonDocument(legacyProject).toJson();
+      if (!legacyFile.open(QIODevice::WriteOnly) ||
+          legacyFile.write(legacyBytes) != legacyBytes.size() ||
+          !legacyFile.flush())
+        throw std::runtime_error("Could not create a version 1 project file.");
+      legacyFile.close();
+      controller.setSymbolStyle(QStringLiteral("Rectangle"));
+      if (!controller.loadCase(legacyUrl) ||
+          controller.symbolStyle() != QStringLiteral("Rectangle") ||
+          controller.configuration() != expectedConfiguration ||
+          controller.modified())
+        throw std::runtime_error(
+            "Version 1 project migration did not preserve the model or the "
+            "current appearance preference.");
       QFile::remove(resultReference);
-      std::cout << "Versioned project save/load preserved network parameters, "
-                   "layout, events, workspace, symbol style, mode, and "
-                   "clean/dirty state\n";
+      std::cout << "Version 2 project save/load and version 1 migration "
+                   "preserved network parameters, layout, events, workspace, "
+                   "symbol style, mode, and clean/dirty state\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Project persistence verification failed: " << error.what()

@@ -39,6 +39,9 @@
 #include <utility>
 
 namespace {
+constexpr int CurrentProjectSchemaVersion = 2;
+constexpr int FirstProjectSchemaVersion = 1;
+
 QString exceptionDetails(const std::exception &error, int depth = 0) {
   QString message = QString::fromUtf8(error.what()).trimmed();
   if (message.isEmpty() || message == QStringLiteral("std::exception"))
@@ -231,12 +234,15 @@ QByteArray GuiController::projectFingerprint() const {
   configuration.remove(QStringLiteral("_generatedCppSource"));
   configuration.remove(QStringLiteral("_canvasNetworkConfiguration"));
   configuration.remove(QStringLiteral("_guiTopologyLayout"));
-  QJsonObject state{{QStringLiteral("schemaVersion"), 1},
-                    {QStringLiteral("templateId"), m_templateId},
-                    {QStringLiteral("mode"), m_mode},
-                    {QStringLiteral("configuration"), configuration},
-                    {QStringLiteral("workspace"),
-                     QJsonObject::fromVariantMap(m_workspaceState)}};
+  QJsonObject state{
+      {QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion},
+      {QStringLiteral("templateId"), m_templateId},
+      {QStringLiteral("mode"), m_mode},
+      {QStringLiteral("configuration"), configuration},
+      {QStringLiteral("workspace"),
+       QJsonObject::fromVariantMap(m_workspaceState)},
+      {QStringLiteral("appearance"),
+       QJsonObject{{QStringLiteral("canvasSymbolStyle"), m_symbolStyle}}}};
   return QJsonDocument(state).toJson(QJsonDocument::Compact);
 }
 
@@ -361,6 +367,7 @@ void GuiController::setSymbolStyle(const QString &style) {
   m_symbolStyle = style;
   QSettings().setValue(QStringLiteral("canvas/symbolStyle"), style);
   emit canvasAppearanceChanged();
+  updateProjectModified();
 }
 
 void GuiController::setTemplateId(const QString &templateId) {
@@ -2993,7 +3000,7 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     return false;
   }
   QJsonObject document;
-  document.insert(QStringLiteral("schemaVersion"), 1);
+  document.insert(QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion);
   document.insert(QStringLiteral("templateId"), m_templateId);
   document.insert(QStringLiteral("mode"), m_mode);
   document.insert(QStringLiteral("configuration"),
@@ -3455,7 +3462,17 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
                                "saved by a compatible DPsim GUI version."));
     return false;
   }
-  const QJsonObject root = document.object();
+  QJsonObject root = document.object();
+  const int storedSchemaVersion =
+      root.value(QStringLiteral("schemaVersion")).toInt(-1);
+  if (storedSchemaVersion == FirstProjectSchemaVersion) {
+    // Version 1 predates per-project canvas appearance. Keep the current
+    // preference and normalize the in-memory document to the current schema.
+    root.insert(QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion);
+    if (!root.contains(QStringLiteral("appearance")))
+      root.insert(QStringLiteral("appearance"), QJsonObject{});
+    appendLog(QStringLiteral("Upgraded version 1 project data in memory."));
+  }
   const QString templateId =
       root.value(QStringLiteral("templateId")).toString();
   const QString mode = root.value(QStringLiteral("mode")).toString();
@@ -3465,7 +3482,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
       root.value(QStringLiteral("appearance")).toObject();
   const QVariantMap workspace =
       root.value(QStringLiteral("workspace")).toObject().toVariantMap();
-  if (root.value(QStringLiteral("schemaVersion")).toInt() != 1 ||
+  if (root.value(QStringLiteral("schemaVersion")).toInt() !=
+          CurrentProjectSchemaVersion ||
       configObject.isEmpty() ||
       (root.contains(QStringLiteral("workspace")) &&
        !root.value(QStringLiteral("workspace")).isObject()) ||
@@ -3477,8 +3495,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
         QStringLiteral("Unsupported model file"),
         QStringLiteral("The file is missing required model data or uses an "
                        "unsupported schema or simulation mode."),
-        QStringLiteral("Open a version 1 DPsim .dpsim.json model using PF, DP, "
-                       "or EMT mode."));
+        QStringLiteral("Open a version 1 or 2 DPsim .dpsim.json model using "
+                       "PF, DP, or EMT mode."));
     return false;
   }
   bool knownTemplate = false;
