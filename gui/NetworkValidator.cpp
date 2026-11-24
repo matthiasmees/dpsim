@@ -94,6 +94,142 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     if (!id.isEmpty())
       busIds.insert(id);
   }
+  QSet<QString> connectedBusIds;
+  if (!busIds.isEmpty()) {
+    const auto validateBusReference = [&busIds, &connectedBusIds, &errors,
+                                       &errorComponentIds](
+                                          const QVariantMap &component,
+                                          const QString &field,
+                                          const QString &componentType) {
+      const QString id = component.value(QStringLiteral("id")).toString();
+      const QString busId = component.value(field).toString();
+      if (busId.isEmpty()) {
+        errors << QStringLiteral("%1 '%2' is missing its required '%3' bus.")
+                      .arg(componentType,
+                           id.isEmpty() ? QStringLiteral("(unnamed)") : id,
+                           field);
+        if (!id.isEmpty())
+          errorComponentIds.insert(id);
+      } else if (!busIds.contains(busId)) {
+        errors << QStringLiteral("%1 '%2' references missing bus '%3'.")
+                      .arg(componentType,
+                           id.isEmpty() ? QStringLiteral("(unnamed)") : id,
+                           busId);
+        if (!id.isEmpty())
+          errorComponentIds.insert(id);
+      } else {
+        connectedBusIds.insert(busId);
+      }
+    };
+    const auto validateTwoBusComponents = [&validateBusReference, &errors,
+                                           &errorComponentIds](
+                                              const QVariantList &components,
+                                              const QString &componentType) {
+      for (const QVariant &entry : components) {
+        const QVariantMap component = entry.toMap();
+        const QString id = component.value(QStringLiteral("id")).toString();
+        const QString from = component.value(QStringLiteral("from")).toString();
+        const QString to = component.value(QStringLiteral("to")).toString();
+        validateBusReference(component, QStringLiteral("from"), componentType);
+        validateBusReference(component, QStringLiteral("to"), componentType);
+        if (!from.isEmpty() && from == to) {
+          errors << QStringLiteral("%1 '%2' connects both ends to bus '%3'.")
+                        .arg(componentType,
+                             id.isEmpty() ? QStringLiteral("(unnamed)") : id,
+                             from);
+          if (!id.isEmpty())
+            errorComponentIds.insert(id);
+        }
+      }
+    };
+    for (const QString &key :
+         {QStringLiteral("lines"), QStringLiteral("extraLines")})
+      validateTwoBusComponents(configuration.value(key).toList(),
+                               QStringLiteral("Line"));
+    for (const QString &key :
+         {QStringLiteral("transformers"), QStringLiteral("extraTransformers")})
+      validateTwoBusComponents(configuration.value(key).toList(),
+                               QStringLiteral("Transformer"));
+    for (const QString &key :
+         {QStringLiteral("loads"), QStringLiteral("extraLoads"),
+          QStringLiteral("generators"), QStringLiteral("currentSources")}) {
+      const QString componentType = key.contains(QStringLiteral("load"))
+                                        ? QStringLiteral("Load")
+                                        : (key == QStringLiteral("generators")
+                                               ? QStringLiteral("Generator")
+                                               : QStringLiteral("Source"));
+      for (const QVariant &entry : configuration.value(key).toList())
+        validateBusReference(entry.toMap(), QStringLiteral("bus"),
+                             componentType);
+    }
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("switches")).toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.contains(QStringLiteral("from")) ||
+          component.contains(QStringLiteral("to"))) {
+        validateTwoBusComponents(QVariantList{component},
+                                 QStringLiteral("Switch"));
+      } else {
+        validateBusReference(component, QStringLiteral("bus"),
+                             QStringLiteral("Switch"));
+      }
+    }
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("emt3Components")).toList()) {
+      for (const QVariant &connection :
+           entry.toMap().value(QStringLiteral("connections")).toList()) {
+        const QString busId = connection.toString();
+        if (busIds.contains(busId))
+          connectedBusIds.insert(busId);
+      }
+    }
+    const QString referenceBus =
+        configuration.value(QStringLiteral("sourceBus")).toString();
+    if (!referenceBus.isEmpty()) {
+      if (!busIds.contains(referenceBus)) {
+        errors << QStringLiteral("Reference source points to missing bus '%1'.")
+                      .arg(referenceBus);
+      } else {
+        connectedBusIds.insert(referenceBus);
+      }
+    }
+    bool hasVoltageReference =
+        !referenceBus.isEmpty() && busIds.contains(referenceBus);
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("generators")).toList()) {
+      const QString busId =
+          entry.toMap().value(QStringLiteral("bus")).toString();
+      if (busIds.contains(busId))
+        hasVoltageReference = true;
+    }
+    const QVariantList referenceComponents =
+        configuration.value(QStringLiteral("emt3Components")).toList() +
+        configuration.value(QStringLiteral("baseComponents")).toList();
+    for (const QVariant &entry : referenceComponents) {
+      const QVariantMap component = entry.toMap();
+      const QString kind =
+          component.value(QStringLiteral("kind")).toString().toLower();
+      bool referenceKind = kind.contains(QStringLiteral("generator")) ||
+                           kind.contains(QStringLiteral("voltage-source")) ||
+                           kind.contains(QStringLiteral("gfm"));
+      for (const QVariant &connection :
+           component.value(QStringLiteral("connections")).toList())
+        if (busIds.contains(connection.toString()) && referenceKind)
+          hasVoltageReference = true;
+      const QString busId = component.value(QStringLiteral("bus")).toString();
+      if (busIds.contains(busId) && referenceKind)
+        hasVoltageReference = true;
+    }
+    if (mode == QStringLiteral("PF") && !hasVoltageReference)
+      errors << QStringLiteral(
+          "Power flow needs a voltage reference. Connect a voltage source, "
+          "generator, or grid-forming inverter to a bus.");
+    for (const QString &busId : busIds)
+      if (!connectedBusIds.contains(busId))
+        warnings << QStringLiteral(
+                        "Bus '%1' has no connected component or branch.")
+                        .arg(busId);
+  }
   collectComponents(configuration.value(QStringLiteral("loads")).toList(),
                     QStringLiteral("load"), allComponents, loads, switches);
   collectComponents(configuration.value(QStringLiteral("extraLoads")).toList(),
