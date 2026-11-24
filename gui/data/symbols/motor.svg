@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="44" viewBox="0 0 64 44">
+  <title>Motor IEC schematic symbol</title>
+  <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 22h14M48 22h14" stroke-width="1.5"/>
+    <circle cx="32" cy="22" r="16" stroke-width="1.8"/>
+    <path d="M23 29V15h3l6 8 6-8h3v14" stroke-width="1.8"/>
+  </g>
+</svg>

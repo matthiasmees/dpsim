@@ -26,6 +26,7 @@ villas_sent_data.conf
 !docs/**/*.png
 !docs/**/*.jpg
 !docs/**/*.jpeg
+!gui/data/symbols/*.svg
 !docs/**/*.gif
 !docs/**/*.webp
 !docs/**/*.ico

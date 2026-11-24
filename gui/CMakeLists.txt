@@ -45,6 +45,7 @@ qt_add_qml_module(dpsim-gui
 		data/symbols/load.svg
 		data/symbols/line.svg
 		data/symbols/transformer.svg
+		data/symbols/motor.svg
 		data/symbols/resistor.svg
 		data/symbols/inductor.svg
 		data/symbols/capacitor.svg

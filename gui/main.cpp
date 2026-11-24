@@ -4002,7 +4002,7 @@ int main(int argc, char *argv[]) {
         {QStringLiteral("emt-ph3-transformer"), QStringLiteral("transformer")},
         {QStringLiteral("network-injection"), QStringLiteral("source")},
         {QStringLiteral("controlled-current-source"), QStringLiteral("source")},
-        {QStringLiteral("ssn-induction-motor"), QString{}},
+        {QStringLiteral("ssn-induction-motor"), QStringLiteral("motor")},
         {QStringLiteral("synchronous-generator"), QStringLiteral("generator")},
         {QStringLiteral("emt-ph3-pq-load"), QStringLiteral("load")},
         {QStringLiteral("gfm-inverter"), QStringLiteral("converter")},
@@ -4031,6 +4031,26 @@ int main(int argc, char *argv[]) {
       throw std::runtime_error(
           "Benchmark generator blocks must use the generator SVG, not the "
           "generic source artwork.");
+    QSet<QString> paletteSymbols;
+    for (const QVariant &entry : controller.emt3Components()) {
+      const QVariantMap descriptor = entry.toMap();
+      QVariant symbolValue;
+      if (!QMetaObject::invokeMethod(
+              root, "componentSymbolName", Q_RETURN_ARG(QVariant, symbolValue),
+              Q_ARG(QVariant, descriptor.value(QStringLiteral("kind"))),
+              Q_ARG(QVariant, descriptor.value(QStringLiteral("title")))) ||
+          symbolValue.toString().isEmpty())
+        throw std::runtime_error(
+            ("The EMT palette component " +
+             descriptor.value(QStringLiteral("kind")).toString().toStdString() +
+             " has no component-specific SVG artwork.")
+                .c_str());
+      paletteSymbols.insert(symbolValue.toString());
+    }
+    QTextStream(stdout) << controller.emt3Components().size()
+                        << " EMT palette components map across "
+                        << paletteSymbols.size()
+                        << " semantic SVG artwork types\n";
     // Exercise the symbols using the actual benchmark component blocks too.
     // This catches regressions where the component palette is correctly
     // mapped, but benchmark topology blocks all arrive with the same kind.
@@ -4074,12 +4094,12 @@ int main(int argc, char *argv[]) {
                           << " SVG types\n";
     }
     const QStringList svgAssets{
-        QStringLiteral("bus"),        QStringLiteral("capacitor"),
-        QStringLiteral("converter"),  QStringLiteral("generator"),
-        QStringLiteral("inductor"),   QStringLiteral("line"),
-        QStringLiteral("load"),       QStringLiteral("resistor"),
-        QStringLiteral("source"),     QStringLiteral("switch"),
-        QStringLiteral("transformer")};
+        QStringLiteral("bus"),       QStringLiteral("capacitor"),
+        QStringLiteral("converter"), QStringLiteral("generator"),
+        QStringLiteral("inductor"),  QStringLiteral("line"),
+        QStringLiteral("load"),      QStringLiteral("motor"),
+        QStringLiteral("resistor"),  QStringLiteral("source"),
+        QStringLiteral("switch"),    QStringLiteral("transformer")};
     SvgSymbolImageProvider tintedSymbols;
     for (const QString &asset : svgAssets) {
       const QString assetPath =

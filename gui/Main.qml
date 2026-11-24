@@ -486,6 +486,7 @@ ApplicationWindow {
 		else if (key.indexOf("transformer") >= 0) symbol = "transformer"
 		else if (key.indexOf("switch") >= 0) symbol = "switch"
 		else if (key.indexOf("source") >= 0 || key.indexOf("injection") >= 0) symbol = "source"
+		else if (key.indexOf("motor") >= 0 || label.indexOf("motor") >= 0) symbol = "motor"
 		else if (key.indexOf("load") >= 0) symbol = "load"
 		else if (key.indexOf("line") >= 0) symbol = "line"
 		else if (key.indexOf("capacitor") >= 0 || key === "shunt") symbol = "capacitor"
