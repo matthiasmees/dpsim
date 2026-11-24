@@ -508,41 +508,98 @@ void GuiController::setConfigurationValue(const QString &key, double value) {
 }
 
 int GuiController::addCanvasEvent(const QString &type) {
-  if (m_templateId != QStringLiteral("emt3-canvas"))
+  const QSet<QString> supportedTemplates{
+      QStringLiteral("emt3-canvas"), QStringLiteral("ieee9-pf"),
+      QStringLiteral("ieee39"),      QStringLiteral("ieee118"),
+      QStringLiteral("cim-import"),  QStringLiteral("slack-piline-load")};
+  if (!supportedTemplates.contains(m_templateId))
     return -1;
-  QVariantList components =
-      m_configuration.value(QStringLiteral("emt3Components")).toList();
-  QString target;
-  for (const QVariant &value : components) {
+  const bool switchEvent = type == QStringLiteral("switch");
+  if (!switchEvent && type != QStringLiteral("load-step") &&
+      type != QStringLiteral("setpoint"))
+    return -1;
+  QVariantList targets;
+  QSet<QString> seen;
+  auto appendTarget = [&targets, &seen, switchEvent](const QString &id,
+                                                     const QString &kind,
+                                                     double activePowerW) {
+    const bool isSwitch = kind == QStringLiteral("switch") ||
+                          kind == QStringLiteral("series-switch");
+    const bool isLoad = kind == QStringLiteral("load") ||
+                        kind == QStringLiteral("pq-load") ||
+                        kind == QStringLiteral("rx-load");
+    if (id.isEmpty() || seen.contains(id) ||
+        (switchEvent ? !isSwitch : !isLoad))
+      return;
+    seen.insert(id);
+    targets.push_back(QVariantMap{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)}});
+  };
+  for (const QVariant &value :
+       m_configuration.value(QStringLiteral("baseComponents")).toList()) {
     const QVariantMap component = value.toMap();
-    const QString kind = component.value(QStringLiteral("kind")).toString();
-    if ((type == QStringLiteral("switch") &&
-         (kind == QStringLiteral("switch") ||
-          kind == QStringLiteral("series-switch"))) ||
-        ((type == QStringLiteral("load-step") ||
-          type == QStringLiteral("setpoint")) &&
-         (kind == QStringLiteral("pq-load") ||
-          kind == QStringLiteral("rx-load")))) {
-      target = component.value(QStringLiteral("id")).toString();
-      break;
+    appendTarget(component.value(QStringLiteral("id")).toString(),
+                 component.value(QStringLiteral("kind")).toString(),
+                 component.value(QStringLiteral("activePowerMw")).toDouble() *
+                     1e6);
+  }
+  for (const QString &listKey :
+       {QStringLiteral("loads"), QStringLiteral("extraLoads")}) {
+    for (const QVariant &value : m_configuration.value(listKey).toList()) {
+      const QVariantMap component = value.toMap();
+      const double activePowerW =
+          component
+              .value(QStringLiteral("activePowerW"),
+                     component.value(QStringLiteral("activePowerMw"), 0.0)
+                             .toDouble() *
+                         1e6)
+              .toDouble() +
+          component.value(QStringLiteral("activePowerKw"), 0.0).toDouble() *
+              1e3;
+      appendTarget(component.value(QStringLiteral("id")).toString(),
+                   QStringLiteral("load"), activePowerW);
     }
   }
-  if (target.isEmpty()) {
+  for (const QVariant &value :
+       m_configuration.value(QStringLiteral("switches")).toList()) {
+    const QVariantMap component = value.toMap();
+    appendTarget(component.value(QStringLiteral("id")).toString(),
+                 QStringLiteral("switch"), 0.0);
+  }
+  for (const QVariant &value :
+       m_configuration.value(QStringLiteral("emt3Components")).toList()) {
+    const QVariantMap component = value.toMap();
+    const QVariantMap parameters =
+        component.value(QStringLiteral("parameters")).toMap();
+    appendTarget(
+        component.value(QStringLiteral("id")).toString(),
+        component.value(QStringLiteral("kind")).toString(),
+        parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble());
+  }
+  if (targets.isEmpty()) {
     appendLog(
-        type == QStringLiteral("switch")
+        switchEvent
             ? QStringLiteral(
-                  "Add a three-phase switch before scheduling a switch event.")
-            : QStringLiteral(
-                  "Add a PQ or RX load before scheduling a load event."));
+                  "Add a switch with two bus connections before scheduling a "
+                  "switch event.")
+            : QStringLiteral("Add a load with an existing bus connection "
+                             "before scheduling "
+                             "a load event."));
     return -1;
   }
+  const QVariantMap defaultTarget = targets.first().toMap();
+  const double duration =
+      m_configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+          .toDouble();
   QVariantMap event{
-      {QStringLiteral("timeSeconds"), 0.05},
+      {QStringLiteral("timeSeconds"), std::min(0.05, duration * 0.5)},
       {QStringLiteral("type"), type},
-      {QStringLiteral("target"), target},
+      {QStringLiteral("target"), defaultTarget.value(QStringLiteral("id"))},
       {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
-      {QStringLiteral("value"), 45000.0}};
-  if (type == QStringLiteral("switch")) {
+      {QStringLiteral("value"),
+       defaultTarget.value(QStringLiteral("activePowerW")).toDouble() * 1.1}};
+  if (switchEvent) {
     event.insert(QStringLiteral("parameter"), QStringLiteral("closed"));
     event.insert(QStringLiteral("value"), false);
   }
@@ -552,7 +609,10 @@ int GuiController::addCanvasEvent(const QString &type) {
   m_configuration.insert(QStringLiteral("events"), events);
   invalidateResults();
   emit configurationChanged();
-  appendLog(QStringLiteral("Added a scheduled %1 event at 0.05 s.").arg(type));
+  appendLog(QStringLiteral("Added a scheduled %1 event at %2 s for %3.")
+                .arg(type)
+                .arg(event.value(QStringLiteral("timeSeconds")).toDouble())
+                .arg(event.value(QStringLiteral("target")).toString()));
   return events.size() - 1;
 }
 
@@ -3463,6 +3523,16 @@ void GuiController::runSimulation() {
       return;
     }
   }
+  if (m_mode == QStringLiteral("PF") &&
+      !configuration.value(QStringLiteral("events")).toList().isEmpty()) {
+    reportError(
+        QStringLiteral("Scheduled events need a dynamic simulation"),
+        QStringLiteral("Load and switch events are applied during DP or EMT "
+                       "runs; a steady-state power flow has no event time."),
+        QStringLiteral("Select DP or EMT to run this case with its scheduled "
+                       "events."));
+    return;
+  }
   if (m_templateId == QStringLiteral("emt3-canvas")) {
     if (m_mode == QStringLiteral("EMT")) {
       const QVariantMap generated =
@@ -3485,16 +3555,6 @@ void GuiController::runSimulation() {
       configuration.insert(QStringLiteral("_generatedCppSource"),
                            generated.value(QStringLiteral("source")));
     } else {
-      if (!configuration.value(QStringLiteral("events")).toList().isEmpty()) {
-        reportError(
-            QStringLiteral("Scheduled events need EMT mode"),
-            QStringLiteral(
-                "This model contains timed load or switch events. The PF/DP "
-                "canvas adapter does not yet apply scheduled events."),
-            QStringLiteral("Select EMT to run the scheduled events, or remove "
-                           "them in the Events tab before running PF or DP."));
-        return;
-      }
       const QVariantMap translated =
           DpsimEmt3CaseGenerator::toNetworkConfiguration(configuration);
       const QStringList errors =
@@ -3519,9 +3579,15 @@ void GuiController::runSimulation() {
                                 m_templateId == QStringLiteral("ieee39") ||
                                 m_templateId == QStringLiteral("ieee118") ||
                                 m_templateId == QStringLiteral("cim-import");
-  if (benchmarkNetwork && !configuration.value(QStringLiteral("emt3Components"))
-                               .toList()
-                               .isEmpty()) {
+  const bool hasAddedComponents =
+      !configuration.value(QStringLiteral("emt3Components")).toList().isEmpty();
+  const bool hasScheduledEvents =
+      !configuration.value(QStringLiteral("events")).toList().isEmpty();
+  const bool useNetworkBackendForIeee9Dynamic =
+      m_templateId == QStringLiteral("ieee9-pf") &&
+      m_mode != QStringLiteral("PF");
+  if (benchmarkNetwork && (hasAddedComponents || hasScheduledEvents ||
+                           useNetworkBackendForIeee9Dynamic)) {
     QVariantMap networkInput = configuration;
     if (m_templateId == QStringLiteral("ieee9-pf")) {
       QVariantList buses =

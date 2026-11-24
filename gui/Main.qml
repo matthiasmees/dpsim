@@ -8,6 +8,7 @@ import DPsim.Gui
 ApplicationWindow {
 	id: rootWindow
 	visible: true
+	visibility: Window.Maximized
 	width: Math.min(1440, Screen.width)
 	height: Math.min(900, Screen.height)
 	minimumWidth: Math.min(640, Screen.width)
@@ -188,6 +189,9 @@ ApplicationWindow {
 	}
 
 	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
+	function eventSupportAvailable() {
+		return ["emt3-canvas", "ieee9-pf", "ieee39", "ieee118", "cim-import", "slack-piline-load"].includes(guiController.templateId)
+	}
 	function largeNetworkView() {
 		var id = guiController.templateId
 		return !rootWindow.isGenericCxxExample() &&
@@ -626,13 +630,23 @@ ApplicationWindow {
 		return index >= 0 && index < list.length ? list[index] : ({name:"Logged signal", unit:"", values:[], times:[]})
 	}
 	function eventTargets(type) {
-		var list = [], components = guiController.configuration.emt3Components || []
-		for (var i = 0; i < components.length; i++) {
-			var kind = components[i].kind
-			if ((type === "switch" && (kind === "switch" || kind === "series-switch")) ||
-			    (type !== "switch" && (kind === "pq-load" || kind === "rx-load")))
-				list.push({id: components[i].id, name: components[i].id})
+		var list = [], seen = {}, config = guiController.configuration
+		function add(component, kind) {
+			var id = component.id || ""
+			var isSwitch = kind === "switch" || kind === "series-switch"
+			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
+			if (!id || seen[id] || (type === "switch" ? !isSwitch : !isLoad)) return
+			seen[id] = true
+			list.push({id:id, name:(component.name || component.title || id) + (component.bus ? " · " + component.bus : "")})
 		}
+		var base = config.baseComponents || []
+		for (var b = 0; b < base.length; b++) add(base[b], base[b].kind)
+		var loads = (config.loads || []).concat(config.extraLoads || [])
+		for (var l = 0; l < loads.length; l++) add(loads[l], "load")
+		var switches = config.switches || []
+		for (var s = 0; s < switches.length; s++) add(switches[s], "switch")
+		var components = config.emt3Components || []
+		for (var i = 0; i < components.length; i++) add(components[i], components[i].kind)
 		return list
 	}
 	function chooseDefaultGenericPlots() {
@@ -722,7 +736,6 @@ ApplicationWindow {
 					spacing: 3
 					Label {
 						text: "Timestep"; color: rootWindow.colorMuted; font.pixelSize: 11
-						ToolTip.text: "Simulation time step in seconds"; ToolTip.visible: hovered
 					}
 					TextField {
 						objectName: "simulationTimeStepInput"
@@ -738,7 +751,6 @@ ApplicationWindow {
 					}
 					Label {
 						text: "Runtime"; color: rootWindow.colorMuted; font.pixelSize: 11
-						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
 					}
 					TextField {
 						objectName: "simulationDurationInput"
@@ -2431,13 +2443,13 @@ ApplicationWindow {
 			Label { Layout.fillWidth: true; text: "Add and edit timed actions while keeping the network canvas in view."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
 			RowLayout {
 				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
-				Button { text: "+ Add event"; enabled: rootWindow.isEmtCanvas(); onClicked: guiController.addCanvasEvent(newEventType.currentText) }
-				Label { visible: !rootWindow.isEmtCanvas(); text: "Events are currently supported on generated three-phase EMT cases."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-				Label { visible: rootWindow.isEmtCanvas() && guiController.mode !== "EMT"; text: "Select EMT mode to apply scheduled events."; color: rootWindow.colorWarning }
+				Button { text: "+ Add event"; enabled: rootWindow.eventSupportAvailable(); onClicked: guiController.addCanvasEvent(newEventType.currentText) }
+				Label { visible: !rootWindow.eventSupportAvailable(); text: "Scheduled load and switch events are supported for editable networks, including IEEE benchmarks. Standalone C++ examples keep their authored setup."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+				Label { visible: rootWindow.eventSupportAvailable() && guiController.mode === "PF"; text: "Scheduled events run in DP or EMT mode."; color: rootWindow.colorWarning }
 			}
-			Label { visible: rootWindow.isEmtCanvas() && (guiController.configuration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
+			Label { visible: rootWindow.eventSupportAvailable() && (guiController.configuration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
 			ListView {
-				visible: rootWindow.isEmtCanvas()
+				visible: rootWindow.eventSupportAvailable()
 				Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8
 				model: guiController.configuration.events || []
 				ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }

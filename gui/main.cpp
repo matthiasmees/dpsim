@@ -180,6 +180,72 @@ int main(int argc, char *argv[]) {
               << result.value(QStringLiteral("plotSeries")).toList().size()
               << " time-series signals\n";
         }
+        QVariantList loadsForEvents =
+            configuration.value(QStringLiteral("loads")).toList();
+        if (loadsForEvents.isEmpty())
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" has no load for the scheduled "
+                                           "event test"))
+                  .toStdString());
+        const QVariantMap eventLoad = loadsForEvents.first().toMap();
+        QVariantMap eventConfiguration = configuration;
+        eventConfiguration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
+        eventConfiguration.insert(
+            QStringLiteral("events"),
+            QVariantList{QVariantMap{
+                {QStringLiteral("type"), QStringLiteral("load-step")},
+                {QStringLiteral("target"),
+                 eventLoad.value(QStringLiteral("id"))},
+                {QStringLiteral("timeSeconds"), 0.05},
+                {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+                {QStringLiteral("value"),
+                 eventLoad.value(QStringLiteral("activePowerKw")).toDouble() *
+                     1500.0}}});
+        const QVariantMap eventResult =
+            adapter.run(QStringLiteral("EMT"), templateId, eventConfiguration);
+        const QVariantList eventTimes =
+            eventResult.value(QStringLiteral("time")).toList();
+        const QVariantList eventPower =
+            eventResult.value(QStringLiteral("activePower")).toList();
+        if (eventTimes.size() != eventPower.size() || eventTimes.size() < 1500)
+          throw std::runtime_error(
+              (templateId +
+               QStringLiteral(" scheduled load step returned too few samples"))
+                  .toStdString());
+        qsizetype beforeEvent = 0;
+        qsizetype afterEvent = eventPower.size() - 1;
+        for (qsizetype i = 0; i < eventTimes.size(); ++i) {
+          if (eventTimes[i].toDouble() < 0.045)
+            beforeEvent = i;
+          if (eventTimes[i].toDouble() < 0.095)
+            afterEvent = i;
+        }
+        if (std::abs(eventPower[afterEvent].toDouble() -
+                     eventPower[beforeEvent].toDouble()) < 0.01)
+          throw std::runtime_error(
+              (templateId +
+               QStringLiteral(" load-step event did not change EMT results"))
+                  .toStdString());
+        const QVariantList eventSeries =
+            eventResult.value(QStringLiteral("plotSeries")).toList();
+        const bool hasRmsPu =
+            std::any_of(eventSeries.cbegin(), eventSeries.cend(),
+                        [](const QVariant &entry) {
+                          const QVariantMap map = entry.toMap();
+                          return map.value(QStringLiteral("unit")).toString() ==
+                                     QStringLiteral("pu") &&
+                                 map.value(QStringLiteral("name"))
+                                     .toString()
+                                     .contains(QStringLiteral("Voltage RMS"));
+                        });
+        if (!hasRmsPu)
+          throw std::runtime_error(
+              (templateId +
+               QStringLiteral(" EMT plots lack RMS voltage in per unit"))
+                  .toStdString());
+        std::cout << templateId.toStdString()
+                  << " EMT load step changes results and RMS voltage pu is "
+                     "available as a selectable signal\n";
         const QVariantList baselineVoltages =
             powerFlowBaseline.value(QStringLiteral("voltagePu")).toList();
         const auto assertEditedCaseChangesResults =
@@ -583,6 +649,20 @@ int main(int argc, char *argv[]) {
       rxLoadController.setComponentValue(QStringLiteral("rx-load"), rxLoadId,
                                          QStringLiteral("reactivePowerVar"),
                                          15e3);
+      const int loadStepEvent =
+          rxLoadController.addCanvasEvent(QStringLiteral("load-step"));
+      if (loadStepEvent < 0)
+        throw std::runtime_error(
+            "The IEEE 9-bus model did not offer scheduled load events.");
+      rxLoadController.updateCanvasEvent(loadStepEvent,
+                                         QStringLiteral("timeSeconds"), 0.05);
+      rxLoadController.updateCanvasEvent(loadStepEvent,
+                                         QStringLiteral("target"), rxLoadId);
+      rxLoadController.updateCanvasEvent(loadStepEvent,
+                                         QStringLiteral("parameter"),
+                                         QStringLiteral("activePowerW"));
+      rxLoadController.updateCanvasEvent(loadStepEvent, QStringLiteral("value"),
+                                         4e6);
       QEventLoop simulationLoop;
       QObject::connect(&rxLoadController, &GuiController::runningChanged,
                        &simulationLoop, [&]() {
@@ -599,9 +679,42 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(("IEEE 9-bus GUI EMT with RX load failed: " +
                                   rxLoadController.errorDetails().toStdString())
                                      .c_str());
+      const QVariantList time =
+          guiRxResults.value(QStringLiteral("time")).toList();
+      const QVariantList active =
+          guiRxResults.value(QStringLiteral("activePower")).toList();
+      if (time.size() != active.size() || time.size() < 1500)
+        throw std::runtime_error(
+            "The scheduled IEEE 9-bus EMT run returned too few samples.");
+      qsizetype beforeEvent = 0;
+      qsizetype afterEvent = active.size() - 1;
+      for (qsizetype i = 0; i < time.size(); ++i) {
+        if (time[i].toDouble() < 0.045)
+          beforeEvent = i;
+        if (time[i].toDouble() < 0.095)
+          afterEvent = i;
+      }
+      if (std::abs(active[afterEvent].toDouble() -
+                   active[beforeEvent].toDouble()) < 0.1)
+        throw std::runtime_error("The IEEE 9-bus load-step event did not "
+                                 "change logged active power.");
+      const QVariantList series =
+          guiRxResults.value(QStringLiteral("plotSeries")).toList();
+      const bool hasRmsPu = std::any_of(
+          series.cbegin(), series.cend(), [](const QVariant &entry) {
+            const QVariantMap map = entry.toMap();
+            return map.value(QStringLiteral("unit")).toString() ==
+                       QStringLiteral("pu") &&
+                   map.value(QStringLiteral("name"))
+                       .toString()
+                       .contains(QStringLiteral("Voltage RMS"));
+          });
+      if (!hasRmsPu)
+        throw std::runtime_error("The IEEE 9-bus EMT plots did not include "
+                                 "selectable RMS voltage in per unit.");
       std::cout << "IEEE 9-bus added GFM changes the next PF results\n";
-      std::cout << "IEEE 9-bus slack-bus RX load appears in load-consumption "
-                   "results; direct and GUI EMT runs pass at 50 us / 0.1 s\n";
+      std::cout << "IEEE 9-bus GUI load-step event changes EMT results; RMS "
+                   "voltage in pu is available as a plot series\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "IEEE 9-bus edit verification failed: " << error.what()
@@ -4059,7 +4172,7 @@ int main(int argc, char *argv[]) {
       controller.setConfigurationValue(QStringLiteral("timeStepSeconds"),
                                        50e-6);
       controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
-                                       2e-4);
+                                       0.02);
       scenario.build();
       bool propertiesPanelWorked = true;
       int visibleGfmProperties = 0;
@@ -4146,10 +4259,21 @@ int main(int argc, char *argv[]) {
         runLoop.exec();
       }
       const QVariantMap results = controller.results();
+      const QVariantList plotSeries =
+          results.value(QStringLiteral("plotSeries")).toList();
+      const bool hasRmsVoltagePu = std::any_of(
+          plotSeries.cbegin(), plotSeries.cend(), [](const QVariant &entry) {
+            const QVariantMap series = entry.toMap();
+            return series.value(QStringLiteral("unit")).toString() ==
+                       QStringLiteral("pu") &&
+                   series.value(QStringLiteral("name"))
+                       .toString()
+                       .contains(QStringLiteral("Voltage RMS"));
+          });
       const bool hasPlottedResults =
           eventPanelWorked && propertiesPanelWorked && !controller.running() &&
           results.value(QStringLiteral("sampleCount")).toInt() > 1 &&
-          !results.value(QStringLiteral("plotSeries")).toList().isEmpty();
+          !plotSeries.isEmpty() && hasRmsVoltagePu;
       if (hasPlottedResults)
         passedScenarios.push_back(scenario.name);
       else {

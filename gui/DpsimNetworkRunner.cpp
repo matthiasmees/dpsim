@@ -25,6 +25,7 @@
 #include <dpsim-models/SP/SP_Ph1_Shunt.h>
 #include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
 #include <dpsim-models/SP/SP_Ph1_Transformer.h>
+#include <dpsim/Event.h>
 
 #include <QDir>
 #include <QSet>
@@ -111,6 +112,11 @@ struct SwitchSpec {
   Real openResistance = 1e6, closedResistance = 1e-3;
   bool closed = true;
 };
+struct EventSpec {
+  QString type, target, parameter;
+  Real time = 0.0, value = 0.0;
+  bool state = false;
+};
 struct CaseSpec {
   std::vector<BusSpec> buses;
   std::vector<LineSpec> lines;
@@ -122,6 +128,7 @@ struct CaseSpec {
   std::vector<LoadSpec> loads;
   std::vector<CurrentSourceSpec> currentSources;
   std::vector<GeneratorSpec> generators;
+  std::vector<EventSpec> events;
   QString sourceBus;
   QString plotBus;
   QString plotLine;
@@ -323,6 +330,19 @@ CaseSpec parseCase(const QVariantMap &config) {
            map.value(QStringLiteral("closedResistanceOhm"), 1e-3).toDouble(),
            map.value(QStringLiteral("closed"), true).toBool()});
     }
+  }
+  for (const QVariant &value :
+       config.value(QStringLiteral("events")).toList()) {
+    const QVariantMap map = value.toMap();
+    const QString type = map.value(QStringLiteral("type")).toString();
+    const QString parameter = map.value(QStringLiteral("parameter")).toString();
+    EventSpec event{type,
+                    map.value(QStringLiteral("target")).toString(),
+                    parameter,
+                    map.value(QStringLiteral("timeSeconds")).toDouble(),
+                    map.value(QStringLiteral("value")).toDouble(),
+                    map.value(QStringLiteral("value")).toBool()};
+    spec.events.push_back(event);
   }
 
   const std::size_t branchCount =
@@ -597,6 +617,43 @@ CaseSpec parseCase(const QVariantMap &config) {
           "A PV generator cannot share the slack source bus.");
     componentIds.insert(generator.id);
   }
+  for (const auto &event : spec.events) {
+    if (!std::isfinite(event.time) || event.time <= 0.0 ||
+        event.time >= spec.duration)
+      throw std::invalid_argument(
+          QStringLiteral("Event '%1' must occur after 0 and before the %2 s "
+                         "simulation ends.")
+              .arg(event.target)
+              .arg(spec.duration)
+              .toStdString());
+    if (event.type == QStringLiteral("load-step") ||
+        event.type == QStringLiteral("setpoint")) {
+      const bool loadExists = std::any_of(
+          spec.loads.begin(), spec.loads.end(),
+          [&event](const LoadSpec &load) { return load.id == event.target; });
+      if (!loadExists ||
+          (event.parameter != QStringLiteral("activePowerW") &&
+           event.parameter != QStringLiteral("reactivePowerVar")) ||
+          !std::isfinite(event.value) || event.value < 0.0)
+        throw std::invalid_argument(
+            QStringLiteral("Load event '%1' needs an existing load target, "
+                           "active/reactive power field, and non-negative "
+                           "finite setpoint.")
+                .arg(event.target)
+                .toStdString());
+    } else if (event.type == QStringLiteral("switch")) {
+      const bool switchExists = std::any_of(
+          spec.switches.begin(), spec.switches.end(),
+          [&event](const SwitchSpec &sw) { return sw.id == event.target; });
+      if (!switchExists || event.parameter != QStringLiteral("closed"))
+        throw std::invalid_argument(
+            QStringLiteral("Switch event '%1' needs an existing switch target.")
+                .arg(event.target)
+                .toStdString());
+    } else {
+      throw std::invalid_argument("Unknown scheduled event type.");
+    }
+  }
   std::vector<bool> visited(spec.buses.size(), false);
   std::vector<std::size_t> stack{busIndex.at(spec.sourceBus)};
   while (!stack.empty()) {
@@ -770,6 +827,78 @@ QVariantList loggedPlotSeries(const CsvRows &rows,
                                  {QStringLiteral("values"), values}});
   }
   return series;
+}
+
+void appendVoltageRmsPerUnit(QVariantList &series, const CsvRows &rows,
+                             const std::vector<std::string> &headers,
+                             const CaseSpec &spec, Real step,
+                             const QString &mode) {
+  if (mode != QStringLiteral("EMT") || rows.empty() || step <= 0.0 ||
+      spec.frequency <= 0.0)
+    return;
+
+  const auto findPhaseColumn = [&headers](const QString &base, int phase) {
+    const QString flat = base + QLatin1Char('_') + QString::number(phase);
+    auto found = std::find(headers.begin(), headers.end(), flat.toStdString());
+    if (found != headers.end())
+      return static_cast<std::size_t>(found - headers.begin());
+    const QString matrix = flat + QLatin1Char('_') + QString::number(phase);
+    found = std::find(headers.begin(), headers.end(), matrix.toStdString());
+    if (found != headers.end())
+      return static_cast<std::size_t>(found - headers.begin());
+    return headers.size();
+  };
+  const auto windowSize = static_cast<std::size_t>(
+      std::llround(1.0 / (static_cast<double>(spec.frequency) * step)));
+  if (windowSize < 2 || rows.size() < windowSize)
+    return;
+  QVariantList times;
+  times.reserve(static_cast<qsizetype>(rows.size() - windowSize + 1));
+  for (std::size_t i = windowSize - 1; i < rows.size(); ++i)
+    times.push_back(rows[i].front());
+
+  for (const auto &bus : spec.buses) {
+    if (bus.nominalVoltage <= 0.0)
+      continue;
+    const QString base = QStringLiteral("v_%1").arg(bus.id);
+    const std::array<std::size_t, 3> columns{findPhaseColumn(base, 0),
+                                             findPhaseColumn(base, 1),
+                                             findPhaseColumn(base, 2)};
+    if (std::any_of(columns.cbegin(), columns.cend(),
+                    [&headers](std::size_t column) {
+                      return column >= headers.size();
+                    }))
+      continue;
+
+    QVariantList values;
+    values.reserve(static_cast<qsizetype>(rows.size() - windowSize + 1));
+    double rollingSquaredSum = 0.0;
+    for (std::size_t sample = 0; sample < rows.size(); ++sample) {
+      double sampleSquaredSum = 0.0;
+      for (const std::size_t column : columns) {
+        const double value = rows[sample][column];
+        sampleSquaredSum += value * value;
+      }
+      rollingSquaredSum += sampleSquaredSum;
+      if (sample >= windowSize)
+        for (const std::size_t column : columns) {
+          const double value = rows[sample - windowSize][column];
+          rollingSquaredSum -= value * value;
+        }
+      if (sample + 1 < windowSize)
+        continue;
+      const double phaseRms =
+          std::sqrt(std::max(0.0, rollingSquaredSum) /
+                    (3.0 * static_cast<double>(windowSize)));
+      values.push_back(phaseRms / (bus.nominalVoltage / std::sqrt(3.0)));
+    }
+    series.push_back(
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Voltage RMS · pu · %1").arg(bus.name)},
+                    {QStringLiteral("unit"), QStringLiteral("pu")},
+                    {QStringLiteral("times"), times},
+                    {QStringLiteral("values"), values}});
+  }
 }
 
 std::size_t indexFor(const CaseSpec &spec, const QString &id) {
@@ -1001,6 +1130,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     std::vector<std::shared_ptr<DP::Ph1::Transformer>> transformers;
     std::vector<std::shared_ptr<DP::Ph1::Resistor>> resistors;
     std::vector<std::shared_ptr<DP::Ph1::RXLoad>> loads;
+    std::vector<std::shared_ptr<DP::Ph1::Switch>> switchComponents;
     std::vector<std::function<bool()>> currentSourceInitializers;
     for (const auto &ls : spec.lines) {
       auto line =
@@ -1068,6 +1198,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       component->connect(
           {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
       components.push_back(component);
+      switchComponents.push_back(component);
     }
     for (const auto &ls : spec.loads) {
       auto load =
@@ -1155,6 +1286,28 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     simulation.setTimeStep(step);
     simulation.setFinalTime(duration);
     simulation.addLogger(logger);
+    for (const auto &event : spec.events) {
+      if (event.type == QStringLiteral("switch")) {
+        const auto it = std::find_if(
+            spec.switches.begin(), spec.switches.end(),
+            [&event](const SwitchSpec &sw) { return sw.id == event.target; });
+        const auto index =
+            static_cast<std::size_t>(std::distance(spec.switches.begin(), it));
+        simulation.addEvent(DPsim::SwitchEvent::make(
+            event.time, switchComponents[index], event.state));
+        continue;
+      }
+      const auto it = std::find_if(
+          spec.loads.begin(), spec.loads.end(),
+          [&event](const LoadSpec &load) { return load.id == event.target; });
+      const auto index =
+          static_cast<std::size_t>(std::distance(spec.loads.begin(), it));
+      const auto &attribute = event.parameter == QStringLiteral("activePowerW")
+                                  ? loads[index]->mActivePower
+                                  : loads[index]->mReactivePower;
+      simulation.addEvent(DPsim::AttributeEvent<Real>::make(
+          event.time, attribute, event.value));
+    }
     simulation.start();
     for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
          ++i)
@@ -1174,6 +1327,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     std::vector<std::shared_ptr<EMT::Ph3::Transformer>> transformers;
     std::vector<std::shared_ptr<EMT::Ph3::Resistor>> resistors;
     std::vector<std::shared_ptr<EMT::Ph3::RXLoad>> loads;
+    std::vector<std::shared_ptr<EMT::Ph3::Switch>> switchComponents;
     std::vector<std::function<bool()>> currentSourceInitializers;
     for (const auto &ls : spec.lines) {
       auto line =
@@ -1252,6 +1406,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       component->connect(
           {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
       components.push_back(component);
+      switchComponents.push_back(component);
     }
     for (const auto &ls : spec.loads) {
       auto load =
@@ -1319,6 +1474,28 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     simulation.setTimeStep(step);
     simulation.setFinalTime(duration);
     simulation.addLogger(logger);
+    for (const auto &event : spec.events) {
+      if (event.type == QStringLiteral("switch")) {
+        const auto it = std::find_if(
+            spec.switches.begin(), spec.switches.end(),
+            [&event](const SwitchSpec &sw) { return sw.id == event.target; });
+        const auto index =
+            static_cast<std::size_t>(std::distance(spec.switches.begin(), it));
+        simulation.addEvent(DPsim::SwitchEvent3Ph::make(
+            event.time, switchComponents[index], event.state));
+        continue;
+      }
+      const auto it = std::find_if(
+          spec.loads.begin(), spec.loads.end(),
+          [&event](const LoadSpec &load) { return load.id == event.target; });
+      const auto index =
+          static_cast<std::size_t>(std::distance(spec.loads.begin(), it));
+      const auto &attribute = event.parameter == QStringLiteral("activePowerW")
+                                  ? loads[index]->mActivePower
+                                  : loads[index]->mReactivePower;
+      simulation.addEvent(DPsim::AttributeEvent<Matrix>::make(
+          event.time, attribute, Matrix::Identity(3, 3) * (event.value / 3.0)));
+    }
     simulation.start();
     for (const auto &initialized : currentSourceInitializers)
       if (initialized())
@@ -1372,10 +1549,12 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   }
   QVariantList freq = readColumns(rows, headers, {"frequency"}, false);
   const auto plotBus = spec.buses[indexFor(spec, spec.plotBus)].name;
+  QVariantList plotSeries = loggedPlotSeries(rows, headers);
+  appendVoltageRmsPerUnit(plotSeries, rows, headers, spec, step, mode);
   return {{"mode", mode},
           {"caseName", "Editable DPsim network"},
           {"time", times},
-          {"plotSeries", loggedPlotSeries(rows, headers)},
+          {"plotSeries", plotSeries},
           {"voltage", voltage},
           {"current", current},
           {"activePower", active},

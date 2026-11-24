@@ -26,6 +26,8 @@
 #include <QTextStream>
 #include <QUuid>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -271,6 +273,83 @@ CsvSamples loadTimeSeriesCsvs(const QString &directory) {
     best.series.push_back(series);
   return best;
 }
+
+void appendCanvasVoltageRmsPu(CsvSamples &samples,
+                              const QVariantMap &configuration) {
+  if (samples.times.size() < 2)
+    return;
+  const double frequency =
+      configuration.value(QStringLiteral("frequencyHz"), 50.0).toDouble();
+  const double sampleInterval =
+      samples.times[1].toDouble() - samples.times[0].toDouble();
+  if (!std::isfinite(frequency) || frequency <= 0.0 ||
+      !std::isfinite(sampleInterval) || sampleInterval <= 0.0)
+    return;
+  const qsizetype window = qRound(1.0 / (frequency * sampleInterval));
+  if (window < 2 || samples.times.size() < window)
+    return;
+
+  const auto findSignal = [&samples](const QString &id, int phase) {
+    const QString base = QStringLiteral("v_%1_%2").arg(id).arg(phase);
+    for (const QVariant &entry : samples.series) {
+      const QVariantMap series = entry.toMap();
+      const QString name = series.value(QStringLiteral("name")).toString();
+      if (name == base ||
+          name == base + QLatin1Char('_') + QString::number(phase))
+        return series;
+    }
+    return QVariantMap{};
+  };
+  for (const QVariant &entry :
+       configuration.value(QStringLiteral("buses")).toList()) {
+    const QVariantMap bus = entry.toMap();
+    const QString id = bus.value(QStringLiteral("id")).toString();
+    const QString label = bus.value(QStringLiteral("name")).toString();
+    const double nominalVoltage =
+        bus.value(QStringLiteral("nominalVoltageV"),
+                  configuration.value(QStringLiteral("nominalVoltageV"), 0.0))
+            .toDouble();
+    if (id.isEmpty() || nominalVoltage <= 0.0)
+      continue;
+    const std::array<QVariantList, 3> phases{
+        findSignal(id, 0).value(QStringLiteral("values")).toList(),
+        findSignal(id, 1).value(QStringLiteral("values")).toList(),
+        findSignal(id, 2).value(QStringLiteral("values")).toList()};
+    if (std::any_of(phases.cbegin(), phases.cend(),
+                    [&samples](const QVariantList &values) {
+                      return values.size() != samples.times.size();
+                    }))
+      continue;
+    QVariantList rmsPu;
+    rmsPu.reserve(samples.times.size() - window + 1);
+    double squaredSum = 0.0;
+    for (qsizetype sample = 0; sample < samples.times.size(); ++sample) {
+      for (const QVariantList &phase : phases) {
+        const double value = phase[sample].toDouble();
+        squaredSum += value * value;
+      }
+      if (sample >= window)
+        for (const QVariantList &phase : phases) {
+          const double value = phase[sample - window].toDouble();
+          squaredSum -= value * value;
+        }
+      if (sample + 1 < window)
+        continue;
+      const double phaseRms =
+          std::sqrt(std::max(0.0, squaredSum) / (3.0 * window));
+      rmsPu.push_back(phaseRms / (nominalVoltage / std::sqrt(3.0)));
+    }
+    QVariantList rmsTimes;
+    for (qsizetype i = window - 1; i < samples.times.size(); ++i)
+      rmsTimes.push_back(samples.times[i]);
+    samples.series.push_back(QVariantMap{
+        {QStringLiteral("name"), QStringLiteral("Voltage RMS · pu · %1")
+                                     .arg(label.isEmpty() ? id : label)},
+        {QStringLiteral("unit"), QStringLiteral("pu")},
+        {QStringLiteral("values"), rmsPu},
+        {QStringLiteral("times"), rmsTimes}});
+  }
+}
 } // namespace
 
 QVariantList DpsimSimulationAdapter::templates() const {
@@ -461,7 +540,8 @@ QVariantMap DpsimSimulationAdapter::run(
           QStringLiteral("Generated EMT simulation failed:\n%1")
               .arg(simulationLog)
               .toStdString());
-    const CsvSamples samples = loadTimeSeriesCsvs(runDirectory);
+    CsvSamples samples = loadTimeSeriesCsvs(runDirectory);
+    appendCanvasVoltageRmsPu(samples, configuration);
     return {{QStringLiteral("caseName"), QStringLiteral("Canvas EMT case")},
             {QStringLiteral("executionKind"), QStringLiteral("generated-emt3")},
             {QStringLiteral("externalLog"),
