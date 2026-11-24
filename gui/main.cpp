@@ -152,6 +152,7 @@ int main(int argc, char *argv[]) {
                                        .c_str());
         configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
         configuration.insert(QStringLiteral("simulationTimeSeconds"), 2e-4);
+        QVariantMap powerFlowBaseline;
         for (const QString &mode : {QStringLiteral("PF"), QStringLiteral("DP"),
                                     QStringLiteral("EMT")}) {
           const QVariantMap result =
@@ -168,6 +169,8 @@ int main(int argc, char *argv[]) {
             throw std::runtime_error((templateId + QLatin1Char(' ') + mode +
                                       QStringLiteral(" returned no plot data."))
                                          .toStdString());
+          if (mode == QStringLiteral("PF"))
+            powerFlowBaseline = result;
           std::cout
               << templateId.toStdString() << ' ' << mode.toStdString() << ": "
               << result.value(QStringLiteral("sampleCount")).toInt()
@@ -175,6 +178,70 @@ int main(int argc, char *argv[]) {
               << result.value(QStringLiteral("plotSeries")).toList().size()
               << " time-series signals\n";
         }
+        const QVariantList baselineVoltages =
+            powerFlowBaseline.value(QStringLiteral("voltagePu")).toList();
+        const auto assertEditedCaseChangesResults =
+            [&adapter, &templateId, &configuration, &baselineVoltages](
+                const QString &listKey, const QString &componentKind,
+                const QString &componentId, const QString &field,
+                double editedValue) {
+              QVariantMap edited = configuration;
+              QVariantList components = edited.value(listKey).toList();
+              for (QVariant &entry : components) {
+                QVariantMap component = entry.toMap();
+                if (component.value(QStringLiteral("id")).toString() !=
+                    componentId)
+                  continue;
+                component.insert(field, editedValue);
+                entry = component;
+                edited.insert(listKey, components);
+                const QVariantMap editedResult =
+                    adapter.run(QStringLiteral("PF"), templateId, edited);
+                const QVariantList editedVoltages =
+                    editedResult.value(QStringLiteral("voltagePu")).toList();
+                bool changed = editedVoltages.size() != baselineVoltages.size();
+                for (qsizetype i = 0; !changed && i < editedVoltages.size();
+                     ++i) {
+                  changed = std::abs(editedVoltages[i].toDouble() -
+                                     baselineVoltages[i].toDouble()) > 1e-9;
+                }
+                if (!changed)
+                  throw std::runtime_error(
+                      (templateId + QStringLiteral(" ignored edited ") +
+                       componentKind + QLatin1Char(' ') + componentId +
+                       QStringLiteral(" field ") + field)
+                          .toStdString());
+                return;
+              }
+              throw std::runtime_error(
+                  (templateId + QStringLiteral(" has no ") + componentKind +
+                   QStringLiteral(" ") + componentId)
+                      .toStdString());
+            };
+        QVariantList benchmarkLoads =
+            configuration.value(QStringLiteral("loads")).toList();
+        if (!benchmarkLoads.isEmpty()) {
+          const QVariantMap load = benchmarkLoads.first().toMap();
+          assertEditedCaseChangesResults(
+              QStringLiteral("loads"), QStringLiteral("load"),
+              load.value(QStringLiteral("id")).toString(),
+              QStringLiteral("activePowerKw"),
+              load.value(QStringLiteral("activePowerKw")).toDouble() * 1.5);
+        }
+        QVariantList benchmarkGenerators =
+            configuration.value(QStringLiteral("generators")).toList();
+        if (!benchmarkGenerators.isEmpty()) {
+          const QVariantMap generator = benchmarkGenerators.first().toMap();
+          assertEditedCaseChangesResults(
+              QStringLiteral("generators"), QStringLiteral("generator"),
+              generator.value(QStringLiteral("id")).toString(),
+              QStringLiteral("activePowerKw"),
+              generator.value(QStringLiteral("activePowerKw")).toDouble() +
+                  1000.0);
+        }
+        std::cout << templateId.toStdString()
+                  << " benchmark edit propagation: loads and generator "
+                     "setpoints changed PF results\n";
       }
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {

@@ -813,6 +813,29 @@ void GuiController::setComponentValue(const QString &kind,
     }
     return;
   }
+  if (kind == QStringLiteral("source")) {
+    const QSet<QString> supportedKeys =
+        {QStringLiteral("activePowerKw"), QStringLiteral("voltageV"),
+         QStringLiteral("ratedPowerKVA")};
+    if (!supportedKeys.contains(key) || value < 0.0 || value > 1e12 ||
+        (key != QStringLiteral("activePowerKw") && value <= 0.0))
+      return;
+    QVariantList generators =
+        m_configuration.value(QStringLiteral("generators")).toList();
+    for (QVariant &entry : generators) {
+      QVariantMap generator = entry.toMap();
+      if (generator.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      generator.insert(key, value);
+      entry = generator;
+      m_configuration.insert(QStringLiteral("generators"), generators);
+      emit configurationChanged();
+      appendLog(QStringLiteral("Updated %1 on generator %2; run the case to refresh results.")
+                    .arg(key, componentId));
+      return;
+    }
+    return;
+  }
   const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
   const bool isLoad = kind == QStringLiteral("load");
   const bool isLine = kind == QStringLiteral("line");

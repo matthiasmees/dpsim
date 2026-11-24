@@ -451,7 +451,9 @@ ApplicationWindow {
 		for (var key in item) {
 			if (key === "x" || key === "y" || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
 			var label = labels[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, function(c) { return c.toUpperCase() })
-			rows.push({label:label, value:String(item[key])})
+			var generatorSetpoint = selectedComponentKind === "source" &&
+				["activePowerKw", "voltageV", "ratedPowerKVA"].includes(key)
+			rows.push({label:label, value:String(item[key]), key:key, editable:generatorSetpoint})
 		}
 		return rows
 	}
@@ -1266,10 +1268,17 @@ ApplicationWindow {
 						Label { visible: rootWindow.selectedComponentId !== "" && ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId); text: "Component parameters and setpoints"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 3 }
 						Repeater {
 							model: rootWindow.selectedComponentId !== "" && ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId) ? rootWindow.selectedParameterRows() : []
-							delegate: Label {
+							delegate: ColumnLayout {
 								Layout.fillWidth: true
-								text: modelData.label + ": " + modelData.value
-								color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere
+								spacing: 3
+								Label { Layout.fillWidth: true; text: modelData.label; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
+								TextField {
+									visible: modelData.editable; Layout.fillWidth: true; implicitHeight: 32
+									text: modelData.value
+									validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 8 }
+									onEditingFinished: guiController.setComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
+								}
+								Label { visible: !modelData.editable; Layout.fillWidth: true; text: modelData.value; color: rootWindow.colorText; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
 							}
 						}
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected native block" : "C++ source example"; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
