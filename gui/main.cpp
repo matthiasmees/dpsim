@@ -611,9 +611,50 @@ int main(int argc, char *argv[]) {
                     << "RX power events:" << sawRxOldPower << sawRxNewPower;
         return EXIT_FAILURE;
       }
+      QVariantMap singleBusConfiguration;
+      singleBusConfiguration.insert(QStringLiteral("frequencyHz"), 50.0);
+      singleBusConfiguration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
+      singleBusConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                    2e-4);
+      singleBusConfiguration.insert(QStringLiteral("nominalVoltageV"), 400.0);
+      singleBusConfiguration.insert(
+          QStringLiteral("buses"),
+          QVariantList{
+              QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")}}});
+      singleBusConfiguration.insert(
+          QStringLiteral("emt3Components"),
+          QVariantList{
+              component(QStringLiteral("source"),
+                        QStringLiteral("voltage-source"),
+                        {QStringLiteral("bus1")},
+                        {{QStringLiteral("voltageV"), 400.0}}),
+              component(QStringLiteral("load"), QStringLiteral("pq-load"),
+                        {QStringLiteral("bus1")},
+                        {{QStringLiteral("activePowerW"), 30000.0},
+                         {QStringLiteral("reactivePowerVar"), 15000.0}})});
+      const QVariantMap singleBusGenerated =
+          DpsimEmt3CaseGenerator::generate(singleBusConfiguration);
+      const QStringList singleBusErrors =
+          singleBusGenerated.value(QStringLiteral("errors")).toStringList();
+      if (!singleBusErrors.isEmpty()) {
+        qCritical().noquote() << "Single-bus EMT validation failed:"
+                              << singleBusErrors.join(QLatin1Char('\n'));
+        return EXIT_FAILURE;
+      }
+      singleBusConfiguration.insert(
+          QStringLiteral("_generatedCppSource"),
+          singleBusGenerated.value(QStringLiteral("source")));
+      const QVariantMap singleBusResult =
+          adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+                      singleBusConfiguration, stop);
+      if (singleBusResult.value(QStringLiteral("sampleCount")).toInt() < 2) {
+        qCritical() << "Single-bus source/load EMT smoke returned no samples.";
+        return EXIT_FAILURE;
+      }
       qInfo().noquote() << "Grounded resistor PF-init/EMT smoke passed with"
                         << samples
-                        << "samples and verified load-step and switch events.";
+                        << "samples and verified load-step and switch events; "
+                           "single-bus source/load PF-init/EMT also passed.";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       qCritical().noquote()

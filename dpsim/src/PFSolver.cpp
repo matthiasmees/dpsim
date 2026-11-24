@@ -561,8 +561,14 @@ void PFSolver::composeAdmittanceMatrix() {
       shunt->pfApplyAdmittanceMatrixStamp(mY);
     }
   }
-  if (mLines.empty() && mTransformers.empty()) {
-    throw std::invalid_argument("There are no bus");
+  if (mLines.empty() && mTransformers.empty() &&
+      !(mSystem.mNodes.size() == 1 && mVDBuses.size() == 1)) {
+    throw std::invalid_argument(
+        mSystem.mNodes.empty()
+            ? "The power-flow system has no bus nodes."
+            : "The power-flow system has no line or transformer; connect "
+              "multiple buses with a branch, or use one bus with a slack "
+              "source.");
   }
 }
 
