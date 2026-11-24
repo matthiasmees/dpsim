@@ -29,6 +29,7 @@
 #include <QDir>
 #include <QSet>
 #include <QStandardPaths>
+#include <QUuid>
 
 #include <algorithm>
 #include <array>
@@ -1398,7 +1399,9 @@ QVariantMap DpsimNetworkRunner::run(
   if (!QDir().mkpath(logDir))
     throw std::runtime_error("Could not create the DPsim results folder.");
   const QString name =
-      QStringLiteral("DPsimGUI_Editable_%1").arg(safeName(mode));
+      QStringLiteral("DPsimGUI_Editable_%1_%2")
+          .arg(safeName(mode),
+               QUuid::createUuid().toString(QUuid::WithoutBraces));
   if (mode == QStringLiteral("PF"))
     return runPF(spec, logDir, name);
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))

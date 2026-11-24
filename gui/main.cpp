@@ -539,26 +539,69 @@ int main(int argc, char *argv[]) {
       if (!addedComponentChangedResults)
         throw std::runtime_error(
             "IEEE 9-bus did not include the added GFM in the next PF run");
+      QVariantMap rxLoadInput = network;
+      rxLoadInput.remove(QStringLiteral("_canvasNetworkConfiguration"));
+      rxLoadInput.insert(
+          QStringLiteral("emt3Components"),
+          QVariantList{QVariantMap{
+              {QStringLiteral("id"), QStringLiteral("rx-load_1")},
+              {QStringLiteral("kind"), QStringLiteral("rx-load")},
+              {QStringLiteral("terminalCount"), 1},
+              {QStringLiteral("connections"), QVariantList{sourceBus}},
+              {QStringLiteral("parameters"),
+               QVariantMap{{QStringLiteral("activePowerW"), 3e6},
+                           {QStringLiteral("reactivePowerVar"), 15e3}}}}});
+      const QVariantMap translatedRxLoad =
+          DpsimEmt3CaseGenerator::toNetworkConfiguration(rxLoadInput);
+      const QStringList rxTranslationErrors =
+          translatedRxLoad.value(QStringLiteral("errors")).toStringList();
+      if (!rxTranslationErrors.isEmpty())
+        throw std::runtime_error(
+            rxTranslationErrors.join(QLatin1Char('\n')).toStdString());
       QVariantMap rxLoadNetwork =
-          translated.value(QStringLiteral("configuration")).toMap();
+          translatedRxLoad.value(QStringLiteral("configuration")).toMap();
       rxLoadNetwork.insert(QStringLiteral("timeStepSeconds"), 5e-5);
-      rxLoadNetwork.insert(QStringLiteral("simulationTimeSeconds"), 0.01);
-      QVariantList rxLoads =
-          rxLoadNetwork.value(QStringLiteral("loads")).toList();
-      rxLoads.push_back(
-          QVariantMap{{QStringLiteral("id"), QStringLiteral("rx-load-test")},
-                      {QStringLiteral("bus"), sourceBus},
-                      {QStringLiteral("activePowerKw"), 3000.0},
-                      {QStringLiteral("reactivePowerKvar"), 15.0}});
-      rxLoadNetwork.insert(QStringLiteral("loads"), rxLoads);
+      rxLoadNetwork.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
       const QVariantMap rxLoadEmt =
           DpsimNetworkRunner{}.run(QStringLiteral("EMT"), rxLoadNetwork);
       if (rxLoadEmt.value(QStringLiteral("sampleCount")).toInt() < 2)
         throw std::runtime_error(
             "IEEE 9-bus EMT did not return samples after adding an RX load.");
+      GuiController rxLoadController;
+      rxLoadController.setTemplateId(QStringLiteral("ieee9-pf"));
+      rxLoadController.setMode(QStringLiteral("EMT"));
+      rxLoadController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
+                                             5e-5);
+      rxLoadController.setConfigurationValue(
+          QStringLiteral("simulationTimeSeconds"), 0.1);
+      const QString rxLoadId =
+          rxLoadController.createComponent(QStringLiteral("rx-load"), 0.5, 0.5);
+      rxLoadController.connectComponent(QStringLiteral("rx-load"), rxLoadId,
+                                        QStringLiteral("BUS1"), 0);
+      rxLoadController.setComponentValue(QStringLiteral("rx-load"), rxLoadId,
+                                         QStringLiteral("activePowerW"), 3e6);
+      rxLoadController.setComponentValue(QStringLiteral("rx-load"), rxLoadId,
+                                         QStringLiteral("reactivePowerVar"),
+                                         15e3);
+      QEventLoop simulationLoop;
+      QObject::connect(&rxLoadController, &GuiController::runningChanged,
+                       &simulationLoop, [&]() {
+                         if (!rxLoadController.running())
+                           simulationLoop.quit();
+                       });
+      QTimer::singleShot(120000, &simulationLoop, &QEventLoop::quit);
+      rxLoadController.runSimulation();
+      if (rxLoadController.running())
+        simulationLoop.exec();
+      const QVariantMap guiRxResults = rxLoadController.results();
+      if (!rxLoadController.errorTitle().isEmpty() ||
+          guiRxResults.value(QStringLiteral("sampleCount")).toInt() < 2)
+        throw std::runtime_error(("IEEE 9-bus GUI EMT with RX load failed: " +
+                                  rxLoadController.errorDetails().toStdString())
+                                     .c_str());
       std::cout << "IEEE 9-bus added GFM changes the next PF results\n";
       std::cout << "IEEE 9-bus slack-bus RX load appears in load-consumption "
-                   "results and runs in EMT\n";
+                   "results; direct and GUI EMT runs pass at 50 us / 0.1 s\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "IEEE 9-bus edit verification failed: " << error.what()

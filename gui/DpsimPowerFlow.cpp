@@ -6,6 +6,7 @@
 #include <DPsim.h>
 
 #include <QStringList>
+#include <QUuid>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -739,7 +740,9 @@ QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
           .toString();
   if (selectedLine.startsWith(QStringLiteral("baseLine")))
     selectedLine = QStringLiteral("LINE") + selectedLine.mid(8);
-  const std::string name = dp ? "DPsimGUI_IEEE9_DP" : "DPsimGUI_IEEE9_EMT";
+  const std::string name =
+      std::string(dp ? "DPsimGUI_IEEE9_DP_" : "DPsimGUI_IEEE9_EMT_") +
+      QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
   QString resultPath;
   if (dp) {
     std::vector<DP::SimNode::Ptr> n(busCount);
