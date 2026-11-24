@@ -141,6 +141,20 @@ ApplicationWindow {
 			((guiController.configuration.buses || []).length > 40 || id === "ieee39" || id === "ieee118")
 	}
 	function selectNearestLargeBus(x, y) {
+		var blocks = rootWindow.componentBlocks(), nearestBlock = null, nearestBlockDistance = Infinity
+		for (var ci = 0; ci < blocks.length; ci++) {
+			var block = blocks[ci]
+			var cdx = block.x * networkCanvas.width - x
+			var cdy = block.y * networkCanvas.height - y
+			var distance = cdx * cdx + cdy * cdy
+			if (distance < nearestBlockDistance) { nearestBlock = block; nearestBlockDistance = distance }
+		}
+		// Canvas blocks are 88×50 scene pixels. Select them before the wider bus
+		// hit area so benchmark components can expose their parameters too.
+		if (nearestBlock && nearestBlockDistance <= 48 * 48) {
+			rootWindow.selectComponent(nearestBlock)
+			return
+		}
 		var buses = guiController.configuration.buses || [], best = null, bestDistance = Infinity
 		for (var i = 0; i < buses.length; i++) {
 			var bus = buses[i]
@@ -383,16 +397,12 @@ ApplicationWindow {
 	}
 
 	function selectNode(busId, name) {
-		var changedPlotBus = guiController.configuration.plotBus !== busId
 		selectedComponentId = ""
 		selectedComponentKind = ""
 		selectedBusId = busId
 		selectedName = name
 		selectedType = "Bus"
 		networkCanvas.requestPaint()
-		guiController.setConfigurationString("plotBus", busId)
-		if (changedPlotBus && !rootWindow.isGenericCxxExample() && guiController.mode !== "PF" && !guiController.running)
-			guiController.runSimulation()
 	}
 
 	function lineChoices() {
@@ -404,11 +414,10 @@ ApplicationWindow {
 	}
 
 	function selectComponent(block) {
-		var canSelect = block.editable || block.generic || block.emt3
-		selectedComponentId = canSelect ? block.id : ""
-		selectedComponentKind = canSelect ? block.kind : ""
+		selectedComponentId = block.id
+		selectedComponentKind = block.kind
 		selectedBusId = ""
-		selectedName = block.title + (canSelect ? " · " + block.id : "")
+		selectedName = block.title + " · " + block.id
 		selectedType = block.kind
 	}
 
@@ -420,13 +429,31 @@ ApplicationWindow {
 			for (var ni = 0; ni < native.length; ni++) if (native[ni].id === selectedComponentId) return native[ni].parameters || {}
 			return null
 		}
-		var key = selectedComponentKind === "load"
-			? (guiController.templateId === "ieee9-pf" ? "extraLoads" : "loads")
-			: (selectedComponentKind === "transformer" ? "extraTransformers"
-				: (guiController.templateId === "ieee9-pf" ? "extraLines" : "lines"))
-		var items = config[key] || []
-		for (var i = 0; i < items.length; i++) if (items[i].id === selectedComponentId) return items[i]
+		var keys = ["loads", "extraLoads", "generators", "transformers", "extraTransformers", "lines", "extraLines"]
+		for (var k = 0; k < keys.length; k++) {
+			var items = config[keys[k]] || []
+			for (var i = 0; i < items.length; i++) if (items[i].id === selectedComponentId) return items[i]
+		}
 		return null
+	}
+
+	function selectedParameterRows() {
+		var item = selectedComponentData(), rows = []
+		if (!item) return rows
+		var labels = {id:"Component ID", bus:"Connected bus", from:"From bus", to:"To bus",
+			activePowerKw:"Active power · kW", reactivePowerKvar:"Reactive power · kvar",
+			activePowerMw:"Active power · MW", reactivePowerMvar:"Reactive power · Mvar",
+			voltageV:"Voltage setpoint · V", ratedPowerKVA:"Rated power · kVA",
+			nominalVoltagePrimaryV:"Primary voltage · V", nominalVoltageSecondaryV:"Secondary voltage · V",
+			ratedPowerVA:"Rated power · VA", resistanceOhm:"Resistance · Ω", inductanceH:"Inductance · H",
+			capacitanceF:"Capacitance · F", ratioAbs:"Turns ratio", phaseShiftRad:"Phase shift · rad",
+			noLoadCurrentPu:"No-load current · pu", noLoadLossPu:"No-load loss · pu"}
+		for (var key in item) {
+			if (key === "x" || key === "y" || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
+			var label = labels[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, function(c) { return c.toUpperCase() })
+			rows.push({label:label, value:String(item[key])})
+		}
+		return rows
 	}
 
 	function selectedComponentTitle() {
@@ -1236,6 +1263,15 @@ ApplicationWindow {
 							}
 						}
 						Label { visible: !rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected component" : "Selected bus: " + rootWindow.selectedName; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: rootWindow.selectedComponentId !== "" && ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId); text: "Component parameters and setpoints"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 3 }
+						Repeater {
+							model: rootWindow.selectedComponentId !== "" && ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId) ? rootWindow.selectedParameterRows() : []
+							delegate: Label {
+								Layout.fillWidth: true
+								text: modelData.label + ": " + modelData.value
+								color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere
+							}
+						}
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected native block" : "C++ source example"; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : ""; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
 						Label { visible: rootWindow.isGenericCxxExample(); text: "This executable keeps its original simulation setup. PF/DP/EMT selection and model editing are currently supported by the editable GUI templates."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }

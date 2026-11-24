@@ -62,8 +62,13 @@ Rectangle {
 				return
 			}
 			if (card.barProfile) {
-				var extent = Math.max(Math.abs(low), Math.abs(high), 1e-9) * 1.12
-				low = -extent; high = extent
+				// PF profiles use a zero baseline. Keep signed power on the
+				// appropriate side of zero while positive-only voltage plots begin
+				// exactly at zero.
+				low = Math.min(0, low)
+				high = Math.max(0, high)
+				if (low < 0) low *= 1.12
+				high = high > 0 ? high * 1.12 : 1
 			} else if (high === low) {
 				var pad = Math.max(Math.abs(high) * 0.08, 1)
 				low -= pad; high += pad
