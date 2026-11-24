@@ -630,18 +630,24 @@ ApplicationWindow {
 		return index >= 0 && index < list.length ? list[index] : ({name:"Logged signal", unit:"", values:[], times:[]})
 	}
 	function eventTargets(type) {
-		var list = [], seen = {}, config = guiController.configuration
-		function add(component, kind) {
+		var list = [], seen = {}, config = guiController.configuration, buses = {}
+		var busList = config.buses || []
+		for (var bi = 0; bi < busList.length; bi++) buses[busList[bi].id] = true
+		function add(component, kind, category) {
 			var id = component.id || ""
 			var isSwitch = kind === "switch" || kind === "series-switch"
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
-			if (!id || seen[id] || (type === "switch" ? !isSwitch : !isLoad)) return
+			var bus = component.bus || component.busId || ""
+			var allowed = type === "switch" ? isSwitch : isLoad
+			var toBus = component.to || component.toBus || ""
+			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
 			seen[id] = true
-			list.push({id:id, name:(component.name || component.title || id) + (component.bus ? " · " + component.bus : "")})
+			list.push({id:id, kind:isSwitch ? "switch" : "load", parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
 		}
 		var base = config.baseComponents || []
 		for (var b = 0; b < base.length; b++) add(base[b], base[b].kind)
-		var loads = (config.loads || []).concat(config.extraLoads || [])
+		var loads = config.loads || []
+		if (guiController.templateId === "ieee9-pf") loads = loads.concat(config.extraLoads || [])
 		for (var l = 0; l < loads.length; l++) add(loads[l], "load")
 		var switches = config.switches || []
 		for (var s = 0; s < switches.length; s++) add(switches[s], "switch")
@@ -2464,8 +2470,8 @@ ApplicationWindow {
 							onEditingFinished: rootWindow.applyCanvasEvent(index, "timeSeconds", Number(text))
 							onAccepted: focus = false }
 						ComboBox { Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
-							onActivated: guiController.updateCanvasEvent(index, "target", model[currentIndex].id) }
-						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
+							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
+						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
 							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
 						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: String(modelData.value); placeholderText: "Value"; validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text))

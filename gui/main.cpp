@@ -188,6 +188,13 @@ int main(int argc, char *argv[]) {
                                            "event test"))
                   .toStdString());
         const QVariantMap eventLoad = loadsForEvents.first().toMap();
+        QVariantMap baselineEmtConfiguration = configuration;
+        baselineEmtConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                        0.1);
+        baselineEmtConfiguration.remove(QStringLiteral("events"));
+        const QVariantMap baselineEmtResult =
+            adapter.run(QStringLiteral("EMT"), templateId,
+                        baselineEmtConfiguration);
         QVariantMap eventConfiguration = configuration;
         eventConfiguration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
         eventConfiguration.insert(
@@ -226,6 +233,15 @@ int main(int argc, char *argv[]) {
               (templateId +
                QStringLiteral(" load-step event did not change EMT results"))
                   .toStdString());
+        const QVariantList baselinePower =
+            baselineEmtResult.value(QStringLiteral("activePower")).toList();
+        if (baselinePower.size() != eventPower.size() ||
+            std::abs(eventPower[afterEvent].toDouble() -
+                     baselinePower[afterEvent].toDouble()) < 0.01)
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" plotted the same EMT load power "
+                                           "with and without a load step"))
+                  .toStdString());
         const QVariantList eventSeries =
             eventResult.value(QStringLiteral("plotSeries")).toList();
         const bool hasRmsPu =
@@ -244,8 +260,33 @@ int main(int argc, char *argv[]) {
                QStringLiteral(" EMT plots lack RMS voltage in per unit"))
                   .toStdString());
         std::cout << templateId.toStdString()
-                  << " EMT load step changes results and RMS voltage pu is "
-                     "available as a selectable signal\n";
+                  << " EMT load-step plot differs from the no-event run; RMS "
+                     "voltage pu is selectable\n";
+        QVariantMap referenceConfiguration = eventConfiguration;
+        QVariantList referenceEvents =
+            referenceConfiguration.value(QStringLiteral("events")).toList();
+        QVariantMap referenceEvent = referenceEvents.first().toMap();
+        referenceEvent.insert(QStringLiteral("type"), QStringLiteral("setpoint"));
+        referenceEvent.insert(
+            QStringLiteral("value"),
+            eventLoad.value(QStringLiteral("activePowerKw")).toDouble() *
+                750.0);
+        referenceEvents[0] = referenceEvent;
+        referenceConfiguration.insert(QStringLiteral("events"), referenceEvents);
+        const QVariantMap referenceResult =
+            adapter.run(QStringLiteral("EMT"), templateId,
+                        referenceConfiguration);
+        const QVariantList referencePower =
+            referenceResult.value(QStringLiteral("activePower")).toList();
+        if (referencePower.size() != baselinePower.size() ||
+            std::abs(referencePower[afterEvent].toDouble() -
+                     baselinePower[afterEvent].toDouble()) < 0.01)
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" setpoint event did not change "
+                                           "the plotted EMT load power"))
+                  .toStdString());
+        std::cout << templateId.toStdString()
+                  << " EMT setpoint event changes the plotted load power\n";
         const QVariantList baselineVoltages =
             powerFlowBaseline.value(QStringLiteral("voltagePu")).toList();
         const auto assertEditedCaseChangesResults =
@@ -396,6 +437,38 @@ int main(int argc, char *argv[]) {
   }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
     try {
+      GuiController startupDefaults;
+      if (startupDefaults.mode() != QStringLiteral("EMT"))
+        throw std::runtime_error(
+            "A newly opened GUI did not select EMT as its default mode.");
+      GuiController staleEventController;
+      staleEventController.setTemplateId(QStringLiteral("ieee9-pf"));
+      const QString staleExtraLoad = staleEventController.createComponent(
+          QStringLiteral("rx-load"), 0.4, 0.4);
+      staleEventController.setTemplateId(QStringLiteral("ieee118"));
+      const int ieee118LoadStep =
+          staleEventController.addCanvasEvent(QStringLiteral("load-step"));
+      const QVariantList ieee118Events =
+          staleEventController.configuration()
+              .value(QStringLiteral("events"))
+              .toList();
+      const QVariantList ieee118Loads =
+          staleEventController.configuration()
+              .value(QStringLiteral("loads"))
+              .toList();
+      if (ieee118LoadStep < 0 || ieee118Events.isEmpty() ||
+          ieee118Events.last().toMap().value(QStringLiteral("target")) ==
+              staleExtraLoad ||
+          std::none_of(ieee118Loads.cbegin(), ieee118Loads.cend(),
+                       [&ieee118Events](const QVariant &entry) {
+                         return entry.toMap().value(QStringLiteral("id")) ==
+                                ieee118Events.last()
+                                    .toMap()
+                                    .value(QStringLiteral("target"));
+                       }))
+        throw std::runtime_error(
+            "Switching from IEEE 9 left an orphan load in the IEEE 118 event "
+            "target list.");
       GuiController defaults;
       const QVariantMap baselineConfiguration = defaults.configuration();
       const QVariantMap baseline =
@@ -715,6 +788,8 @@ int main(int argc, char *argv[]) {
       std::cout << "IEEE 9-bus added GFM changes the next PF results\n";
       std::cout << "IEEE 9-bus GUI load-step event changes EMT results; RMS "
                    "voltage in pu is available as a plot series\n";
+      std::cout << "GUI startup defaults to EMT and IEEE case switching clears "
+                   "stale event targets\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "IEEE 9-bus edit verification failed: " << error.what()

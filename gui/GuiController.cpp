@@ -520,20 +520,32 @@ int GuiController::addCanvasEvent(const QString &type) {
     return -1;
   QVariantList targets;
   QSet<QString> seen;
-  auto appendTarget = [&targets, &seen, switchEvent](const QString &id,
-                                                     const QString &kind,
-                                                     double activePowerW) {
+  QSet<QString> buses;
+  for (const QVariant &value :
+       m_configuration.value(QStringLiteral("buses")).toList())
+    buses.insert(value.toMap().value(QStringLiteral("id")).toString());
+  auto appendTarget = [&targets, &seen, &buses, type](const QString &id,
+                                                       const QString &kind,
+                                                       const QString &bus,
+                                                       double activePowerW) {
     const bool isSwitch = kind == QStringLiteral("switch") ||
                           kind == QStringLiteral("series-switch");
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
-    if (id.isEmpty() || seen.contains(id) ||
-        (switchEvent ? !isSwitch : !isLoad))
+    const bool typeAllows =
+        (type == QStringLiteral("switch") && isSwitch) ||
+        (type == QStringLiteral("load-step") && isLoad) ||
+        (type == QStringLiteral("setpoint") && isLoad);
+    if (id.isEmpty() || seen.contains(id) || !typeAllows ||
+        (!buses.isEmpty() && ((isLoad || isSwitch) && bus.isEmpty())) ||
+        (!buses.isEmpty() && !bus.isEmpty() && !buses.contains(bus)))
       return;
     seen.insert(id);
     targets.push_back(QVariantMap{
         {QStringLiteral("id"), id},
+        {QStringLiteral("kind"), isSwitch ? QStringLiteral("switch")
+                                            : QStringLiteral("load")},
         {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)}});
   };
   for (const QVariant &value :
@@ -541,11 +553,14 @@ int GuiController::addCanvasEvent(const QString &type) {
     const QVariantMap component = value.toMap();
     appendTarget(component.value(QStringLiteral("id")).toString(),
                  component.value(QStringLiteral("kind")).toString(),
+                 component.value(QStringLiteral("bus")).toString(),
                  component.value(QStringLiteral("activePowerMw")).toDouble() *
                      1e6);
   }
-  for (const QString &listKey :
-       {QStringLiteral("loads"), QStringLiteral("extraLoads")}) {
+  QStringList loadKeys{QStringLiteral("loads")};
+  if (m_templateId == QStringLiteral("ieee9-pf"))
+    loadKeys.push_back(QStringLiteral("extraLoads"));
+  for (const QString &listKey : loadKeys) {
     for (const QVariant &value : m_configuration.value(listKey).toList()) {
       const QVariantMap component = value.toMap();
       const double activePowerW =
@@ -558,14 +573,17 @@ int GuiController::addCanvasEvent(const QString &type) {
           component.value(QStringLiteral("activePowerKw"), 0.0).toDouble() *
               1e3;
       appendTarget(component.value(QStringLiteral("id")).toString(),
-                   QStringLiteral("load"), activePowerW);
+                   QStringLiteral("load"),
+                   component.value(QStringLiteral("bus")).toString(),
+                   activePowerW);
     }
   }
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("switches")).toList()) {
     const QVariantMap component = value.toMap();
     appendTarget(component.value(QStringLiteral("id")).toString(),
-                 QStringLiteral("switch"), 0.0);
+                 QStringLiteral("switch"),
+                 component.value(QStringLiteral("from")).toString(), 0.0);
   }
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("emt3Components")).toList()) {
@@ -575,6 +593,8 @@ int GuiController::addCanvasEvent(const QString &type) {
     appendTarget(
         component.value(QStringLiteral("id")).toString(),
         component.value(QStringLiteral("kind")).toString(),
+        component.value(QStringLiteral("bus"),
+                        component.value(QStringLiteral("busId"))).toString(),
         parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble());
   }
   if (targets.isEmpty()) {
@@ -596,7 +616,8 @@ int GuiController::addCanvasEvent(const QString &type) {
       {QStringLiteral("timeSeconds"), std::min(0.05, duration * 0.5)},
       {QStringLiteral("type"), type},
       {QStringLiteral("target"), defaultTarget.value(QStringLiteral("id"))},
-      {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+      {QStringLiteral("parameter"),
+       QStringLiteral("activePowerW")},
       {QStringLiteral("value"),
        defaultTarget.value(QStringLiteral("activePowerW")).toDouble() * 1.1}};
   if (switchEvent) {

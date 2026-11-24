@@ -136,12 +136,12 @@ private:
   DpsimSimulationAdapter m_adapter;
   DpsimTopologyLayout m_topologyLayout;
   QVariantMap m_ieee9BaseConfiguration;
-  QString m_mode = QStringLiteral("PF");
+  QString m_mode = QStringLiteral("EMT");
   QString m_templateId = QStringLiteral("ieee9-pf");
   QString m_theme = QStringLiteral("System");
   double m_canvasFontScale = 1.0;
   double m_blockSizeScale = 1.0;
-  QString m_status = QStringLiteral("Ready · PF results will load on startup");
+  QString m_status = QStringLiteral("Ready · EMT simulation");
   QString m_errorTitle;
   QString m_errorDetails;
   QString m_errorGuidance;

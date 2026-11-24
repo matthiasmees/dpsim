@@ -7,6 +7,7 @@
 #include <dpsim-models/DP/DP_Ph1_ControlledCurrentSource.h>
 #include <dpsim-models/DP/DP_Ph1_CurrentSource.h>
 #include <dpsim-models/DP/DP_Ph1_Inductor.h>
+#include <dpsim-models/DP/DP_Ph1_PQLoadCS.h>
 #include <dpsim-models/DP/DP_Ph1_Resistor.h>
 #include <dpsim-models/DP/DP_Ph1_Shunt.h>
 #include <dpsim-models/DP/DP_Ph1_Switch.h>
@@ -16,6 +17,7 @@
 #include <dpsim-models/EMT/EMT_Ph3_ControlledCurrentSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_CurrentSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_PQLoad.h>
 #include <dpsim-models/EMT/EMT_Ph3_Resistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_Shunt.h>
 #include <dpsim-models/EMT/EMT_Ph3_Switch.h>
@@ -631,10 +633,11 @@ CaseSpec parseCase(const QVariantMap &config) {
       const bool loadExists = std::any_of(
           spec.loads.begin(), spec.loads.end(),
           [&event](const LoadSpec &load) { return load.id == event.target; });
-      if (!loadExists ||
-          (event.parameter != QStringLiteral("activePowerW") &&
-           event.parameter != QStringLiteral("reactivePowerVar")) ||
-          !std::isfinite(event.value) || event.value < 0.0)
+      const bool loadParameter =
+          event.parameter == QStringLiteral("activePowerW") ||
+          event.parameter == QStringLiteral("reactivePowerVar");
+      if (!loadExists || !loadParameter || !std::isfinite(event.value) ||
+          event.value < 0.0)
         throw std::invalid_argument(
             QStringLiteral("Load event '%1' needs an existing load target, "
                            "active/reactive power field, and non-negative "
@@ -1129,7 +1132,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     std::vector<std::shared_ptr<DP::Ph1::PiLine>> lines;
     std::vector<std::shared_ptr<DP::Ph1::Transformer>> transformers;
     std::vector<std::shared_ptr<DP::Ph1::Resistor>> resistors;
-    std::vector<std::shared_ptr<DP::Ph1::RXLoad>> loads;
+    std::vector<std::shared_ptr<DP::Ph1::RXLoad>> rxLoads;
+    std::vector<std::shared_ptr<DP::Ph1::PQLoadCS>> pqLoads;
     std::vector<std::shared_ptr<DP::Ph1::Switch>> switchComponents;
     std::vector<std::function<bool()>> currentSourceInitializers;
     for (const auto &ls : spec.lines) {
@@ -1201,13 +1205,33 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       switchComponents.push_back(component);
     }
     for (const auto &ls : spec.loads) {
-      auto load =
-          DP::Ph1::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
-      load->setParameters(ls.activePower, ls.reactivePower,
-                          voltageForBus(spec, ls.bus));
-      load->connect({nodes[indexFor(spec, ls.bus)]});
-      components.push_back(load);
-      loads.push_back(load);
+      const bool hasSetpointEvent = std::any_of(
+          spec.events.begin(), spec.events.end(), [&ls](const EventSpec &event) {
+            return event.target == ls.id &&
+                   (event.type == QStringLiteral("load-step") ||
+                    event.type == QStringLiteral("setpoint"));
+          });
+      if (hasSetpointEvent) {
+        // RX loads stamp their R/X at initialization. Use a live P/Q load for
+        // a scheduled reference step so the event changes the network solve.
+        auto load =
+            DP::Ph1::PQLoadCS::make(ls.id.toStdString(), Logger::Level::off);
+        load->setParameters(ls.activePower, ls.reactivePower,
+                            voltageForBus(spec, ls.bus));
+        load->connect({nodes[indexFor(spec, ls.bus)]});
+        components.push_back(load);
+        pqLoads.push_back(load);
+        rxLoads.push_back(nullptr);
+      } else {
+        auto load =
+            DP::Ph1::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
+        load->setParameters(ls.activePower, ls.reactivePower,
+                            voltageForBus(spec, ls.bus));
+        load->connect({nodes[indexFor(spec, ls.bus)]});
+        components.push_back(load);
+        rxLoads.push_back(load);
+        pqLoads.push_back(nullptr);
+      }
     }
     for (const auto &currentSource : spec.currentSources) {
       if (currentSource.controlled) {
@@ -1273,10 +1297,14 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                                            return line.id == spec.plotLine;
                                          })));
     logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
-    for (std::size_t i = 0; i < loads.size(); ++i) {
+    for (std::size_t i = 0; i < spec.loads.size(); ++i) {
       const auto suffix = std::to_string(i + 1);
-      logger->logAttribute("p_load" + suffix, loads[i]->mActivePower);
-      logger->logAttribute("q_load" + suffix, loads[i]->mReactivePower);
+      logger->logAttribute("p_load" + suffix,
+                           pqLoads[i] ? pqLoads[i]->mActivePower
+                                      : rxLoads[i]->mActivePower);
+      logger->logAttribute("q_load" + suffix,
+                           pqLoads[i] ? pqLoads[i]->mReactivePower
+                                      : rxLoads[i]->mReactivePower);
     }
     logger->logAttribute("frequency", source->attribute("f_src"));
     Simulation simulation(name.toStdString(), Logger::Level::off);
@@ -1303,8 +1331,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       const auto index =
           static_cast<std::size_t>(std::distance(spec.loads.begin(), it));
       const auto &attribute = event.parameter == QStringLiteral("activePowerW")
-                                  ? loads[index]->mActivePower
-                                  : loads[index]->mReactivePower;
+                                  ? pqLoads[index]->mActivePower
+                                  : pqLoads[index]->mReactivePower;
       simulation.addEvent(DPsim::AttributeEvent<Real>::make(
           event.time, attribute, event.value));
     }
@@ -1326,7 +1354,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     std::vector<std::shared_ptr<EMT::Ph3::PiLine>> lines;
     std::vector<std::shared_ptr<EMT::Ph3::Transformer>> transformers;
     std::vector<std::shared_ptr<EMT::Ph3::Resistor>> resistors;
-    std::vector<std::shared_ptr<EMT::Ph3::RXLoad>> loads;
+    std::vector<std::shared_ptr<EMT::Ph3::RXLoad>> rxLoads;
+    std::vector<std::shared_ptr<EMT::Ph3::PQLoad>> pqLoads;
     std::vector<std::shared_ptr<EMT::Ph3::Switch>> switchComponents;
     std::vector<std::function<bool()>> currentSourceInitializers;
     for (const auto &ls : spec.lines) {
@@ -1409,14 +1438,32 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       switchComponents.push_back(component);
     }
     for (const auto &ls : spec.loads) {
-      auto load =
-          EMT::Ph3::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
-      load->setParameters(Math::singlePhasePowerToThreePhase(ls.activePower),
-                          Math::singlePhasePowerToThreePhase(ls.reactivePower),
-                          voltageForBus(spec, ls.bus));
-      load->connect({nodes[indexFor(spec, ls.bus)]});
-      components.push_back(load);
-      loads.push_back(load);
+      const bool hasSetpointEvent = std::any_of(
+          spec.events.begin(), spec.events.end(), [&ls](const EventSpec &event) {
+            return event.target == ls.id &&
+                   (event.type == QStringLiteral("load-step") ||
+                    event.type == QStringLiteral("setpoint"));
+          });
+      if (hasSetpointEvent) {
+        auto load =
+            EMT::Ph3::PQLoad::make(ls.id.toStdString(), Logger::Level::off);
+        load->setParameters(ls.activePower, ls.reactivePower,
+                            voltageForBus(spec, ls.bus));
+        load->connect({nodes[indexFor(spec, ls.bus)]});
+        components.push_back(load);
+        pqLoads.push_back(load);
+        rxLoads.push_back(nullptr);
+      } else {
+        auto load =
+            EMT::Ph3::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
+        load->setParameters(Math::singlePhasePowerToThreePhase(ls.activePower),
+                            Math::singlePhasePowerToThreePhase(ls.reactivePower),
+                            voltageForBus(spec, ls.bus));
+        load->connect({nodes[indexFor(spec, ls.bus)]});
+        components.push_back(load);
+        rxLoads.push_back(load);
+        pqLoads.push_back(nullptr);
+      }
     }
     for (const auto &currentSource : spec.currentSources) {
       if (currentSource.controlled) {
@@ -1461,10 +1508,17 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                                            return line.id == spec.plotLine;
                                          })));
     logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
-    for (std::size_t i = 0; i < loads.size(); ++i) {
+    for (std::size_t i = 0; i < spec.loads.size(); ++i) {
       const auto suffix = std::to_string(i + 1);
-      logger->logAttribute("p_load" + suffix, loads[i]->mActivePower);
-      logger->logAttribute("q_load" + suffix, loads[i]->mReactivePower);
+      if (pqLoads[i]) {
+        logger->logAttribute("p_load" + suffix,
+                             pqLoads[i]->mMeasuredActivePower);
+        logger->logAttribute("q_load" + suffix,
+                             pqLoads[i]->mMeasuredReactivePower);
+      } else {
+        logger->logAttribute("p_load" + suffix, rxLoads[i]->mActivePower);
+        logger->logAttribute("q_load" + suffix, rxLoads[i]->mReactivePower);
+      }
     }
     logger->logAttribute("frequency", source->attribute("f_src"));
     Simulation simulation(name.toStdString(), Logger::Level::off);
@@ -1491,10 +1545,10 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       const auto index =
           static_cast<std::size_t>(std::distance(spec.loads.begin(), it));
       const auto &attribute = event.parameter == QStringLiteral("activePowerW")
-                                  ? loads[index]->mActivePower
-                                  : loads[index]->mReactivePower;
-      simulation.addEvent(DPsim::AttributeEvent<Matrix>::make(
-          event.time, attribute, Matrix::Identity(3, 3) * (event.value / 3.0)));
+                                  ? pqLoads[index]->mActivePower
+                                  : pqLoads[index]->mReactivePower;
+      simulation.addEvent(DPsim::AttributeEvent<Real>::make(
+          event.time, attribute, event.value));
     }
     simulation.start();
     for (const auto &initialized : currentSourceInitializers)
@@ -1530,7 +1584,13 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   QStringList pColumns, qColumns;
   for (std::size_t i = 0; i < spec.loads.size(); ++i) {
     const QString suffix = QString::number(i + 1);
-    if (mode == QStringLiteral("EMT")) {
+    const bool dynamicPq = mode == QStringLiteral("EMT") &&
+                           std::any_of(spec.events.cbegin(), spec.events.cend(),
+                                       [&spec, i](const EventSpec &event) {
+                                         return event.target == spec.loads[i].id &&
+                                                event.type != QStringLiteral("switch");
+                                       });
+    if (mode == QStringLiteral("EMT") && !dynamicPq) {
       for (int phase = 0; phase < 3; ++phase) {
         const auto diagonal = QStringLiteral("_%1_%1").arg(phase);
         pColumns.push_back("p_load" + suffix + diagonal);
