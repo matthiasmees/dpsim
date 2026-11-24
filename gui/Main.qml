@@ -107,6 +107,7 @@ ApplicationWindow {
 	property string contextBusId: ""
 	property string copiedComponentId: ""
 	property point contextCanvasPosition: Qt.point(0.5, 0.5)
+	property bool awaitingPaletteComponent: false
 	property string layoutMode: "Quadratic"
 	property var pendingWire: null
 	property string paletteDragKind: ""
@@ -360,6 +361,26 @@ ApplicationWindow {
 			selectedName = kind + " · " + newId
 		}
 		if (!newId) guiController.appendLog("Could not add the dropped " + kind + " block here.")
+	}
+
+	function beginPalettePlacementAtContext() {
+		awaitingPaletteComponent = true
+		leftPanelExpanded = true
+		guiController.appendLog("Choose a component in the library to place it at the selected canvas position.")
+	}
+
+	function finishPalettePlacementAtContext(kind) {
+		var position = contextCanvasPosition
+		awaitingPaletteComponent = false
+		var newId = guiController.createComponent(kind, position.x, position.y)
+		if (newId && kind !== "bus") {
+			selectedComponentId = newId
+			selectedComponentKind = kind
+			selectedBusId = ""
+			selectedName = kind + " · " + newId
+		}
+		if (!newId) guiController.appendLog("Could not add the selected " + kind + " block here.")
+		return newId
 	}
 
 	function componentBlocks() {
@@ -1529,6 +1550,7 @@ ApplicationWindow {
 						}
 						Label { visible: !rootWindow.isGenericCxxExample(); text: "DRAG BLOCKS TO CANVAS"; color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.DemiBold; topPadding: 5 }
 						Label { visible: !rootWindow.compact && !rootWindow.isGenericCxxExample(); text: "Drop a component, then wire its ports to bus blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						Label { visible: rootWindow.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: rootWindow.colorWarning; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 						Label { visible: rootWindow.isGenericCxxExample(); text: "Run the example to render its network as native, movable blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 						ListView {
 							objectName: "componentPaletteRepeater"
@@ -1594,6 +1616,11 @@ ApplicationWindow {
 										rootWindow.paletteDragY = position.y
 										if (rootWindow.paletteDragKind === componentKind)
 											rootWindow.finishPaletteDrop(componentKind)
+										if (rootWindow.awaitingPaletteComponent) {
+											if (rootWindow.paletteDragKind === "")
+												rootWindow.finishPalettePlacementAtContext(componentKind)
+											else rootWindow.awaitingPaletteComponent = false
+										}
 										rootWindow.paletteDragKind = ""
 										trackingPaletteDrag = false
 									}
@@ -3733,6 +3760,12 @@ ApplicationWindow {
 	Menu {
 		id: canvasContextMenu
 		objectName: "canvasContextMenu"
+		MenuItem {
+			objectName: "canvasAddComponentAction"
+			text: "Add component at this position…"
+			visible: !rootWindow.isGenericCxxExample()
+			onTriggered: rootWindow.beginPalettePlacementAtContext()
+		}
 		MenuItem {
 			text: "Add bus"
 			visible: !rootWindow.isGenericCxxExample()

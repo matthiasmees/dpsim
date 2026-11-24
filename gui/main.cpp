@@ -3979,6 +3979,7 @@ int main(int argc, char *argv[]) {
         QStringLiteral("viewLayoutLeftToRight"),
         QStringLiteral("viewLayoutTopToBottom"),
         QStringLiteral("canvasContextMenu"),
+        QStringLiteral("canvasAddComponentAction"),
         QStringLiteral("canvasLayoutMenu"),
         QStringLiteral("canvasLayoutQuadratic"),
         QStringLiteral("canvasLayoutLeftToRight"),
@@ -5961,6 +5962,39 @@ int main(int argc, char *argv[]) {
             .value(QStringLiteral("emt3Components"))
             .toList()
             .size();
+    QObject *addComponentAction = window->findChild<QObject *>(
+        QStringLiteral("canvasAddComponentAction"));
+    window->setProperty("contextCanvasPosition",
+                        QVariant::fromValue(QPointF(0.72, 0.38)));
+    const bool placementStarted =
+        QMetaObject::invokeMethod(window, "beginPalettePlacementAtContext");
+    const bool palettePlacementArmed =
+        placementStarted &&
+        window->property("awaitingPaletteComponent").toBool();
+    QVariant placedComponentId;
+    const bool placementFinished = QMetaObject::invokeMethod(
+        window, "finishPalettePlacementAtContext",
+        Q_RETURN_ARG(QVariant, placedComponentId),
+        Q_ARG(QVariant, QVariant(QStringLiteral("resistor"))));
+    bool componentPlacedAtContext = false;
+    for (const QVariant &value : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("id")).toString() ==
+          placedComponentId.toString())
+        componentPlacedAtContext =
+            component.value(QStringLiteral("kind")).toString() ==
+                QStringLiteral("resistor") &&
+            std::abs(component.value(QStringLiteral("x")).toDouble() - 0.72) <
+                1e-9 &&
+            std::abs(component.value(QStringLiteral("y")).toDouble() - 0.38) <
+                1e-9;
+    }
+    const bool palettePlacementFinished =
+        placementFinished && !placedComponentId.toString().isEmpty() &&
+        !window->property("awaitingPaletteComponent").toBool() &&
+        componentPlacedAtContext;
     auto busX = [&controller]() {
       for (const QVariant &value : controller.configuration()
                                        .value(QStringLiteral("layoutBuses"))
@@ -6002,7 +6036,9 @@ int main(int argc, char *argv[]) {
     }
     const bool passed = busSearchSelected && componentSearchSelected &&
                         after == before + 1 && componentSource &&
-                        afterComponents == beforeComponents + 1 && busItem &&
+                        afterComponents == beforeComponents + 1 &&
+                        addComponentAction && palettePlacementArmed &&
+                        palettePlacementFinished && busItem &&
                         dragPreviewStayedLocal && dragCommittedOnRelease;
     QTextStream(stdout)
         << "Component palette drops: " << (passed ? "passed" : "failed")
@@ -6012,6 +6048,11 @@ int main(int argc, char *argv[]) {
         << networkCollapsed.toBool() << ")"
         << " (search bus/component "
         << (busSearchSelected && componentSearchSelected ? "passed" : "failed")
+        << ") (context Add Component "
+        << (addComponentAction && palettePlacementArmed &&
+                    palettePlacementFinished
+                ? "passed"
+                : "failed")
         << ")"
         << " (buses " << before << " -> " << after << ", components "
         << beforeComponents << " -> " << afterComponents << ")\n"
