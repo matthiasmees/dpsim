@@ -609,6 +609,7 @@ int main(int argc, char *argv[]) {
                {QStringLiteral("signal"), 2},
                {QStringLiteral("plotColor"), QStringLiteral("Purple")}}}}};
       controller.setWorkspaceState(expectedWorkspace);
+      controller.setSymbolStyle(QStringLiteral("IEEE"));
       const QVariantMap expectedConfiguration = controller.configuration();
       const QUrl projectUrl = QUrl::fromLocalFile(
           temporary.filePath(QStringLiteral("roundtrip.dpsim.json")));
@@ -618,6 +619,7 @@ int main(int argc, char *argv[]) {
       controller.setComponentValue(QStringLiteral("load"),
                                    QStringLiteral("load1"),
                                    QStringLiteral("activePowerKw"), 100.0);
+      controller.setSymbolStyle(QStringLiteral("Rectangle"));
       if (!controller.modified() || !controller.loadCase(projectUrl) ||
           controller.modified())
         throw std::runtime_error(
@@ -629,6 +631,7 @@ int main(int argc, char *argv[]) {
       if (controller.projectPath() != projectUrl.toLocalFile() ||
           controller.templateId() != QStringLiteral("slack-piline-load") ||
           controller.mode() != QStringLiteral("EMT") ||
+          controller.symbolStyle() != QStringLiteral("IEEE") ||
           restoredConfiguration != expectedConfiguration ||
           restoredWorkspace != expectedWorkspace || events.size() != 1 ||
           controller.loadPlotRunSnapshot(resultReference) !=
@@ -642,7 +645,8 @@ int main(int argc, char *argv[]) {
             "scheduled event.");
       QFile::remove(resultReference);
       std::cout << "Versioned project save/load preserved network parameters, "
-                   "layout, events, workspace, mode, and clean/dirty state\n";
+                   "layout, events, workspace, symbol style, mode, and "
+                   "clean/dirty state\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Project persistence verification failed: " << error.what()

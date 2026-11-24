@@ -2992,6 +2992,9 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
                   QJsonObject::fromVariantMap(m_configuration));
   document.insert(QStringLiteral("workspace"),
                   QJsonObject::fromVariantMap(m_workspaceState));
+  document.insert(
+      QStringLiteral("appearance"),
+      QJsonObject{{QStringLiteral("canvasSymbolStyle"), m_symbolStyle}});
   QSaveFile output(path);
   const QByteArray bytes =
       QJsonDocument(document).toJson(QJsonDocument::Indented);
@@ -3306,12 +3309,16 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   const QString mode = root.value(QStringLiteral("mode")).toString();
   const QJsonObject configObject =
       root.value(QStringLiteral("configuration")).toObject();
+  const QJsonObject appearance =
+      root.value(QStringLiteral("appearance")).toObject();
   const QVariantMap workspace =
       root.value(QStringLiteral("workspace")).toObject().toVariantMap();
   if (root.value(QStringLiteral("schemaVersion")).toInt() != 1 ||
       configObject.isEmpty() ||
       (root.contains(QStringLiteral("workspace")) &&
        !root.value(QStringLiteral("workspace")).isObject()) ||
+      (root.contains(QStringLiteral("appearance")) &&
+       !root.value(QStringLiteral("appearance")).isObject()) ||
       (mode != QStringLiteral("PF") && mode != QStringLiteral("DP") &&
        mode != QStringLiteral("EMT"))) {
     reportError(
@@ -3340,6 +3347,11 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   setMode(mode);
   m_configuration = configObject.toVariantMap();
   m_workspaceState = workspace;
+  const QString savedSymbolStyle =
+      appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
+  if (savedSymbolStyle == QStringLiteral("Rectangle") ||
+      savedSymbolStyle == QStringLiteral("IEEE"))
+    setSymbolStyle(savedSymbolStyle);
   emit workspaceStateChanged();
   if (templateId.startsWith(QStringLiteral("cpp-")) &&
       !m_genericTopologyLayouts.contains(templateId) && previewWillComplete) {
