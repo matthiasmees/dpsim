@@ -3865,6 +3865,28 @@ int main(int argc, char *argv[]) {
   engine.loadFromModule("DPsim.Gui", "Main");
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
+  if (app.arguments().contains(QStringLiteral("--verify-layout-menus"))) {
+    QObject *root = engine.rootObjects().first();
+    const QStringList expectedObjects{
+        QStringLiteral("viewMenuButton"),
+        QStringLiteral("viewMenu"),
+        QStringLiteral("viewLayoutMenu"),
+        QStringLiteral("viewLayoutQuadratic"),
+        QStringLiteral("viewLayoutLeftToRight"),
+        QStringLiteral("viewLayoutTopToBottom"),
+        QStringLiteral("canvasContextMenu"),
+        QStringLiteral("canvasLayoutMenu"),
+        QStringLiteral("canvasLayoutQuadratic"),
+        QStringLiteral("canvasLayoutLeftToRight"),
+        QStringLiteral("canvasLayoutTopToBottom")};
+    for (const QString &objectName : expectedObjects)
+      if (!root->findChild<QObject *>(objectName))
+        throw std::runtime_error(
+            ("Missing layout menu item " + objectName.toStdString()).c_str());
+    QTextStream(stdout) << "View and canvas menus expose all three layouts: "
+                           "passed\n";
+    return EXIT_SUCCESS;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-symbol-assets"))) {
     QObject *root = engine.rootObjects().first();
     const QVariantMap expectedSymbols{

@@ -343,6 +343,10 @@ ApplicationWindow {
 		}
 		guiController.autoLayoutAsync(layoutMode, networkCanvas.width, networkCanvas.height)
 	}
+	function performAutoLayout() {
+		if (isGenericCxxExample()) guiController.setGenericTopologyLayout(layoutMode)
+		else guiController.autoLayoutAsync(layoutMode, networkCanvas.width, networkCanvas.height)
+	}
 
 	function finishPaletteDrop(kind) {
 		var point = networkCanvas.mapFromItem(dragLayer, paletteDragX, paletteDragY)
@@ -1262,6 +1266,26 @@ ApplicationWindow {
 				}
 				}
 				ToolButton {
+					objectName: "viewMenuButton"
+					text: "View ▾"
+					onClicked: viewMenuPopup.open()
+					Menu {
+						id: viewMenuPopup
+						objectName: "viewMenu"
+						Menu {
+							title: "Layout"
+							objectName: "viewLayoutMenu"
+							MenuItem { objectName: "viewLayoutQuadratic"; text: "Quadratic"; checkable: true; checked: rootWindow.layoutMode === "Quadratic"; onTriggered: rootWindow.selectTopologyLayout("Quadratic") }
+							MenuItem { objectName: "viewLayoutLeftToRight"; text: "Left to right"; checkable: true; checked: rootWindow.layoutMode === "Left to right"; onTriggered: rootWindow.selectTopologyLayout("Left to right") }
+							MenuItem { objectName: "viewLayoutTopToBottom"; text: "Top to bottom"; checkable: true; checked: rootWindow.layoutMode === "Top to bottom"; onTriggered: rootWindow.selectTopologyLayout("Top to bottom") }
+						}
+						MenuItem { text: "Auto layout"; enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample()); onTriggered: rootWindow.performAutoLayout() }
+						MenuSeparator {}
+						MenuItem { text: "Fit to view"; onTriggered: rootWindow.fitCanvasView() }
+						MenuItem { text: "Reset zoom"; onTriggered: { networkCanvas.scaleFactor = 1.0; canvasViewport.contentX = 0; canvasViewport.contentY = 0 } }
+					}
+				}
+				ToolButton {
 					objectName: "simulationMenuButton"
 					text: "Simulation ▾"
 					onClicked: simulationMenuPopup.open()
@@ -1505,26 +1529,11 @@ ApplicationWindow {
 								ToolTip.text: "Show properties panel"; ToolTip.visible: hovered
 								onClicked: rootWindow.rightPanelExpanded = true
 							}
-							ComboBox {
-								visible: !rootWindow.isEmtCanvas()
-								Layout.preferredWidth: rootWindow.compact ? 105 : 135
-								enabled: !guiController.layouting && (!guiController.running || !rootWindow.isGenericCxxExample())
-								model: ["Quadratic", "Left to right", "Top to bottom"]
-								currentIndex: model.indexOf(rootWindow.layoutMode)
-								onActivated: {
-									rootWindow.selectTopologyLayout(currentText)
-								}
-								ToolTip.text: "Choose the automatic topology layout"
-								ToolTip.visible: hovered
-							}
 							Button {
 								visible: !rootWindow.isEmtCanvas()
 								text: guiController.layouting ? (rootWindow.compact ? "…" : "Arranging…") : (rootWindow.compact ? "Auto" : "Auto layout")
 								enabled: !guiController.layouting && (!guiController.running || !rootWindow.isGenericCxxExample())
-								onClicked: {
-								if (rootWindow.isGenericCxxExample()) guiController.setGenericTopologyLayout(rootWindow.layoutMode)
-									else guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
-								}
+								onClicked: rootWindow.performAutoLayout()
 								ToolTip.text: "Arrange buses and connected blocks"
 								ToolTip.visible: hovered
 							}
@@ -3542,10 +3551,17 @@ ApplicationWindow {
 		}
 		MenuItem { text: "Show component palette"; onTriggered: rootWindow.leftPanelExpanded = true }
 		MenuSeparator {}
+		Menu {
+			title: "Layout"
+			objectName: "canvasLayoutMenu"
+			MenuItem { objectName: "canvasLayoutQuadratic"; text: "Quadratic"; checkable: true; checked: rootWindow.layoutMode === "Quadratic"; onTriggered: rootWindow.selectTopologyLayout("Quadratic") }
+			MenuItem { objectName: "canvasLayoutLeftToRight"; text: "Left to right"; checkable: true; checked: rootWindow.layoutMode === "Left to right"; onTriggered: rootWindow.selectTopologyLayout("Left to right") }
+			MenuItem { objectName: "canvasLayoutTopToBottom"; text: "Top to bottom"; checkable: true; checked: rootWindow.layoutMode === "Top to bottom"; onTriggered: rootWindow.selectTopologyLayout("Top to bottom") }
+		}
 		MenuItem {
 			text: "Auto layout"
-			enabled: !guiController.layouting && !rootWindow.isGenericCxxExample()
-			onTriggered: guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+			enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample())
+			onTriggered: rootWindow.performAutoLayout()
 		}
 		MenuItem { text: "Fit to view"; onTriggered: rootWindow.fitCanvasView() }
 		MenuItem { text: "Reset zoom"; onTriggered: { networkCanvas.scaleFactor = 1.0; canvasViewport.contentX = 0; canvasViewport.contentY = 0 } }
