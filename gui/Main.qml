@@ -203,6 +203,7 @@ ApplicationWindow {
 	}
 
 	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
+	function hasValidationIssue(id) { return guiController.validationComponentIds.indexOf(id) >= 0 }
 	function eventSupportAvailable() {
 		return ["emt3-canvas", "ieee9-pf", "ieee39", "ieee118", "cim-import", "slack-piline-load"].includes(guiController.templateId)
 	}
@@ -1293,7 +1294,7 @@ ApplicationWindow {
 										Rectangle {
 										anchors.centerIn: parent; width: 64 * rootWindow.blockSizeScale; height: 34 * rootWindow.blockSizeScale; radius: 6
 											color: nodeDelegate.isSelected ? rootWindow.colorAccentSoft : rootWindow.colorPanel
-											border.width: 2; border.color: nodeDelegate.isSelected ? rootWindow.colorAccent : rootWindow.colorBlue
+											border.width: rootWindow.hasValidationIssue(bus.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(bus.id) ? rootWindow.colorWarning : (nodeDelegate.isSelected ? rootWindow.colorAccent : rootWindow.colorBlue)
 											Label {
 												objectName: "networkBusLabel-" + bus.id
 												anchors.fill: parent
@@ -1381,7 +1382,7 @@ ApplicationWindow {
 										Rectangle {
 										anchors.centerIn: parent; width: 76 * rootWindow.blockSizeScale; height: 38 * rootWindow.blockSizeScale; radius: 7
 										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
-										border.width: 2; border.color: rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
+										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
 										Column {
 										anchors.centerIn: parent; spacing: 2
 										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold }

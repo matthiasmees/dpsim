@@ -1,6 +1,7 @@
 #include "GuiController.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
+#include "NetworkValidator.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -114,6 +115,12 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
           [this]() { updateProjectModified(); });
   connect(this, &GuiController::configurationChanged, this,
           [this]() { updateProjectModified(); });
+  connect(this, &GuiController::configurationChanged, this, [this]() {
+    if (m_validationComponentIds.isEmpty())
+      return;
+    m_validationComponentIds.clear();
+    emit validationChanged();
+  });
   m_configuration.insert(
       QStringLiteral("buses"),
       QVariantList{
@@ -3573,41 +3580,40 @@ void GuiController::runSimulation() {
   // never mistaken for this run while it is computing.
   invalidateResults();
   QVariantMap configuration = m_configuration;
-  if (m_mode != QStringLiteral("PF")) {
-    const double timeStep =
-        configuration
-            .value(QStringLiteral("timeStepSeconds"),
-                   m_mode == QStringLiteral("DP") ? 0.001 : 0.00005)
-            .toDouble();
-    const double duration =
-        configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
-            .toDouble();
-    if (!std::isfinite(timeStep) || !std::isfinite(duration) ||
-        timeStep <= 0.0 || duration <= 0.0) {
-      m_status = QStringLiteral("Simulation settings need correction");
-      emit statusChanged();
-      reportError(
-          QStringLiteral("Invalid simulation settings"),
-          QStringLiteral(
-              "Time step must be a finite value greater than zero; duration "
-              "must also be finite and greater than zero.\n\nTime step: %1 "
-              "s\nDuration: %2 s\nMode: %3\nModel/template: %4")
-              .arg(timeStep)
-              .arg(duration)
-              .arg(m_mode, m_templateId),
-          QStringLiteral("Open Settings and enter a positive time step and "
-                         "duration, then run the simulation again."));
-      return;
-    }
+  const QVariantMap validation =
+      NetworkValidator::validate(m_mode, m_templateId, configuration);
+  const QStringList validationErrors =
+      validation.value(QStringLiteral("errors")).toStringList();
+  const QStringList validationWarnings =
+      validation.value(QStringLiteral("warnings")).toStringList();
+  for (const QString &warning : validationWarnings)
+    appendLog(QStringLiteral("Warning: %1").arg(warning));
+  const QStringList errorComponentIds =
+      validation.value(QStringLiteral("errorComponentIds")).toStringList();
+  if (m_validationComponentIds != errorComponentIds) {
+    m_validationComponentIds = errorComponentIds;
+    emit validationChanged();
   }
-  if (m_mode == QStringLiteral("PF") &&
-      !configuration.value(QStringLiteral("events")).toList().isEmpty()) {
+  if (!validationErrors.isEmpty()) {
+    m_status = QStringLiteral("Model needs correction before simulation");
+    emit statusChanged();
+    const double timeStep =
+        configuration.value(QStringLiteral("timeStepSeconds"), 0.0).toDouble();
+    const double duration =
+        configuration.value(QStringLiteral("simulationTimeSeconds"), 0.0)
+            .toDouble();
     reportError(
-        QStringLiteral("Scheduled events need a dynamic simulation"),
-        QStringLiteral("Load and switch events are applied during DP or EMT "
-                       "runs; a steady-state power flow has no event time."),
-        QStringLiteral("Select DP or EMT to run this case with its scheduled "
-                       "events."));
+        QStringLiteral("Check the model before running"),
+        QStringLiteral("Pre-run checks found %1 issue(s).\n\n%2\n\nModel: "
+                       "%3\nMode: %4\nTimestep: %5 s\nRuntime: %6 s")
+            .arg(validationErrors.size())
+            .arg(validationErrors.join(QLatin1Char('\n')))
+            .arg(m_templateId, m_mode)
+            .arg(timeStep)
+            .arg(duration),
+        QStringLiteral("Correct the listed issue and run the simulation "
+                       "again. Component IDs are included when an issue can "
+                       "be tied to a component."));
     return;
   }
   if (m_templateId == QStringLiteral("emt3-canvas")) {

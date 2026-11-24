@@ -41,6 +41,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
   Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
   Q_PROPERTY(QString projectPath READ projectPath NOTIFY projectPathChanged)
+  Q_PROPERTY(QStringList validationComponentIds READ validationComponentIds
+                 NOTIFY validationChanged)
 
 public:
   explicit GuiController(QObject *parent = nullptr);
@@ -67,6 +69,9 @@ public:
   QVariantMap results() const { return m_results; }
   bool modified() const { return m_modified; }
   QString projectPath() const { return m_projectPath; }
+  QStringList validationComponentIds() const {
+    return m_validationComponentIds;
+  }
 
   Q_INVOKABLE void runSimulation();
   Q_INVOKABLE void createNewModel();
@@ -138,6 +143,7 @@ signals:
   void errorRaised();
   void modifiedChanged();
   void projectPathChanged();
+  void validationChanged();
 
 private:
   void invalidateResults();
@@ -171,6 +177,7 @@ private:
   QString m_projectPath;
   QByteArray m_savedProjectFingerprint;
   bool m_modified = false;
+  QStringList m_validationComponentIds;
   std::shared_ptr<std::atomic_bool> m_stopRequested;
   quint64 m_caseRevision = 0;
   QVariantMap m_configuration{

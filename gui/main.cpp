@@ -3,6 +3,7 @@
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
 #include "GuiController.h"
+#include "NetworkValidator.h"
 #include "SimulationAdapter.h"
 
 #include <dpsim-models/Config.h>
@@ -557,6 +558,73 @@ int main(int argc, char *argv[]) {
                 << '\n';
       return EXIT_FAILURE;
     }
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-network-validator"))) {
+    const QVariantMap validConfiguration{
+        {QStringLiteral("timeStepSeconds"), 0.001},
+        {QStringLiteral("simulationTimeSeconds"), 0.1},
+        {QStringLiteral("loads"),
+         QVariantList{
+             QVariantMap{{QStringLiteral("id"), QStringLiteral("load1")}}}}};
+    const QVariantMap valid = NetworkValidator::validate(
+        QStringLiteral("EMT"), QStringLiteral("test"), validConfiguration);
+    QVariantMap badEvent{
+        {QStringLiteral("type"), QStringLiteral("load-step")},
+        {QStringLiteral("target"), QStringLiteral("ghost")},
+        {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+        {QStringLiteral("value"), 100.0},
+        {QStringLiteral("timeSeconds"), 0.15}};
+    QVariantMap invalidConfiguration = validConfiguration;
+    invalidConfiguration.insert(QStringLiteral("timeStepSeconds"), 0.0);
+    invalidConfiguration.insert(QStringLiteral("events"),
+                                QVariantList{badEvent});
+    const QVariantMap invalid = NetworkValidator::validate(
+        QStringLiteral("EMT"), QStringLiteral("test"), invalidConfiguration);
+    const QVariantMap powerFlowEvents = NetworkValidator::validate(
+        QStringLiteral("PF"), QStringLiteral("test"), invalidConfiguration);
+    const QStringList invalidErrors =
+        invalid.value(QStringLiteral("errors")).toStringList();
+    const QStringList invalidComponentIds =
+        invalid.value(QStringLiteral("errorComponentIds")).toStringList();
+    const bool validAccepted =
+        valid.value(QStringLiteral("errors")).toStringList().isEmpty();
+    const bool invalidRejected =
+        invalidErrors.size() >= 2 &&
+        invalidComponentIds.contains(QStringLiteral("ghost"));
+    const bool pfEventRejected =
+        powerFlowEvents.value(QStringLiteral("errors"))
+            .toStringList()
+            .contains(QStringLiteral(
+                "Scheduled events require DP or EMT because power "
+                "flow has no time axis."));
+    GuiController preflightController;
+    preflightController.setMode(QStringLiteral("EMT"));
+    preflightController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
+                                              -1.0);
+    preflightController.runSimulation();
+    const QStringList preflightLogs = preflightController.logs();
+    const bool rejectedBeforeLaunch =
+        !preflightController.running() &&
+        preflightController.errorTitle() ==
+            QStringLiteral("Check the model before running") &&
+        preflightController.errorDetails().contains(QStringLiteral(
+            "Timestep must be a finite number greater than 0")) &&
+        std::none_of(preflightLogs.cbegin(), preflightLogs.cend(),
+                     [](const QString &line) {
+                       return line.contains(QStringLiteral("Starting run "));
+                     });
+    if (!validAccepted || !invalidRejected || !pfEventRejected ||
+        !rejectedBeforeLaunch) {
+      std::cerr << "Network validator failed: valid=" << validAccepted
+                << ", invalid=" << invalidRejected
+                << ", PF events=" << pfEventRejected
+                << ", preflight launch guard=" << rejectedBeforeLaunch << '\n';
+      return EXIT_FAILURE;
+    }
+    std::cout << "Network validator: valid EMT accepted; invalid time, event "
+                 "target, event time, and PF event cases rejected before "
+                 "solver start\n";
+    return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
     try {
