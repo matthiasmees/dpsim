@@ -700,7 +700,7 @@ ApplicationWindow {
 					visible: !rootWindow.isGenericCxxExample()
 					spacing: 3
 					Label {
-						text: "Δt (s)"; color: rootWindow.colorMuted; font.pixelSize: 11
+						text: "Timestep"; color: rootWindow.colorMuted; font.pixelSize: 11
 						ToolTip.text: "Simulation time step in seconds"; ToolTip.visible: hovered
 					}
 					TextField {
@@ -716,7 +716,7 @@ ApplicationWindow {
 						onAccepted: focus = false
 					}
 					Label {
-						text: "T (s)"; color: rootWindow.colorMuted; font.pixelSize: 11
+						text: "Runtime"; color: rootWindow.colorMuted; font.pixelSize: 11
 						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
 					}
 					TextField {
