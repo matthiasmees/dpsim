@@ -2341,6 +2341,10 @@ int main(int argc, char *argv[]) {
         window ? findVisualItem(window->contentItem(),
                                 QStringLiteral("settingsPanelButton"))
                : nullptr;
+    QQuickItem *simulationMenuButton =
+        window ? findVisualItem(window->contentItem(),
+                                QStringLiteral("simulationMenuButton"))
+               : nullptr;
     QQuickItem *canvas = window
                              ? findVisualItem(window->contentItem(),
                                               QStringLiteral("networkCanvas"))
@@ -2351,6 +2355,16 @@ int main(int argc, char *argv[]) {
                : nullptr;
     bool eventsPopoverReady = false;
     bool settingsPopoverReady = false;
+    bool simulationMenuReady = false;
+    if (simulationMenuButton)
+      QMetaObject::invokeMethod(simulationMenuButton, "click");
+    QCoreApplication::processEvents();
+    QObject *simulationMenu =
+        window ? window->findChild<QObject *>(QStringLiteral("simulationMenu"))
+               : nullptr;
+    simulationMenuReady = simulationMenu &&
+                          simulationMenu->property("visible").toBool() &&
+                          canvas && canvas->isVisible();
     if (eventsButton)
       QMetaObject::invokeMethod(eventsButton, "click");
     QCoreApplication::processEvents();
@@ -2417,6 +2431,46 @@ int main(int argc, char *argv[]) {
     controller.setTemplateId(QStringLiteral("emt3-canvas"));
     QTest::qWait(180);
     const bool blankEmtTimingControlsReady = timingControlsVisible();
+    bool starterSimulationReady = false;
+    QString starterFailure;
+    controller.createStarterModel();
+    const QVariantMap starterConfiguration = controller.configuration();
+    const QVariantMap starterGenerated =
+        DpsimEmt3CaseGenerator::generate(starterConfiguration);
+    if (starterGenerated.value(QStringLiteral("errors"))
+            .toStringList()
+            .isEmpty()) {
+      QVariantMap runnableStarter = starterConfiguration;
+      runnableStarter.insert(QStringLiteral("_generatedCppSource"),
+                             starterGenerated.value(QStringLiteral("source")));
+      try {
+        const QVariantMap starterResult = DpsimSimulationAdapter{}.run(
+            QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+            runnableStarter, std::make_shared<std::atomic_bool>(false));
+        starterSimulationReady =
+            starterResult.value(QStringLiteral("sampleCount")).toInt() > 1 &&
+            !starterResult.value(QStringLiteral("plotSeries"))
+                 .toList()
+                 .isEmpty();
+      } catch (const std::exception &error) {
+        starterFailure = QString::fromUtf8(error.what());
+      }
+    } else {
+      starterFailure = starterGenerated.value(QStringLiteral("errors"))
+                           .toStringList()
+                           .join(QLatin1Char('\n'));
+    }
+    const QVariantList starterComponents =
+        starterConfiguration.value(QStringLiteral("emt3Components")).toList();
+    const bool starterModelReady =
+        starterConfiguration.value(QStringLiteral("buses")).toList().size() ==
+            2 &&
+        starterComponents.size() == 3 &&
+        starterComponents[0]
+                .toMap()
+                .value(QStringLiteral("title"))
+                .toString() == QStringLiteral("Grid source");
+    controller.createNewModel();
     controller.runSimulation();
     const bool invalidEmtCaseRejected =
         controller.errorTitle().contains(QStringLiteral("correction"),
@@ -2642,6 +2696,7 @@ int main(int argc, char *argv[]) {
         generatedSource.contains(
             QStringLiteral("Matrix::Identity(3, 3) * 1.0000000000000001e-05"));
     const bool passed =
+        simulationMenuReady && starterModelReady && starterSimulationReady &&
         ieee9TimingControlsReady && editableNetworkTimingControlsReady &&
         blankEmtTimingControlsReady && eventsPopoverReady &&
         settingsPopoverReady && invalidEmtCaseRejected &&
@@ -2697,6 +2752,11 @@ int main(int argc, char *argv[]) {
                 : "failed")
         << "; Events and Settings popovers "
         << (eventsPopoverReady && settingsPopoverReady ? "passed" : "failed")
+        << "; Simulation menu " << (simulationMenuReady ? "passed" : "failed")
+        << "; guided EMT/PF initialization and plots "
+        << (starterSimulationReady ? "passed" : "failed")
+        << (starterFailure.isEmpty() ? QString()
+                                     : QStringLiteral(": ") + starterFailure)
         << "; invalid EMT case validation "
         << (invalidEmtCaseRejected ? "passed" : "failed")
         << "; live canvas settings "

@@ -26,7 +26,7 @@ QVariantList emt3ComponentCatalog() {
   // dpsim-models/include/dpsim-models/EMT. Abstract SSN port/base classes are
   // intentionally omitted: they are implementation interfaces, not blocks.
   static const Entry entries[] = {
-      {"capacitor", "Capacitor", "Passive", "EMT::Ph3::Capacitor", 2, true},
+      {"capacitor", "Capacitor", "Passives", "EMT::Ph3::Capacitor", 2, true},
       {"controlled-current-source", "Controlled current source", "Sources",
        "EMT::Ph3::ControlledCurrentSource", 1, true},
       {"controlled-voltage-source", "Controlled voltage source", "Sources",
@@ -37,15 +37,15 @@ QVariantList emt3ComponentCatalog() {
        true},
       {"half-decoupling-line", "Half decoupling line", "Lines",
        "EMT::Ph3::HalfDecouplingLine", 2, true},
-      {"inductor", "Inductor", "Passive", "EMT::Ph3::Inductor", 2, true},
+      {"inductor", "Inductor", "Passives", "EMT::Ph3::Inductor", 2, true},
       {"network-injection", "Network injection", "Sources",
        "EMT::Ph3::NetworkInjection", 1, true},
       {"pq-load", "PQ load", "Loads", "EMT::Ph3::PQLoad", 1, true},
       {"pi-line", "PiLine", "Lines", "EMT::Ph3::PiLine", 2, true},
-      {"piecewise-linear-inductor", "Piecewise linear inductor", "Passive",
+      {"piecewise-linear-inductor", "Piecewise linear inductor", "Passives",
        "EMT::Ph3::PiecewiseLinearInductor", 1, true},
       {"rx-load", "RX load", "Loads", "EMT::Ph3::RXLoad", 1, true},
-      {"resistor", "Resistor", "Passive", "EMT::Ph3::Resistor", 2, true},
+      {"resistor", "Resistor", "Passives", "EMT::Ph3::Resistor", 2, true},
       {"rx-line", "RX line", "Lines", "EMT::Ph3::RxLine", 2, true},
       {"ssn-capacitor", "SSN capacitor", "SSN", "EMT::Ph3::SSN::Capacitor", 1,
        true},
@@ -68,11 +68,11 @@ QVariantList emt3ComponentCatalog() {
        "EMT::Ph3::SSN::SynchronGenerator4Order", 1, true},
       {"ssn-transformer", "SSN transformer", "SSN",
        "EMT::Ph3::SSN::Transformer", 2, true},
-      {"series-resistor", "Series resistor", "Passive",
+      {"series-resistor", "Series resistor", "Passives",
        "EMT::Ph3::SeriesResistor", 2, true},
       {"series-switch", "Series switch", "Switches", "EMT::Ph3::SeriesSwitch",
        2, true},
-      {"shunt", "Shunt", "Passive", "EMT::Ph3::Shunt", 1, true},
+      {"shunt", "Shunt", "Passives", "EMT::Ph3::Shunt", 1, true},
       {"switch", "Three-phase switch", "Switches", "EMT::Ph3::Switch", 2, true},
       {"synchronous-generator-3vbr", "Synchronous generator 3rd-order VBR",
        "Generators", "EMT::Ph3::SynchronGenerator3OrderVBR", 1, true},
@@ -125,5 +125,27 @@ QVariantList emt3ComponentCatalog() {
         {QStringLiteral("terminalCount"), entry.terminals},
         {QStringLiteral("initiallyRunnable"), entry.startsSupported}});
   }
+  const QStringList groupOrder{
+      QStringLiteral("Sources"),      QStringLiteral("Generators"),
+      QStringLiteral("Passives"),     QStringLiteral("Loads"),
+      QStringLiteral("Lines"),        QStringLiteral("Switches"),
+      QStringLiteral("Transformers"), QStringLiteral("Converters"),
+      QStringLiteral("SSN")};
+  std::stable_sort(
+      result.begin(), result.end(),
+      [&groupOrder](const QVariant &a, const QVariant &b) {
+        const QVariantMap left = a.toMap();
+        const QVariantMap right = b.toMap();
+        const int leftGroup =
+            groupOrder.indexOf(left.value(QStringLiteral("group")).toString());
+        const int rightGroup =
+            groupOrder.indexOf(right.value(QStringLiteral("group")).toString());
+        if (leftGroup != rightGroup)
+          return leftGroup < rightGroup;
+        return left.value(QStringLiteral("title"))
+                   .toString()
+                   .compare(right.value(QStringLiteral("title")).toString(),
+                            Qt::CaseInsensitive) < 0;
+      });
   return result;
 }

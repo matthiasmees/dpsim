@@ -264,6 +264,89 @@ void GuiController::createNewModel() {
   appendLog(QStringLiteral("Created a new blank three-phase EMT model."));
 }
 
+void GuiController::createStarterModel() {
+  setTemplateId(QStringLiteral("emt3-canvas"));
+  setMode(QStringLiteral("EMT"));
+  const auto bus = [](const QString &id, const QString &name, double x) {
+    return QVariantMap{{QStringLiteral("id"), id},
+                       {QStringLiteral("name"), name},
+                       {QStringLiteral("x"), x},
+                       {QStringLiteral("y"), 0.5}};
+  };
+  QVariantList components{
+      QVariantMap{
+          {QStringLiteral("id"), QStringLiteral("voltage-source_1")},
+          {QStringLiteral("kind"), QStringLiteral("voltage-source")},
+          {QStringLiteral("title"), QStringLiteral("Grid source")},
+          {QStringLiteral("terminalCount"), 1},
+          {QStringLiteral("connections"), QVariantList{QStringLiteral("bus1")}},
+          {QStringLiteral("parameters"),
+           QVariantMap{{QStringLiteral("voltageV"), 400.0}}},
+          {QStringLiteral("x"), 0.2},
+          {QStringLiteral("y"), 0.5}},
+      QVariantMap{
+          {QStringLiteral("id"), QStringLiteral("pi-line_1")},
+          {QStringLiteral("kind"), QStringLiteral("pi-line")},
+          {QStringLiteral("title"), QStringLiteral("Feeder line")},
+          {QStringLiteral("terminalCount"), 2},
+          {QStringLiteral("connections"),
+           QVariantList{QStringLiteral("bus1"), QStringLiteral("bus2")}},
+          {QStringLiteral("parameters"),
+           QVariantMap{{QStringLiteral("resistanceOhm"), 0.01},
+                       {QStringLiteral("inductanceH"), 0.0001},
+                       {QStringLiteral("capacitanceF"), 1e-6}}},
+          {QStringLiteral("x"), 0.5},
+          {QStringLiteral("y"), 0.5}},
+      QVariantMap{
+          {QStringLiteral("id"), QStringLiteral("pq-load_1")},
+          {QStringLiteral("kind"), QStringLiteral("pq-load")},
+          {QStringLiteral("title"), QStringLiteral("PQ load")},
+          {QStringLiteral("terminalCount"), 1},
+          {QStringLiteral("connections"), QVariantList{QStringLiteral("bus2")}},
+          {QStringLiteral("parameters"),
+           QVariantMap{{QStringLiteral("activePowerW"), 30000.0},
+                       {QStringLiteral("reactivePowerVar"), 10000.0}}},
+          {QStringLiteral("x"), 0.8},
+          {QStringLiteral("y"), 0.5}}};
+  QVariantList buses{
+      bus(QStringLiteral("bus1"), QStringLiteral("Source bus"), 0.2),
+      bus(QStringLiteral("bus2"), QStringLiteral("Load bus"), 0.8)};
+  m_configuration.insert(QStringLiteral("buses"), buses);
+  m_configuration.insert(QStringLiteral("emt3Components"), components);
+  m_configuration.insert(QStringLiteral("events"), QVariantList{});
+  m_configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
+  m_configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.02);
+  m_configuration.insert(QStringLiteral("frequencyHz"), 50.0);
+  m_configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
+  m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("bus2"));
+  emit configurationChanged();
+  appendLog(QStringLiteral("Created a guided EMT starter case: voltage source, "
+                           "PiLine, and PQ load with power-flow setpoints."));
+}
+
+void GuiController::setComponentName(const QString &componentId,
+                                     const QString &name) {
+  const QString cleanName = name.trimmed();
+  if (componentId.isEmpty() || cleanName.isEmpty() ||
+      m_templateId != QStringLiteral("emt3-canvas"))
+    return;
+  QVariantList components =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  for (QVariant &value : components) {
+    QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    if (component.value(QStringLiteral("title")).toString() == cleanName)
+      return;
+    component.insert(QStringLiteral("title"), cleanName);
+    value = component;
+    m_configuration.insert(QStringLiteral("emt3Components"), components);
+    emit configurationChanged();
+    appendLog(QStringLiteral("Renamed %1 to %2.").arg(componentId, cleanName));
+    return;
+  }
+}
+
 void GuiController::previewTopology() {
   if (m_running || m_previewing ||
       !m_templateId.startsWith(QStringLiteral("cpp-")))
@@ -383,7 +466,8 @@ int GuiController::addCanvasEvent(const QString &type) {
     const QVariantMap component = value.toMap();
     const QString kind = component.value(QStringLiteral("kind")).toString();
     if ((type == QStringLiteral("switch") &&
-         kind == QStringLiteral("switch")) ||
+         (kind == QStringLiteral("switch") ||
+          kind == QStringLiteral("series-switch"))) ||
         ((type == QStringLiteral("load-step") ||
           type == QStringLiteral("setpoint")) &&
          (kind == QStringLiteral("pq-load") ||

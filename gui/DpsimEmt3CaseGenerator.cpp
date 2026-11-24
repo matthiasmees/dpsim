@@ -1328,6 +1328,10 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
   for (const Component &branch : lines) {
     const QString &bus0 = branch.connections[0];
     const QString &bus1 = branch.connections[1];
+    // A single connected terminal is a deliberate EMT connection to ground.
+    // It has no second bus voltage to compare against.
+    if (bus0.isEmpty() || bus1.isEmpty())
+      continue;
     if (isTransformerKind(branch.kind)) {
       const double primary =
           branch.parameters
@@ -2804,7 +2808,8 @@ int main() {
         QStringLiteral(
             "  logger->logAttribute(%1, %2EMT->attribute(\"i_intf\"));\n")
             .arg(cppString(QStringLiteral("i_") + line.id), safeId(line.id));
-    if (line.kind == QStringLiteral("switch"))
+    if (line.kind == QStringLiteral("switch") ||
+        line.kind == QStringLiteral("series-switch"))
       code +=
           QStringLiteral(
               "  logger->logAttribute(%1, %2EMT->attribute(\"is_closed\"));\n")
@@ -2882,7 +2887,9 @@ int main() {
         });
     const bool isSwitch =
         std::any_of(lines.begin(), lines.end(), [&](const Component &branch) {
-          return branch.id == target && branch.kind == QStringLiteral("switch");
+          return branch.id == target &&
+                 (branch.kind == QStringLiteral("switch") ||
+                  branch.kind == QStringLiteral("series-switch"));
         });
     if (!std::isfinite(time) || time <= 0.0 || time >= duration) {
       errors << QStringLiteral("Event on %1 must occur after 0 and before the "

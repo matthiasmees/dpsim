@@ -65,6 +65,7 @@ public:
 
   Q_INVOKABLE void runSimulation();
   Q_INVOKABLE void createNewModel();
+  Q_INVOKABLE void createStarterModel();
   Q_INVOKABLE void previewTopology();
   Q_INVOKABLE void setGenericTopologyLayout(const QString &layoutName);
   Q_INVOKABLE void setConfigurationValue(const QString &key, double value);
@@ -75,6 +76,8 @@ public:
   Q_INVOKABLE void setComponentValue(const QString &kind,
                                      const QString &componentId,
                                      const QString &key, double value);
+  Q_INVOKABLE void setComponentName(const QString &componentId,
+                                    const QString &name);
   Q_INVOKABLE void addBus();
   Q_INVOKABLE void removeBus(const QString &busId);
   Q_INVOKABLE void moveBus(const QString &busId, double x, double y);

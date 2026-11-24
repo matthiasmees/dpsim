@@ -42,6 +42,7 @@ ApplicationWindow {
 	property string selectedBusId: "BUS5"
 	property string selectedComponentId: ""
 	property string selectedComponentKind: ""
+	property var collapsedPaletteGroups: ({})
 	property string resultMetric: "Active power"
 	property int genericPrimaryIndex: 0
 	property int genericSecondaryIndex: 2
@@ -403,6 +404,21 @@ ApplicationWindow {
 		return null
 	}
 
+	function selectedComponentTitle() {
+		if (!selectedComponentId || !isEmtCanvas()) return ""
+		var components = guiController.configuration.emt3Components || []
+		for (var i = 0; i < components.length; i++)
+			if (components[i].id === selectedComponentId) return components[i].title || components[i].kind
+		return ""
+	}
+
+	function paletteGroupCollapsed(group) { return !!collapsedPaletteGroups[group] }
+	function togglePaletteGroup(group) {
+		var state = Object.assign({}, collapsedPaletteGroups)
+		state[group] = !state[group]
+		collapsedPaletteGroups = state
+	}
+
 	function selectedComponentValue(key, fallback) {
 		var item = selectedComponentData()
 		return item && item[key] !== undefined ? item[key] : fallback
@@ -480,7 +496,7 @@ ApplicationWindow {
 		var list = [], components = guiController.configuration.emt3Components || []
 		for (var i = 0; i < components.length; i++) {
 			var kind = components[i].kind
-			if ((type === "switch" && kind === "switch") ||
+			if ((type === "switch" && (kind === "switch" || kind === "series-switch")) ||
 			    (type !== "switch" && (kind === "pq-load" || kind === "rx-load")))
 				list.push({id: components[i].id, name: components[i].id})
 		}
@@ -517,13 +533,20 @@ ApplicationWindow {
 					Label { visible: !rootWindow.compact; text: "POWER SYSTEM STUDIO"; color: rootWindow.colorMuted; font.pixelSize: 9; font.letterSpacing: 1.4 }
 				}
 				Rectangle { visible: !rootWindow.compact; Layout.preferredWidth: 1; Layout.preferredHeight: 30; color: rootWindow.colorLine; Layout.leftMargin: 8; Layout.rightMargin: 4 }
-				Button {
-					text: "New"
-					onClicked: { guiController.createNewModel(); eventsPanelOpen = false; settingsPanelOpen = false; selectedComponentId = ""; selectedBusId = "" }
-					ToolTip.text: "Create a blank three-phase EMT model"; ToolTip.visible: hovered
+				ToolButton {
+					objectName: "simulationMenuButton"
+					text: "Simulation ▾"
+					onClicked: simulationMenuPopup.open()
+					Menu {
+						id: simulationMenuPopup
+						objectName: "simulationMenu"
+						MenuItem { text: "New blank model"; onTriggered: { guiController.createNewModel(); selectedComponentId = ""; selectedBusId = "" } }
+						MenuItem { text: "New guided starter circuit"; onTriggered: { guiController.createStarterModel(); selectedComponentId = ""; selectedBusId = "" } }
+						MenuSeparator {}
+						MenuItem { text: "Open model…"; onTriggered: openCaseDialog.open() }
+						MenuItem { text: "Save model…"; onTriggered: saveCaseDialog.open() }
+					}
 				}
-				Button { text: "Open"; onClicked: openCaseDialog.open(); ToolTip.text: "Open a saved DPsim case"; ToolTip.visible: hovered }
-				Button { text: "Save"; onClicked: saveCaseDialog.open(); ToolTip.text: "Save this case and its layout"; ToolTip.visible: hovered }
 				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); eventsPopup.open() } } }
 				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: rootWindow.settingsPanelOpen; onClicked: { if (settingsPopup.visible) settingsPopup.close(); else { eventsPopup.close(); settingsPopup.open() } } }
 				ComboBox {
@@ -622,16 +645,22 @@ ApplicationWindow {
 								: [{kind:"bus", title:"Bus", mark:"B"}, {kind:"line", title:"PiLine", mark:"L"}, {kind:"load", title:"PQ Load", mark:"P/Q"}]
 							section.property: "group"
 							section.criteria: ViewSection.FullString
-							section.delegate: Label {
-								width: ListView.view.width; height: 24; leftPadding: 3; verticalAlignment: Text.AlignVCenter
-								text: section.toUpperCase(); color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6
+							section.delegate: Rectangle {
+								width: ListView.view.width; height: 28; color: "transparent"
+								RowLayout { anchors.fill: parent; anchors.leftMargin: 3; anchors.rightMargin: 3
+									Label { text: rootWindow.paletteGroupCollapsed(section) ? "▸" : "▾"; color: rootWindow.colorAccent; font.pixelSize: 11 }
+									Label { text: section.toUpperCase(); color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6; Layout.fillWidth: true }
+									Label { text: "folder"; color: rootWindow.colorMuted; font.pixelSize: 8 }
+								}
+								MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: rootWindow.togglePaletteGroup(section) }
 							}
 							delegate: Rectangle {
 								id: paletteBlock
 								objectName: "componentPaletteBlock-" + componentKind
 								property string componentKind: modelData.kind
-								width: ListView.view.width; height: 46; radius: 7
-								color: rootWindow.paletteDragKind === componentKind ? rootWindow.colorAccentSoft : rootWindow.colorRaised
+								width: ListView.view.width; height: rootWindow.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 46; radius: 7
+										color: rootWindow.paletteDragKind === componentKind ? rootWindow.colorAccentSoft : rootWindow.colorRaised
+								visible: height > 0
 								border.color: rootWindow.colorLine
 								RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
 									Rectangle { width: 28; height: 28; radius: 5; color: rootWindow.colorAccentSoft
@@ -1112,6 +1141,14 @@ ApplicationWindow {
 							onEditingFinished: guiController.setConfigurationValue("simulationTimeSeconds", Number(text))
 						}
 						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Component parameters"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 4 }
+						Label { visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; text: "Canvas label"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						TextField {
+							objectName: "componentDisplayNameInput"
+							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentId !== ""; Layout.fillWidth: true; implicitHeight: 32
+							text: rootWindow.selectedComponentTitle()
+							placeholderText: "Component name"
+							onEditingFinished: guiController.setComponentName(rootWindow.selectedComponentId, text)
+						}
 						Label { visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); text: "Line voltage · V RMS"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
