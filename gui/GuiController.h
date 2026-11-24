@@ -28,6 +28,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(QVariantList emt3Components READ emt3Components CONSTANT)
   Q_PROPERTY(
       QVariantMap configuration READ configuration NOTIFY configurationChanged)
+  Q_PROPERTY(QVariantMap workspaceState READ workspaceState NOTIFY
+                 workspaceStateChanged)
   Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
   Q_PROPERTY(double canvasFontScale READ canvasFontScale NOTIFY
                  canvasAppearanceChanged)
@@ -62,6 +64,7 @@ public:
   QVariantList templates() const { return m_adapter.templates(); }
   QVariantList emt3Components() const { return emt3ComponentCatalog(); }
   QVariantMap configuration() const { return m_configuration; }
+  QVariantMap workspaceState() const { return m_workspaceState; }
   QString theme() const { return m_theme; }
   void setTheme(const QString &theme);
   double canvasFontScale() const { return m_canvasFontScale; }
@@ -132,6 +135,7 @@ public:
   Q_INVOKABLE void rotateComponent(const QString &componentId);
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
+  Q_INVOKABLE void setWorkspaceState(const QVariantMap &state);
   Q_INVOKABLE QString saveResultsCsv();
   Q_INVOKABLE QStringList plotWorkspaceLayoutNames() const;
   Q_INVOKABLE QVariantMap plotWorkspaceLayout(const QString &name) const;
@@ -154,6 +158,7 @@ signals:
   void modeChanged();
   void templateChanged();
   void configurationChanged();
+  void workspaceStateChanged();
   void themeChanged();
   void canvasAppearanceChanged();
   void runningChanged();
@@ -218,6 +223,7 @@ private:
       {"sourceVoltageKv", 20.0},  {"loadActiveKw", 100.0},
       {"loadReactiveKvar", 50.0}, {"lineResistance", 0.05},
       {"sourceBus", "bus1"},      {"plotBus", "BUS5"}};
+  QVariantMap m_workspaceState;
   bool m_running = false;
   bool m_previewing = false;
   bool m_layouting = false;

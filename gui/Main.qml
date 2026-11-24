@@ -24,6 +24,14 @@ ApplicationWindow {
 		rootWindow.pendingDocumentAction = "close"
 		unsavedChangesDialog.open()
 	}
+	Component.onCompleted: rootWindow.restoreProjectWorkspaceState()
+	onLeftPanelExpandedChanged: rootWindow.persistProjectWorkspaceState()
+	onRightPanelExpandedChanged: rootWindow.persistProjectWorkspaceState()
+	onResultsExpandedChanged: rootWindow.persistProjectWorkspaceState()
+	onPlotWorkspaceRowsChanged: rootWindow.persistProjectWorkspaceState()
+	onPlotWorkspaceColumnsChanged: rootWindow.persistProjectWorkspaceState()
+	onPlotWorkspaceSyncXChanged: rootWindow.persistProjectWorkspaceState()
+	onPlotWorkspaceMaximizedTileChanged: rootWindow.persistProjectWorkspaceState()
 	property bool compact: width < 1000
 	property bool leftPanelExpanded: true
 	property bool rightPanelExpanded: true
@@ -87,6 +95,8 @@ ApplicationWindow {
 	property var plotWorkspaceSavedLayouts: guiController.plotWorkspaceLayoutNames()
 	property string plotWorkspaceLayoutName: ""
 	property string selectedPlotWorkspaceLayout: ""
+	property bool workspaceStateReady: false
+	property bool applyingWorkspaceState: false
 	property string pendingDocumentAction: ""
 	property url pendingDocumentUrl
 	property string pendingTemplateId: ""
@@ -158,6 +168,7 @@ ApplicationWindow {
 
 	Connections {
 		target: guiController
+		function onWorkspaceStateChanged() { rootWindow.restoreProjectWorkspaceState() }
 		function onResultsChanged() {
 			rootWindow.recordPlotRun()
 			if (rootWindow.genericSeriesList().length > 0) {
@@ -165,6 +176,15 @@ ApplicationWindow {
 				if (!guiController.running) rootWindow.resultsExpanded = true
 			}
 		}
+	}
+	Connections {
+		target: networkCanvas
+		function onScaleFactorChanged() { rootWindow.persistProjectWorkspaceState() }
+	}
+	Connections {
+		target: canvasViewport
+		function onContentXChanged() { rootWindow.persistProjectWorkspaceState() }
+		function onContentYChanged() { rootWindow.persistProjectWorkspaceState() }
 	}
 
 	Shortcut {
@@ -875,6 +895,39 @@ ApplicationWindow {
 			if (plotRuns[i].runId !== runId) updated.push(plotRuns[i])
 		plotRuns = updated
 	}
+	function currentProjectWorkspaceState() {
+		return {rows: plotWorkspaceRows, columns: plotWorkspaceColumns,
+			tiles: plotTileConfigurations, syncX: plotWorkspaceSyncX,
+			maximizedTile: plotWorkspaceMaximizedTile,
+			leftPanelExpanded: leftPanelExpanded, rightPanelExpanded: rightPanelExpanded,
+			resultsExpanded: resultsExpanded, canvasScale: networkCanvas.scaleFactor,
+			canvasX: canvasViewport.contentX, canvasY: canvasViewport.contentY}
+	}
+	function persistProjectWorkspaceState() {
+		if (!workspaceStateReady || applyingWorkspaceState) return
+		guiController.setWorkspaceState(currentProjectWorkspaceState())
+	}
+	function restoreProjectWorkspaceState() {
+		var state = guiController.workspaceState || {}
+		applyingWorkspaceState = true
+		var rows = Number(state.rows), columns = Number(state.columns)
+		if (state.rows !== undefined && isFinite(rows)) plotWorkspaceRows = Math.max(1, Math.min(6, rows))
+		if (state.columns !== undefined && isFinite(columns)) plotWorkspaceColumns = Math.max(1, Math.min(6, columns))
+		if (state.tiles instanceof Array) plotTileConfigurations = state.tiles
+		if (state.syncX !== undefined) plotWorkspaceSyncX = !!state.syncX
+		if (state.maximizedTile !== undefined && isFinite(Number(state.maximizedTile)))
+			plotWorkspaceMaximizedTile = Math.max(-1, Math.min(plotWorkspaceRows * plotWorkspaceColumns - 1, Number(state.maximizedTile)))
+		if (state.leftPanelExpanded !== undefined) leftPanelExpanded = !!state.leftPanelExpanded
+		if (state.rightPanelExpanded !== undefined) rightPanelExpanded = !!state.rightPanelExpanded
+		if (state.resultsExpanded !== undefined) resultsExpanded = !!state.resultsExpanded
+		Qt.callLater(function() {
+			if (state.canvasScale !== undefined && isFinite(Number(state.canvasScale))) networkCanvas.scaleFactor = Math.max(0.25, Math.min(2.0, Number(state.canvasScale)))
+			if (state.canvasX !== undefined && isFinite(Number(state.canvasX))) canvasViewport.contentX = Math.max(0, Number(state.canvasX))
+			if (state.canvasY !== undefined && isFinite(Number(state.canvasY))) canvasViewport.contentY = Math.max(0, Number(state.canvasY))
+			rootWindow.applyingWorkspaceState = false
+			rootWindow.workspaceStateReady = true
+		})
+	}
 	function workspaceRunLabels() {
 		var labels = []
 		for (var i = 0; i < plotRuns.length; i++)
@@ -926,6 +979,7 @@ ApplicationWindow {
 		copy[key] = value
 		updated[index] = copy
 		plotTileConfigurations = updated
+		persistProjectWorkspaceState()
 	}
 	function tileSignal(index) {
 		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
@@ -996,6 +1050,7 @@ ApplicationWindow {
 		plotWorkspaceColumns = Math.max(1, Math.min(6, Number(saved.columns)))
 		plotTileConfigurations = saved.tiles || []
 		plotWorkspaceMaximizedTile = -1
+		persistProjectWorkspaceState()
 	}
 	function removeSelectedPlotWorkspaceLayout() {
 		if (!selectedPlotWorkspaceLayout) return

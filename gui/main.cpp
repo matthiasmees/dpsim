@@ -536,6 +536,15 @@ int main(int argc, char *argv[]) {
       controller.updateCanvasEvent(eventIndex, QStringLiteral("timeSeconds"),
                                    0.025);
       controller.moveBus(QStringLiteral("bus1"), 0.31, 0.42);
+      const QVariantMap expectedWorkspace{
+          {QStringLiteral("rows"), 3},
+          {QStringLiteral("columns"), 2},
+          {QStringLiteral("syncX"), true},
+          {QStringLiteral("tiles"),
+           QVariantList{QVariantMap{
+               {QStringLiteral("signal"), 2},
+               {QStringLiteral("plotColor"), QStringLiteral("Purple")}}}}};
+      controller.setWorkspaceState(expectedWorkspace);
       const QVariantMap expectedConfiguration = controller.configuration();
       const QUrl projectUrl = QUrl::fromLocalFile(
           temporary.filePath(QStringLiteral("roundtrip.dpsim.json")));
@@ -550,13 +559,14 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "Editing or loading did not update the project dirty state.");
       const QVariantMap restoredConfiguration = controller.configuration();
+      const QVariantMap restoredWorkspace = controller.workspaceState();
       const QVariantList events =
           restoredConfiguration.value(QStringLiteral("events")).toList();
       if (controller.projectPath() != projectUrl.toLocalFile() ||
           controller.templateId() != QStringLiteral("slack-piline-load") ||
           controller.mode() != QStringLiteral("EMT") ||
           restoredConfiguration != expectedConfiguration ||
-          events.size() != 1 ||
+          restoredWorkspace != expectedWorkspace || events.size() != 1 ||
           events.first()
                   .toMap()
                   .value(QStringLiteral("timeSeconds"))
@@ -565,7 +575,7 @@ int main(int argc, char *argv[]) {
             "Project round-trip changed the network, layout, parameters, or "
             "scheduled event.");
       std::cout << "Versioned project save/load preserved network parameters, "
-                   "layout, events, mode, and clean/dirty state\n";
+                   "layout, events, workspace, mode, and clean/dirty state\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Project persistence verification failed: " << error.what()
@@ -3775,10 +3785,35 @@ int main(int argc, char *argv[]) {
           controller.plotWorkspaceLayoutNames().contains(layoutName))
         throw std::runtime_error(
             "Saved plot workspace layouts did not persist correctly.");
+      const QVariantMap projectWorkspace{
+          {QStringLiteral("rows"), 3},
+          {QStringLiteral("columns"), 1},
+          {QStringLiteral("syncX"), true},
+          {QStringLiteral("leftPanelExpanded"), false},
+          {QStringLiteral("resultsExpanded"), false},
+          {QStringLiteral("canvasScale"), 1.25}};
+      controller.setWorkspaceState(projectWorkspace);
+      QTest::qWait(30);
+      auto *mainWindow = qobject_cast<QQuickWindow *>(root);
+      QQuickItem *mainCanvas =
+          mainWindow ? findVisualItem(mainWindow->contentItem(),
+                                      QStringLiteral("networkCanvas"))
+                     : nullptr;
+      const bool projectStateApplied =
+          root->property("plotWorkspaceRows").toInt() == 3 &&
+          root->property("plotWorkspaceColumns").toInt() == 1 &&
+          root->property("plotWorkspaceSyncX").toBool() &&
+          !root->property("leftPanelExpanded").toBool() &&
+          !root->property("resultsExpanded").toBool() && mainCanvas &&
+          std::abs(mainCanvas->property("scaleFactor").toDouble() - 1.25) <
+              1e-9;
+      if (!projectStateApplied)
+        throw std::runtime_error("Loading project workspace state did not "
+                                 "restore its panels, plots, and canvas zoom.");
       QTextStream(stdout)
           << "Plot workspace retains sequential runs, opens independent plots, "
-             "overlays matching signals, saves layouts, and supports axis "
-             "zoom/reset: passed\n";
+             "overlays matching signals, saves layouts, exports PNG, restores "
+             "project workspace state, and supports axis zoom/reset: passed\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       QTextStream(stderr) << "Plot workspace verification failed: "

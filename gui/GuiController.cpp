@@ -220,7 +220,9 @@ QByteArray GuiController::projectFingerprint() const {
   QJsonObject state{{QStringLiteral("schemaVersion"), 1},
                     {QStringLiteral("templateId"), m_templateId},
                     {QStringLiteral("mode"), m_mode},
-                    {QStringLiteral("configuration"), configuration}};
+                    {QStringLiteral("configuration"), configuration},
+                    {QStringLiteral("workspace"),
+                     QJsonObject::fromVariantMap(m_workspaceState)}};
   return QJsonDocument(state).toJson(QJsonDocument::Compact);
 }
 
@@ -2972,6 +2974,8 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
   document.insert(QStringLiteral("mode"), m_mode);
   document.insert(QStringLiteral("configuration"),
                   QJsonObject::fromVariantMap(m_configuration));
+  document.insert(QStringLiteral("workspace"),
+                  QJsonObject::fromVariantMap(m_workspaceState));
   QSaveFile output(path);
   const QByteArray bytes =
       QJsonDocument(document).toJson(QJsonDocument::Indented);
@@ -2991,6 +2995,14 @@ bool GuiController::saveCurrentProject() {
   if (m_projectPath.isEmpty())
     return false;
   return saveCase(QUrl::fromLocalFile(m_projectPath));
+}
+
+void GuiController::setWorkspaceState(const QVariantMap &state) {
+  if (m_workspaceState == state)
+    return;
+  m_workspaceState = state;
+  emit workspaceStateChanged();
+  updateProjectModified();
 }
 
 QString GuiController::saveResultsCsv() {
@@ -3227,8 +3239,12 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   const QString mode = root.value(QStringLiteral("mode")).toString();
   const QJsonObject configObject =
       root.value(QStringLiteral("configuration")).toObject();
+  const QVariantMap workspace =
+      root.value(QStringLiteral("workspace")).toObject().toVariantMap();
   if (root.value(QStringLiteral("schemaVersion")).toInt() != 1 ||
       configObject.isEmpty() ||
+      (root.contains(QStringLiteral("workspace")) &&
+       !root.value(QStringLiteral("workspace")).isObject()) ||
       (mode != QStringLiteral("PF") && mode != QStringLiteral("DP") &&
        mode != QStringLiteral("EMT"))) {
     reportError(
@@ -3256,6 +3272,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   setTemplateId(templateId);
   setMode(mode);
   m_configuration = configObject.toVariantMap();
+  m_workspaceState = workspace;
+  emit workspaceStateChanged();
   if (templateId.startsWith(QStringLiteral("cpp-")) &&
       !m_genericTopologyLayouts.contains(templateId) && previewWillComplete) {
     m_topologyToRestoreTemplateId = templateId;
