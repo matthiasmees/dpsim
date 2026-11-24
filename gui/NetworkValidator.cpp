@@ -57,12 +57,20 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         "Timestep must be a finite number greater than 0.");
   if (dynamic && (!std::isfinite(duration) || duration <= 0.0))
     errors << QStringLiteral("Runtime must be a finite number greater than 0.");
+  const double requestedSteps = duration / timeStep;
   if (dynamic && std::isfinite(timeStep) && timeStep > 0.0 &&
-      std::isfinite(duration) && duration > 0.0 && duration / timeStep > 5e7)
-    warnings << QStringLiteral(
-        "This run contains more than 50 million time steps and may take a "
-        "long time. Increase Timestep or reduce Runtime if that is not "
-        "intentional.");
+      std::isfinite(duration) && duration > 0.0) {
+    if (requestedSteps > 1e7) {
+      errors << QStringLiteral(
+          "Timestep and Runtime require more than 10 million steps, which "
+          "exceeds the backend limit. Increase Timestep or reduce Runtime.");
+    } else if (requestedSteps > 1e6) {
+      warnings << QStringLiteral(
+          "This run contains more than one million time steps and may take a "
+          "long time. Increase Timestep or reduce Runtime if that is not "
+          "intentional.");
+    }
+  }
 
   const QVariantList events =
       configuration.value(QStringLiteral("events")).toList();

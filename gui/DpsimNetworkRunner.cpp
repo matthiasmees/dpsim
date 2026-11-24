@@ -1095,7 +1095,8 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
 
 QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                        const QString &logDir, const QString &name,
-                       const std::shared_ptr<std::atomic_bool> &stopRequested) {
+                       const std::shared_ptr<std::atomic_bool> &stopRequested,
+                       const std::function<void(double)> &progress) {
   std::vector<SP::SimNode::Ptr> pfNodes;
   SystemTopology pfSystem = makePowerFlow(spec, pfNodes);
   Logger::setLogDir(logDir.toStdString());
@@ -1205,12 +1206,13 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       switchComponents.push_back(component);
     }
     for (const auto &ls : spec.loads) {
-      const bool hasSetpointEvent = std::any_of(
-          spec.events.begin(), spec.events.end(), [&ls](const EventSpec &event) {
-            return event.target == ls.id &&
-                   (event.type == QStringLiteral("load-step") ||
-                    event.type == QStringLiteral("setpoint"));
-          });
+      const bool hasSetpointEvent =
+          std::any_of(spec.events.begin(), spec.events.end(),
+                      [&ls](const EventSpec &event) {
+                        return event.target == ls.id &&
+                               (event.type == QStringLiteral("load-step") ||
+                                event.type == QStringLiteral("setpoint"));
+                      });
       if (hasSetpointEvent) {
         // RX loads stamp their R/X at initialization. Use a live P/Q load for
         // a scheduled reference step so the event changes the network solve.
@@ -1299,12 +1301,12 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
     for (std::size_t i = 0; i < spec.loads.size(); ++i) {
       const auto suffix = std::to_string(i + 1);
-      logger->logAttribute("p_load" + suffix,
-                           pqLoads[i] ? pqLoads[i]->mActivePower
-                                      : rxLoads[i]->mActivePower);
-      logger->logAttribute("q_load" + suffix,
-                           pqLoads[i] ? pqLoads[i]->mReactivePower
-                                      : rxLoads[i]->mReactivePower);
+      logger->logAttribute("p_load" + suffix, pqLoads[i]
+                                                  ? pqLoads[i]->mActivePower
+                                                  : rxLoads[i]->mActivePower);
+      logger->logAttribute("q_load" + suffix, pqLoads[i]
+                                                  ? pqLoads[i]->mReactivePower
+                                                  : rxLoads[i]->mReactivePower);
     }
     logger->logAttribute("frequency", source->attribute("f_src"));
     Simulation simulation(name.toStdString(), Logger::Level::off);
@@ -1337,9 +1339,13 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           event.time, attribute, event.value));
     }
     simulation.start();
+    const int progressStride = std::max(1, stepCount / 100);
     for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
-         ++i)
+         ++i) {
       simulation.next();
+      if (progress && ((i + 1) % progressStride == 0 || i + 1 == stepCount))
+        progress(std::min(1.0, static_cast<double>(i + 1) / stepCount));
+    }
     simulation.stop();
     resultPath = logDir + "/" + name + ".csv";
   } else {
@@ -1438,12 +1444,13 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       switchComponents.push_back(component);
     }
     for (const auto &ls : spec.loads) {
-      const bool hasSetpointEvent = std::any_of(
-          spec.events.begin(), spec.events.end(), [&ls](const EventSpec &event) {
-            return event.target == ls.id &&
-                   (event.type == QStringLiteral("load-step") ||
-                    event.type == QStringLiteral("setpoint"));
-          });
+      const bool hasSetpointEvent =
+          std::any_of(spec.events.begin(), spec.events.end(),
+                      [&ls](const EventSpec &event) {
+                        return event.target == ls.id &&
+                               (event.type == QStringLiteral("load-step") ||
+                                event.type == QStringLiteral("setpoint"));
+                      });
       if (hasSetpointEvent) {
         auto load =
             EMT::Ph3::PQLoad::make(ls.id.toStdString(), Logger::Level::off);
@@ -1456,9 +1463,10 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       } else {
         auto load =
             EMT::Ph3::RXLoad::make(ls.id.toStdString(), Logger::Level::off);
-        load->setParameters(Math::singlePhasePowerToThreePhase(ls.activePower),
-                            Math::singlePhasePowerToThreePhase(ls.reactivePower),
-                            voltageForBus(spec, ls.bus));
+        load->setParameters(
+            Math::singlePhasePowerToThreePhase(ls.activePower),
+            Math::singlePhasePowerToThreePhase(ls.reactivePower),
+            voltageForBus(spec, ls.bus));
         load->connect({nodes[indexFor(spec, ls.bus)]});
         components.push_back(load);
         rxLoads.push_back(load);
@@ -1554,9 +1562,13 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     for (const auto &initialized : currentSourceInitializers)
       if (initialized())
         ++initializedCurrentSources;
+    const int progressStride = std::max(1, stepCount / 100);
     for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
-         ++i)
+         ++i) {
       simulation.next();
+      if (progress && ((i + 1) % progressStride == 0 || i + 1 == stepCount))
+        progress(std::min(1.0, static_cast<double>(i + 1) / stepCount));
+    }
     simulation.stop();
     resultPath = logDir + "/" + name + ".csv";
   }
@@ -1584,12 +1596,13 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   QStringList pColumns, qColumns;
   for (std::size_t i = 0; i < spec.loads.size(); ++i) {
     const QString suffix = QString::number(i + 1);
-    const bool dynamicPq = mode == QStringLiteral("EMT") &&
-                           std::any_of(spec.events.cbegin(), spec.events.cend(),
-                                       [&spec, i](const EventSpec &event) {
-                                         return event.target == spec.loads[i].id &&
-                                                event.type != QStringLiteral("switch");
-                                       });
+    const bool dynamicPq =
+        mode == QStringLiteral("EMT") &&
+        std::any_of(spec.events.cbegin(), spec.events.cend(),
+                    [&spec, i](const EventSpec &event) {
+                      return event.target == spec.loads[i].id &&
+                             event.type != QStringLiteral("switch");
+                    });
     if (mode == QStringLiteral("EMT") && !dynamicPq) {
       for (int phase = 0; phase < 3; ++phase) {
         const auto diagonal = QStringLiteral("_%1_%1").arg(phase);
@@ -1628,9 +1641,10 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
 }
 } // namespace
 
-QVariantMap DpsimNetworkRunner::run(
-    const QString &mode, const QVariantMap &configuration,
-    const std::shared_ptr<std::atomic_bool> &stopRequested) const {
+QVariantMap
+DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
+                        const std::shared_ptr<std::atomic_bool> &stopRequested,
+                        const std::function<void(double)> &progress) const {
   const CaseSpec spec = parseCase(configuration);
   const QString logDir =
       QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
@@ -1644,6 +1658,6 @@ QVariantMap DpsimNetworkRunner::run(
   if (mode == QStringLiteral("PF"))
     return runPF(spec, logDir, name);
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
-    return runDynamic(mode, spec, logDir, name, stopRequested);
+    return runDynamic(mode, spec, logDir, name, stopRequested, progress);
   throw std::invalid_argument("Unknown simulation mode.");
 }

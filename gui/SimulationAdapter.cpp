@@ -430,7 +430,8 @@ QVariantList DpsimSimulationAdapter::templates() const {
 QVariantMap DpsimSimulationAdapter::run(
     const QString &mode, const QString &templateId,
     const QVariantMap &configuration,
-    const std::shared_ptr<std::atomic_bool> &stopRequested) {
+    const std::shared_ptr<std::atomic_bool> &stopRequested,
+    const ProgressCallback &progress) {
   if (templateId == QStringLiteral("emt3-canvas")) {
     if (mode == QStringLiteral("PF") || mode == QStringLiteral("DP")) {
       const QVariantMap networkConfiguration =
@@ -438,8 +439,8 @@ QVariantMap DpsimSimulationAdapter::run(
               .toMap();
       if (networkConfiguration.isEmpty())
         throw std::invalid_argument("PF/DP canvas translation is missing.");
-      return DpsimNetworkRunner{}.run(mode, networkConfiguration,
-                                      stopRequested);
+      return DpsimNetworkRunner{}.run(mode, networkConfiguration, stopRequested,
+                                      progress);
     }
     if (!runningFromBuildTree())
       throw std::runtime_error("Canvas-generated EMT cases currently require "
@@ -785,7 +786,8 @@ QVariantMap DpsimSimulationAdapter::run(
         configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
             .toMap();
     if (!canvasNetwork.isEmpty())
-      return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested);
+      return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
+                                      progress);
     if (mode != QStringLiteral("PF"))
       return DpsimIeee9Runner{}.run(mode, configuration, stopRequested);
     QVariantMap results = DpsimPowerFlow{}.solveIeee9(configuration);
@@ -808,10 +810,13 @@ QVariantMap DpsimSimulationAdapter::run(
         configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
             .toMap();
     if (!canvasNetwork.isEmpty())
-      return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested);
-    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
+      return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
+                                      progress);
+    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested,
+                                    progress);
   }
   if (templateId == QStringLiteral("slack-piline-load"))
-    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested);
+    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested,
+                                    progress);
   throw std::invalid_argument("Choose a supported C++ simulation template.");
 }

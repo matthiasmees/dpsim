@@ -822,6 +822,23 @@ ApplicationWindow {
 					ToolTip.visible: hovered
 				}
 				Button { text: rootWindow.compact ? "■" : "■   Stop"; enabled: guiController.running && (rootWindow.isGenericCxxExample() || guiController.mode !== "PF"); onClicked: guiController.stopPreview(); ToolTip.text: rootWindow.isGenericCxxExample() ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"; ToolTip.visible: hovered }
+				ProgressBar {
+					id: runProgress
+					visible: guiController.running
+					Layout.preferredWidth: rootWindow.compact ? 52 : 88
+					from: 0; to: 1
+					value: guiController.progress
+					indeterminate: guiController.progressIndeterminate
+					Accessible.name: guiController.progressIndeterminate ? "Simulation in progress" : "Simulation progress"
+					ToolTip.text: guiController.progressIndeterminate ? "The solver is working; percentage progress is unavailable for this run type" : Math.round(guiController.progress * 100) + "% complete"
+					ToolTip.visible: hovered
+				}
+				Label {
+					visible: guiController.running && !rootWindow.compact
+					text: guiController.progressIndeterminate ? "Working…" : Math.round(guiController.progress * 100) + "%"
+					color: rootWindow.colorMuted
+					font.pixelSize: 10
+				}
 				RowLayout {
 					visible: !rootWindow.isGenericCxxExample()
 					spacing: 3

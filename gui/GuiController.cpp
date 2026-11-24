@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QPointF>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -203,6 +204,14 @@ void GuiController::setProjectSaved(const QString &path) {
   }
   if (pathChanged)
     emit projectPathChanged();
+}
+
+void GuiController::setProgress(double progress) {
+  const double bounded = std::clamp(progress, 0.0, 1.0);
+  if (bounded <= m_progress + 1e-6)
+    return;
+  m_progress = bounded;
+  emit progressChanged();
 }
 
 void GuiController::invalidateResults() {
@@ -3841,8 +3850,14 @@ void GuiController::runSimulation() {
   m_activeRunId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   const QString runId = m_activeRunId;
   const quint64 runSequence = ++m_runSequence;
+  m_progress = 0.0;
+  m_progressIndeterminate = m_mode == QStringLiteral("PF") ||
+                            m_templateId.startsWith("cpp-") ||
+                            (m_templateId == QStringLiteral("emt3-canvas") &&
+                             m_mode == QStringLiteral("EMT"));
   m_status = QStringLiteral("Running %1 simulation…").arg(m_mode);
   emit runningChanged();
+  emit progressChanged();
   emit statusChanged();
   appendLog(QStringLiteral("Starting run %1 (%2) with template %3.")
                 .arg(runSequence)
@@ -3854,6 +3869,7 @@ void GuiController::runSimulation() {
                        m_topologyLayoutName);
   m_stopRequested = std::make_shared<std::atomic_bool>(false);
   const auto stopRequested = m_stopRequested;
+  const QPointer<GuiController> guardedController(this);
   auto *watcher = new QFutureWatcher<QVariantMap>(this);
   connect(
       watcher, &QFutureWatcher<QVariantMap>::finished, this,
@@ -3896,6 +3912,8 @@ void GuiController::runSimulation() {
               m_results.value(QStringLiteral("sampleCount")).toInt();
           const bool stopped =
               m_results.value(QStringLiteral("cancelled")).toBool();
+          if (!stopped && !m_progressIndeterminate)
+            setProgress(1.0);
           if (m_results.value(QStringLiteral("executionKind")).toString() ==
               QStringLiteral("generated-emt3")) {
             const QString output =
@@ -4090,10 +4108,26 @@ void GuiController::runSimulation() {
         emit statusChanged();
         watcher->deleteLater();
       });
-  watcher->setFuture(QtConcurrent::run(
-      [this, mode, templateId, configuration, stopRequested]() {
+  watcher->setFuture(
+      QtConcurrent::run([this, mode, templateId, configuration, stopRequested,
+                         guardedController, runId]() {
         try {
-          return m_adapter.run(mode, templateId, configuration, stopRequested);
+          const SimulationAdapter::ProgressCallback progress =
+              [guardedController, runId](double value) {
+                if (!guardedController)
+                  return;
+                QMetaObject::invokeMethod(
+                    guardedController.data(),
+                    [guardedController, runId, value]() {
+                      if (!guardedController ||
+                          guardedController->m_activeRunId != runId)
+                        return;
+                      guardedController->setProgress(value);
+                    },
+                    Qt::QueuedConnection);
+              };
+          return m_adapter.run(mode, templateId, configuration, stopRequested,
+                               progress);
         } catch (const std::exception &error) {
           return QVariantMap{
               {QStringLiteral("_adapterException"), exceptionDetails(error)}};

@@ -444,6 +444,13 @@ int main(int argc, char *argv[]) {
       controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 5e-5);
       controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
                                        0.01);
+      std::vector<double> progressUpdates;
+      QObject::connect(&controller, &GuiController::progressChanged,
+                       [&controller, &progressUpdates]() {
+                         if (controller.running() &&
+                             !controller.progressIndeterminate())
+                           progressUpdates.push_back(controller.progress());
+                       });
       const auto runAndWait = [&controller]() {
         QEventLoop loop;
         QObject::connect(&controller, &GuiController::runningChanged, &loop,
@@ -490,6 +497,7 @@ int main(int argc, char *argv[]) {
           firstPower.isEmpty() || secondPower.isEmpty() ||
           std::abs(firstPower.last().toDouble() -
                    secondPower.last().toDouble()) < 1e-5 ||
+          progressUpdates.size() < 2 || controller.progress() < 0.999 ||
           controller.results().value(QStringLiteral("runId")).toString() !=
               secondRunId)
         throw std::runtime_error(
@@ -582,6 +590,13 @@ int main(int argc, char *argv[]) {
         QStringLiteral("EMT"), QStringLiteral("test"), invalidConfiguration);
     const QVariantMap powerFlowEvents = NetworkValidator::validate(
         QStringLiteral("PF"), QStringLiteral("test"), invalidConfiguration);
+    QVariantMap excessiveStepsConfiguration = validConfiguration;
+    excessiveStepsConfiguration.insert(QStringLiteral("timeStepSeconds"), 1e-8);
+    excessiveStepsConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                       1.0);
+    const QVariantMap excessiveSteps = NetworkValidator::validate(
+        QStringLiteral("EMT"), QStringLiteral("test"),
+        excessiveStepsConfiguration);
     const QStringList invalidErrors =
         invalid.value(QStringLiteral("errors")).toStringList();
     const QStringList invalidComponentIds =
@@ -597,6 +612,13 @@ int main(int argc, char *argv[]) {
             .contains(QStringLiteral(
                 "Scheduled events require DP or EMT because power "
                 "flow has no time axis."));
+    const bool excessiveStepsRejected =
+        excessiveSteps.value(QStringLiteral("errors"))
+            .toStringList()
+            .contains(QStringLiteral(
+                "Timestep and Runtime require more than 10 million steps, "
+                "which exceeds the backend limit. Increase Timestep or "
+                "reduce Runtime."));
     GuiController preflightController;
     preflightController.setMode(QStringLiteral("EMT"));
     preflightController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
@@ -614,16 +636,17 @@ int main(int argc, char *argv[]) {
                        return line.contains(QStringLiteral("Starting run "));
                      });
     if (!validAccepted || !invalidRejected || !pfEventRejected ||
-        !rejectedBeforeLaunch) {
+        !excessiveStepsRejected || !rejectedBeforeLaunch) {
       std::cerr << "Network validator failed: valid=" << validAccepted
                 << ", invalid=" << invalidRejected
                 << ", PF events=" << pfEventRejected
+                << ", step limit=" << excessiveStepsRejected
                 << ", preflight launch guard=" << rejectedBeforeLaunch << '\n';
       return EXIT_FAILURE;
     }
     std::cout << "Network validator: valid EMT accepted; invalid time, event "
-                 "target, event time, and PF event cases rejected before "
-                 "solver start\n";
+                 "target, event time, PF events, and oversized runs rejected "
+                 "before solver start\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
