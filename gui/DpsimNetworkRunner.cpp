@@ -398,8 +398,21 @@ CaseSpec parseCase(const QVariantMap &config) {
         !std::isfinite(transformer.noLoadLoss) || transformer.noLoadLoss <= 0 ||
         transformer.noLoadCurrent <= transformer.noLoadLoss)
       throw std::invalid_argument(
-          "Every transformer needs a unique ID, two existing buses, positive "
-          "nameplate values, and non-zero finite series impedance.");
+          QStringLiteral("Transformer '%1' is invalid (from='%2', to='%3', "
+                         "primary=%4 V, secondary=%5 V, rating=%6 VA, "
+                         "ratio=%7, R=%8 ohm, L=%9 H, magnetizing current=%10, "
+                         "loss=%11). Check its CIM PowerTransformerEnd data "
+                         "and bus connections.")
+              .arg(transformer.id, transformer.from, transformer.to)
+              .arg(transformer.primaryVoltage)
+              .arg(transformer.secondaryVoltage)
+              .arg(transformer.ratedPower)
+              .arg(transformer.ratio)
+              .arg(transformer.resistance)
+              .arg(transformer.inductance)
+              .arg(transformer.noLoadCurrent)
+              .arg(transformer.noLoadLoss)
+              .toStdString());
     componentIds.insert(transformer.id);
     const auto from = busIndex.at(transformer.from),
                to = busIndex.at(transformer.to);
@@ -408,7 +421,14 @@ CaseSpec parseCase(const QVariantMap &config) {
       if (nominal > 0 &&
           std::abs(nominal - value) > std::max(1e-6, value * 1e-6))
         throw std::invalid_argument(
-            "Transformer nameplate voltages conflict at a connected bus.");
+            QStringLiteral("Transformer '%1' specifies %2 V at bus '%3', "
+                           "but that bus is configured for %4 V. Check "
+                           "CIM transformer winding-to-terminal mappings.")
+                .arg(transformer.id)
+                .arg(value)
+                .arg(spec.buses[index].id)
+                .arg(nominal)
+                .toStdString());
       nominal = value;
     };
     assignVoltage(from, transformer.primaryVoltage);
@@ -491,7 +511,12 @@ CaseSpec parseCase(const QVariantMap &config) {
   for (const auto &line : spec.lines) {
     const Real fromVoltage = spec.buses[busIndex.at(line.from)].nominalVoltage;
     const Real toVoltage = spec.buses[busIndex.at(line.to)].nominalVoltage;
-    if (std::abs(fromVoltage - toVoltage) > std::max(1e-6, fromVoltage * 1e-6))
+    // CGMES boundary tie lines can connect adjacent systems with slightly
+    // different nominal labels (for example 220 kV and 225 kV).  The line
+    // model uses the from-side base voltage, so permit that small interface
+    // mismatch while still rejecting genuine transformer-level differences.
+    if (std::abs(fromVoltage - toVoltage) >
+        std::max(1e-6, std::max(fromVoltage, toVoltage) * 0.05))
       throw std::invalid_argument(
           "A PiLine cannot connect buses with different nominal voltage "
           "levels; use a transformer between them.");
@@ -554,8 +579,18 @@ CaseSpec parseCase(const QVariantMap &config) {
         std::abs(generator.reactivePower) > 1e9 ||
         !std::isfinite(generator.voltage) || generator.voltage <= 0)
       throw std::invalid_argument(
-          "Every PV generator needs a unique ID, an existing non-source bus, "
-          "positive rating and voltage, and active power within its rating.");
+          QStringLiteral("PV generator '%1' is invalid (bus='%2', bus exists="
+                         "%3, duplicate ID=%4, rating=%5 VA, active=%6 W, "
+                         "reactive=%7 var, voltage=%8 V). Check its CIM "
+                         "machine rating, setpoints, and terminal mapping.")
+              .arg(generator.id, generator.bus)
+              .arg(busIndex.count(generator.bus) > 0)
+              .arg(componentIds.count(generator.id) > 0)
+              .arg(generator.ratedPower)
+              .arg(generator.activePower)
+              .arg(generator.reactivePower)
+              .arg(generator.voltage)
+              .toStdString());
     if (generator.bus == spec.sourceBus)
       throw std::invalid_argument(
           "A PV generator cannot share the slack source bus.");

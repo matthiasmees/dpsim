@@ -135,6 +135,20 @@ ApplicationWindow {
 	}
 
 	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
+	function largeNetworkView() {
+		return !rootWindow.isGenericCxxExample() && (guiController.configuration.buses || []).length > 40
+	}
+	function selectNearestLargeBus(x, y) {
+		var buses = guiController.configuration.buses || [], best = null, bestDistance = Infinity
+		for (var i = 0; i < buses.length; i++) {
+			var bus = buses[i]
+			var dx = bus.x * networkCanvas.width - x
+			var dy = bus.y * networkCanvas.height - y
+			var distance = dx * dx + dy * dy
+			if (distance < bestDistance) { best = bus; bestDistance = distance }
+		}
+		if (best) rootWindow.selectNode(best.id, best.name || best.id)
+	}
 
 	function selectTopologyLayout(mode) {
 		layoutMode = mode
@@ -815,6 +829,43 @@ ApplicationWindow {
 								property alias scaleFactor: diagram.scaleFactor
 								onPaint: {
 									var ctx = getContext("2d"); ctx.reset()
+									if (rootWindow.largeNetworkView()) {
+										var cfg = guiController.configuration
+										var buses = cfg.buses || [], points = {}
+										for (var bi = 0; bi < buses.length; bi++) points[buses[bi].id] = {x:buses[bi].x * width, y:buses[bi].y * height}
+										function drawBranches(items, color, dashed) {
+											ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.1; ctx.setLineDash(dashed ? [5, 4] : [])
+											for (var i = 0; i < items.length; i++) {
+												var edge = items[i], a = points[edge.from], b = points[edge.to]
+												if (!a || !b) continue
+												ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
+												}
+											ctx.stroke(); ctx.setLineDash([])
+										}
+										drawBranches(cfg.lines || [], rootWindow.dark ? "#3d9f91" : "#188b7c", false)
+										drawBranches(cfg.transformers || [], rootWindow.dark ? "#6398d7" : "#467fc2", true)
+										ctx.font = "9px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top"
+										for (var ni = 0; ni < buses.length; ni++) {
+											var node = buses[ni], point = points[node.id]
+											ctx.beginPath(); ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2)
+											ctx.fillStyle = node.id === guiController.configuration.plotBus ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.fill()
+											ctx.fillStyle = rootWindow.colorText; ctx.fillText(node.name || node.id, point.x, point.y + 6, 70)
+										}
+										ctx.textBaseline = "middle"; ctx.font = "bold 8px sans-serif"
+										function drawMarkers(items, mark, color) {
+											ctx.fillStyle = color
+											for (var i = 0; i < items.length; i++) {
+												var point = points[items[i].bus]
+												if (!point) continue
+												ctx.beginPath(); ctx.arc(point.x + 9, point.y - 8, 5, 0, Math.PI * 2); ctx.fill()
+												ctx.fillStyle = "#ffffff"; ctx.fillText(mark, point.x + 9, point.y - 8, 9); ctx.fillStyle = color
+												}
+										}
+										drawMarkers(cfg.generators || [], "G", rootWindow.dark ? "#6398d7" : "#467fc2")
+										drawMarkers(cfg.loads || [], "L", rootWindow.dark ? "#3d9f91" : "#188b7c")
+										ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", 10, 14)
+										return
+									}
 									var busesForPaint = rootWindow.applyDragPreview(rootWindow.diagramBuses(), "bus")
 									var blocksForPaint = rootWindow.applyDragPreview(rootWindow.componentBlocks(), "component")
 										var genericTopology = guiController.configuration.genericTopology || guiController.results.topology || {}
@@ -924,7 +975,8 @@ ApplicationWindow {
 									}
 								}
 								Repeater {
-									model: rootWindow.diagramBuses()
+								objectName: "networkBusRepeater"
+								model: rootWindow.largeNetworkView() ? [] : rootWindow.diagramBuses()
 									z: 2
 									delegate: Item {
 										id: nodeDelegate
@@ -1005,7 +1057,8 @@ ApplicationWindow {
 								}
 							}
 							Repeater {
-								model: rootWindow.componentBlocks()
+								objectName: "networkComponentRepeater"
+								model: rootWindow.largeNetworkView() ? [] : rootWindow.componentBlocks()
 									z: 3
 								delegate: Item {
 									id: componentDelegate
@@ -1083,6 +1136,13 @@ ApplicationWindow {
 										}
 									}
 								}
+							}
+							MouseArea {
+								objectName: "largeNetworkHitArea"
+								x: networkCanvas.x; y: networkCanvas.y
+								width: networkCanvas.width; height: networkCanvas.height
+								visible: rootWindow.largeNetworkView(); z: 4
+								onClicked: function(mouse) { rootWindow.selectNearestLargeBus(mouse.x, mouse.y) }
 							}
 							Label { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.rightMargin: 12; anchors.bottomMargin: 8
 								text: rootWindow.pendingWire ? "Click a matching port to finish · Esc cancels" : "Connect either direction: component port ↔ bus port"; color: rootWindow.colorMuted; font.pixelSize: 9 }
@@ -2051,10 +2111,10 @@ ApplicationWindow {
 	}
 	FileDialog {
 		id: importCimDialog
-		title: "Import CIM / CGMES network"
-		fileMode: FileDialog.OpenFile
+		title: "Import CIM / CGMES network profiles"
+		fileMode: FileDialog.OpenFiles
 		nameFilters: ["CIM RDF/XML (*.xml *.rdf)", "XML files (*.xml)", "All files (*)"]
-		onAccepted: guiController.importCim(selectedFile)
+		onAccepted: guiController.importCimFiles(selectedFiles)
 	}
 	FileDialog {
 		id: saveCaseDialog

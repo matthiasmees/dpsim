@@ -274,75 +274,78 @@ CsvSamples loadTimeSeriesCsvs(const QString &directory) {
 } // namespace
 
 QVariantList DpsimSimulationAdapter::templates() const {
-  QVariantMap ieee39 = readNetworkTemplate(QStringLiteral("ieee39.json"));
-  QVariantMap ieee118 = readNetworkTemplate(QStringLiteral("ieee118.json"));
-  QVariantList result{
-      QVariantMap{{"id", "emt3-canvas"},
-                  {"name", "New 3-phase EMT case"},
-                  {"source", "Generated C++ from the blank EMT canvas"},
-                  {"modes", QStringList{"EMT"}},
-                  {"executionKind", "generated-emt3"}},
-      QVariantMap{
-          {"id", "ieee9-pf"},
-          {"name", "IEEE 9-bus system"},
-          {"source", "dpsim/examples/cxx/Examples.h · IEEE9::ScenarioConfig"},
-          {"modes", QStringList{"PF", "DP", "EMT"}}},
-      QVariantMap{{"id", "slack-piline-load"},
-                  {"name", "Editable slack + PiLine + PQ network"},
-                  {"source", "dpsim/examples/cxx/Circuits/"
-                             "DP_Slack_PiLine_PQLoad_with_PF_Init.cpp"},
-                  {"modes", QStringList{"PF", "DP", "EMT"}}},
-      QVariantMap{{"id", "ieee39"},
-                  {"name", "IEEE 39-bus benchmark"},
-                  {"source", "MATPOWER case39 · PF / DP / EMT"},
-                  {"modes", QStringList{"PF", "DP", "EMT"}},
-                  {"initialConfiguration", ieee39}},
-      QVariantMap{{"id", "ieee118"},
-                  {"name", "IEEE 118-bus benchmark"},
-                  {"source", "MATPOWER case118 · PF / DP / EMT"},
-                  {"modes", QStringList{"PF", "DP", "EMT"}},
-                  {"initialConfiguration", ieee118}},
-      QVariantMap{{"id", "cim-import"},
-                  {"name", "Imported CIM network"},
-                  {"source", "Imported CIM / CGMES XML"},
-                  {"modes", QStringList{"PF", "DP", "EMT"}},
-                  {"pickerVisible", false}}};
-  QFile manifest(preferredExamplesManifestPath());
-  if (!manifest.open(QIODevice::ReadOnly))
+  static const QVariantList cached = []() {
+    QVariantMap ieee39 = readNetworkTemplate(QStringLiteral("ieee39.json"));
+    QVariantMap ieee118 = readNetworkTemplate(QStringLiteral("ieee118.json"));
+    QVariantList result{
+        QVariantMap{{"id", "emt3-canvas"},
+                    {"name", "New 3-phase EMT case"},
+                    {"source", "Generated C++ from the blank EMT canvas"},
+                    {"modes", QStringList{"EMT"}},
+                    {"executionKind", "generated-emt3"}},
+        QVariantMap{
+            {"id", "ieee9-pf"},
+            {"name", "IEEE 9-bus system"},
+            {"source", "dpsim/examples/cxx/Examples.h · IEEE9::ScenarioConfig"},
+            {"modes", QStringList{"PF", "DP", "EMT"}}},
+        QVariantMap{{"id", "slack-piline-load"},
+                    {"name", "Editable slack + PiLine + PQ network"},
+                    {"source", "dpsim/examples/cxx/Circuits/"
+                               "DP_Slack_PiLine_PQLoad_with_PF_Init.cpp"},
+                    {"modes", QStringList{"PF", "DP", "EMT"}}},
+        QVariantMap{{"id", "ieee39"},
+                    {"name", "IEEE 39-bus benchmark"},
+                    {"source", "MATPOWER case39 · PF / DP / EMT"},
+                    {"modes", QStringList{"PF", "DP", "EMT"}},
+                    {"initialConfiguration", ieee39}},
+        QVariantMap{{"id", "ieee118"},
+                    {"name", "IEEE 118-bus benchmark"},
+                    {"source", "MATPOWER case118 · PF / DP / EMT"},
+                    {"modes", QStringList{"PF", "DP", "EMT"}},
+                    {"initialConfiguration", ieee118}},
+        QVariantMap{{"id", "cim-import"},
+                    {"name", "Imported CIM network"},
+                    {"source", "Imported CIM / CGMES XML"},
+                    {"modes", QStringList{"PF", "DP", "EMT"}},
+                    {"pickerVisible", false}}};
+    QFile manifest(preferredExamplesManifestPath());
+    if (!manifest.open(QIODevice::ReadOnly))
+      return result;
+    QJsonParseError error;
+    const QJsonDocument document =
+        QJsonDocument::fromJson(manifest.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isArray())
+      return result;
+    for (const QJsonValue &value : document.array()) {
+      if (!value.isObject())
+        continue;
+      const QJsonObject item = value.toObject();
+      const QJsonArray supportedModes =
+          item.value(QStringLiteral("modes")).toArray();
+      const QSet<QString> modeSet = [&supportedModes]() {
+        QSet<QString> modes;
+        for (const QJsonValue &mode : supportedModes)
+          if (mode.isString())
+            modes.insert(mode.toString());
+        return modes;
+      }();
+      QVariantMap entry = item.toVariantMap();
+      const bool multiDomain = modeSet.contains(QStringLiteral("PF")) &&
+                               modeSet.contains(QStringLiteral("DP")) &&
+                               modeSet.contains(QStringLiteral("EMT"));
+      entry.insert(QStringLiteral("modes"),
+                   multiDomain
+                       ? QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                                     QStringLiteral("EMT")}
+                       : QStringList{QStringLiteral("As authored")});
+      entry.insert(QStringLiteral("pickerVisible"), multiDomain);
+      entry.insert(QStringLiteral("executionKind"),
+                   QStringLiteral("standalone-cxx"));
+      result.push_back(entry);
+    }
     return result;
-  QJsonParseError error;
-  const QJsonDocument document =
-      QJsonDocument::fromJson(manifest.readAll(), &error);
-  if (error.error != QJsonParseError::NoError || !document.isArray())
-    return result;
-  for (const QJsonValue &value : document.array()) {
-    if (!value.isObject())
-      continue;
-    const QJsonObject item = value.toObject();
-    const QJsonArray supportedModes =
-        item.value(QStringLiteral("modes")).toArray();
-    const QSet<QString> modeSet = [&supportedModes]() {
-      QSet<QString> modes;
-      for (const QJsonValue &mode : supportedModes)
-        if (mode.isString())
-          modes.insert(mode.toString());
-      return modes;
-    }();
-    QVariantMap entry = item.toVariantMap();
-    const bool multiDomain = modeSet.contains(QStringLiteral("PF")) &&
-                             modeSet.contains(QStringLiteral("DP")) &&
-                             modeSet.contains(QStringLiteral("EMT"));
-    entry.insert(QStringLiteral("modes"),
-                 multiDomain
-                     ? QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
-                                   QStringLiteral("EMT")}
-                     : QStringList{QStringLiteral("As authored")});
-    entry.insert(QStringLiteral("pickerVisible"), multiDomain);
-    entry.insert(QStringLiteral("executionKind"),
-                 QStringLiteral("standalone-cxx"));
-    result.push_back(entry);
-  }
-  return result;
+  }();
+  return cached;
 }
 
 QVariantMap DpsimSimulationAdapter::run(

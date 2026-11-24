@@ -1,18 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cim="http://iec.ch/TC57/2013/CIM-schema-cim16#">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cim="http://iec.ch/TC57/CIM100#">
+  <cim:BaseVoltage rdf:ID="base_20kv">
+    <cim:IdentifiedObject.name>20 kV</cim:IdentifiedObject.name>
+    <cim:BaseVoltage.nominalVoltage>20</cim:BaseVoltage.nominalVoltage>
+  </cim:BaseVoltage>
+  <cim:VoltageLevel rdf:ID="voltage_level">
+    <cim:IdentifiedObject.name>20 kV network</cim:IdentifiedObject.name>
+    <cim:VoltageLevel.BaseVoltage rdf:resource="#base_20kv"/>
+  </cim:VoltageLevel>
   <cim:ConnectivityNode rdf:ID="node_grid">
     <cim:IdentifiedObject.name>Grid bus</cim:IdentifiedObject.name>
-    <cim:ConnectivityNode.nominalVoltage>20000</cim:ConnectivityNode.nominalVoltage>
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#voltage_level"/>
   </cim:ConnectivityNode>
   <cim:ConnectivityNode rdf:ID="node_load">
     <cim:IdentifiedObject.name>Load bus</cim:IdentifiedObject.name>
-    <cim:ConnectivityNode.nominalVoltage>20000</cim:ConnectivityNode.nominalVoltage>
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#voltage_level"/>
   </cim:ConnectivityNode>
   <cim:SynchronousMachine rdf:ID="generator_grid">
     <cim:IdentifiedObject.name>Reference generator</cim:IdentifiedObject.name>
-    <cim:RotatingMachine.referencePriority>1</cim:RotatingMachine.referencePriority>
-    <cim:RotatingMachine.ratedS>30000000</cim:RotatingMachine.ratedS>
-    <cim:RotatingMachine.ratedU>20000</cim:RotatingMachine.ratedU>
+    <cim:SynchronousMachine.referencePriority>1</cim:SynchronousMachine.referencePriority>
+    <cim:RotatingMachine.ratedS>30</cim:RotatingMachine.ratedS>
+    <cim:RotatingMachine.ratedU>20</cim:RotatingMachine.ratedU>
     <cim:RotatingMachine.p>0</cim:RotatingMachine.p>
     <cim:RotatingMachine.q>0</cim:RotatingMachine.q>
   </cim:SynchronousMachine>
@@ -24,8 +32,8 @@
   </cim:ACLineSegment>
   <cim:EnergyConsumer rdf:ID="load_1">
     <cim:IdentifiedObject.name>Industrial load</cim:IdentifiedObject.name>
-    <cim:EnergyConsumer.pfixed>5000000</cim:EnergyConsumer.pfixed>
-    <cim:EnergyConsumer.qfixed>1000000</cim:EnergyConsumer.qfixed>
+    <cim:EnergyConsumer.pfixed>5</cim:EnergyConsumer.pfixed>
+    <cim:EnergyConsumer.qfixed>1</cim:EnergyConsumer.qfixed>
   </cim:EnergyConsumer>
   <cim:Terminal rdf:ID="terminal_source">
     <cim:Terminal.ConductingEquipment rdf:resource="#generator_grid"/>

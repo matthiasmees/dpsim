@@ -58,21 +58,52 @@ int main(int argc, char *argv[]) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral("DPsim GUI"));
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
-  if (app.arguments().contains(QStringLiteral("--verify-cim-import"))) {
+  const int cimVerifyIndex =
+      app.arguments().indexOf(QStringLiteral("--verify-cim-import"));
+  if (cimVerifyIndex >= 0) {
     try {
       GuiController controller;
-      const QString fixture = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                                  .filePath(QStringLiteral("test-cim.xml"));
-      controller.importCim(QUrl::fromLocalFile(fixture));
+      QVariantList inputFiles;
+      for (int i = cimVerifyIndex + 1; i < app.arguments().size(); ++i) {
+        if (app.arguments()[i].startsWith(QLatin1Char('-')))
+          break;
+        inputFiles.push_back(QUrl::fromLocalFile(app.arguments()[i]));
+      }
+      const bool realProfiles = !inputFiles.isEmpty();
+      if (realProfiles) {
+        controller.importCimFiles(inputFiles);
+      } else {
+        const QString fixture = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                                    .filePath(QStringLiteral("test-cim.xml"));
+        controller.importCim(QUrl::fromLocalFile(fixture));
+      }
       const QVariantMap configuration = controller.configuration();
+      const qsizetype busCount =
+          configuration.value(QStringLiteral("buses")).toList().size();
+      const qsizetype lineCount =
+          configuration.value(QStringLiteral("lines")).toList().size();
+      const qsizetype loadCount =
+          configuration.value(QStringLiteral("loads")).toList().size();
       if (controller.templateId() != QStringLiteral("cim-import") ||
-          configuration.value(QStringLiteral("buses")).toList().size() != 2 ||
-          configuration.value(QStringLiteral("lines")).toList().size() != 1 ||
-          configuration.value(QStringLiteral("loads")).toList().size() != 1)
+          busCount < (realProfiles ? 50 : 2) || lineCount == 0 ||
+          loadCount == 0)
+        throw std::runtime_error(
+            QStringLiteral("CIM import produced %1 buses, %2 lines, %3 loads; "
+                           "status: %4; error: %5")
+                .arg(busCount)
+                .arg(lineCount)
+                .arg(loadCount)
+                .arg(controller.status(), controller.errorDetails())
+                .toStdString());
+      if (!realProfiles && (busCount != 2 || lineCount != 1 || loadCount != 1))
         throw std::runtime_error(
             "CIM fixture did not produce the expected network.");
       DpsimSimulationAdapter adapter;
-      for (const QString &mode : {QStringLiteral("PF"), QStringLiteral("DP")}) {
+      const QStringList modes =
+          realProfiles
+              ? QStringList{QStringLiteral("PF")}
+              : QStringList{QStringLiteral("PF"), QStringLiteral("DP")};
+      for (const QString &mode : modes) {
         const QVariantMap result =
             adapter.run(mode, controller.templateId(), configuration);
         const bool hasResults =
@@ -85,9 +116,14 @@ int main(int argc, char *argv[]) {
           throw std::runtime_error(
               ("CIM import produced no " + mode.toStdString() + " plot data.")
                   .c_str());
-        std::cout << "CIM " << mode.toStdString() << ": "
-                  << result.value(QStringLiteral("sampleCount")).toInt()
-                  << " samples\n";
+        std::cout
+            << "CIM " << (realProfiles ? "real profiles " : "fixture ")
+            << mode.toStdString() << ": "
+            << result.value(QStringLiteral("sampleCount")).toInt()
+            << " samples, " << busCount << " buses, " << lineCount << " lines, "
+            << loadCount << " loads, "
+            << configuration.value(QStringLiteral("generators")).toList().size()
+            << " generators\n";
       }
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
@@ -2549,6 +2585,48 @@ int main(int argc, char *argv[]) {
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  if (app.arguments().contains(QStringLiteral("--verify-ieee118-open"))) {
+    const auto started = std::chrono::steady_clock::now();
+    controller.setTemplateId(QStringLiteral("ieee118"));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 250);
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QQuickItem *canvas = window
+                             ? findVisualItem(window->contentItem(),
+                                              QStringLiteral("networkCanvas"))
+                             : nullptr;
+    QQuickItem *hitArea =
+        window ? findVisualItem(window->contentItem(),
+                                QStringLiteral("largeNetworkHitArea"))
+               : nullptr;
+    QObject *busRepeater =
+        window
+            ? window->findChild<QObject *>(QStringLiteral("networkBusRepeater"))
+            : nullptr;
+    QObject *componentRepeater =
+        window ? window->findChild<QObject *>(
+                     QStringLiteral("networkComponentRepeater"))
+               : nullptr;
+    const qsizetype buses = controller.configuration()
+                                .value(QStringLiteral("buses"))
+                                .toList()
+                                .size();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - started)
+                             .count();
+    const bool responsive =
+        controller.templateId() == QStringLiteral("ieee118") &&
+        !controller.layouting() && buses == 118 && canvas &&
+        canvas->isVisible() && hitArea && hitArea->isVisible() && busRepeater &&
+        busRepeater->property("count").toInt() == 0 && componentRepeater &&
+        componentRepeater->property("count").toInt() == 0 && elapsed < 3000;
+    QTextStream(stdout) << "IEEE 118 benchmark canvas open: "
+                        << (responsive ? "passed" : "failed") << " (" << buses
+                        << " buses, " << elapsed << " ms; lightweight canvas "
+                        << (hitArea && hitArea->isVisible() ? "visible"
+                                                            : "missing")
+                        << ")\n";
+    return responsive ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-emt3-canvas-ui"))) {
     QTest::qWait(100);
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
