@@ -4,6 +4,8 @@ var parameterUnits = {
 	activePowerW: {unit: "W", prefixes: ["µ", "m", "", "k", "M", "G"], exponents: [-6, -3, 0, 3, 6, 9]},
 	reactivePowerVar: {unit: "var", prefixes: ["µ", "m", "", "k", "M", "G"], exponents: [-6, -3, 0, 3, 6, 9]},
 	voltageV: {unit: "V", prefixes: ["µ", "m", "", "k", "M"], exponents: [-6, -3, 0, 3, 6]},
+	nominalVoltagePrimaryV: {unit: "V", prefixes: ["µ", "m", "", "k", "M"], exponents: [-6, -3, 0, 3, 6]},
+	nominalVoltageSecondaryV: {unit: "V", prefixes: ["µ", "m", "", "k", "M"], exponents: [-6, -3, 0, 3, 6]},
 	ratedApparentPowerVA: {unit: "VA", prefixes: ["µ", "m", "", "k", "M", "G"], exponents: [-6, -3, 0, 3, 6, 9]},
 	resistanceOhm: {unit: "Ω", prefixes: ["µ", "m", "", "k", "M", "G"], exponents: [-6, -3, 0, 3, 6, 9]},
 	inductanceH: {unit: "H", prefixes: ["p", "n", "µ", "m", "", "k"], exponents: [-12, -9, -6, -3, 0, 3]},

@@ -4995,37 +4995,47 @@ int main(int argc, char *argv[]) {
         {1.0}, QStringLiteral("A"),
         {QVariantMap{{QStringLiteral("values"), QVariantList{2500.0}}}});
     const QString originalTemplate = controller.templateId();
-    const auto benchmarkParameterEditable = [root](const QVariantMap &component,
-                                                   const QString &kind,
-                                                   const QString &key) {
+    const auto benchmarkParameterRow = [root](const QVariantMap &component,
+                                              const QString &kind,
+                                              const QString &key) {
       root->setProperty("selectedComponentId",
                         component.value(QStringLiteral("id")));
       root->setProperty("selectedComponentKind", kind);
       QVariant rowsValue;
       if (!QMetaObject::invokeMethod(root, "selectedParameterRows",
                                      Q_RETURN_ARG(QVariant, rowsValue)))
-        return false;
+        return QVariantMap{};
       for (const QVariant &rowValue : rowsValue.toList()) {
         const QVariantMap row = rowValue.toMap();
         if (row.value(QStringLiteral("key")).toString() == key)
-          return row.value(QStringLiteral("editable")).toBool();
+          return row;
       }
-      return false;
+      return QVariantMap{};
     };
+    const auto benchmarkParameterEditable =
+        [&benchmarkParameterRow](const QVariantMap &component,
+                                 const QString &kind, const QString &key) {
+          return benchmarkParameterRow(component, kind, key)
+              .value(QStringLiteral("editable"))
+              .toBool();
+        };
     bool benchmarkLoadFieldsEditable = true;
     bool benchmarkLineFieldsEditable = true;
+    bool benchmarkSiDisplayScaled = false;
+    QString benchmarkScaleDetails;
     for (const QString &templateId :
          {QStringLiteral("ieee9-pf"), QStringLiteral("ieee39"),
           QStringLiteral("ieee118")}) {
       controller.setTemplateId(templateId);
       const QVariantMap configuration = controller.configuration();
       const auto firstComponent = [&configuration](const QString &kind) {
-        const QStringList keys{
-            QStringLiteral("baseComponents"),
-            kind == QStringLiteral("load") ? QStringLiteral("loads")
-                                           : QStringLiteral("lines"),
-            kind == QStringLiteral("load") ? QStringLiteral("extraLoads")
-                                           : QStringLiteral("extraLines")};
+        QStringList keys{QStringLiteral("baseComponents")};
+        if (kind == QStringLiteral("load"))
+          keys << QStringLiteral("loads") << QStringLiteral("extraLoads");
+        else if (kind == QStringLiteral("line"))
+          keys << QStringLiteral("lines") << QStringLiteral("extraLines");
+        else if (kind == QStringLiteral("transformer"))
+          keys << QStringLiteral("extraTransformers");
         for (const QString &listKey : keys)
           for (const QVariant &entry : configuration.value(listKey).toList()) {
             QVariantMap component = entry.toMap();
@@ -5064,6 +5074,33 @@ int main(int argc, char *argv[]) {
           benchmarkLineFieldsEditable && !line.isEmpty() &&
           !lineKey.isEmpty() &&
           benchmarkParameterEditable(line, QStringLiteral("line"), lineKey);
+      if (templateId == QStringLiteral("ieee9-pf")) {
+        const QVariantMap transformer =
+            firstComponent(QStringLiteral("transformer"));
+        const QVariantMap row =
+            benchmarkParameterRow(transformer, QStringLiteral("transformer"),
+                                  QStringLiteral("nominalVoltagePrimaryV"));
+        const double factor =
+            row.value(QStringLiteral("displayFactor")).toDouble();
+        const double displayed =
+            row.value(QStringLiteral("displayValue")).toString().toDouble();
+        benchmarkSiDisplayScaled =
+            row.value(QStringLiteral("label"))
+                .toString()
+                .contains(QStringLiteral("kV")) &&
+            std::abs(factor - 1e-3) < 1e-15 &&
+            std::abs(displayed / factor -
+                     transformer.value(QStringLiteral("nominalVoltagePrimaryV"))
+                         .toDouble()) < 1e-6 &&
+            row.value(QStringLiteral("editable")).toBool();
+        if (!benchmarkSiDisplayScaled)
+          benchmarkScaleDetails =
+              QString::fromUtf8(QJsonDocument::fromVariant(row).toJson(
+                  QJsonDocument::Compact)) +
+              QStringLiteral(" ") +
+              QString::fromUtf8(QJsonDocument::fromVariant(transformer)
+                                    .toJson(QJsonDocument::Compact));
+      }
     }
     controller.setTemplateId(originalTemplate);
     const bool passed =
@@ -5106,13 +5143,18 @@ int main(int argc, char *argv[]) {
             QStringLiteral("kA") &&
         std::abs(overlayScale.value(QStringLiteral("factor")).toDouble() -
                  1e-3) < 1e-15 &&
-        benchmarkLoadFieldsEditable && benchmarkLineFieldsEditable;
+        benchmarkLoadFieldsEditable && benchmarkLineFieldsEditable &&
+        benchmarkSiDisplayScaled;
     QTextStream(stdout)
         << "Engineering unit display and SI writeback: "
         << (passed ? "passed" : "failed") << "; benchmark load/line fields "
         << (benchmarkLoadFieldsEditable && benchmarkLineFieldsEditable
                 ? "editable"
                 : "not editable")
+        << "; benchmark SI fields "
+        << (benchmarkSiDisplayScaled
+                ? QStringLiteral("scaled for display")
+                : QStringLiteral("not scaled: ") + benchmarkScaleDetails)
         << (passed ? QString()
                    : QStringLiteral(
                          " (power: %1; inductance: %2; SI writeback: %3)")

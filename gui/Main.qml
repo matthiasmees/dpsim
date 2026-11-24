@@ -851,7 +851,7 @@ ApplicationWindow {
 				generatorSetpoint = true
 			if (selectedComponentKind === "source" && key === "activePowerKw" && item.busType === "Slack")
 				label = "Initial active power · kW (slack output is calculated)"
-			var unitView = isNative ? engineeringParameterView(key, Number(item[key]), label) : null
+			var unitView = engineeringParameterView(key, Number(item[key]), label)
 			if (unitView) label = unitView.label
 			var benchmarkEditable = false
 			if (!isNative) {
