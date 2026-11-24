@@ -4296,6 +4296,44 @@ int main(int argc, char *argv[]) {
           overlayListValue.toList().isEmpty())
         throw std::runtime_error(
             "The workspace could not assign and compare plotted signals.");
+      QVariant overlayOptionsValue;
+      if (!QMetaObject::invokeMethod(
+              root, "tileOverlayOptions",
+              Q_RETURN_ARG(QVariant, overlayOptionsValue), Q_ARG(QVariant, 0)))
+        throw std::runtime_error(
+            "The workspace could not enumerate compatible overlays.");
+      const QVariantList overlayOptions = overlayOptionsValue.toList();
+      if (overlayOptions.size() < 2)
+        throw std::runtime_error(
+            "The transient fixture does not provide two compatible signals "
+            "for a multi-signal subplot.");
+      for (int optionIndex = 0; optionIndex < 2; ++optionIndex) {
+        QVariant addedOverlay;
+        if (!QMetaObject::invokeMethod(
+                root, "addTileOverlay", Q_RETURN_ARG(QVariant, addedOverlay),
+                Q_ARG(QVariant, 0),
+                Q_ARG(QVariant, overlayOptions.at(optionIndex)
+                                    .toMap()
+                                    .value(QStringLiteral("index")))) ||
+            !addedOverlay.toBool())
+          throw std::runtime_error(
+              "The workspace could not add a second signal to one subplot.");
+      }
+      QVariant selectedOverlayIndicesValue;
+      QVariant multiOverlayListValue;
+      if (!QMetaObject::invokeMethod(
+              root, "tileOverlaySignalIndices",
+              Q_RETURN_ARG(QVariant, selectedOverlayIndicesValue),
+              Q_ARG(QVariant, 0)) ||
+          selectedOverlayIndicesValue.toList().size() != 2 ||
+          !QMetaObject::invokeMethod(
+              root, "tileOverlays",
+              Q_RETURN_ARG(QVariant, multiOverlayListValue),
+              Q_ARG(QVariant, 0)) ||
+          multiOverlayListValue.toList().size() < 3)
+        throw std::runtime_error(
+            "A subplot did not retain and render multiple signal overlays "
+            "alongside its run comparison.");
       QVariant workspaceColumnsValue;
       const bool workspaceColumnsInvoked = QMetaObject::invokeMethod(
           root, "plotWorkspaceCsvColumns",

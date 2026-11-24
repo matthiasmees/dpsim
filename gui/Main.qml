@@ -1060,6 +1060,51 @@ ApplicationWindow {
 		return config.signal >= 0 && config.signal < signals.length ? signals[config.signal]
 			: {name: "Simulation output", unit: "", values: [], times: [], labels: [], barProfile: false, busProfile: false}
 	}
+	function tileOverlayOptions(index) {
+		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
+		var primary = tileSignal(index), options = []
+		if (primary.barProfile) return options
+		for (var i = 0; i < signals.length; i++)
+			if (i !== config.signal && signals[i].unit === primary.unit && !signals[i].barProfile)
+				options.push({index: i, name: signals[i].name})
+		return options
+	}
+	function tileOverlaySignalIndices(index) {
+		var config = tileConfiguration(index)
+		if (config.overlaySignals instanceof Array) return config.overlaySignals.slice(0)
+		return config.overlay >= 0 ? [config.overlay] : []
+	}
+	function addTileOverlay(index, signalIndex) {
+		var options = tileOverlayOptions(index), isAvailable = false
+		for (var i = 0; i < options.length; i++)
+			if (options[i].index === signalIndex) isAvailable = true
+		if (!isAvailable) return false
+		var selected = tileOverlaySignalIndices(index)
+		if (selected.indexOf(signalIndex) >= 0) return false
+		selected.push(signalIndex)
+		setTileConfiguration(index, "overlaySignals", selected)
+		setTileConfiguration(index, "overlay", -1)
+		return true
+	}
+	function removeTileOverlay(index, signalIndex) {
+		var selected = tileOverlaySignalIndices(index), position = selected.indexOf(signalIndex)
+		if (position < 0) return
+		selected.splice(position, 1)
+		setTileConfiguration(index, "overlaySignals", selected)
+	}
+	function setTileOverlayColor(index, signalIndex, color) {
+		var colors = tileConfiguration(index).overlayColors || {}, updatedColors = {}
+		for (var key in colors) updatedColors[key] = colors[key]
+		updatedColors[String(signalIndex)] = color
+		setTileConfiguration(index, "overlayColors", updatedColors)
+	}
+	function tileOverlayColorName(index, signalIndex) {
+		var config = tileConfiguration(index), colors = config.overlayColors || {}
+		if (colors[String(signalIndex)]) return colors[String(signalIndex)]
+		var selected = tileOverlaySignalIndices(index), position = selected.indexOf(signalIndex)
+		if (position <= 0) return config.overlayColor || "Orange"
+		return ["Orange", "Purple", "Blue", "Green", "Accent"][position % 5]
+	}
 	function tileEmptyMessage(index) {
 		if (!plotRuns.length) return "Run a simulation to populate the workspace"
 		var runIndex = tileConfiguration(index).run
@@ -1077,12 +1122,19 @@ ApplicationWindow {
 	function tileOverlays(index) {
 		var config = tileConfiguration(index), primary = tileSignal(index), overlays = []
 		var signals = workspaceSignals(config.run)
-		if (config.overlay >= 0 && config.overlay < signals.length &&
-			!primary.barProfile && signals[config.overlay].unit === primary.unit)
-			overlays.push({name: signals[config.overlay].name, unit: signals[config.overlay].unit,
-				values: signals[config.overlay].values, times: signals[config.overlay].times,
-				labels: signals[config.overlay].labels || [], runIndex: config.run,
-				color: plotColorValue(config.overlayColor || "Orange")})
+		var overlaySignals = tileOverlaySignalIndices(index)
+		for (var selectedIndex = 0; selectedIndex < overlaySignals.length; selectedIndex++) {
+			var signalIndex = Number(overlaySignals[selectedIndex])
+			if (signalIndex < 0 || signalIndex >= signals.length || primary.barProfile ||
+				signalIndex === config.signal || signals[signalIndex].unit !== primary.unit ||
+				 signals[signalIndex].barProfile) continue
+			var overlaySignal = signals[signalIndex]
+			var colorName = tileOverlayColorName(index, signalIndex)
+			overlays.push({name: overlaySignal.name, unit: overlaySignal.unit,
+				values: overlaySignal.values, times: overlaySignal.times,
+				labels: overlaySignal.labels || [], runIndex: config.run,
+				color: plotColorValue(colorName)})
+		}
 		if (config.compareRun >= 0 && config.compareRun < plotRuns.length &&
 			!primary.barProfile && config.compareRun !== config.run) {
 			var compareSignals = workspaceSignals(config.compareRun), match = -1
@@ -1092,7 +1144,7 @@ ApplicationWindow {
 				unit: compareSignals[match].unit, values: compareSignals[match].values,
 				times: compareSignals[match].times, labels: compareSignals[match].labels || [],
 				runIndex: config.compareRun,
-				color: plotColorValue(config.overlayColor || "Orange")})
+				color: plotColorValue(config.compareColor || "Green")})
 		}
 		return overlays
 	}
@@ -3276,6 +3328,8 @@ ApplicationWindow {
 										rootWindow.setTileConfiguration(index, "run", selected)
 										rootWindow.setTileConfiguration(index, "signal", 0)
 										rootWindow.setTileConfiguration(index, "overlay", -1)
+										rootWindow.setTileConfiguration(index, "overlaySignals", [])
+										rootWindow.setTileConfiguration(index, "overlayColors", ({}))
 									}
 								}
 								Label { text: "Signal"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -3295,13 +3349,25 @@ ApplicationWindow {
 							}
 							RowLayout {
 								Layout.fillWidth: true
-								Label { text: "Overlay"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+								Label { text: "Add signal"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 								ComboBox {
+									id: overlaySignalPicker
 									Layout.fillWidth: true
-									model: ["None"].concat(workspaceTile.tileSignals.map(function(signal) { return signal.name + (signal.unit ? " (" + signal.unit + ")" : "") }))
-									currentIndex: Math.max(0, Math.min(workspaceTile.tileConfig.overlay + 1, model.length - 1))
-									enabled: !workspaceTile.tileSignal.barProfile && workspaceTile.tileSignals.length > 0
-									onActivated: function(selected) { rootWindow.setTileConfiguration(index, "overlay", selected - 1) }
+									model: rootWindow.tileOverlayOptions(index).map(function(option) {
+										var signal = workspaceTile.tileSignals[option.index]
+										return option.name + (signal.unit ? " (" + signal.unit + ")" : "")
+									})
+									enabled: model.length > 0
+									Accessible.name: "Choose another signal to overlay"
+								}
+								Button {
+									text: "Add"
+									enabled: overlaySignalPicker.enabled && overlaySignalPicker.currentIndex >= 0
+									onClicked: {
+										var options = rootWindow.tileOverlayOptions(index)
+										if (overlaySignalPicker.currentIndex < options.length)
+											rootWindow.addTileOverlay(index, options[overlaySignalPicker.currentIndex].index)
+									}
 								}
 								Label { text: "Compare"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 								ComboBox {
@@ -3316,6 +3382,34 @@ ApplicationWindow {
 									placeholderText: "Plot title"
 									text: workspaceTile.tileConfig.title || ""
 									onEditingFinished: rootWindow.setTileConfiguration(index, "title", text.trim())
+								}
+							}
+							Flow {
+								Layout.fillWidth: true
+								spacing: 4
+								Repeater {
+									model: rootWindow.tileOverlaySignalIndices(index)
+									delegate: RowLayout {
+										property int signalIndex: Number(modelData)
+										property var signalData: signalIndex >= 0 && signalIndex < workspaceTile.tileSignals.length
+											? workspaceTile.tileSignals[signalIndex] : ({name: "Unavailable signal", unit: ""})
+										spacing: 2
+										Label { text: parent.signalData.name; color: rootWindow.colorText; font.pixelSize: 9 }
+										ComboBox {
+										Layout.preferredWidth: 82
+										model: ["Orange", "Purple", "Blue", "Green", "Accent"]
+										currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.overlayColors
+											? workspaceTile.tileConfig.overlayColors[String(parent.signalIndex)]
+											: "Orange"))
+										onActivated: rootWindow.setTileOverlayColor(index, parent.signalIndex, currentText)
+									}
+										ToolButton {
+										text: "×"
+										Accessible.name: "Remove " + parent.signalData.name + " overlay"
+										ToolTip.text: Accessible.name; ToolTip.visible: hovered
+										onClicked: rootWindow.removeTileOverlay(index, parent.signalIndex)
+									}
+									}
 								}
 							}
 							RowLayout {
