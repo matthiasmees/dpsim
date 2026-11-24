@@ -34,6 +34,18 @@ qt_add_qml_module(dpsim-gui
 	QML_FILES
 		Main.qml
 		ResultPlot.qml
+	RESOURCES
+		data/symbols/bus.svg
+		data/symbols/source.svg
+		data/symbols/generator.svg
+		data/symbols/load.svg
+		data/symbols/line.svg
+		data/symbols/transformer.svg
+		data/symbols/resistor.svg
+		data/symbols/inductor.svg
+		data/symbols/capacitor.svg
+		data/symbols/switch.svg
+		data/symbols/converter.svg
 )
 
 target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)

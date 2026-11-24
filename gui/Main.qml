@@ -379,6 +379,22 @@ ApplicationWindow {
 		return blocks
 	}
 
+	function componentSymbolUrl(kind) {
+		var key = String(kind || "").toLowerCase()
+		var symbol = "source"
+		if (key === "bus") symbol = "bus"
+		else if (key.indexOf("synchronous-generator") >= 0 || key.indexOf("generator") >= 0) symbol = "generator"
+		else if (key.indexOf("transformer") >= 0) symbol = "transformer"
+		else if (key.indexOf("switch") >= 0) symbol = "switch"
+		else if (key.indexOf("load") >= 0 || key.indexOf("injection") >= 0) symbol = "load"
+		else if (key.indexOf("line") >= 0) symbol = "line"
+		else if (key.indexOf("capacitor") >= 0 || key === "shunt") symbol = "capacitor"
+		else if (key.indexOf("inductor") >= 0) symbol = "inductor"
+		else if (key.indexOf("resistor") >= 0 || key === "ssn-rlc" || key === "ssn-impedance-load") symbol = "resistor"
+		else if (key.indexOf("gfl") >= 0 || key.indexOf("gfm") >= 0 || key.indexOf("vsi") >= 0 || key.indexOf("converter") >= 0) symbol = "converter"
+		return Qt.resolvedUrl("data/symbols/" + symbol + ".svg")
+	}
+
 	function startWire(block, port) {
 		pendingWire = {kind: block.kind, id: block.id, port: port}
 	}
@@ -1404,13 +1420,14 @@ ApplicationWindow {
 											border.width: rootWindow.hasValidationIssue(bus.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(bus.id) ? rootWindow.colorWarning : (nodeDelegate.isSelected ? rootWindow.colorAccent : rootWindow.colorBlue)
 											Label {
 												objectName: "networkBusLabel-" + bus.id
-												anchors.fill: parent
+												anchors.fill: parent; leftPadding: 13
 												z: 2
 												text: bus.name || bus.id
 												color: rootWindow.colorText
 												font.pixelSize: 10 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
 												horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
 											}
+										Image { anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true }
 										}
 										Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
 										Rectangle { x: parent.width - 10; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
@@ -1496,8 +1513,9 @@ ApplicationWindow {
 										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
 										Column {
-										anchors.centerIn: parent; spacing: 2
-										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold }
+										anchors.centerIn: parent; spacing: 0
+										Image { anchors.horizontalCenter: parent.horizontalCenter; width: 25 * rootWindow.blockSizeScale; height: 16 * rootWindow.blockSizeScale; source: rootWindow.componentSymbolUrl(block.kind); fillMode: Image.PreserveAspectFit; smooth: true }
+										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: 72 * rootWindow.blockSizeScale; horizontalAlignment: Text.AlignHCenter }
 										Label { width: 72 * rootWindow.blockSizeScale; anchors.horizontalCenter: parent.horizontalCenter; text: block.generic ? block.id : (rootWindow.isOneTerminalBlock(block) ? (block.bus || "connect") : (block.from && block.to ? block.from + " ↔ " + block.to : "connect ports")); color: rootWindow.colorMuted; font.pixelSize: 7 * rootWindow.canvasFontScale; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
 										}
 									}
