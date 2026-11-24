@@ -3174,6 +3174,7 @@ ApplicationWindow {
 						visible: rootWindow.resultsExpanded
 						Layout.fillWidth: true; Layout.fillHeight: true; spacing: rootWindow.compact ? 6 : 14
 						ResultPlot {
+							objectName: "compactPrimaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
 							title: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).name : (guiController.mode === "PF" ? "Voltage magnitude" : "Voltage · " + (guiController.results.plotBusName || "selected bus")); unit: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit : (guiController.mode === "PF" ? "pu" : (guiController.mode === "EMT" ? "V" : "V rms"))
 							values: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).values : (guiController.mode === "PF" ? (guiController.results.voltagePu || []) : (guiController.results.voltage || []))
@@ -3183,6 +3184,7 @@ ApplicationWindow {
 							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas; tooltipBackgroundColor: rootWindow.colorPanel
 						}
 						ResultPlot {
+							objectName: "compactSecondaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
 							title: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).name : (rootWindow.resultMetric === "Current" && guiController.results.plotLineName ? "Current · " + guiController.results.plotLineName : rootWindow.resultMetric); unit: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit : rootWindow.secondaryUnit(); values: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).values : rootWindow.secondarySeries()
 							labels: guiController.results.labels || []

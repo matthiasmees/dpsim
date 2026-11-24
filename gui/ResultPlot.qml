@@ -24,10 +24,74 @@ Rectangle {
 	property real xViewEnd: 1
 	property real yViewStart: 0
 	property real yViewEnd: 1
+	property var cachedUnitScale: ({factor: 1, unit: ""})
+	property real cachedRangeLow: Infinity
+	property real cachedRangeHigh: -Infinity
+	property var primaryEnvelope: []
+	property var overlayEnvelopes: []
+	property int renderCacheColumns: 0
+	property int renderCacheGeneration: 0
 	property point zoomStart: Qt.point(-1, -1)
 	property point zoomCurrent: Qt.point(-1, -1)
 	property point panTranslation: Qt.point(0, 0)
 	property bool selectingZoom: false
+	function rebuildRenderCache() {
+		var samples = values || [], overlayList = overlays || []
+		var canvasWidth = plot ? plot.width : Math.max(1, width - 20)
+		var left = Math.min(62, Math.max(48, canvasWidth * 0.16))
+		var right = Math.max(left + 20, canvasWidth - 10)
+		var columns = Math.max(1, Math.floor(right - left))
+		var unitScale = EngineeringUnits.plotScale(samples, unit, overlayList)
+		var low = Infinity, high = -Infinity
+		function scan(valuesToScan) {
+			for (var i = 0; i < valuesToScan.length; i++) {
+				var value = Number(valuesToScan[i]) * unitScale.factor
+				if (!isFinite(value)) continue
+				low = Math.min(low, value); high = Math.max(high, value)
+			}
+		}
+		scan(samples)
+		var newOverlayEnvelopes = []
+		for (var overlayIndex = 0; overlayIndex < overlayList.length; overlayIndex++) {
+			var overlayValues = overlayList[overlayIndex].values || []
+			scan(overlayValues)
+			newOverlayEnvelopes.push(buildEnvelope(overlayValues, columns))
+		}
+		cachedUnitScale = unitScale
+		cachedRangeLow = low
+		cachedRangeHigh = high
+		primaryEnvelope = buildEnvelope(samples, columns)
+		overlayEnvelopes = newOverlayEnvelopes
+		renderCacheColumns = columns
+		renderCacheGeneration++
+	}
+	function buildEnvelope(samples, columns) {
+		var count = samples.length
+		if (count <= columns * 2) return []
+		var first = Math.max(0, Math.min(count - 1, Math.floor(xViewStart * (count - 1))))
+		var last = Math.max(first, Math.min(count - 1, Math.ceil(xViewEnd * (count - 1))))
+		var visibleCount = last - first + 1
+		var bucketCount = Math.max(1, Math.min(columns, visibleCount))
+		var envelope = []
+		for (var bucket = 0; bucket < bucketCount; bucket++) {
+			var start = first + Math.floor(bucket * visibleCount / bucketCount)
+			var end = Math.max(start + 1, first + Math.floor((bucket + 1) * visibleCount / bucketCount))
+			var minIndex = -1, maxIndex = -1, minValue = Infinity, maxValue = -Infinity
+			for (var index = start; index < Math.min(last + 1, end); index++) {
+				var value = Number(samples[index])
+				if (!isFinite(value)) continue
+				if (value < minValue) { minValue = value; minIndex = index }
+				if (value > maxValue) { maxValue = value; maxIndex = index }
+			}
+			if (minIndex >= 0)
+				envelope.push({
+					column: bucketCount <= 1 ? Math.floor(columns / 2)
+						: Math.round(bucket * (columns - 1) / (bucketCount - 1)),
+					minValue: minValue, maxValue: maxValue
+				})
+		}
+		return envelope
+	}
 	function zoomX(factor) {
 		var center = (xViewStart + xViewEnd) / 2
 		var half = Math.max(0.005, Math.min(0.5, (xViewEnd - xViewStart) / (2 * factor)))
@@ -65,6 +129,7 @@ Rectangle {
 
 	Canvas {
 		id: plot
+		objectName: card.objectName + "Canvas"
 		anchors.fill: parent
 		anchors.margins: 10
 		onPaint: {
@@ -76,7 +141,7 @@ Rectangle {
 			var series = card.values || [], plotLabels = card.labels || []
 			var plotTimes = card.times || []
 			var plotOverlays = card.overlays || []
-			var unitScale = EngineeringUnits.plotScale(series, card.unit, plotOverlays)
+			var unitScale = card.cachedUnitScale
 			function displayValue(value) { return Number(value) * unitScale.factor }
 			function tickText(value) {
 				if (!isFinite(value)) return "—"
@@ -105,20 +170,7 @@ Rectangle {
 				return
 			}
 
-			var low = Infinity, high = -Infinity
-			for (var i = 0; i < series.length; i++) {
-				var sample = displayValue(series[i])
-				if (!isFinite(sample)) continue
-				low = Math.min(low, sample); high = Math.max(high, sample)
-			}
-			for (var overlayIndex = 0; overlayIndex < plotOverlays.length; overlayIndex++) {
-				var overlayValues = plotOverlays[overlayIndex].values || []
-				for (var overlayValueIndex = 0; overlayValueIndex < overlayValues.length; overlayValueIndex++) {
-					var overlayValue = displayValue(overlayValues[overlayValueIndex])
-					if (!isFinite(overlayValue)) continue
-					low = Math.min(low, overlayValue); high = Math.max(high, overlayValue)
-				}
-			}
+			var low = card.cachedRangeLow, high = card.cachedRangeHigh
 			if (!isFinite(low) || !isFinite(high)) {
 				c.fillText("No finite samples are available", left + 5, h * 0.56)
 				return
@@ -239,24 +291,16 @@ Rectangle {
 					c.fillStyle = "#d95656"; c.fillText("− Consumption", right, 13)
 				}
 			} else if (series.length > (right - left) * 2) {
-				// Draw a min/max envelope per screen column so long runs stay fast
-				// without hiding short peaks between sampled points.
-				var columns = Math.max(1, Math.floor(right - left))
-				for (var column = 0; column < columns; column++) {
-					var startIndex = Math.floor(column * series.length / columns)
-					var endIndex = Math.max(startIndex + 1,
-						Math.floor((column + 1) * series.length / columns))
-					var minValue = Infinity, maxValue = -Infinity
-					for (var scan = startIndex; scan < endIndex; scan++) {
-						var value = displayValue(series[scan])
-						if (!isFinite(value)) continue
-						minValue = Math.min(minValue, value); maxValue = Math.max(maxValue, value)
-					}
-					if (!isFinite(minValue) || !isFinite(maxValue)) continue
-					var px = left + column + 0.5
-					c.beginPath(); c.moveTo(px, yFor(maxValue)); c.lineTo(px, yFor(minValue))
-					c.strokeStyle = card.plotColor; c.lineWidth = 1; c.stroke()
+				// Cached per-pixel extrema avoid rescanning a long run on each
+				// pointer-move repaint and retain narrow peaks between samples.
+				var envelope = card.primaryEnvelope || []
+				c.beginPath()
+				for (var column = 0; column < envelope.length; column++) {
+					var px = left + envelope[column].column + 0.5
+					c.moveTo(px, yFor(displayValue(envelope[column].maxValue)))
+					c.lineTo(px, yFor(displayValue(envelope[column].minValue)))
 				}
+				c.strokeStyle = card.plotColor; c.lineWidth = 1; c.stroke()
 			} else {
 				c.beginPath(); c.strokeStyle = card.plotColor; c.lineWidth = 1.8
 				var started = false
@@ -274,13 +318,22 @@ Rectangle {
 					var overlayLineValues = overlay.values || []
 					var overlayLineTimes = overlay.times || []
 					c.beginPath(); c.strokeStyle = overlay.color || "#d98b32"; c.lineWidth = 1.8
-					var overlayStarted = false
-					for (var overlayPointIndex = 0; overlayPointIndex < overlayLineValues.length; overlayPointIndex++) {
-						var overlayPoint = displayValue(overlayLineValues[overlayPointIndex])
-						if (!isFinite(overlayPoint)) { overlayStarted = false; continue }
-						var overlayX = xForSeries(overlayPointIndex, overlayLineValues.length, overlayLineTimes)
-						if (overlayStarted) c.lineTo(overlayX, yFor(overlayPoint))
-						else { c.moveTo(overlayX, yFor(overlayPoint)); overlayStarted = true }
+					if (overlayLineValues.length > (right - left) * 2) {
+						var cachedEnvelope = card.overlayEnvelopes[overlayLineIndex] || []
+						for (var envelopeIndex = 0; envelopeIndex < cachedEnvelope.length; envelopeIndex++) {
+							var envelopeX = left + cachedEnvelope[envelopeIndex].column + 0.5
+							c.moveTo(envelopeX, yFor(displayValue(cachedEnvelope[envelopeIndex].maxValue)))
+							c.lineTo(envelopeX, yFor(displayValue(cachedEnvelope[envelopeIndex].minValue)))
+						}
+					} else {
+						var overlayStarted = false
+						for (var overlayPointIndex = 0; overlayPointIndex < overlayLineValues.length; overlayPointIndex++) {
+							var overlayPoint = displayValue(overlayLineValues[overlayPointIndex])
+							if (!isFinite(overlayPoint)) { overlayStarted = false; continue }
+							var overlayX = xForSeries(overlayPointIndex, overlayLineValues.length, overlayLineTimes)
+							if (overlayStarted) c.lineTo(overlayX, yFor(overlayPoint))
+							else { c.moveTo(overlayX, yFor(overlayPoint)); overlayStarted = true }
+						}
 					}
 					c.stroke()
 					if (overlayLineIndex < 3) {
@@ -346,8 +399,8 @@ Rectangle {
 				}
 			}
 		}
-		Component.onCompleted: requestPaint()
-		onWidthChanged: requestPaint()
+		Component.onCompleted: { card.rebuildRenderCache(); requestPaint() }
+		onWidthChanged: { card.rebuildRenderCache(); requestPaint() }
 		onHeightChanged: requestPaint()
 	}
 	HoverHandler {
@@ -407,19 +460,19 @@ Rectangle {
 	}
 	Connections {
 		target: card
-		function onValuesChanged() { plot.requestPaint() }
-		function onTimesChanged() { plot.requestPaint() }
+		function onValuesChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onTimesChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onOverlaysChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onUnitChanged() { card.rebuildRenderCache(); plot.requestPaint() }
 		function onLabelsChanged() { plot.requestPaint() }
-		function onOverlaysChanged() { plot.requestPaint() }
-		function onXViewStartChanged() { plot.requestPaint() }
-		function onXViewEndChanged() { plot.requestPaint() }
+		function onXViewStartChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onXViewEndChanged() { card.rebuildRenderCache(); plot.requestPaint() }
 		function onYViewStartChanged() { plot.requestPaint() }
 		function onYViewEndChanged() { plot.requestPaint() }
 		function onSelectingZoomChanged() { plot.requestPaint() }
 		function onZoomStartChanged() { plot.requestPaint() }
 		function onZoomCurrentChanged() { plot.requestPaint() }
 		function onTitleChanged() { plot.requestPaint() }
-		function onUnitChanged() { plot.requestPaint() }
 		function onEmptyMessageChanged() { plot.requestPaint() }
 		function onBusProfileChanged() { plot.requestPaint() }
 		function onBarProfileChanged() { plot.requestPaint() }
