@@ -2324,7 +2324,7 @@ ApplicationWindow {
 						}
 						Button {
 							visible: rootWindow.resultsExpanded
-							text: "Save run as CSV"
+							text: "Save Run as CSV"
 							enabled: !guiController.running && (guiController.mode === "PF"
 								? (guiController.results.voltagePu || []).length > 0
 								: (guiController.results.plotSeries || []).length > 0 || (guiController.results.time || []).length > 0)
