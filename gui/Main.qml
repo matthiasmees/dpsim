@@ -889,15 +889,25 @@ ApplicationWindow {
 		var runId = result.runId || ""
 		if (!runId || (!((result.plotSeries || []).length) && !((result.voltagePu || []).length)) ||
 			(plotRuns.length > 0 && plotRuns[0].runId === runId)) return
+		var resultReference = guiController.archivePlotRunSnapshot(runId, result)
 		var updated = [{runId: runId, sequence: result.runSequence || 0,
-			mode: guiController.mode, templateId: guiController.templateId, result: result}]
+			mode: guiController.mode, templateId: guiController.templateId,
+			resultReference: resultReference, available: true, result: result}]
 		for (var i = 0; i < plotRuns.length && updated.length < 2; i++)
 			if (plotRuns[i].runId !== runId) updated.push(plotRuns[i])
 		plotRuns = updated
+		persistProjectWorkspaceState()
 	}
 	function currentProjectWorkspaceState() {
+		var savedRuns = []
+		for (var i = 0; i < plotRuns.length; i++) {
+			var run = plotRuns[i]
+			savedRuns.push({runId: run.runId, sequence: run.sequence, mode: run.mode,
+				templateId: run.templateId, resultReference: run.resultReference || ""})
+		}
 		return {rows: plotWorkspaceRows, columns: plotWorkspaceColumns,
 			tiles: plotTileConfigurations, syncX: plotWorkspaceSyncX,
+			plotRuns: savedRuns,
 			maximizedTile: plotWorkspaceMaximizedTile,
 			leftPanelExpanded: leftPanelExpanded, rightPanelExpanded: rightPanelExpanded,
 			resultsExpanded: resultsExpanded, canvasScale: networkCanvas.scaleFactor,
@@ -910,6 +920,21 @@ ApplicationWindow {
 	function restoreProjectWorkspaceState() {
 		var state = guiController.workspaceState || {}
 		applyingWorkspaceState = true
+		plotRuns = []
+		if (state.plotRuns instanceof Array) {
+			for (var i = 0; i < state.plotRuns.length && i < 2; i++) {
+				var savedRun = state.plotRuns[i]
+				var restoredResult = savedRun.resultReference
+					? guiController.loadPlotRunSnapshot(savedRun.resultReference) : ({})
+				var resultAvailable = restoredResult.runId === savedRun.runId
+				if (!resultAvailable)
+					guiController.appendLog("Archived plot results for run " + (savedRun.sequence || savedRun.runId) + " are unavailable. Run the simulation again to refresh these plots.")
+				plotRuns.push({runId: savedRun.runId || "", sequence: savedRun.sequence || 0,
+					mode: savedRun.mode || "", templateId: savedRun.templateId || "",
+					resultReference: savedRun.resultReference || "", available: resultAvailable,
+					result: restoredResult})
+			}
+		}
 		var rows = Number(state.rows), columns = Number(state.columns)
 		if (state.rows !== undefined && isFinite(rows)) plotWorkspaceRows = Math.max(1, Math.min(6, rows))
 		if (state.columns !== undefined && isFinite(columns)) plotWorkspaceColumns = Math.max(1, Math.min(6, columns))
@@ -985,6 +1010,13 @@ ApplicationWindow {
 		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
 		return config.signal >= 0 && config.signal < signals.length ? signals[config.signal]
 			: {name: "Simulation output", unit: "", values: [], times: [], labels: [], barProfile: false, busProfile: false}
+	}
+	function tileEmptyMessage(index) {
+		if (!plotRuns.length) return "Run a simulation to populate the workspace"
+		var runIndex = tileConfiguration(index).run
+		if (runIndex >= 0 && runIndex < plotRuns.length && !plotRuns[runIndex].available)
+			return "Archived results are unavailable. Run the simulation again."
+		return "No data for this signal"
 	}
 	function plotColorValue(name) {
 		if (name === "Blue") return colorBlue
@@ -3161,7 +3193,7 @@ ApplicationWindow {
 								barProfile: !!workspaceTile.tileSignal.barProfile
 								busProfile: !!workspaceTile.tileSignal.busProfile
 								mode: rootWindow.workspaceRunMode(workspaceTile.tileConfig.run)
-								emptyMessage: rootWindow.plotRuns.length ? "No data for this signal" : "Run a simulation to populate the workspace"
+								emptyMessage: rootWindow.tileEmptyMessage(index)
 								overlays: rootWindow.tileOverlays(index)
 								plotColor: rootWindow.plotColorValue(workspaceTile.tileConfig.plotColor || "Accent"); textColor: rootWindow.colorMuted
 								gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas

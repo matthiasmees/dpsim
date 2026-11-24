@@ -3005,6 +3005,57 @@ void GuiController::setWorkspaceState(const QVariantMap &state) {
   updateProjectModified();
 }
 
+QString GuiController::archivePlotRunSnapshot(const QString &runId,
+                                              const QVariantMap &result) {
+  if (runId.trimmed().isEmpty() || result.isEmpty())
+    return {};
+  QString dataDirectory =
+      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  if (dataDirectory.isEmpty())
+    dataDirectory =
+        QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
+  const QString archiveDirectory =
+      QDir(dataDirectory).filePath(QStringLiteral("plot-results"));
+  if (!QDir().mkpath(archiveDirectory)) {
+    appendLog(
+        QStringLiteral("Could not create the plot result archive folder."));
+    return {};
+  }
+  QString safeRunId = runId;
+  safeRunId.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
+                    QStringLiteral("-"));
+  const QString path =
+      QDir(archiveDirectory).filePath(safeRunId + QStringLiteral(".json"));
+  const QByteArray bytes = QJsonDocument(QJsonObject::fromVariantMap(result))
+                               .toJson(QJsonDocument::Compact);
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly) ||
+      output.write(bytes) != bytes.size() || !output.commit()) {
+    appendLog(QStringLiteral("Could not archive plot data for run %1: %2")
+                  .arg(runId, output.errorString()));
+    return {};
+  }
+  return path;
+}
+
+QVariantMap GuiController::loadPlotRunSnapshot(const QString &filePath) {
+  QFile input(filePath);
+  if (!input.open(QIODevice::ReadOnly)) {
+    appendLog(
+        QStringLiteral("Saved plot data is unavailable at %1.").arg(filePath));
+    return {};
+  }
+  QJsonParseError parseError{};
+  const QJsonDocument document =
+      QJsonDocument::fromJson(input.readAll(), &parseError);
+  if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+    appendLog(QStringLiteral("Saved plot data at %1 is invalid: %2")
+                  .arg(filePath, parseError.errorString()));
+    return {};
+  }
+  return document.object().toVariantMap();
+}
+
 QString GuiController::saveResultsCsv() {
   if (m_running || m_results.isEmpty()) {
     appendLog(

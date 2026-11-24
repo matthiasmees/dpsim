@@ -536,10 +536,35 @@ int main(int argc, char *argv[]) {
       controller.updateCanvasEvent(eventIndex, QStringLiteral("timeSeconds"),
                                    0.025);
       controller.moveBus(QStringLiteral("bus1"), 0.31, 0.42);
+      const QString archivedRunId =
+          QStringLiteral("project-fixture-%1")
+              .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+      const QVariantMap expectedRunResult{
+          {QStringLiteral("runId"), archivedRunId},
+          {QStringLiteral("runSequence"), 7},
+          {QStringLiteral("sampleCount"), 2},
+          {QStringLiteral("plotSeries"),
+           QVariantList{QVariantMap{
+               {QStringLiteral("name"), QStringLiteral("Bus voltage")},
+               {QStringLiteral("unit"), QStringLiteral("pu")},
+               {QStringLiteral("times"), QVariantList{0.0, 0.1}},
+               {QStringLiteral("values"), QVariantList{1.0, 0.99}}}}}};
+      const QString resultReference =
+          controller.archivePlotRunSnapshot(archivedRunId, expectedRunResult);
+      if (resultReference.isEmpty())
+        throw std::runtime_error("Could not archive the plot result fixture.");
       const QVariantMap expectedWorkspace{
           {QStringLiteral("rows"), 3},
           {QStringLiteral("columns"), 2},
           {QStringLiteral("syncX"), true},
+          {QStringLiteral("plotRuns"),
+           QVariantList{QVariantMap{
+               {QStringLiteral("runId"), archivedRunId},
+               {QStringLiteral("sequence"), 7},
+               {QStringLiteral("mode"), QStringLiteral("EMT")},
+               {QStringLiteral("templateId"),
+                QStringLiteral("slack-piline-load")},
+               {QStringLiteral("resultReference"), resultReference}}}},
           {QStringLiteral("tiles"),
            QVariantList{QVariantMap{
                {QStringLiteral("signal"), 2},
@@ -567,6 +592,8 @@ int main(int argc, char *argv[]) {
           controller.mode() != QStringLiteral("EMT") ||
           restoredConfiguration != expectedConfiguration ||
           restoredWorkspace != expectedWorkspace || events.size() != 1 ||
+          controller.loadPlotRunSnapshot(resultReference) !=
+              expectedRunResult ||
           events.first()
                   .toMap()
                   .value(QStringLiteral("timeSeconds"))
@@ -574,6 +601,7 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "Project round-trip changed the network, layout, parameters, or "
             "scheduled event.");
+      QFile::remove(resultReference);
       std::cout << "Versioned project save/load preserved network parameters, "
                    "layout, events, workspace, mode, and clean/dirty state\n";
       return EXIT_SUCCESS;
@@ -3785,6 +3813,53 @@ int main(int argc, char *argv[]) {
           controller.plotWorkspaceLayoutNames().contains(layoutName))
         throw std::runtime_error(
             "Saved plot workspace layouts did not persist correctly.");
+      QVariant workspaceStateValue;
+      if (!QMetaObject::invokeMethod(
+              root, "currentProjectWorkspaceState",
+              Q_RETURN_ARG(QVariant, workspaceStateValue)))
+        throw std::runtime_error(
+            "Could not capture the current plot run references.");
+      controller.setWorkspaceState(workspaceStateValue.toMap());
+      root->setProperty("plotRuns", QVariantList{});
+      if (!QMetaObject::invokeMethod(root, "restoreProjectWorkspaceState"))
+        throw std::runtime_error(
+            "Could not reload archived plot result references.");
+      QCoreApplication::processEvents();
+      const QVariantList restoredRuns = root->property("plotRuns").toList();
+      if (restoredRuns.size() < 2 || restoredRuns.first()
+                                         .toMap()
+                                         .value(QStringLiteral("result"))
+                                         .toMap()
+                                         .value(QStringLiteral("plotSeries"))
+                                         .toList()
+                                         .isEmpty())
+        throw std::runtime_error(
+            "The plot workspace did not restore archived run result data.");
+      QVariantMap missingResultState = workspaceStateValue.toMap();
+      QVariantList missingResultRuns =
+          missingResultState.value(QStringLiteral("plotRuns")).toList();
+      QVariantMap missingResultRun = missingResultRuns.first().toMap();
+      missingResultRun.insert(QStringLiteral("resultReference"),
+                              QStringLiteral("/missing/dpsim-result.json"));
+      missingResultRuns[0] = missingResultRun;
+      missingResultState.insert(QStringLiteral("plotRuns"), missingResultRuns);
+      controller.setWorkspaceState(missingResultState);
+      QCoreApplication::processEvents();
+      QVariant emptyMessageValue;
+      const bool emptyMessageRead = QMetaObject::invokeMethod(
+          root, "tileEmptyMessage", Q_RETURN_ARG(QVariant, emptyMessageValue),
+          Q_ARG(QVariant, 0));
+      const QVariantList missingRestoredRuns =
+          root->property("plotRuns").toList();
+      if (!emptyMessageRead || missingRestoredRuns.isEmpty() ||
+          missingRestoredRuns.first()
+              .toMap()
+              .value(QStringLiteral("available"))
+              .toBool() ||
+          !emptyMessageValue.toString().contains(QStringLiteral("unavailable"),
+                                                 Qt::CaseInsensitive))
+        throw std::runtime_error(
+            "Missing archived plot data was not explained in the workspace.");
       const QVariantMap projectWorkspace{
           {QStringLiteral("rows"), 3},
           {QStringLiteral("columns"), 1},

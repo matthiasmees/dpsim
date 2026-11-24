@@ -274,9 +274,12 @@ up to six rows and columns of plots, select independent signals and runs, choose
 plot and overlay colors, overlay matching signals for comparison, zoom each time
 plot on X and Y, synchronize X axes, and save named layouts in the user's
 application settings. The active plot arrangement, panel visibility, canvas zoom,
-and viewport are stored with the project. Drag a box to
-zoom into a time range, middle-drag to pan, and use Export PNG or Save Run as
-CSV to take results out of the GUI.
+viewport, and references to the two most recent plotted runs are stored with
+the project. Run samples stay in separate JSON files under the user's DPsim
+application data folder. If an archived result file is missing, Activity logs
+the missing run and the workspace asks for a new simulation. Drag a box to zoom
+into a time range, middle-drag to pan, and use Export PNG or Save Run as CSV to
+take results out of the GUI.
 
 CLI smoke runs (no GUI window) are available with:
 

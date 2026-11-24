@@ -136,6 +136,9 @@ public:
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE void setWorkspaceState(const QVariantMap &state);
+  Q_INVOKABLE QString archivePlotRunSnapshot(const QString &runId,
+                                             const QVariantMap &result);
+  Q_INVOKABLE QVariantMap loadPlotRunSnapshot(const QString &filePath);
   Q_INVOKABLE QString saveResultsCsv();
   Q_INVOKABLE QStringList plotWorkspaceLayoutNames() const;
   Q_INVOKABLE QVariantMap plotWorkspaceLayout(const QString &name) const;
