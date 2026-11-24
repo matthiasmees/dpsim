@@ -497,24 +497,32 @@ ApplicationWindow {
 	}
 
 	function componentSymbolName(kind, title) {
-		var key = String(kind || "").toLowerCase()
-		var label = String(title || "").toLowerCase()
-		// Do not guess a source symbol for an unknown component. A misleading
-		// glyph is worse than leaving the component label visible without art.
-		var symbol = ""
-		if (key === "bus") symbol = "bus"
-		else if (key.indexOf("synchronous-generator") >= 0 || key.indexOf("generator") >= 0 || label.indexOf("generator") >= 0) symbol = "generator"
-		else if (key.indexOf("transformer") >= 0) symbol = "transformer"
-		else if (key.indexOf("switch") >= 0) symbol = "switch"
-		else if (key.indexOf("source") >= 0 || key.indexOf("injection") >= 0) symbol = "source"
-		else if (key.indexOf("motor") >= 0 || label.indexOf("motor") >= 0) symbol = "motor"
-		else if (key.indexOf("load") >= 0) symbol = "load"
-		else if (key.indexOf("line") >= 0) symbol = "line"
-		else if (key.indexOf("capacitor") >= 0 || key === "shunt") symbol = "capacitor"
-		else if (key.indexOf("inductor") >= 0) symbol = "inductor"
-		else if (key.indexOf("resistor") >= 0 || key === "ssn-rlc" || key === "ssn-impedance-load") symbol = "resistor"
-		else if (key.indexOf("gfl") >= 0 || key.indexOf("gfm") >= 0 || key.indexOf("vsi") >= 0 || key.indexOf("converter") >= 0) symbol = "converter"
-		return symbol
+		function normalize(value) {
+			return String(value || "").toLowerCase().replace(/[_\s]+/g, "-")
+		}
+		var key = normalize(kind)
+		var label = normalize(title)
+		var identity = key + " " + label
+		// Resolve the electrical function, not a generic visual fallback. In
+		// particular, only actual transmission/decoupling line kinds use the
+		// PiLine equivalent-circuit artwork.
+		if (key === "bus" || key === "busbar") return "bus"
+		if (identity.indexOf("synchronous-generator") >= 0 ||
+			identity.indexOf("generator") >= 0) return "generator"
+		if (identity.indexOf("transformer") >= 0) return "transformer"
+		if (identity.indexOf("switch") >= 0 || identity.indexOf("breaker") >= 0) return "switch"
+		if (identity.indexOf("induction-motor") >= 0 || identity.indexOf("motor") >= 0) return "motor"
+		if (identity.indexOf("load") >= 0 || identity.indexOf("impedance") >= 0) return "load"
+		if (identity.indexOf("capacitor") >= 0 || key === "shunt") return "capacitor"
+		if (identity.indexOf("inductor") >= 0) return "inductor"
+		if (identity.indexOf("resistor") >= 0 || identity.indexOf("rlc") >= 0) return "resistor"
+		if (identity.indexOf("line") >= 0 || identity.indexOf("piline") >= 0) return "line"
+		if (identity.indexOf("gfl") >= 0 || identity.indexOf("gfm") >= 0 ||
+			identity.indexOf("vsi") >= 0 || identity.indexOf("converter") >= 0) return "converter"
+		if (identity.indexOf("source") >= 0 || identity.indexOf("injection") >= 0) return "source"
+		// Unknown models remain explicitly unillustrated instead of borrowing
+		// the PiLine or another unrelated component's artwork.
+		return ""
 	}
 	function componentSymbolUrl(kind, title) {
 		return componentSymbolName(kind, title)

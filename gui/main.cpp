@@ -4035,16 +4035,70 @@ int main(int argc, char *argv[]) {
     QSet<QString> paletteSymbols;
     for (const QVariant &entry : controller.emt3Components()) {
       const QVariantMap descriptor = entry.toMap();
+      const QString kind = descriptor.value(QStringLiteral("kind")).toString();
+      const QString title =
+          descriptor.value(QStringLiteral("title")).toString();
+      const QString group =
+          descriptor.value(QStringLiteral("group")).toString();
       QVariant symbolValue;
       if (!QMetaObject::invokeMethod(
               root, "componentSymbolName", Q_RETURN_ARG(QVariant, symbolValue),
-              Q_ARG(QVariant, descriptor.value(QStringLiteral("kind"))),
-              Q_ARG(QVariant, descriptor.value(QStringLiteral("title")))) ||
+              Q_ARG(QVariant, kind), Q_ARG(QVariant, title)) ||
           symbolValue.toString().isEmpty())
+        throw std::runtime_error(("The EMT palette component " +
+                                  kind.toStdString() +
+                                  " has no component-specific SVG artwork.")
+                                     .c_str());
+      const QString normalizedKind = kind.toLower();
+      QString expectedSymbol;
+      if (group == QStringLiteral("Sources"))
+        expectedSymbol = QStringLiteral("source");
+      else if (group == QStringLiteral("Generators"))
+        expectedSymbol = QStringLiteral("generator");
+      else if (group == QStringLiteral("Passives"))
+        expectedSymbol = normalizedKind.contains(QStringLiteral("capacitor")) ||
+                                 normalizedKind == QStringLiteral("shunt")
+                             ? QStringLiteral("capacitor")
+                         : normalizedKind.contains(QStringLiteral("inductor"))
+                             ? QStringLiteral("inductor")
+                             : QStringLiteral("resistor");
+      else if (group == QStringLiteral("Loads"))
+        expectedSymbol = QStringLiteral("load");
+      else if (group == QStringLiteral("Lines"))
+        expectedSymbol = QStringLiteral("line");
+      else if (group == QStringLiteral("Switches"))
+        expectedSymbol = QStringLiteral("switch");
+      else if (group == QStringLiteral("Transformers"))
+        expectedSymbol = QStringLiteral("transformer");
+      else if (group == QStringLiteral("Converters"))
+        expectedSymbol = QStringLiteral("converter");
+      else if (group == QStringLiteral("SSN")) {
+        expectedSymbol =
+            normalizedKind.contains(QStringLiteral("generator"))
+                ? QStringLiteral("generator")
+            : normalizedKind.contains(QStringLiteral("motor"))
+                ? QStringLiteral("motor")
+            : normalizedKind.contains(QStringLiteral("transformer"))
+                ? QStringLiteral("transformer")
+            : normalizedKind.contains(QStringLiteral("line"))
+                ? QStringLiteral("line")
+            : normalizedKind.contains(QStringLiteral("capacitor"))
+                ? QStringLiteral("capacitor")
+            : normalizedKind.contains(QStringLiteral("inductor"))
+                ? QStringLiteral("inductor")
+            : normalizedKind.contains(QStringLiteral("load")) ||
+                    normalizedKind.contains(QStringLiteral("impedance"))
+                ? QStringLiteral("load")
+            : normalizedKind.contains(QStringLiteral("rlc"))
+                ? QStringLiteral("resistor")
+                : QStringLiteral("converter");
+      }
+      if (symbolValue.toString() != expectedSymbol)
         throw std::runtime_error(
-            ("The EMT palette component " +
-             descriptor.value(QStringLiteral("kind")).toString().toStdString() +
-             " has no component-specific SVG artwork.")
+            ("The EMT palette component " + kind.toStdString() + " (" +
+             title.toStdString() + ") must use " +
+             expectedSymbol.toStdString() + " artwork, but resolves to " +
+             symbolValue.toString().toStdString() + ".")
                 .c_str());
       paletteSymbols.insert(symbolValue.toString());
     }
