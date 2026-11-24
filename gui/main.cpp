@@ -4078,6 +4078,8 @@ int main(int argc, char *argv[]) {
         {QStringLiteral("emt-ph3-resistor"), QStringLiteral("resistor")},
         {QStringLiteral("emt-ph3-capacitor"), QStringLiteral("capacitor")},
         {QStringLiteral("emt-ph3-inductor"), QStringLiteral("inductor")},
+        {QStringLiteral("piecewise-linear-inductor"),
+         QStringLiteral("inductor")},
         {QStringLiteral("emt-ph3-transformer"), QStringLiteral("transformer")},
         {QStringLiteral("network-injection"), QStringLiteral("source")},
         {QStringLiteral("controlled-current-source"), QStringLiteral("source")},
@@ -4100,6 +4102,14 @@ int main(int argc, char *argv[]) {
                                   ", got " + result.toString().toStdString())
                                      .c_str());
     }
+    QVariant linearArtwork;
+    if (!QMetaObject::invokeMethod(
+            root, "componentSymbolName", Q_RETURN_ARG(QVariant, linearArtwork),
+            Q_ARG(QVariant, QVariant(QStringLiteral("linear-control"))),
+            Q_ARG(QVariant, QVariant(QStringLiteral("Linear control")))) ||
+        !linearArtwork.toString().isEmpty())
+      throw std::runtime_error(
+          "A component with 'linear' in its name must not be drawn as a line.");
     QVariant generatorSymbol;
     if (!QMetaObject::invokeMethod(
             root, "componentSymbolName",

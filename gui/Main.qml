@@ -503,23 +503,23 @@ ApplicationWindow {
 		var key = normalize(kind)
 		var label = normalize(title)
 		var identity = key + " " + label
+		var tokens = identity.split(/[^a-z0-9]+/).filter(function(token) { return token.length > 0 })
+		function hasToken(token) { return tokens.indexOf(token) >= 0 }
 		// Resolve the electrical function, not a generic visual fallback. In
-		// particular, only actual transmission/decoupling line kinds use the
-		// PiLine equivalent-circuit artwork.
+		// particular, a substring such as "linear" must never turn an
+		// unrelated component into a transmission line.
 		if (key === "bus" || key === "busbar") return "bus"
-		if (identity.indexOf("synchronous-generator") >= 0 ||
-			identity.indexOf("generator") >= 0) return "generator"
-		if (identity.indexOf("transformer") >= 0) return "transformer"
-		if (identity.indexOf("switch") >= 0 || identity.indexOf("breaker") >= 0) return "switch"
-		if (identity.indexOf("induction-motor") >= 0 || identity.indexOf("motor") >= 0) return "motor"
-		if (identity.indexOf("load") >= 0 || identity.indexOf("impedance") >= 0) return "load"
-		if (identity.indexOf("capacitor") >= 0 || key === "shunt") return "capacitor"
-		if (identity.indexOf("inductor") >= 0) return "inductor"
-		if (identity.indexOf("resistor") >= 0 || identity.indexOf("rlc") >= 0) return "resistor"
-		if (identity.indexOf("line") >= 0 || identity.indexOf("piline") >= 0) return "line"
-		if (identity.indexOf("gfl") >= 0 || identity.indexOf("gfm") >= 0 ||
-			identity.indexOf("vsi") >= 0 || identity.indexOf("converter") >= 0) return "converter"
-		if (identity.indexOf("source") >= 0 || identity.indexOf("injection") >= 0) return "source"
+		if (hasToken("generator")) return "generator"
+		if (hasToken("transformer")) return "transformer"
+		if (hasToken("switch") || hasToken("breaker")) return "switch"
+		if (hasToken("motor")) return "motor"
+		if (hasToken("load") || hasToken("impedance")) return "load"
+		if (hasToken("capacitor") || key === "shunt") return "capacitor"
+		if (hasToken("inductor")) return "inductor"
+		if (hasToken("resistor") || hasToken("rlc")) return "resistor"
+		if (hasToken("line") || hasToken("piline")) return "line"
+		if (hasToken("gfl") || hasToken("gfm") || hasToken("vsi") || hasToken("converter")) return "converter"
+		if (hasToken("source") || hasToken("injection")) return "source"
 		// Unknown models remain explicitly unillustrated instead of borrowing
 		// the PiLine or another unrelated component's artwork.
 		return ""
