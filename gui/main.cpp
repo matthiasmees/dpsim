@@ -4236,6 +4236,70 @@ int main(int argc, char *argv[]) {
                      QStringLiteral("networkComponentRepeater"))
                : nullptr;
     QStringList failures;
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const QVariantMap terminalFixture{
+        {QStringLiteral("kind"), QStringLiteral("line")},
+        {QStringLiteral("terminalCount"), 2},
+        {QStringLiteral("connections"),
+         QVariantList{QStringLiteral("BUS1"), QStringLiteral("BUS4")}},
+        {QStringLiteral("x"), 0.3},
+        {QStringLiteral("y"), 0.3},
+        {QStringLiteral("rotationDeg"), 0}};
+    const auto terminalSide = [window, &terminalFixture](int terminal) {
+      QVariant result;
+      if (!window ||
+          !QMetaObject::invokeMethod(
+              window, "componentPortSide", Q_RETURN_ARG(QVariant, result),
+              Q_ARG(QVariant, QVariant::fromValue(terminalFixture)),
+              Q_ARG(QVariant, terminal)))
+        return -1;
+      return result.toInt();
+    };
+    const int terminalZeroSide = terminalSide(0);
+    const int terminalOneSide = terminalSide(1);
+    QVariantMap rotatedTerminalFixture = terminalFixture;
+    rotatedTerminalFixture.insert(QStringLiteral("rotationDeg"), 90);
+    QVariant rotatedTerminalZero, rotatedTerminalOne;
+    const bool rotationQueriesWorked =
+        window &&
+        QMetaObject::invokeMethod(
+            window, "componentPortSide",
+            Q_RETURN_ARG(QVariant, rotatedTerminalZero),
+            Q_ARG(QVariant, QVariant::fromValue(rotatedTerminalFixture)),
+            Q_ARG(QVariant, 0)) &&
+        QMetaObject::invokeMethod(
+            window, "componentPortSide",
+            Q_RETURN_ARG(QVariant, rotatedTerminalOne),
+            Q_ARG(QVariant, QVariant::fromValue(rotatedTerminalFixture)),
+            Q_ARG(QVariant, 1));
+    const int oppositeSides[] = {1, 0, 3, 2};
+    const int rotatedSides[] = {2, 3, 1, 0};
+    const bool validTerminalSides = terminalZeroSide >= 0 &&
+                                    terminalZeroSide < 4 &&
+                                    terminalOneSide >= 0 && terminalOneSide < 4;
+    const bool opposingTerminalSides =
+        validTerminalSides &&
+        terminalOneSide == oppositeSides[terminalZeroSide];
+    const bool rotationPreservesTerminalIdentity =
+        validTerminalSides && rotationQueriesWorked &&
+        rotatedTerminalZero.toInt() == rotatedSides[terminalZeroSide] &&
+        rotatedTerminalOne.toInt() == rotatedSides[terminalOneSide];
+    if (!opposingTerminalSides || !rotationPreservesTerminalIdentity) {
+      if (!rotationPreservesTerminalIdentity)
+        failures.push_back(
+            QStringLiteral("Two-terminal symbol anchors changed identity "
+                           "during rotation (base %1/%2, rotated %3/%4).")
+                .arg(terminalZeroSide)
+                .arg(terminalOneSide)
+                .arg(rotatedTerminalZero.toInt())
+                .arg(rotatedTerminalOne.toInt()));
+      else
+        failures.push_back(
+            QStringLiteral(
+                "Two-terminal symbol anchors are not opposing (base %1/%2).")
+                .arg(terminalZeroSide)
+                .arg(terminalOneSide));
+    }
     bool layoutModesVerified = false;
     for (const QString &templateId :
          {QStringLiteral("ieee39"), QStringLiteral("ieee118"),

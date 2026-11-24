@@ -668,13 +668,18 @@ ApplicationWindow {
 	}
 
 	function componentPortSide(block, port) {
-		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[port] : (port === 0 ? block.from : block.to))
+		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[0] : block.from)
 		if (block.terminalCount > 2) return rotatePortSide(port % 4, block.rotationDeg || 0)
 		var bus = findBus(busId)
-		if (!bus) return port === 0 ? 0 : 1
-		var dx = (bus.x - block.x) * networkCanvas.width
-		var dy = (bus.y - block.y) * networkCanvas.height
-		var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+		var firstSide = 0
+		if (bus) {
+			var dx = (bus.x - block.x) * networkCanvas.width
+			var dy = (bus.y - block.y) * networkCanvas.height
+			firstSide = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+		}
+		// Two-terminal symbols have one stable pair of opposing terminals.
+		// Rotate that pair together so port 0/1 never collapse onto the same side.
+		var side = port === 0 ? firstSide : [1, 0, 3, 2][firstSide]
 		return rotatePortSide(side, block.rotationDeg || 0)
 	}
 
