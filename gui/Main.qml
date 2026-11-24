@@ -482,7 +482,7 @@ ApplicationWindow {
 			for (var ni = 0; ni < native.length; ni++) if (native[ni].id === selectedComponentId) return native[ni].parameters || {}
 			return null
 		}
-		var keys = ["loads", "extraLoads", "generators", "transformers", "extraTransformers", "lines", "extraLines"]
+		var keys = ["baseComponents", "loads", "extraLoads", "generators", "transformers", "extraTransformers", "lines", "extraLines"]
 		for (var k = 0; k < keys.length; k++) {
 			var items = config[keys[k]] || []
 			for (var i = 0; i < items.length; i++) if (items[i].id === selectedComponentId) return items[i]
@@ -505,7 +505,11 @@ ApplicationWindow {
 			if (key === "x" || key === "y" || key === "fromBusPort" || key === "toBusPort" || key === "busPort") continue
 			var label = labels[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, function(c) { return c.toUpperCase() })
 			var generatorSetpoint = selectedComponentKind === "source" &&
-				["activePowerKw", "voltageV", "ratedPowerKVA"].includes(key)
+				["voltageV", "ratedPowerKVA"].includes(key)
+			if (selectedComponentKind === "source" && key === "activePowerKw" && item.busType !== "Slack")
+				generatorSetpoint = true
+			if (selectedComponentKind === "source" && key === "activePowerKw" && item.busType === "Slack")
+				label = "Initial active power · kW (slack output is calculated)"
 			rows.push({label:label, value:String(item[key]), key:key, editable:generatorSetpoint})
 		}
 		return rows
@@ -1148,10 +1152,16 @@ ApplicationWindow {
 										Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 10; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
 										MouseArea {
 											id: busMouseArea
+							property real pressDelegateX: 0
+							property real pressDelegateY: 0
 											anchors.fill: parent
 											preventStealing: true
 										acceptedButtons: Qt.LeftButton | Qt.RightButton
-												onPressed: rootWindow.dragCommitInProgress = false
+							onPressed: {
+								rootWindow.dragCommitInProgress = false
+								pressDelegateX = nodeDelegate.x
+								pressDelegateY = nodeDelegate.y
+							}
 													cursorShape: Qt.OpenHandCursor
 												drag.target: nodeDelegate
 												drag.smoothed: false
@@ -1168,8 +1178,9 @@ ApplicationWindow {
 											onReleased: {
 											rootWindow.dragCommitInProgress = true
 											rootWindow.finishDraggedBlock()
-											guiController.moveBus(bus.id, (nodeDelegate.x + nodeDelegate.width / 2 - networkCanvas.x) / networkCanvas.width,
-												(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
+							if (Math.abs(nodeDelegate.x - pressDelegateX) > 2.0 || Math.abs(nodeDelegate.y - pressDelegateY) > 2.0)
+								guiController.moveBus(bus.id, (nodeDelegate.x + nodeDelegate.width / 2 - networkCanvas.x) / networkCanvas.width,
+									(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
 											}
 											onCanceled: rootWindow.finishDraggedBlock()
 										onClicked: {
@@ -1229,10 +1240,16 @@ ApplicationWindow {
 										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 3; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
 									MouseArea {
 										id: componentMouseArea
+						property real pressDelegateX: 0
+						property real pressDelegateY: 0
 										anchors.fill: parent
 										preventStealing: true
 										acceptedButtons: Qt.LeftButton | Qt.RightButton
-										onPressed: rootWindow.dragCommitInProgress = false
+						onPressed: {
+							rootWindow.dragCommitInProgress = false
+							pressDelegateX = componentDelegate.x
+							pressDelegateY = componentDelegate.y
+						}
 						drag.target: componentDelegate
 										drag.smoothed: false
 										function updateWirePreview() {
@@ -1248,9 +1265,10 @@ ApplicationWindow {
 										onReleased: {
 										rootWindow.dragCommitInProgress = true
 										rootWindow.finishDraggedBlock()
-										guiController.moveComponent(block.kind, block.id,
-											(componentDelegate.x + componentDelegate.width/2 - networkCanvas.x) / networkCanvas.width,
-											(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
+							if (Math.abs(componentDelegate.x - pressDelegateX) > 2.0 || Math.abs(componentDelegate.y - pressDelegateY) > 2.0)
+								guiController.moveComponent(block.kind, block.id,
+									(componentDelegate.x + componentDelegate.width/2 - networkCanvas.x) / networkCanvas.width,
+									(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
 										}
 										onCanceled: rootWindow.finishDraggedBlock()
 											onClicked: {

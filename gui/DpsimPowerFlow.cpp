@@ -11,11 +11,217 @@
 #include <stdexcept>
 #include <vector>
 
+QVariantList DpsimPowerFlow::ieee9BaseComponents() const {
+  using namespace CPS::CIM::Examples::Grids::IEEE9;
+  const ScenarioConfig data(60.0);
+  return {
+      QVariantMap{{"id", "baseGenerator1"},
+                  {"kind", "source"},
+                  {"bus", "BUS1"},
+                  {"busType", "Slack"},
+                  {"activePowerKw", data.gen1.InitialPower / 1e3},
+                  {"reactivePowerKvar", data.gen1.InitialPowerReactive / 1e3},
+                  {"voltageV", data.gen1.InitialVoltage},
+                  {"ratedPowerKVA", data.gen1.RatedPower / 1e3}},
+      QVariantMap{{"id", "baseGenerator2"},
+                  {"kind", "source"},
+                  {"bus", "BUS2"},
+                  {"busType", "PV"},
+                  {"activePowerKw", data.gen2.InitialPower / 1e3},
+                  {"reactivePowerKvar", data.gen2.InitialPowerReactive / 1e3},
+                  {"voltageV", data.gen2.InitialVoltage},
+                  {"ratedPowerKVA", data.gen2.RatedPower / 1e3}},
+      QVariantMap{{"id", "baseGenerator3"},
+                  {"kind", "source"},
+                  {"bus", "BUS3"},
+                  {"busType", "PV"},
+                  {"activePowerKw", data.gen3.InitialPower / 1e3},
+                  {"reactivePowerKvar", data.gen3.InitialPowerReactive / 1e3},
+                  {"voltageV", data.gen3.InitialVoltage},
+                  {"ratedPowerKVA", data.gen3.RatedPower / 1e3}},
+      QVariantMap{{"id", "baseLoad5"},
+                  {"kind", "load"},
+                  {"bus", "BUS5"},
+                  {"activePowerMw", data.load5.RealPower / 1e6},
+                  {"reactivePowerMvar", data.load5.ReactivePower / 1e6}},
+      QVariantMap{{"id", "baseLoad6"},
+                  {"kind", "load"},
+                  {"bus", "BUS6"},
+                  {"activePowerMw", data.load6.RealPower / 1e6},
+                  {"reactivePowerMvar", data.load6.ReactivePower / 1e6}},
+      QVariantMap{{"id", "baseLoad8"},
+                  {"kind", "load"},
+                  {"bus", "BUS8"},
+                  {"activePowerMw", data.load8.RealPower / 1e6},
+                  {"reactivePowerMvar", data.load8.ReactivePower / 1e6}},
+      QVariantMap{{"id", "baseLine54"},
+                  {"kind", "line"},
+                  {"from", "BUS5"},
+                  {"to", "BUS4"},
+                  {"resistanceOhm", data.line54.Resistance},
+                  {"inductanceH", data.line54.Inductance},
+                  {"capacitanceF", data.line54.Capacitance},
+                  {"conductanceS", data.line54.Conductance}},
+      QVariantMap{{"id", "baseLine64"},
+                  {"kind", "line"},
+                  {"from", "BUS6"},
+                  {"to", "BUS4"},
+                  {"resistanceOhm", data.line64.Resistance},
+                  {"inductanceH", data.line64.Inductance},
+                  {"capacitanceF", data.line64.Capacitance},
+                  {"conductanceS", data.line64.Conductance}},
+      QVariantMap{{"id", "baseLine75"},
+                  {"kind", "line"},
+                  {"from", "BUS7"},
+                  {"to", "BUS5"},
+                  {"resistanceOhm", data.line75.Resistance},
+                  {"inductanceH", data.line75.Inductance},
+                  {"capacitanceF", data.line75.Capacitance},
+                  {"conductanceS", data.line75.Conductance}},
+      QVariantMap{{"id", "baseLine96"},
+                  {"kind", "line"},
+                  {"from", "BUS9"},
+                  {"to", "BUS6"},
+                  {"resistanceOhm", data.line96.Resistance},
+                  {"inductanceH", data.line96.Inductance},
+                  {"capacitanceF", data.line96.Capacitance},
+                  {"conductanceS", data.line96.Conductance}},
+      QVariantMap{{"id", "baseLine78"},
+                  {"kind", "line"},
+                  {"from", "BUS7"},
+                  {"to", "BUS8"},
+                  {"resistanceOhm", data.line78.Resistance},
+                  {"inductanceH", data.line78.Inductance},
+                  {"capacitanceF", data.line78.Capacitance},
+                  {"conductanceS", data.line78.Conductance}},
+      QVariantMap{{"id", "baseLine89"},
+                  {"kind", "line"},
+                  {"from", "BUS8"},
+                  {"to", "BUS9"},
+                  {"resistanceOhm", data.line89.Resistance},
+                  {"inductanceH", data.line89.Inductance},
+                  {"capacitanceF", data.line89.Capacitance},
+                  {"conductanceS", data.line89.Conductance}},
+      QVariantMap{{"id", "baseTransformer14"},
+                  {"kind", "transformer"},
+                  {"from", "BUS1"},
+                  {"to", "BUS4"},
+                  {"nominalVoltagePrimaryV", data.transf14.VoltageLVSide},
+                  {"nominalVoltageSecondaryV", data.transf14.VoltageHVSide},
+                  {"ratioAbs", data.transf14.Ratio},
+                  {"resistanceOhm", data.transf14.Resistance},
+                  {"inductanceH", data.transf14.Inductance}},
+      QVariantMap{{"id", "baseTransformer27"},
+                  {"kind", "transformer"},
+                  {"from", "BUS2"},
+                  {"to", "BUS7"},
+                  {"nominalVoltagePrimaryV", data.transf27.VoltageLVSide},
+                  {"nominalVoltageSecondaryV", data.transf27.VoltageHVSide},
+                  {"ratioAbs", data.transf27.Ratio},
+                  {"resistanceOhm", data.transf27.Resistance},
+                  {"inductanceH", data.transf27.Inductance}},
+      QVariantMap{{"id", "baseTransformer39"},
+                  {"kind", "transformer"},
+                  {"from", "BUS3"},
+                  {"to", "BUS9"},
+                  {"nominalVoltagePrimaryV", data.transf39.VoltageLVSide},
+                  {"nominalVoltageSecondaryV", data.transf39.VoltageHVSide},
+                  {"ratioAbs", data.transf39.Ratio},
+                  {"resistanceOhm", data.transf39.Resistance},
+                  {"inductanceH", data.transf39.Inductance}}};
+}
+
+namespace {
+using namespace CPS::CIM::Examples::Grids::IEEE9;
+
+QVariantMap baseComponent(const QVariantMap &configuration, const QString &id) {
+  for (const QVariant &value :
+       configuration.value(QStringLiteral("baseComponents")).toList()) {
+    const QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("id")).toString() == id)
+      return component;
+  }
+  return {};
+}
+
+double componentNumber(const QVariantMap &configuration, const QString &id,
+                       const QString &key, double fallback) {
+  const QVariantMap component = baseComponent(configuration, id);
+  return component.contains(key) ? component.value(key).toDouble() : fallback;
+}
+
+void applyBaseComponentValues(ScenarioConfig &data,
+                              const QVariantMap &configuration) {
+  auto generator = [&](auto &item, const QString &id) {
+    item.InitialPower =
+        componentNumber(configuration, id, QStringLiteral("activePowerKw"),
+                        item.InitialPower / 1e3) *
+        1e3;
+    item.InitialVoltage = componentNumber(
+        configuration, id, QStringLiteral("voltageV"), item.InitialVoltage);
+    item.RatedPower =
+        componentNumber(configuration, id, QStringLiteral("ratedPowerKVA"),
+                        item.RatedPower / 1e3) *
+        1e3;
+  };
+  generator(data.gen1, QStringLiteral("baseGenerator1"));
+  generator(data.gen2, QStringLiteral("baseGenerator2"));
+  generator(data.gen3, QStringLiteral("baseGenerator3"));
+  auto load = [&](auto &item, const QString &id) {
+    item.RealPower =
+        componentNumber(configuration, id, QStringLiteral("activePowerMw"),
+                        item.RealPower / 1e6) *
+        1e6;
+    item.ReactivePower =
+        componentNumber(configuration, id, QStringLiteral("reactivePowerMvar"),
+                        item.ReactivePower / 1e6) *
+        1e6;
+  };
+  load(data.load5, QStringLiteral("baseLoad5"));
+  load(data.load6, QStringLiteral("baseLoad6"));
+  load(data.load8, QStringLiteral("baseLoad8"));
+  auto line = [&](auto &item, const QString &id) {
+    item.Resistance = componentNumber(
+        configuration, id, QStringLiteral("resistanceOhm"), item.Resistance);
+    item.Inductance = componentNumber(
+        configuration, id, QStringLiteral("inductanceH"), item.Inductance);
+    item.Capacitance = componentNumber(
+        configuration, id, QStringLiteral("capacitanceF"), item.Capacitance);
+    item.Conductance = componentNumber(
+        configuration, id, QStringLiteral("conductanceS"), item.Conductance);
+  };
+  line(data.line54, QStringLiteral("baseLine54"));
+  line(data.line64, QStringLiteral("baseLine64"));
+  line(data.line75, QStringLiteral("baseLine75"));
+  line(data.line96, QStringLiteral("baseLine96"));
+  line(data.line78, QStringLiteral("baseLine78"));
+  line(data.line89, QStringLiteral("baseLine89"));
+  auto transformer = [&](auto &item, const QString &id) {
+    item.VoltageLVSide = componentNumber(
+        configuration, id, QStringLiteral("nominalVoltagePrimaryV"),
+        item.VoltageLVSide);
+    item.VoltageHVSide = componentNumber(
+        configuration, id, QStringLiteral("nominalVoltageSecondaryV"),
+        item.VoltageHVSide);
+    item.Ratio = componentNumber(configuration, id, QStringLiteral("ratioAbs"),
+                                 item.Ratio);
+    item.Resistance = componentNumber(
+        configuration, id, QStringLiteral("resistanceOhm"), item.Resistance);
+    item.Inductance = componentNumber(
+        configuration, id, QStringLiteral("inductanceH"), item.Inductance);
+  };
+  transformer(data.transf14, QStringLiteral("baseTransformer14"));
+  transformer(data.transf27, QStringLiteral("baseTransformer27"));
+  transformer(data.transf39, QStringLiteral("baseTransformer39"));
+}
+} // namespace
+
 QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
   using namespace DPsim;
   using namespace CPS;
 
   CPS::CIM::Examples::Grids::IEEE9::ScenarioConfig data(60.0);
+  applyBaseComponentValues(data, configuration);
   const QVariantList extraBuses =
       configuration.value(QStringLiteral("extraBuses")).toList();
   if (extraBuses.size() > 11)
@@ -477,6 +683,7 @@ QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
         "or reduce the duration (maximum 10 million steps).");
   const std::size_t stepCount = static_cast<std::size_t>(requestedSteps);
   ScenarioConfig d(60.0);
+  applyBaseComponentValues(d, configuration);
   const QVariantList extraLoads =
       configuration.value(QStringLiteral("extraLoads")).toList();
   const std::vector<Real> busBaseVoltages = ieee9BaseVoltages(d, configuration);

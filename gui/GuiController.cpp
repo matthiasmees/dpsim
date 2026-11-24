@@ -1,19 +1,20 @@
 #include "GuiController.h"
 #include "DpsimEmt3CaseGenerator.h"
+#include "DpsimPowerFlow.h"
 
-#include <QFile>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
 #include <QPointF>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
-#include <QStandardPaths>
 #include <QSettings>
-#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
 #include <QXmlStreamReader>
@@ -123,6 +124,8 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   m_configuration.insert(QStringLiteral("extraTransformers"), QVariantList{});
   m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
   m_configuration.insert(QStringLiteral("extraBuses"), QVariantList{});
+  m_configuration.insert(QStringLiteral("baseComponents"),
+                         DpsimPowerFlow{}.ieee9BaseComponents());
   m_configuration.insert(
       QStringLiteral("layoutBuses"),
       QVariantList{
@@ -827,10 +830,11 @@ void GuiController::setComponentValue(const QString &kind,
     }
     return;
   }
-  if (kind == QStringLiteral("source")) {
-    const QSet<QString> supportedKeys =
-        {QStringLiteral("activePowerKw"), QStringLiteral("voltageV"),
-         QStringLiteral("ratedPowerKVA")};
+  if (kind == QStringLiteral("source") &&
+      m_templateId != QStringLiteral("ieee9-pf")) {
+    const QSet<QString> supportedKeys = {QStringLiteral("activePowerKw"),
+                                         QStringLiteral("voltageV"),
+                                         QStringLiteral("ratedPowerKVA")};
     if (!supportedKeys.contains(key) || value < 0.0 || value > 1e12 ||
         (key != QStringLiteral("activePowerKw") && value <= 0.0))
       return;
@@ -846,11 +850,79 @@ void GuiController::setComponentValue(const QString &kind,
       entry = generator;
       m_configuration.insert(QStringLiteral("generators"), generators);
       emit configurationChanged();
-      appendLog(QStringLiteral("Updated %1 on generator %2; run the case to refresh results.")
-                    .arg(key, componentId));
+      appendLog(
+          QStringLiteral(
+              "Updated %1 on generator %2; run the case to refresh results.")
+              .arg(key, componentId));
       return;
     }
     return;
+  }
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    QVariantList baseComponents =
+        m_configuration.value(QStringLiteral("baseComponents")).toList();
+    for (QVariant &entry : baseComponents) {
+      QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      const QString componentKind =
+          component.value(QStringLiteral("kind")).toString();
+      const QSet<QString> supported =
+          componentKind == QStringLiteral("load")
+              ? QSet<QString>{QStringLiteral("activePowerMw"),
+                              QStringLiteral("reactivePowerMvar")}
+          : componentKind == QStringLiteral("line")
+              ? QSet<QString>{QStringLiteral("resistanceOhm"),
+                              QStringLiteral("inductanceH"),
+                              QStringLiteral("capacitanceF"),
+                              QStringLiteral("conductanceS")}
+          : componentKind == QStringLiteral("transformer")
+              ? QSet<QString>{QStringLiteral("nominalVoltagePrimaryV"),
+                              QStringLiteral("nominalVoltageSecondaryV"),
+                              QStringLiteral("ratioAbs"),
+                              QStringLiteral("resistanceOhm"),
+                              QStringLiteral("inductanceH")}
+          : componentKind == QStringLiteral("source")
+              ? QSet<QString>{QStringLiteral("activePowerKw"),
+                              QStringLiteral("voltageV"),
+                              QStringLiteral("ratedPowerKVA")}
+              : QSet<QString>{};
+      if (componentKind == QStringLiteral("source") &&
+          key == QStringLiteral("activePowerKw") &&
+          component.value(QStringLiteral("busType")).toString() ==
+              QStringLiteral("Slack"))
+        return;
+      if (!supported.contains(key) || value < 0.0 || value > 1e12 ||
+          ((key.contains(QStringLiteral("Voltage")) ||
+            key == QStringLiteral("voltageV") ||
+            key == QStringLiteral("inductanceH") ||
+            key == QStringLiteral("resistanceOhm") ||
+            key == QStringLiteral("ratioAbs")) &&
+           value <= 0.0))
+        return;
+      if (component.contains(key) && component.value(key).toDouble() == value)
+        return;
+      component.insert(key, value);
+      if (componentKind == QStringLiteral("transformer") &&
+          (key == QStringLiteral("nominalVoltagePrimaryV") ||
+           key == QStringLiteral("nominalVoltageSecondaryV"))) {
+        const double primary =
+            component.value(QStringLiteral("nominalVoltagePrimaryV"))
+                .toDouble();
+        const double secondary =
+            component.value(QStringLiteral("nominalVoltageSecondaryV"))
+                .toDouble();
+        if (primary > 0.0 && secondary > 0.0)
+          component.insert(QStringLiteral("ratioAbs"), primary / secondary);
+      }
+      entry = component;
+      m_configuration.insert(QStringLiteral("baseComponents"), baseComponents);
+      emit configurationChanged();
+      appendLog(
+          QStringLiteral("Updated %1 on %2; run the case to refresh results.")
+              .arg(key, componentId));
+      return;
+    }
   }
   const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
   const bool isLoad = kind == QStringLiteral("load");
@@ -2465,18 +2537,21 @@ void GuiController::saveCase(const QUrl &fileUrl) {
 
 QString GuiController::saveResultsCsv() {
   if (m_running || m_results.isEmpty()) {
-    appendLog(QStringLiteral("There is no completed simulation run to export."));
+    appendLog(
+        QStringLiteral("There is no completed simulation run to export."));
     return {};
   }
 
   QString downloads =
       QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
   if (downloads.isEmpty())
-    downloads = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    downloads =
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
   if (downloads.isEmpty())
     downloads = QDir::homePath();
   if (!QDir().mkpath(downloads)) {
-    appendLog(QStringLiteral("Could not create the Downloads folder for the CSV."));
+    appendLog(
+        QStringLiteral("Could not create the Downloads folder for the CSV."));
     return {};
   }
 
@@ -2485,12 +2560,13 @@ QString GuiController::saveResultsCsv() {
                    QStringLiteral("-"));
   const QString fileName =
       QStringLiteral("dpsim-%1-%2.csv")
-          .arg(caseName,
-               QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+          .arg(caseName, QDateTime::currentDateTime().toString(
+                             QStringLiteral("yyyyMMdd-HHmmss")));
   const QString path = QDir(downloads).filePath(fileName);
   QSaveFile output(path);
   if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
-    appendLog(QStringLiteral("Could not save results CSV: %1").arg(output.errorString()));
+    appendLog(QStringLiteral("Could not save results CSV: %1")
+                  .arg(output.errorString()));
     return {};
   }
 
@@ -2509,7 +2585,8 @@ QString GuiController::saveResultsCsv() {
                                        : QString{};
   };
 
-  const QVariantList labels = m_results.value(QStringLiteral("labels")).toList();
+  const QVariantList labels =
+      m_results.value(QStringLiteral("labels")).toList();
   if (m_mode == QStringLiteral("PF")) {
     const QVariantList voltage =
         m_results.value(QStringLiteral("voltagePu")).toList();
@@ -2523,12 +2600,14 @@ QString GuiController::saveResultsCsv() {
                               ? labels[row].toString()
                               : QStringLiteral("Bus %1").arg(row + 1);
       stream << csvField(bus) << ',' << csvNumber(voltage[row]) << ','
-             << (row < active.size() ? csvNumber(active[row]) : QString{}) << ','
+             << (row < active.size() ? csvNumber(active[row]) : QString{})
+             << ','
              << (row < reactive.size() ? csvNumber(reactive[row]) : QString{})
              << '\n';
     }
     if (voltage.isEmpty()) {
-      appendLog(QStringLiteral("The latest PF run has no bus results to export."));
+      appendLog(
+          QStringLiteral("The latest PF run has no bus results to export."));
       return {};
     }
   } else {
@@ -2536,21 +2615,20 @@ QString GuiController::saveResultsCsv() {
     QVariantList plotSeries =
         m_results.value(QStringLiteral("plotSeries")).toList();
     if (plotSeries.isEmpty()) {
-      for (const QString &key : {QStringLiteral("voltage"),
-                                 QStringLiteral("current"),
-                                 QStringLiteral("activePower"),
-                                 QStringLiteral("reactivePower"),
-                                 QStringLiteral("frequency")}) {
+      for (const QString &key :
+           {QStringLiteral("voltage"), QStringLiteral("current"),
+            QStringLiteral("activePower"), QStringLiteral("reactivePower"),
+            QStringLiteral("frequency")}) {
         const QVariantList values = m_results.value(key).toList();
         if (values.isEmpty())
           continue;
         QString unit = QStringLiteral("value");
         if (key == QStringLiteral("voltage"))
           unit = m_mode == QStringLiteral("EMT") ? QStringLiteral("V")
-                                                   : QStringLiteral("V rms");
+                                                 : QStringLiteral("V rms");
         else if (key == QStringLiteral("current"))
           unit = m_mode == QStringLiteral("EMT") ? QStringLiteral("A")
-                                                   : QStringLiteral("A rms");
+                                                 : QStringLiteral("A rms");
         else if (key == QStringLiteral("activePower"))
           unit = QStringLiteral("MW");
         else if (key == QStringLiteral("reactivePower"))
@@ -2563,11 +2641,13 @@ QString GuiController::saveResultsCsv() {
       }
     }
     if (plotSeries.isEmpty()) {
-      appendLog(QStringLiteral("The latest run has no plotted signals to export."));
+      appendLog(
+          QStringLiteral("The latest run has no plotted signals to export."));
       return {};
     }
     if (times.isEmpty())
-      times = plotSeries.first().toMap().value(QStringLiteral("times")).toList();
+      times =
+          plotSeries.first().toMap().value(QStringLiteral("times")).toList();
     stream << "Time (s)";
     QList<QVariantList> valuesBySeries;
     qsizetype rowCount = times.size();
@@ -2578,22 +2658,26 @@ QString GuiController::saveResultsCsv() {
       if (!unit.isEmpty())
         heading += QStringLiteral(" (%1)").arg(unit);
       stream << ',' << csvField(heading);
-      const QVariantList values = series.value(QStringLiteral("values")).toList();
+      const QVariantList values =
+          series.value(QStringLiteral("values")).toList();
       valuesBySeries.push_back(values);
       rowCount = qMax(rowCount, values.size());
     }
     stream << '\n';
     for (qsizetype row = 0; row < rowCount; ++row) {
-      stream << (row < times.size() ? csvNumber(times[row]) : QString::number(row));
+      stream << (row < times.size() ? csvNumber(times[row])
+                                    : QString::number(row));
       for (const QVariantList &values : valuesBySeries)
-        stream << ',' << (row < values.size() ? csvNumber(values[row]) : QString{});
+        stream << ','
+               << (row < values.size() ? csvNumber(values[row]) : QString{});
       stream << '\n';
     }
   }
 
   stream.flush();
   if (stream.status() != QTextStream::Ok || !output.commit()) {
-    appendLog(QStringLiteral("Could not finish results CSV: %1").arg(output.errorString()));
+    appendLog(QStringLiteral("Could not finish results CSV: %1")
+                  .arg(output.errorString()));
     return {};
   }
   m_status = QStringLiteral("Results CSV saved to Downloads");

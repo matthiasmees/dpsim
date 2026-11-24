@@ -1,6 +1,7 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimIeee9Runner.h"
 #include "DpsimNetworkRunner.h"
+#include "DpsimPowerFlow.h"
 #include "GuiController.h"
 #include "SimulationAdapter.h"
 
@@ -37,6 +38,7 @@
 #include <iostream>
 #include <memory>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -246,6 +248,89 @@ int main(int argc, char *argv[]) {
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Network benchmark verification failed: " << error.what()
+                << '\n';
+      return EXIT_FAILURE;
+    }
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
+    try {
+      GuiController defaults;
+      const QVariantMap baselineConfiguration = defaults.configuration();
+      const QVariantMap baseline =
+          DpsimPowerFlow{}.solveIeee9(baselineConfiguration);
+      const QVariantList baselineVoltages =
+          baseline.value(QStringLiteral("voltagePu")).toList();
+      const auto baseValue = [&baselineConfiguration](const QString &id,
+                                                      const QString &field) {
+        for (const QVariant &entry :
+             baselineConfiguration.value(QStringLiteral("baseComponents"))
+                 .toList()) {
+          const QVariantMap component = entry.toMap();
+          if (component.value(QStringLiteral("id")).toString() == id)
+            return component.value(field).toDouble();
+        }
+        throw std::runtime_error(
+            ("Missing IEEE 9-bus component " + id.toStdString()).c_str());
+      };
+      const auto verifyChange =
+          [&baselineVoltages](GuiController &controller, const QString &kind,
+                              const QString &id, const QString &field,
+                              double changedValue) {
+            controller.setComponentValue(kind, id, field, changedValue);
+            const QVariantMap changed =
+                DpsimPowerFlow{}.solveIeee9(controller.configuration());
+            const QVariantList voltages =
+                changed.value(QStringLiteral("voltagePu")).toList();
+            bool different = voltages.size() != baselineVoltages.size();
+            for (qsizetype i = 0; !different && i < voltages.size(); ++i)
+              different = std::abs(voltages[i].toDouble() -
+                                   baselineVoltages[i].toDouble()) > 1e-9;
+            if (!different)
+              throw std::runtime_error(
+                  (id + QStringLiteral(" edit did not affect ") +
+                   QStringLiteral("IEEE 9-bus PF results"))
+                      .toStdString());
+          };
+      std::vector<std::tuple<QString, QString, QString, double>> edits;
+      for (const QVariant &entry :
+           baselineConfiguration.value(QStringLiteral("baseComponents"))
+               .toList()) {
+        const QVariantMap component = entry.toMap();
+        const QString kind = component.value(QStringLiteral("kind")).toString();
+        const QString id = component.value(QStringLiteral("id")).toString();
+        QString field;
+        double value = 0.0;
+        if (kind == QStringLiteral("load")) {
+          field = QStringLiteral("activePowerMw");
+          value = baseValue(id, field) * 1.5;
+        } else if (kind == QStringLiteral("source") &&
+                   component.value(QStringLiteral("busType")).toString() ==
+                       QStringLiteral("Slack")) {
+          field = QStringLiteral("voltageV");
+          value = baseValue(id, field) * 1.01;
+        } else if (kind == QStringLiteral("source")) {
+          field = QStringLiteral("activePowerKw");
+          value = baseValue(id, field) + 1000.0;
+        } else if (kind == QStringLiteral("line")) {
+          field = QStringLiteral("resistanceOhm");
+          value = baseValue(id, field) * 1.5;
+        } else if (kind == QStringLiteral("transformer")) {
+          field = QStringLiteral("inductanceH");
+          value = baseValue(id, field) * 1.5;
+        }
+        if (!field.isEmpty())
+          edits.emplace_back(kind, id, field, value);
+      }
+      for (const auto &edit : edits) {
+        GuiController edited;
+        const auto [kind, id, field, value] = edit;
+        verifyChange(edited, kind, id, field, value);
+        std::cout << "IEEE 9-bus " << kind.toStdString() << ' '
+                  << id.toStdString() << " edit changes PF results\n";
+      }
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "IEEE 9-bus edit verification failed: " << error.what()
                 << '\n';
       return EXIT_FAILURE;
     }
