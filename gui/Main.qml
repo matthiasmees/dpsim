@@ -136,7 +136,9 @@ ApplicationWindow {
 
 	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
 	function largeNetworkView() {
-		return !rootWindow.isGenericCxxExample() && (guiController.configuration.buses || []).length > 40
+		var id = guiController.templateId
+		return !rootWindow.isGenericCxxExample() &&
+			((guiController.configuration.buses || []).length > 40 || id === "ieee39" || id === "ieee118")
 	}
 	function selectNearestLargeBus(x, y) {
 		var buses = guiController.configuration.buses || [], best = null, bestDistance = Infinity
@@ -387,6 +389,7 @@ ApplicationWindow {
 		selectedBusId = busId
 		selectedName = name
 		selectedType = "Bus"
+		networkCanvas.requestPaint()
 		guiController.setConfigurationString("plotBus", busId)
 		if (changedPlotBus && !rootWindow.isGenericCxxExample() && guiController.mode !== "PF" && !guiController.running)
 			guiController.runSimulation()
@@ -833,6 +836,14 @@ ApplicationWindow {
 										var cfg = guiController.configuration
 										var buses = cfg.buses || [], points = {}
 										for (var bi = 0; bi < buses.length; bi++) points[buses[bi].id] = {x:buses[bi].x * width, y:buses[bi].y * height}
+										function roundedRect(x, y, w, h, r) {
+											ctx.beginPath()
+											ctx.moveTo(x + r, y)
+											ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+											ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+											ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+											ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath()
+										}
 										function drawBranches(items, color, dashed) {
 											ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.1; ctx.setLineDash(dashed ? [5, 4] : [])
 											for (var i = 0; i < items.length; i++) {
@@ -844,21 +855,23 @@ ApplicationWindow {
 										}
 										drawBranches(cfg.lines || [], rootWindow.dark ? "#3d9f91" : "#188b7c", false)
 										drawBranches(cfg.transformers || [], rootWindow.dark ? "#6398d7" : "#467fc2", true)
-										ctx.font = "9px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top"
+										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
-											ctx.beginPath(); ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2)
-											ctx.fillStyle = node.id === guiController.configuration.plotBus ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.fill()
-											ctx.fillStyle = rootWindow.colorText; ctx.fillText(node.name || node.id, point.x, point.y + 6, 70)
+											var busWidth = 92, busHeight = 42
+											roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
+											ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
+											ctx.lineWidth = 2; ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.stroke()
+											ctx.fillStyle = rootWindow.colorText; ctx.font = "16px sans-serif"; ctx.fillText(node.name || node.id, point.x, point.y, busWidth - 8)
 										}
-										ctx.textBaseline = "middle"; ctx.font = "bold 8px sans-serif"
 										function drawMarkers(items, mark, color) {
 											ctx.fillStyle = color
 											for (var i = 0; i < items.length; i++) {
 												var point = points[items[i].bus]
 												if (!point) continue
-												ctx.beginPath(); ctx.arc(point.x + 9, point.y - 8, 5, 0, Math.PI * 2); ctx.fill()
-												ctx.fillStyle = "#ffffff"; ctx.fillText(mark, point.x + 9, point.y - 8, 9); ctx.fillStyle = color
+												var side = mark === "G" ? 1 : -1, markerX = point.x + side * 39, markerY = point.y - side * 17
+												roundedRect(markerX - 10, markerY - 9, 20, 18, 4); ctx.fillStyle = color; ctx.fill()
+												ctx.fillStyle = "#ffffff"; ctx.font = "bold 12px sans-serif"; ctx.fillText(mark, markerX, markerY, 16)
 												}
 										}
 										drawMarkers(cfg.generators || [], "G", rootWindow.dark ? "#6398d7" : "#467fc2")

@@ -2566,6 +2566,11 @@ int main(int argc, char *argv[]) {
       app.arguments().indexOf(QStringLiteral("--open-cxx-example"));
   if (openExampleIndex >= 0 && app.arguments().size() > openExampleIndex + 1)
     controller.setTemplateId(app.arguments().at(openExampleIndex + 1));
+  const int openBenchmarkIndex =
+      app.arguments().indexOf(QStringLiteral("--open-benchmark"));
+  if (openBenchmarkIndex >= 0 &&
+      app.arguments().size() > openBenchmarkIndex + 1)
+    controller.setTemplateId(app.arguments().at(openBenchmarkIndex + 1));
   QQmlApplicationEngine engine;
   engine.rootContext()->setContextProperty(QStringLiteral("guiController"),
                                            &controller);
@@ -2626,6 +2631,84 @@ int main(int argc, char *argv[]) {
                                                             : "missing")
                         << ")\n";
     return responsive ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-benchmark-switching"))) {
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QQuickItem *canvas = window
+                             ? findVisualItem(window->contentItem(),
+                                              QStringLiteral("networkCanvas"))
+                             : nullptr;
+    QQuickItem *hitArea =
+        window ? findVisualItem(window->contentItem(),
+                                QStringLiteral("largeNetworkHitArea"))
+               : nullptr;
+    QObject *busRepeater =
+        window
+            ? window->findChild<QObject *>(QStringLiteral("networkBusRepeater"))
+            : nullptr;
+    QObject *componentRepeater =
+        window ? window->findChild<QObject *>(
+                     QStringLiteral("networkComponentRepeater"))
+               : nullptr;
+    QStringList failures;
+    for (const QString &templateId :
+         {QStringLiteral("ieee39"), QStringLiteral("ieee118"),
+          QStringLiteral("ieee9-pf"), QStringLiteral("ieee118"),
+          QStringLiteral("ieee9-pf")}) {
+      controller.setTemplateId(templateId);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      const bool isIeee9 = templateId == QStringLiteral("ieee9-pf");
+      const QVariantMap config = controller.configuration();
+      const qsizetype expectedBuses =
+          isIeee9 ? config.value(QStringLiteral("layoutBuses")).toList().size()
+                  : config.value(QStringLiteral("buses")).toList().size();
+      bool busRectanglesSeparated = true;
+      if (!isIeee9) {
+        const QVariantList buses =
+            config.value(QStringLiteral("buses")).toList();
+        for (qsizetype i = 0; i < buses.size(); ++i) {
+          const QVariantMap first = buses[i].toMap();
+          for (qsizetype j = i + 1; j < buses.size(); ++j) {
+            const QVariantMap second = buses[j].toMap();
+            const bool overlapsX =
+                std::abs(first.value(QStringLiteral("x")).toDouble() -
+                         second.value(QStringLiteral("x")).toDouble()) *
+                    1600.0 <
+                92.0;
+            const bool overlapsY =
+                std::abs(first.value(QStringLiteral("y")).toDouble() -
+                         second.value(QStringLiteral("y")).toDouble()) *
+                    900.0 <
+                42.0;
+            if (overlapsX && overlapsY)
+              busRectanglesSeparated = false;
+          }
+        }
+      }
+      const bool canvasReady =
+          controller.templateId() == templateId && canvas &&
+          canvas->isVisible() && hitArea && hitArea->isVisible() != isIeee9 &&
+          busRepeater && componentRepeater &&
+          (isIeee9
+               ? expectedBuses == 9 &&
+                     busRepeater->property("count").toInt() == 9 &&
+                     componentRepeater->property("count").toInt() > 0
+               : expectedBuses ==
+                         (templateId == QStringLiteral("ieee118") ? 118 : 39) &&
+                     busRectanglesSeparated &&
+                     busRepeater->property("count").toInt() == 0 &&
+                     componentRepeater->property("count").toInt() == 0);
+      if (!canvasReady)
+        failures.push_back(templateId);
+    }
+    QTextStream(stdout) << "Benchmark canvas switching: "
+                        << (failures.isEmpty() ? "passed" : "failed");
+    if (!failures.isEmpty())
+      QTextStream(stdout) << " (canvas failed after: " << failures.join(", ")
+                          << ')';
+    QTextStream(stdout) << '\n';
+    return failures.isEmpty() ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-emt3-canvas-ui"))) {
     QTest::qWait(100);

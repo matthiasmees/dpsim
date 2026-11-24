@@ -139,6 +139,7 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
               {"id", "BUS8"}, {"name", "Bus 8"}, {"x", 0.49}, {"y", 0.76}},
           QVariantMap{
               {"id", "BUS9"}, {"name", "Bus 9"}, {"x", 0.82}, {"y", 0.76}}});
+  m_ieee9BaseConfiguration = m_configuration;
   m_initializing = false;
 }
 
@@ -255,6 +256,8 @@ void GuiController::setTemplateId(const QString &templateId) {
     return;
   }
   if (templateId == QStringLiteral("ieee9-pf")) {
+    m_configuration = m_ieee9BaseConfiguration;
+    setMode(QStringLiteral("PF"));
     m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("BUS5"));
     m_configuration.insert(QStringLiteral("plotLine"),
                            QStringLiteral("baseLine54"));
@@ -2219,7 +2222,10 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
     ++m_caseRevision;
     return;
   }
-  if (m_configuration.value(QStringLiteral("buses")).toList().size() > 40) {
+  const bool benchmarkOverview = m_templateId == QStringLiteral("ieee39") ||
+                                 m_templateId == QStringLiteral("ieee118");
+  if (m_configuration.value(QStringLiteral("buses")).toList().size() > 40 ||
+      benchmarkOverview) {
     ++m_layoutRequestId;
     if (m_layouting) {
       m_layouting = false;
@@ -2227,9 +2233,14 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
     }
     m_skipRendererForNextLayout = true;
     autoLayout(selectedLayout, canvasWidth, canvasHeight);
-    appendLog(QStringLiteral(
-        "Used the fast grid layout for this large network; the supplied bus "
-        "topology remains available on the canvas."));
+    appendLog(benchmarkOverview
+                  ? QStringLiteral(
+                        "Arranged the benchmark as a spaced bus grid for a "
+                        "readable overview.")
+                  : QStringLiteral(
+                        "Used the fast grid layout for this large network; "
+                        "the supplied bus topology remains available on the "
+                        "canvas."));
     return;
   }
   if (m_layouting && m_pendingLayoutName == selectedLayout &&

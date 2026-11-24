@@ -134,6 +134,7 @@ private:
   void invalidateResults();
   DpsimSimulationAdapter m_adapter;
   DpsimTopologyLayout m_topologyLayout;
+  QVariantMap m_ieee9BaseConfiguration;
   QString m_mode = QStringLiteral("PF");
   QString m_templateId = QStringLiteral("ieee9-pf");
   QString m_theme = QStringLiteral("System");
