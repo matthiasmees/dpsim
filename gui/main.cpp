@@ -4067,6 +4067,7 @@ int main(int argc, char *argv[]) {
             "Could not read benchmark canvas component blocks.");
       const QVariantList blocks = blocksValue.toList();
       QSet<QString> resolvedSymbols;
+      QMap<QString, int> symbolsByKind;
       for (const QVariant &blockValue : blocks) {
         const QString kind =
             blockValue.toMap().value(QStringLiteral("kind")).toString();
@@ -4081,6 +4082,29 @@ int main(int argc, char *argv[]) {
               ("Could not resolve canvas symbol for " + kind.toStdString())
                   .c_str());
         resolvedSymbols.insert(symbolValue.toString());
+        symbolsByKind.insert(kind, symbolsByKind.value(kind) + 1);
+        const QString expected =
+            kind == QStringLiteral("source") &&
+                    title.contains(QStringLiteral("generator"),
+                                   Qt::CaseInsensitive)
+                ? QStringLiteral("generator")
+            : kind == QStringLiteral("source") ? QStringLiteral("source")
+            : kind == QStringLiteral("line") ||
+                    kind.contains(QStringLiteral("line"))
+                ? QStringLiteral("line")
+            : kind == QStringLiteral("load") ||
+                    kind.contains(QStringLiteral("load"))
+                ? QStringLiteral("load")
+            : kind.contains(QStringLiteral("transformer"))
+                ? QStringLiteral("transformer")
+                : QString{};
+        if (!expected.isEmpty() && symbolValue.toString() != expected)
+          throw std::runtime_error(
+              (benchmarkId.toStdString() + " component " + kind.toStdString() +
+               " (" + title.toStdString() + ") uses " +
+               symbolValue.toString().toStdString() + " artwork instead of " +
+               expected.toStdString() + ".")
+                  .c_str());
       }
       if (resolvedSymbols.contains(QStringLiteral("line")) &&
           resolvedSymbols.size() == 1)
@@ -4088,6 +4112,14 @@ int main(int argc, char *argv[]) {
             (benchmarkId.toStdString() +
              " maps every component block to the line SVG.")
                 .c_str());
+      for (const QString &requiredKind :
+           {QStringLiteral("line"), QStringLiteral("load"),
+            QStringLiteral("transformer"), QStringLiteral("source")})
+        if (symbolsByKind.value(requiredKind) == 0)
+          throw std::runtime_error((benchmarkId.toStdString() + " is missing " +
+                                    requiredKind.toStdString() +
+                                    " blocks for symbol verification.")
+                                       .c_str());
       QTextStream(stdout) << benchmarkId << ": " << blocks.size()
                           << " component blocks use "
                           << resolvedSymbols.values().join(QStringLiteral(", "))
@@ -4135,20 +4167,29 @@ int main(int argc, char *argv[]) {
                 .c_str());
       const QColor expectedTint(QStringLiteral("#087e70"));
       bool containsTint = false;
-      for (int y = 0; y < tinted.height() && !containsTint; ++y)
+      bool containsUntintedArtwork = false;
+      for (int y = 0; y < tinted.height(); ++y)
         for (int x = 0; x < tinted.width(); ++x) {
           const QColor pixel = tinted.pixelColor(x, y);
           if (pixel.alpha() > 180 && pixel.red() == expectedTint.red() &&
               pixel.green() == expectedTint.green() &&
               pixel.blue() == expectedTint.blue()) {
             containsTint = true;
-            break;
           }
+          if (pixel.alpha() > 0 && (pixel.red() != expectedTint.red() ||
+                                    pixel.green() != expectedTint.green() ||
+                                    pixel.blue() != expectedTint.blue()))
+            containsUntintedArtwork = true;
         }
       if (!containsTint)
         throw std::runtime_error(
             ("The " + asset.toStdString() +
              " SVG did not receive the requested theme tint.")
+                .c_str());
+      if (containsUntintedArtwork)
+        throw std::runtime_error(
+            ("The " + asset.toStdString() +
+             " SVG contains strokes that were not recolored for the theme.")
                 .c_str());
     }
     QTextStream(stdout) << "All " << svgAssets.size()

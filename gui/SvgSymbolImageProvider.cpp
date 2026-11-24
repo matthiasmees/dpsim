@@ -85,15 +85,19 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
 
   // The supplied SVGs use a mixture of #000, #000000 and currentColor in
   // inline styles. Rewriting SVG text is brittle (and some SVG renderers
-  // leave those strokes black), so preserve the artwork's antialiasing and
-  // apply the semantic theme tint directly to its alpha mask.
+  // leave those strokes black), so tint the dark monochrome artwork directly.
+  // Using luminance as well as the source alpha keeps white-filled shapes
+  // transparent instead of turning them into solid blocks.
   image = image.convertToFormat(QImage::Format_ARGB32);
   for (int y = 0; y < image.height(); ++y) {
     auto *pixels = reinterpret_cast<QRgb *>(image.scanLine(y));
     for (int x = 0; x < image.width(); ++x) {
-      const int alpha = qAlpha(pixels[x]);
-      if (alpha > 0)
-        pixels[x] = qRgba(tint.red(), tint.green(), tint.blue(), alpha);
+      const QRgb source = pixels[x];
+      const int luminance = (54 * qRed(source) + 183 * qGreen(source) +
+                             19 * qBlue(source) + 128) /
+                            256;
+      const int alpha = qAlpha(source) * (255 - luminance) / 255;
+      pixels[x] = qRgba(tint.red(), tint.green(), tint.blue(), alpha);
     }
   }
 
