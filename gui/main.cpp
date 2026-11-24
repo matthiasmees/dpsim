@@ -3896,6 +3896,9 @@ int main(int argc, char *argv[]) {
         {QStringLiteral("emt-ph3-capacitor"), QStringLiteral("capacitor")},
         {QStringLiteral("emt-ph3-inductor"), QStringLiteral("inductor")},
         {QStringLiteral("emt-ph3-transformer"), QStringLiteral("transformer")},
+        {QStringLiteral("network-injection"), QStringLiteral("source")},
+        {QStringLiteral("controlled-current-source"), QStringLiteral("source")},
+        {QStringLiteral("ssn-induction-motor"), QStringLiteral("generator")},
         {QStringLiteral("synchronous-generator"), QStringLiteral("generator")},
         {QStringLiteral("emt-ph3-pq-load"), QStringLiteral("load")},
         {QStringLiteral("gfm-inverter"), QStringLiteral("converter")}};
@@ -3904,7 +3907,8 @@ int main(int argc, char *argv[]) {
       QVariant result;
       const bool invoked = QMetaObject::invokeMethod(
           root, "componentSymbolName", Q_RETURN_ARG(QVariant, result),
-          Q_ARG(QVariant, QVariant(it.key())));
+          Q_ARG(QVariant, QVariant(it.key())),
+          Q_ARG(QVariant, QVariant(QString{})));
       if (!invoked || result.toString() != it.value().toString())
         throw std::runtime_error(("Wrong SVG for " + it.key().toStdString() +
                                   ": expected " +
@@ -3912,6 +3916,16 @@ int main(int argc, char *argv[]) {
                                   ", got " + result.toString().toStdString())
                                      .c_str());
     }
+    QVariant generatorSymbol;
+    if (!QMetaObject::invokeMethod(
+            root, "componentSymbolName",
+            Q_RETURN_ARG(QVariant, generatorSymbol),
+            Q_ARG(QVariant, QVariant(QStringLiteral("source"))),
+            Q_ARG(QVariant, QVariant(QStringLiteral("Generator")))) ||
+        generatorSymbol.toString() != QStringLiteral("generator"))
+      throw std::runtime_error(
+          "Benchmark generator blocks must use the generator SVG, not the "
+          "generic source artwork.");
     // Exercise the symbols using the actual benchmark component blocks too.
     // This catches regressions where the component palette is correctly
     // mapped, but benchmark topology blocks all arrive with the same kind.
@@ -3931,10 +3945,13 @@ int main(int argc, char *argv[]) {
       for (const QVariant &blockValue : blocks) {
         const QString kind =
             blockValue.toMap().value(QStringLiteral("kind")).toString();
+        const QString title =
+            blockValue.toMap().value(QStringLiteral("title")).toString();
         QVariant symbolValue;
         if (!QMetaObject::invokeMethod(root, "componentSymbolName",
                                        Q_RETURN_ARG(QVariant, symbolValue),
-                                       Q_ARG(QVariant, QVariant(kind))))
+                                       Q_ARG(QVariant, QVariant(kind)),
+                                       Q_ARG(QVariant, QVariant(title))))
           throw std::runtime_error(
               ("Could not resolve canvas symbol for " + kind.toStdString())
                   .c_str());
