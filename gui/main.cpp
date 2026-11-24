@@ -24,6 +24,7 @@
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSet>
 #include <QtTest/QTest>
 #endif
 
@@ -2611,28 +2612,38 @@ int main(int argc, char *argv[]) {
         window ? window->findChild<QObject *>(
                      QStringLiteral("networkComponentRepeater"))
                : nullptr;
-    const qsizetype buses = controller.configuration()
-                                .value(QStringLiteral("buses"))
-                                .toList()
-                                .size();
+    const QVariantMap openConfiguration = controller.configuration();
+    const QVariantList openBuses =
+        openConfiguration.value(QStringLiteral("buses")).toList();
+    const qsizetype buses = openBuses.size();
+    QSet<int> previewColumns;
+    QSet<int> previewRows;
+    for (const QVariant &value : openBuses) {
+      const QVariantMap bus = value.toMap();
+      previewColumns.insert(
+          qRound(bus.value(QStringLiteral("x")).toDouble() * 1000.0));
+      previewRows.insert(
+          qRound(bus.value(QStringLiteral("y")).toDouble() * 1000.0));
+    }
+    const bool readableInitialGrid =
+        previewColumns.size() >= 8 && previewRows.size() >= 8;
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now() - started)
                              .count();
     const bool responsive =
         controller.templateId() == QStringLiteral("ieee118") && buses == 118 &&
-        canvas && canvas->isVisible() && hitArea && hitArea->isVisible() &&
-        busRepeater && busRepeater->property("count").toInt() == 0 &&
-        componentRepeater &&
+        readableInitialGrid && canvas && canvas->isVisible() && hitArea &&
+        hitArea->isVisible() && busRepeater &&
+        busRepeater->property("count").toInt() == 0 && componentRepeater &&
         componentRepeater->property("count").toInt() == 0 && elapsed < 3000;
-    QTextStream(stdout) << "IEEE 118 benchmark canvas open: "
-                        << (responsive ? "passed" : "failed") << " (" << buses
-                        << " buses, " << elapsed << " ms; canvas visible while "
-                        << (controller.layouting() ? "layout continues"
-                                                   : "layout is ready")
-                        << "; lightweight canvas "
-                        << (hitArea && hitArea->isVisible() ? "visible"
-                                                            : "missing")
-                        << ")\n";
+    QTextStream(stdout)
+        << "IEEE 118 benchmark canvas open: "
+        << (responsive ? "passed" : "failed") << " (" << buses << " buses, "
+        << elapsed << " ms; canvas visible while "
+        << (controller.layouting() ? "layout continues" : "layout is ready")
+        << "; initial grid " << (readableInitialGrid ? "visible" : "missing")
+        << "; lightweight canvas "
+        << (hitArea && hitArea->isVisible() ? "visible" : "missing") << ")\n";
     return responsive ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(

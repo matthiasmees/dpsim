@@ -216,6 +216,15 @@ void GuiController::setTemplateId(const QString &templateId) {
         entry.value(QStringLiteral("initialConfiguration")).toMap();
     if (!initial.isEmpty()) {
       m_configuration = initial;
+      m_configuration.insert(QStringLiteral("diagramPositions"), QVariantMap{});
+      if (m_configuration.value(QStringLiteral("buses")).toList().size() >=
+          39) {
+        // Benchmark data ships with a broad circular overview. Give the canvas
+        // a readable grid on the very first paint, then refine it with the
+        // asynchronous topology-aware layout once the view has settled.
+        m_skipRendererForNextLayout = true;
+        autoLayout(m_topologyLayoutName, 0.0, 0.0);
+      }
       const QVariantList buses =
           m_configuration.value(QStringLiteral("buses")).toList();
       if (!buses.isEmpty()) {
@@ -229,7 +238,6 @@ void GuiController::setTemplateId(const QString &templateId) {
         m_configuration.insert(
             QStringLiteral("plotLine"),
             lines.first().toMap().value(QStringLiteral("id")));
-      m_configuration.insert(QStringLiteral("diagramPositions"), QVariantMap{});
       setMode(QStringLiteral("PF"));
       emit configurationChanged();
       emit templateChanged();
@@ -2154,8 +2162,10 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
         const QVariantMap item = items[i].toMap();
         const QString id = item.value(QStringLiteral("id")).toString();
         const QString from =
-            item.value(kind == QStringLiteral("load") ? QStringLiteral("bus")
-                                                      : QStringLiteral("from"))
+            item.value(kind == QStringLiteral("load") ||
+                               kind == QStringLiteral("generator")
+                           ? QStringLiteral("bus")
+                           : QStringLiteral("from"))
                 .toString();
         QPointF a(0.5, 0.5), b(0.5, 0.5);
         for (const QVariant &busValue : buses) {
@@ -2168,9 +2178,13 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
             b = {bus.value(QStringLiteral("x")).toDouble(),
                  bus.value(QStringLiteral("y")).toDouble()};
         }
-        if (kind == QStringLiteral("load")) {
+        if (kind == QStringLiteral("load") ||
+            kind == QStringLiteral("generator")) {
           const double side = a.x() > 0.5 ? 1.0 : -1.0;
-          setPosition(id, std::clamp(a.x() + side * 0.11, 0.07, 0.93), a.y());
+          const double verticalOffset =
+              kind == QStringLiteral("generator") ? -0.075 : 0.075;
+          setPosition(id, std::clamp(a.x() + side * 0.11, 0.07, 0.93),
+                      std::clamp(a.y() + verticalOffset, 0.08, 0.92));
         } else {
           const double parallelOffset =
               items.size() < 2 ? 0.0 : (i - (items.size() - 1) / 2.0) * 0.035;
@@ -2181,6 +2195,8 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
       }
     };
     arrange(QStringLiteral("lines"), QStringLiteral("line"));
+    arrange(QStringLiteral("transformers"), QStringLiteral("transformer"));
+    arrange(QStringLiteral("generators"), QStringLiteral("generator"));
     arrange(QStringLiteral("loads"), QStringLiteral("load"));
     QPointF sourcePosition(0.5, 0.5);
     for (const QVariant &busValue : buses) {
