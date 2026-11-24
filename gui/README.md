@@ -287,6 +287,7 @@ CLI smoke runs (no GUI window) are available with:
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --list-cxx-examples
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --solve-ieee9-pf
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-case-file-roundtrip
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-component-drop
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-emt3-canvas-ui
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-plot-workspace
@@ -318,6 +319,15 @@ DPsim's normal library dependencies are still required. Leave
 `DPSIM_BUILD_GUI` off to build the core without Qt.
 The palette drag interaction check is included when configuring with
 `-DDPSIM_GUI_ENABLE_QML_TESTS=ON`.
+
+To verify a real CGMES/RDF import, pass all related profile files after the
+same command, for example:
+
+```sh
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import \
+  /path/to/profile_EQ.xml /path/to/profile_SSH.xml \
+  /path/to/profile_TP.xml /path/to/profile_SV.xml
+```
 
 ## Current scope and limits
 

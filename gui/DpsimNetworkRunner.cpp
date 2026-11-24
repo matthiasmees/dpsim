@@ -28,6 +28,7 @@
 #include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
 #include <dpsim-models/SP/SP_Ph1_Transformer.h>
 #include <dpsim/Event.h>
+#include <dpsim/PFSolver.h>
 
 #include <QDir>
 #include <QSet>
@@ -1067,6 +1068,15 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
   simulation.setDomain(Domain::SP);
   simulation.setSolverType(Solver::Type::NRP);
   simulation.run();
+  bool hasPowerFlowSolver = false;
+  bool powerFlowConverged = true;
+  for (const auto &solver : simulation.solvers()) {
+    const auto powerFlowSolver = std::dynamic_pointer_cast<PFSolver>(solver);
+    if (!powerFlowSolver)
+      continue;
+    hasPowerFlowSolver = true;
+    powerFlowConverged = powerFlowConverged && powerFlowSolver->converged();
+  }
   QVariantList voltage, active, reactive, loadConsumption, labels;
   std::vector<double> loadByBus(spec.buses.size(), 0.0);
   for (const auto &load : spec.loads)
@@ -1091,7 +1101,8 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
           {"voltagePu", voltage},
           {"activePowerMw", active},
           {"reactivePowerMvar", reactive},
-          {"loadConsumptionMw", loadConsumption}};
+          {"loadConsumptionMw", loadConsumption},
+          {"converged", hasPowerFlowSolver && powerFlowConverged}};
 }
 
 QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,

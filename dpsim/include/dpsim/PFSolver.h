@@ -175,6 +175,8 @@ protected:
   CPS::Task::List getTasks() override;
   // determines power flow bus type for each node according to the components attached to it.
 public:
+  CPS::Bool converged() const { return isConverged; }
+
   /// Constructor to be used in simulation examples.
   PFSolver(CPS::String name, CPS::SystemTopology system, Real timeStep,
            CPS::Logger::Level logLevel);

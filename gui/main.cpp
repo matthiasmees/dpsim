@@ -133,8 +133,37 @@ int main(int argc, char *argv[]) {
             << " samples, " << busCount << " buses, " << lineCount << " lines, "
             << loadCount << " loads, "
             << configuration.value(QStringLiteral("generators")).toList().size()
-            << " generators\n";
+            << " generators"
+            << (result.contains(QStringLiteral("converged"))
+                    ? (result.value(QStringLiteral("converged")).toBool()
+                           ? ", converged\n"
+                           : ", not converged (last iterate plotted)\n")
+                    : "\n");
       }
+      QEventLoop pfRunLoop;
+      QObject::connect(&controller, &GuiController::runningChanged, &pfRunLoop,
+                       [&controller, &pfRunLoop]() {
+                         if (!controller.running())
+                           pfRunLoop.quit();
+                       });
+      QTimer::singleShot(120000, &pfRunLoop, &QEventLoop::quit);
+      controller.runSimulation();
+      if (controller.running())
+        pfRunLoop.exec();
+      if (controller.running() || !controller.errorTitle().isEmpty())
+        throw std::runtime_error(
+            controller.errorDetails().isEmpty()
+                ? "The imported CIM power-flow run did not finish."
+                : controller.errorDetails().toStdString());
+      const bool converged =
+          controller.results().value(QStringLiteral("converged")).toBool();
+      const QString expectedStatus =
+          converged ? QStringLiteral("Power flow converged")
+                    : QStringLiteral("Power flow did not converge");
+      if (!controller.status().contains(expectedStatus))
+        throw std::runtime_error(
+            "The GUI status did not distinguish the CIM power-flow "
+            "convergence state.");
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "CIM import verification failed: " << error.what() << '\n';

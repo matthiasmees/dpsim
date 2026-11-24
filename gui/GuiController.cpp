@@ -3431,7 +3431,14 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
         if (objectDepth == depth) {
           if (!objectId.isEmpty()) {
             CimObject &object = objects[objectId];
-            if (object.type.isEmpty())
+            const auto isGenericEquipmentType = [](const QString &type) {
+              return type == QStringLiteral("Equipment") ||
+                     type == QStringLiteral("ConductingEquipment") ||
+                     type == QStringLiteral("PowerSystemResource") ||
+                     type == QStringLiteral("IdentifiedObject");
+            };
+            if (object.type.isEmpty() || (isGenericEquipmentType(object.type) &&
+                                          !isGenericEquipmentType(objectType)))
               object.type = objectType;
             for (auto field = fields.cbegin(); field != fields.cend(); ++field)
               object.fields.insert(field.key(), field.value());
@@ -4262,17 +4269,29 @@ void GuiController::runSimulation() {
             watcher->deleteLater();
             return;
           }
+          const bool powerFlowConverged =
+              !m_results.contains(QStringLiteral("converged")) ||
+              m_results.value(QStringLiteral("converged")).toBool();
           m_status =
               stopped
                   ? QStringLiteral("Simulation stopped · %1 samples retained")
                         .arg(samples)
                   : (mode == QStringLiteral("PF")
-                         ? QStringLiteral(
-                               "Power flow converged · results plotted")
+                         ? (powerFlowConverged
+                                ? QStringLiteral(
+                                      "Power flow converged · results plotted")
+                                : QStringLiteral(
+                                      "Power flow did not converge · "
+                                      "last iterate plotted"))
                          : QStringLiteral(
                                "%1 run complete · %2 plotted samples")
                                .arg(mode)
                                .arg(samples));
+          if (mode == QStringLiteral("PF") && !powerFlowConverged)
+            appendLog(QStringLiteral(
+                "Warning: the power-flow solver did not converge; plots show "
+                "its last iterate. Check reference selection, voltage bases, "
+                "transformer data, and load/generator setpoints."));
           appendLog(
               stopped
                   ? QStringLiteral(

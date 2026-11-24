@@ -349,6 +349,7 @@ public:
   Int timeStepCount() const { return mTimeStepCount; }
   Real timeStep() const { return **mTimeStep; }
   DataLogger::List &loggers() { return mLoggers; }
+  const Solver::List &solvers() const { return mSolvers; }
   std::shared_ptr<Scheduler> scheduler() { return mScheduler; }
   std::vector<Real> &stepTimes() { return mStepTimes; }
   /// Read-only access to the MNA state-space extractor of one solver.

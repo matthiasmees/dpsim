@@ -16,6 +16,9 @@
     <cim:IdentifiedObject.name>Load bus</cim:IdentifiedObject.name>
     <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#voltage_level"/>
   </cim:ConnectivityNode>
+  <cim:Equipment rdf:about="#generator_grid"/>
+  <cim:Equipment rdf:about="#line_grid_load"/>
+  <cim:Equipment rdf:about="#load_1"/>
   <cim:SynchronousMachine rdf:ID="generator_grid">
     <cim:IdentifiedObject.name>Reference generator</cim:IdentifiedObject.name>
     <cim:SynchronousMachine.referencePriority>1</cim:SynchronousMachine.referencePriority>
