@@ -781,7 +781,7 @@ ApplicationWindow {
 								ToolTip.text: "Arrange buses and connected blocks"
 								ToolTip.visible: hovered
 							}
-							Button { text: "−"; onClicked: networkCanvas.scaleFactor = Math.max(0.5, networkCanvas.scaleFactor - 0.1) }
+							Button { text: "−"; onClicked: networkCanvas.scaleFactor = Math.max(0.25, networkCanvas.scaleFactor - 0.1) }
 							Label { text: Math.round(networkCanvas.scaleFactor * 100) + "%"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 							Button { text: "+"; onClicked: networkCanvas.scaleFactor = Math.min(2.0, networkCanvas.scaleFactor + 0.1) }
 						}
@@ -793,10 +793,10 @@ ApplicationWindow {
 				property int overviewBusCount: (guiController.configuration.buses || []).length
 				property int overviewColumns: Math.max(1, Math.ceil(Math.sqrt(overviewBusCount)))
 				property int overviewRows: Math.max(1, Math.ceil(overviewBusCount / overviewColumns))
-				property real layoutWidth: rootWindow.largeNetworkView() ? Math.max(canvasViewport.width, overviewColumns * 340) : Math.max(1600, canvasViewport.width)
-				property real layoutHeight: rootWindow.largeNetworkView() ? Math.max(canvasViewport.height, overviewRows * 230) : Math.max(900, canvasViewport.height)
+				property real layoutWidth: rootWindow.largeNetworkView() ? Math.max(canvasViewport.width, overviewColumns * 520, guiController.configuration.diagramCanvasWidth || 0) : Math.max(1600, canvasViewport.width)
+				property real layoutHeight: rootWindow.largeNetworkView() ? Math.max(canvasViewport.height, overviewRows * 360, guiController.configuration.diagramCanvasHeight || 0) : Math.max(900, canvasViewport.height)
 				Component.onCompleted: {
-					if (rootWindow.largeNetworkView()) scaleFactor = 0.5
+					if (rootWindow.largeNetworkView()) scaleFactor = 0.3
 					if (!rootWindow.isEmtCanvas()) guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
 				}
 							Flickable {
@@ -852,54 +852,42 @@ ApplicationWindow {
 											ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r)
 											ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath()
 										}
-										function drawBranches(items, color, dashed) {
-											ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.1; ctx.setLineDash(dashed ? [5, 4] : [])
-											for (var i = 0; i < items.length; i++) {
-												var edge = items[i], a = points[edge.from], b = points[edge.to]
-												if (!a || !b) continue
-												ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
-												}
-											ctx.stroke(); ctx.setLineDash([])
-										}
-										drawBranches(cfg.lines || [], rootWindow.dark ? "#3d9f91" : "#188b7c", false)
-										drawBranches(cfg.transformers || [], rootWindow.dark ? "#6398d7" : "#467fc2", true)
-										var parallelCounts = {}, parallelIndices = {}, deviceCounts = {}, deviceIndices = {}
-										function branchKey(block) {
-											var ids = [block.from, block.to].sort()
-											return ids[0] + "|" + ids[1]
-										}
-										for (var ci = 0; ci < blocks.length; ci++) {
-											var countBlock = blocks[ci]
-											if (countBlock.from && countBlock.to) {
-												var pairKey = branchKey(countBlock)
-												parallelCounts[pairKey] = (parallelCounts[pairKey] || 0) + 1
-											} else if (countBlock.bus) {
-												var deviceKey = countBlock.bus + "|" + countBlock.kind
-												deviceCounts[deviceKey] = (deviceCounts[deviceKey] || 0) + 1
-											}
-										}
 										for (var pi = 0; pi < blocks.length; pi++) {
-											var block = blocks[pi], center
-											if (block.from && block.to) {
-												var from = points[block.from], to = points[block.to]
-												if (!from || !to) continue
-												var key = branchKey(block), index = parallelIndices[key] || 0
-												parallelIndices[key] = index + 1
-												var span = Math.hypot(to.x - from.x, to.y - from.y) || 1
-												var offset = (index - (parallelCounts[key] - 1) / 2) * 48
-												center = {x:(from.x + to.x) / 2 - (to.y - from.y) / span * offset,
-													y:(from.y + to.y) / 2 + (to.x - from.x) / span * offset}
+											var block = blocks[pi]
+											centers[block.id] = {x:block.x * width, y:block.y * height}
+										}
+										var routes = cfg.diagramRoutes || {}
+										function rectangleEdge(center, target, halfWidth, halfHeight) {
+											var dx = target.x - center.x, dy = target.y - center.y
+											var scale = Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / halfHeight, 1e-6)
+											return {x:center.x + dx / scale, y:center.y + dy / scale}
+										}
+										function drawConnection(block, busId) {
+											var busPoint = points[busId], componentPoint = centers[block.id]
+											if (!busPoint || !componentPoint) return
+											var color = block.kind === "transformer" || block.kind === "source"
+												? (rootWindow.dark ? "#6398d7" : "#467fc2")
+												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
+											var start = rectangleEdge(busPoint, componentPoint, 56, 26)
+											var end = rectangleEdge(componentPoint, busPoint, 43, 20)
+											var route = routes[block.id + "|" + busId]
+											ctx.beginPath(); ctx.moveTo(start.x, start.y)
+											if (route && route.length >= 2) {
+												for (var ri = 0; ri < route.length; ri++)
+													ctx.lineTo(route[ri].x * width, route[ri].y * height)
 											} else {
-												var busPoint = points[block.bus]
-												if (!busPoint) continue
-												var devKey = block.bus + "|" + block.kind
-												var devIndex = deviceIndices[devKey] || 0
-												deviceIndices[devKey] = devIndex + 1
-												var stack = devIndex - (deviceCounts[devKey] - 1) / 2
-												var side = block.kind === "source" ? 1 : -1
-												center = {x:busPoint.x + side * 102, y:busPoint.y + stack * 48}
+												var midX = (start.x + end.x) / 2
+												ctx.lineTo(midX, start.y); ctx.lineTo(midX, end.y)
 											}
-										centers[block.id] = center
+											ctx.lineTo(end.x, end.y); ctx.strokeStyle = color
+											ctx.lineWidth = 1.5; ctx.setLineDash(block.kind === "transformer" ? [6, 4] : []); ctx.stroke(); ctx.setLineDash([])
+										}
+										for (var wi = 0; wi < blocks.length; wi++) {
+											var wiredBlock = blocks[wi]
+											if (wiredBlock.from && wiredBlock.to) {
+												drawConnection(wiredBlock, wiredBlock.from)
+												drawConnection(wiredBlock, wiredBlock.to)
+											} else if (wiredBlock.bus) drawConnection(wiredBlock, wiredBlock.bus)
 										}
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ci2 = 0; ci2 < blocks.length; ci2++) {
@@ -1033,11 +1021,14 @@ ApplicationWindow {
 											networkCanvas.requestPaint()
 											return
 										}
-									diagram.scaleFactor = rootWindow.largeNetworkView() ? 0.5 : 0.9
+												diagram.scaleFactor = rootWindow.largeNetworkView() ? 0.3 : 0.9
 									Qt.callLater(function() { canvasViewport.contentX = 0; canvasViewport.contentY = 0 })
 										if (guiController.templateId !== "ieee9-pf") rootWindow.selectNode(guiController.configuration.buses[0].id, guiController.configuration.buses[0].name)
 										else rootWindow.selectNode("BUS5", "Bus 5")
-									guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+					Qt.callLater(function() {
+						if (!rootWindow.isEmtCanvas() && !rootWindow.isGenericCxxExample())
+							guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+					})
 										networkCanvas.requestPaint()
 									}
 								}

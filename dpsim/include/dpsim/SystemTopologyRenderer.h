@@ -14,11 +14,14 @@ class SystemTopologyRenderer {
 public:
   enum class Layout { LeftToRight, TopToBottom, Quadratic };
 
-  // Public configuration is intentionally restricted to the layout choice.
-  // All visual styling, spacing, collision handling and routing parameters are
-  // renderer-internal defaults.
+  // Visual styling, spacing and collision handling use renderer defaults.
   struct Options {
     Layout layout = Layout::LeftToRight;
+    // Graphviz still supplies edge splines when false. This avoids the
+    // quadratic collision-aware router for very large editable canvases.
+    bool routeConnections = true;
+    bool spaciousLayout = false;
+    bool guiBlocks = false;
   };
 
   SystemTopologyRenderer(const SystemTopology &system,

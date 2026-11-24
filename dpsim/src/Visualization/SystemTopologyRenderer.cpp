@@ -5404,7 +5404,8 @@ String postProcessSvg(String svg, const SystemTopology &system,
 
   const auto routingStart = std::chrono::steady_clock::now();
 
-  routeBusConnections(svg, connections);
+  if (options.routeConnections)
+    routeBusConnections(svg, connections);
 
   const auto routingEnd = std::chrono::steady_clock::now();
 
@@ -6296,10 +6297,18 @@ void configureGraph(Graph::Graph &graph,
     rankSeparation = std::max<Real>(rankSeparation, 0.44);
 
   } else {
-    // Quadratic is only the Graphviz fallback for non-circular grids.
-    graph.set("ratio", "compress");
+    // Quadratic is only the Graphviz fallback for non-circular grids. Preserve
+    // its natural spacing for large editable benchmarks instead of squeezing
+    // hundreds of component nodes into a compact overview.
+    if (!options.spaciousLayout)
+      graph.set("ratio", "compress");
     graph.set("pack", "true");
     graph.set("packmode", "graph");
+  }
+
+  if (options.spaciousLayout) {
+    nodeSeparation *= 3.5;
+    rankSeparation *= 3.5;
   }
 
   graph.set("nodesep", std::to_string(nodeSeparation));
@@ -6321,9 +6330,11 @@ void configureBus(Graph::Node &graphNode, const TopologicalNode::Ptr &node,
   graphNode.set("shape", "box");
   graphNode.set("fixedsize", "true");
 
-  graphNode.set("width", horizontal ? "0.52" : "0.075");
+  graphNode.set("width",
+                options.guiBlocks ? "1.45" : (horizontal ? "0.52" : "0.075"));
 
-  graphNode.set("height", horizontal ? "0.075" : "0.52");
+  graphNode.set("height",
+                options.guiBlocks ? "0.70" : (horizontal ? "0.075" : "0.52"));
 
   graphNode.set("style", "filled");
   graphNode.set("color", "transparent");
@@ -6355,6 +6366,10 @@ void configureComponent(Graph::Node &graphNode,
 
   if (verticalInitial)
     std::swap(dimensions.width, dimensions.height);
+  if (options.guiBlocks) {
+    dimensions.width = 1.12;
+    dimensions.height = 0.54;
+  }
 
   if (TopologyRenderDetail::RenderStyle::useSymbols &&
       hasSymbolMapping(*component)) {
@@ -6397,7 +6412,10 @@ void configureComponent(Graph::Node &graphNode,
     graphNode.set("fontsize", "5.5");
     graphNode.set("margin", "0.03");
 
-    graphNode.set("label", escapeLabel(component->type()));
+    const String nodeLabel = contains(component->type(), "NetworkInjection")
+                                 ? String("Generator")
+                                 : component->type();
+    graphNode.set("label", escapeLabel(nodeLabel));
   }
 
   if (TopologyRenderDetail::RenderStyle::showNames ||

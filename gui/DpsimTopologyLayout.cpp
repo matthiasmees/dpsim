@@ -144,6 +144,28 @@ SystemTopology buildEditableSystem(const QVariantMap &config) {
     component->connect({node});
     components.push_back(component);
   }
+  for (const QVariant &value :
+       config.value(QStringLiteral("generators")).toList()) {
+    const QVariantMap generator = value.toMap();
+    const auto node =
+        nodeFor(generator.value(QStringLiteral("bus")).toString());
+    if (!node)
+      continue;
+    // The renderer only needs terminal connectivity and a stable identifier;
+    // represent benchmark generators as single-terminal injections so they
+    // participate in the same placement and edge routing as canvas devices.
+    auto component = SP::Ph1::NetworkInjection::make(
+        generator.value(QStringLiteral("id")).toString().toStdString(),
+        Logger::Level::off);
+    const QString busId = generator.value(QStringLiteral("bus")).toString();
+    const auto busVoltageIt = busVoltage.find(busId);
+    const Real voltage =
+        busVoltageIt == busVoltage.end() ? 20e3 : busVoltageIt->second;
+    component->setParameters(voltage);
+    component->setBaseVoltage(voltage);
+    component->connect({node});
+    components.push_back(component);
+  }
   return SystemTopology(50.0, SystemNodeList(nodes.begin(), nodes.end()),
                         components);
 }
@@ -426,12 +448,72 @@ QVariantMap extractRoutes(const QString &svg) {
 
 QVariantMap normalizeGeometry(const QVariantMap &centers,
                               const QVariantMap &routes, double canvasWidth,
-                              double canvasHeight) {
+                              double canvasHeight,
+                              bool preserveNaturalSpacing = false) {
   if (centers.isEmpty())
     return {};
+  QVariantMap layoutCenters = centers;
+  if (preserveNaturalSpacing) {
+    QStringList keys = layoutCenters.keys();
+    std::sort(keys.begin(), keys.end());
+    // The generic topology renderer sizes its own symbols. The desktop canvas
+    // draws wider cards, so relax the extracted node centers to the canvas
+    // card dimensions before normalizing them.
+    for (int iteration = 0; iteration < 100; ++iteration) {
+      bool moved = false;
+      for (qsizetype i = 0; i < keys.size(); ++i) {
+        QVariantMap first = layoutCenters.value(keys[i]).toMap();
+        const bool firstBus = keys[i].startsWith(QStringLiteral("bus:"));
+        for (qsizetype j = i + 1; j < keys.size(); ++j) {
+          QVariantMap second = layoutCenters.value(keys[j]).toMap();
+          const bool secondBus = keys[j].startsWith(QStringLiteral("bus:"));
+          double dx = second.value(QStringLiteral("x")).toDouble() -
+                      first.value(QStringLiteral("x")).toDouble();
+          double dy = second.value(QStringLiteral("y")).toDouble() -
+                      first.value(QStringLiteral("y")).toDouble();
+          const double requiredX =
+              (firstBus ? 56.0 : 43.0) + (secondBus ? 56.0 : 43.0) + 28.0;
+          const double requiredY =
+              (firstBus ? 26.0 : 20.0) + (secondBus ? 26.0 : 20.0) + 24.0;
+          const double overlapX = requiredX - std::abs(dx);
+          const double overlapY = requiredY - std::abs(dy);
+          if (overlapX <= 0.0 || overlapY <= 0.0)
+            continue;
+          if (std::abs(dx) < 1e-6)
+            dx = ((i + j) % 2 == 0) ? 1.0 : -1.0;
+          if (std::abs(dy) < 1e-6)
+            dy = ((i + j) % 2 == 0) ? 1.0 : -1.0;
+          const bool moveX = overlapX <= overlapY;
+          const double shift = (moveX ? overlapX : overlapY) / 2.0 + 1.0;
+          if (moveX) {
+            const double direction = dx > 0.0 ? 1.0 : -1.0;
+            first.insert(QStringLiteral("x"),
+                         first.value(QStringLiteral("x")).toDouble() -
+                             direction * shift);
+            second.insert(QStringLiteral("x"),
+                          second.value(QStringLiteral("x")).toDouble() +
+                              direction * shift);
+          } else {
+            const double direction = dy > 0.0 ? 1.0 : -1.0;
+            first.insert(QStringLiteral("y"),
+                         first.value(QStringLiteral("y")).toDouble() -
+                             direction * shift);
+            second.insert(QStringLiteral("y"),
+                          second.value(QStringLiteral("y")).toDouble() +
+                              direction * shift);
+          }
+          layoutCenters.insert(keys[i], first);
+          layoutCenters.insert(keys[j], second);
+          moved = true;
+        }
+      }
+      if (!moved)
+        break;
+    }
+  }
   double minX = std::numeric_limits<double>::infinity(), minY = minX;
   double maxX = -minX, maxY = -minX;
-  for (auto it = centers.cbegin(); it != centers.cend(); ++it) {
+  for (auto it = layoutCenters.cbegin(); it != layoutCenters.cend(); ++it) {
     const QVariantMap point = it.value().toMap();
     minX = std::min(minX, point.value(QStringLiteral("x")).toDouble());
     maxX = std::max(maxX, point.value(QStringLiteral("x")).toDouble());
@@ -440,28 +522,40 @@ QVariantMap normalizeGeometry(const QVariantMap &centers,
   }
   const double width = std::max(1.0, maxX - minX);
   const double height = std::max(1.0, maxY - minY);
-  const double availableWidth = std::max(180.0, canvasWidth - 100.0);
-  const double availableHeight = std::max(140.0, canvasHeight - 90.0);
-  const double scale =
-      std::min(availableWidth / width, availableHeight / height);
-  const double originX = (canvasWidth - width * scale) / 2.0 - minX * scale;
-  const double originY = (canvasHeight - height * scale) / 2.0 - minY * scale;
+  double targetCanvasWidth = canvasWidth;
+  double targetCanvasHeight = canvasHeight;
+  double scale = 1.0;
+  if (preserveNaturalSpacing) {
+    // The SVG coordinates are in points; keep roughly one screen pixel per
+    // point so the renderer's collision clearance matches the GUI block size.
+    targetCanvasWidth = std::max(canvasWidth, width + 240.0);
+    targetCanvasHeight = std::max(canvasHeight, height + 200.0);
+  } else {
+    const double availableWidth = std::max(180.0, canvasWidth - 100.0);
+    const double availableHeight = std::max(140.0, canvasHeight - 90.0);
+    scale = std::min(availableWidth / width, availableHeight / height);
+  }
+  const double originX =
+      (targetCanvasWidth - width * scale) / 2.0 - minX * scale;
+  const double originY =
+      (targetCanvasHeight - height * scale) / 2.0 - minY * scale;
   auto normalize = [&](QVariantMap point) {
     point.insert(
         QStringLiteral("x"),
         (point.value(QStringLiteral("x")).toDouble() * scale + originX) /
-            canvasWidth);
+            targetCanvasWidth);
     point.insert(
         QStringLiteral("y"),
         (point.value(QStringLiteral("y")).toDouble() * scale + originY) /
-            canvasHeight);
+            targetCanvasHeight);
     return point;
   };
   QVariantMap positions;
-  for (auto it = centers.cbegin(); it != centers.cend(); ++it)
+  for (auto it = layoutCenters.cbegin(); it != layoutCenters.cend(); ++it)
     positions.insert(it.key(), normalize(it.value().toMap()));
   QVariantMap normalizedRoutes;
-  for (auto it = routes.cbegin(); it != routes.cend(); ++it) {
+  for (auto it = routes.cbegin();
+       it != routes.cend() && !preserveNaturalSpacing; ++it) {
     QVariantList points;
     const qsizetype separator = it.key().indexOf(QLatin1Char('|'));
     const QString componentKey =
@@ -490,7 +584,9 @@ QVariantMap normalizeGeometry(const QVariantMap &centers,
     normalizedRoutes.insert(it.key(), points);
   }
   return {{QStringLiteral("positions"), positions},
-          {QStringLiteral("routes"), normalizedRoutes}};
+          {QStringLiteral("routes"), normalizedRoutes},
+          {QStringLiteral("canvasWidth"), targetCanvasWidth},
+          {QStringLiteral("canvasHeight"), targetCanvasHeight}};
 }
 } // namespace
 
@@ -517,14 +613,22 @@ QVariantMap DpsimTopologyLayout::renderLayout(const QString &templateId,
     options.layout = SystemTopologyRenderer::Layout::TopToBottom;
   else
     options.layout = SystemTopologyRenderer::Layout::Quadratic;
+  // Large editable benchmarks use the canvas's orthogonal edge-port routing;
+  // skip the renderer's slower collision-aware spline pass.
+  options.routeConnections =
+      configuration.value(QStringLiteral("buses")).toList().size() < 39;
+  options.spaciousLayout =
+      configuration.value(QStringLiteral("buses")).toList().size() >= 39;
+  options.guiBlocks = true;
   SystemTopologyRenderer renderer(system, symbolDirectory(), options);
   const QString svg = QString::fromStdString(renderer.renderSvg());
   const auto centers = extractNodeCenters(svg);
   if (centers.isEmpty())
     throw std::runtime_error(
         "The topology renderer returned no editable node positions.");
-  return normalizeGeometry(centers, extractRoutes(svg), canvasWidth,
-                           canvasHeight);
+  return normalizeGeometry(
+      centers, extractRoutes(svg), canvasWidth, canvasHeight,
+      configuration.value(QStringLiteral("buses")).toList().size() >= 39);
 #endif
 }
 

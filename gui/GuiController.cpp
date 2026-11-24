@@ -2017,6 +2017,12 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
         m_configuration.insert(QStringLiteral("diagramPositions"), positions);
         m_configuration.insert(QStringLiteral("diagramRoutes"),
                                rendered.value(QStringLiteral("routes")));
+        m_configuration.insert(
+            QStringLiteral("diagramCanvasWidth"),
+            rendered.value(QStringLiteral("canvasWidth"), canvasWidth));
+        m_configuration.insert(
+            QStringLiteral("diagramCanvasHeight"),
+            rendered.value(QStringLiteral("canvasHeight"), canvasHeight));
         emit configurationChanged();
         if (!m_initializing)
           appendLog(
@@ -2224,8 +2230,8 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
   }
   const bool benchmarkOverview = m_templateId == QStringLiteral("ieee39") ||
                                  m_templateId == QStringLiteral("ieee118");
-  if (m_configuration.value(QStringLiteral("buses")).toList().size() > 40 ||
-      benchmarkOverview) {
+  if (m_configuration.value(QStringLiteral("buses")).toList().size() > 40 &&
+      !benchmarkOverview) {
     ++m_layoutRequestId;
     if (m_layouting) {
       m_layouting = false;
@@ -2233,14 +2239,9 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
     }
     m_skipRendererForNextLayout = true;
     autoLayout(selectedLayout, canvasWidth, canvasHeight);
-    appendLog(benchmarkOverview
-                  ? QStringLiteral(
-                        "Arranged the benchmark as a spaced bus grid for a "
-                        "readable overview.")
-                  : QStringLiteral(
-                        "Used the fast grid layout for this large network; "
-                        "the supplied bus topology remains available on the "
-                        "canvas."));
+    appendLog(QStringLiteral(
+        "Used the fast grid layout for this large network; the supplied bus "
+        "topology remains available on the canvas."));
     return;
   }
   if (m_layouting && m_pendingLayoutName == selectedLayout &&
@@ -2317,6 +2318,12 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
                                    positions);
             m_configuration.insert(QStringLiteral("diagramRoutes"),
                                    rendered.value(QStringLiteral("routes")));
+            m_configuration.insert(
+                QStringLiteral("diagramCanvasWidth"),
+                rendered.value(QStringLiteral("canvasWidth"), canvasWidth));
+            m_configuration.insert(
+                QStringLiteral("diagramCanvasHeight"),
+                rendered.value(QStringLiteral("canvasHeight"), canvasHeight));
             emit configurationChanged();
             if (!m_initializing)
               appendLog(QStringLiteral(

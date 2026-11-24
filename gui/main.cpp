@@ -2619,14 +2619,17 @@ int main(int argc, char *argv[]) {
                              std::chrono::steady_clock::now() - started)
                              .count();
     const bool responsive =
-        controller.templateId() == QStringLiteral("ieee118") &&
-        !controller.layouting() && buses == 118 && canvas &&
-        canvas->isVisible() && hitArea && hitArea->isVisible() && busRepeater &&
-        busRepeater->property("count").toInt() == 0 && componentRepeater &&
+        controller.templateId() == QStringLiteral("ieee118") && buses == 118 &&
+        canvas && canvas->isVisible() && hitArea && hitArea->isVisible() &&
+        busRepeater && busRepeater->property("count").toInt() == 0 &&
+        componentRepeater &&
         componentRepeater->property("count").toInt() == 0 && elapsed < 3000;
     QTextStream(stdout) << "IEEE 118 benchmark canvas open: "
                         << (responsive ? "passed" : "failed") << " (" << buses
-                        << " buses, " << elapsed << " ms; lightweight canvas "
+                        << " buses, " << elapsed << " ms; canvas visible while "
+                        << (controller.layouting() ? "layout continues"
+                                                   : "layout is ready")
+                        << "; lightweight canvas "
                         << (hitArea && hitArea->isVisible() ? "visible"
                                                             : "missing")
                         << ")\n";
@@ -2652,21 +2655,62 @@ int main(int argc, char *argv[]) {
                      QStringLiteral("networkComponentRepeater"))
                : nullptr;
     QStringList failures;
+    bool layoutModesVerified = false;
     for (const QString &templateId :
          {QStringLiteral("ieee39"), QStringLiteral("ieee118"),
           QStringLiteral("ieee9-pf"), QStringLiteral("ieee118"),
           QStringLiteral("ieee9-pf")}) {
       controller.setTemplateId(templateId);
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
       const bool isIeee9 = templateId == QStringLiteral("ieee9-pf");
+      const auto layoutDeadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(20);
+      bool sawLayoutStart = false;
+      while (!isIeee9 && std::chrono::steady_clock::now() < layoutDeadline) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        sawLayoutStart = sawLayoutStart || controller.layouting();
+        if (sawLayoutStart && !controller.layouting())
+          break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
       const QVariantMap config = controller.configuration();
       const qsizetype expectedBuses =
           isIeee9 ? config.value(QStringLiteral("layoutBuses")).toList().size()
                   : config.value(QStringLiteral("buses")).toList().size();
       bool busRectanglesSeparated = true;
+      bool componentRectanglesSeparated = true;
+      bool componentsHaveLayout = true;
+      QStringList missingComponentIds;
+      QString firstBusCollision;
+      QString firstComponentCollision;
       if (!isIeee9) {
         const QVariantList buses =
             config.value(QStringLiteral("buses")).toList();
+        const QVariantMap positions =
+            config.value(QStringLiteral("diagramPositions")).toMap();
+        QVariantList componentPoints;
+        for (const QString &group :
+             {QStringLiteral("lines"), QStringLiteral("transformers"),
+              QStringLiteral("generators"), QStringLiteral("loads")}) {
+          for (const QVariant &value : config.value(group).toList()) {
+            const QString id =
+                value.toMap().value(QStringLiteral("id")).toString();
+            const QVariantMap point = positions.value(id).toMap();
+            if (point.isEmpty()) {
+              componentsHaveLayout = false;
+              if (missingComponentIds.size() < 5)
+                missingComponentIds.push_back(id);
+              continue;
+            }
+            componentPoints.push_back(point);
+          }
+        }
+        const QVariantMap sourcePoint =
+            positions.value(QStringLiteral("source")).toMap();
+        if (!sourcePoint.isEmpty())
+          componentPoints.push_back(sourcePoint);
+        else
+          componentsHaveLayout = false;
         for (qsizetype i = 0; i < buses.size(); ++i) {
           const QVariantMap first = buses[i].toMap();
           for (qsizetype j = i + 1; j < buses.size(); ++j) {
@@ -2681,8 +2725,65 @@ int main(int argc, char *argv[]) {
                          second.value(QStringLiteral("y")).toDouble()) *
                     (canvas ? canvas->height() : 900.0) <
                 52.0;
-            if (overlapsX && overlapsY)
+            if (overlapsX && overlapsY) {
               busRectanglesSeparated = false;
+              if (firstBusCollision.isEmpty())
+                firstBusCollision =
+                    QStringLiteral("%1/%2@%3x%4")
+                        .arg(first.value(QStringLiteral("id")).toString(),
+                             second.value(QStringLiteral("id")).toString())
+                        .arg(std::abs(
+                                 first.value(QStringLiteral("x")).toDouble() -
+                                 second.value(QStringLiteral("x")).toDouble()) *
+                             (canvas ? canvas->width() : 1600.0))
+                        .arg(std::abs(
+                                 first.value(QStringLiteral("y")).toDouble() -
+                                 second.value(QStringLiteral("y")).toDouble()) *
+                             (canvas ? canvas->height() : 900.0));
+            }
+          }
+          for (const QVariant &componentValue : componentPoints) {
+            const QVariantMap component = componentValue.toMap();
+            const bool overlapsBusX =
+                std::abs(first.value(QStringLiteral("x")).toDouble() -
+                         component.value(QStringLiteral("x")).toDouble()) *
+                    (canvas ? canvas->width() : 1600.0) <
+                99.0;
+            const bool overlapsBusY =
+                std::abs(first.value(QStringLiteral("y")).toDouble() -
+                         component.value(QStringLiteral("y")).toDouble()) *
+                    (canvas ? canvas->height() : 900.0) <
+                46.0;
+            if (overlapsBusX && overlapsBusY) {
+              componentRectanglesSeparated = false;
+              if (firstComponentCollision.isEmpty())
+                firstComponentCollision = QStringLiteral("%1/%2").arg(
+                    first.value(QStringLiteral("id")).toString(),
+                    component.value(QStringLiteral("id")).toString());
+            }
+          }
+        }
+        for (qsizetype i = 0; i < componentPoints.size(); ++i) {
+          const QVariantMap first = componentPoints[i].toMap();
+          for (qsizetype j = i + 1; j < componentPoints.size(); ++j) {
+            const QVariantMap second = componentPoints[j].toMap();
+            const bool overlapsX =
+                std::abs(first.value(QStringLiteral("x")).toDouble() -
+                         second.value(QStringLiteral("x")).toDouble()) *
+                    (canvas ? canvas->width() : 1600.0) <
+                86.0;
+            const bool overlapsY =
+                std::abs(first.value(QStringLiteral("y")).toDouble() -
+                         second.value(QStringLiteral("y")).toDouble()) *
+                    (canvas ? canvas->height() : 900.0) <
+                40.0;
+            if (overlapsX && overlapsY) {
+              componentRectanglesSeparated = false;
+              if (firstComponentCollision.isEmpty())
+                firstComponentCollision = QStringLiteral("%1/%2").arg(
+                    first.value(QStringLiteral("id")).toString(),
+                    second.value(QStringLiteral("id")).toString());
+            }
           }
         }
       }
@@ -2696,25 +2797,82 @@ int main(int argc, char *argv[]) {
                      componentRepeater->property("count").toInt() > 0
                : expectedBuses ==
                          (templateId == QStringLiteral("ieee118") ? 118 : 39) &&
-                     busRectanglesSeparated &&
+                     busRectanglesSeparated && componentsHaveLayout &&
+                     componentRectanglesSeparated &&
                      canvas->width() >= (templateId == QStringLiteral("ieee118")
-                                             ? 3740
-                                             : 2380) &&
+                                             ? 5720
+                                             : 3640) &&
                      canvas->height() >=
-                         (templateId == QStringLiteral("ieee118") ? 2530
-                                                                  : 1380) &&
+                         (templateId == QStringLiteral("ieee118") ? 3960
+                                                                  : 2160) &&
                      canvas->property("overviewComponentCount").toInt() >
                          expectedBuses &&
                      busRepeater->property("count").toInt() == 0 &&
                      componentRepeater->property("count").toInt() == 0);
       if (!canvasReady)
         failures.push_back(
-            QStringLiteral("%1 (%2x%3, %4 component blocks)")
+            QStringLiteral("%1 (%2x%3, %4 blocks, buses-separated=%5, "
+                           "components-present=%6, components-separated=%7, "
+                           "positions=%8, routes=%9, missing=%10, "
+                           "bus-collision=%11, component-collision=%12)")
                 .arg(templateId)
                 .arg(canvas ? canvas->width() : 0)
                 .arg(canvas ? canvas->height() : 0)
                 .arg(canvas ? canvas->property("overviewComponentCount").toInt()
-                            : 0));
+                            : 0)
+                .arg(busRectanglesSeparated)
+                .arg(componentsHaveLayout)
+                .arg(componentRectanglesSeparated)
+                .arg(config.value(QStringLiteral("diagramPositions"))
+                         .toMap()
+                         .size())
+                .arg(config.value(QStringLiteral("diagramRoutes"))
+                         .toMap()
+                         .size())
+                .arg(missingComponentIds.join(QLatin1Char(',')))
+                .arg(firstBusCollision)
+                .arg(firstComponentCollision));
+      if (templateId == QStringLiteral("ieee118") && !layoutModesVerified &&
+          canvas) {
+        for (const QString &layoutName : {QStringLiteral("Left to right"),
+                                          QStringLiteral("Top to bottom")}) {
+          controller.autoLayoutAsync(layoutName, canvas->width(),
+                                     canvas->height());
+          bool modeLayoutStarted = false;
+          const auto modeDeadline =
+              std::chrono::steady_clock::now() + std::chrono::seconds(45);
+          while (std::chrono::steady_clock::now() < modeDeadline) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            modeLayoutStarted = modeLayoutStarted || controller.layouting();
+            if (modeLayoutStarted && !controller.layouting())
+              break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+          }
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+          const QVariantMap modeConfiguration = controller.configuration();
+          if (controller.templateId() != QStringLiteral("ieee118") ||
+              modeConfiguration.value(QStringLiteral("buses"))
+                      .toList()
+                      .size() != 118 ||
+              modeConfiguration.value(QStringLiteral("diagramPositions"))
+                      .toMap()
+                      .size() < 200 ||
+              controller.layouting())
+            failures.push_back(
+                QStringLiteral("ieee118 %1 layout (%2 buses, %3 positions, "
+                               "busy=%4)")
+                    .arg(layoutName)
+                    .arg(modeConfiguration.value(QStringLiteral("buses"))
+                             .toList()
+                             .size())
+                    .arg(modeConfiguration
+                             .value(QStringLiteral("diagramPositions"))
+                             .toMap()
+                             .size())
+                    .arg(controller.layouting()));
+        }
+        layoutModesVerified = true;
+      }
     }
     QTextStream(stdout) << "Benchmark canvas switching: "
                         << (failures.isEmpty() ? "passed" : "failed");
