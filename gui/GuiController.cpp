@@ -135,6 +135,12 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
     m_canvasFontScale = std::clamp(storedFontScale, 0.75, 1.5);
   if (std::isfinite(storedBlockScale))
     m_blockSizeScale = std::clamp(storedBlockScale, 0.75, 1.5);
+  const QString storedSymbolStyle =
+      settings.value(QStringLiteral("canvas/symbolStyle"), m_symbolStyle)
+          .toString();
+  if (storedSymbolStyle == QStringLiteral("Rectangle") ||
+      storedSymbolStyle == QStringLiteral("IEEE"))
+    m_symbolStyle = storedSymbolStyle;
   const auto invalidate = [this]() { invalidateResults(); };
   connect(this, &GuiController::modeChanged, this, invalidate);
   connect(this, &GuiController::templateChanged, this, invalidate);
@@ -336,6 +342,16 @@ void GuiController::setBlockSizeScale(double value) {
     return;
   m_blockSizeScale = scale;
   QSettings().setValue(QStringLiteral("canvas/blockScale"), scale);
+  emit canvasAppearanceChanged();
+}
+
+void GuiController::setSymbolStyle(const QString &style) {
+  if (style != QStringLiteral("Rectangle") && style != QStringLiteral("IEEE"))
+    return;
+  if (m_symbolStyle == style)
+    return;
+  m_symbolStyle = style;
+  QSettings().setValue(QStringLiteral("canvas/symbolStyle"), style);
   emit canvasAppearanceChanged();
 }
 

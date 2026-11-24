@@ -1,3 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32">
-  <path d="M24 3v14m-7-7 7 7 7-7M13 22h22v7H13z" fill="none" stroke="#38b9a3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="64" height="44" viewBox="0 0 64 44" version="1.1">
+  <g inkscape:groupmode="layer" inkscape:label="IEEE load" id="layer1" fill="none" stroke="#00796b" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 3v30m-7-8 7 8 7-8M22 37h20M26 41h12"/>
+  </g>
 </svg>

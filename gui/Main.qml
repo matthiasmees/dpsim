@@ -40,6 +40,7 @@ ApplicationWindow {
 	property bool resultsExpanded: true
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
+	function isIeeeSymbolStyle() { return guiController.symbolStyle === "IEEE" }
 
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
@@ -1603,8 +1604,12 @@ ApplicationWindow {
 											var color = block.kind === "transformer" || block.kind === "source"
 												? (rootWindow.dark ? "#6398d7" : "#467fc2")
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-											var start = rectangleEdge(busPoint, componentPoint, 56, 26)
-											var end = rectangleEdge(componentPoint, busPoint, 43, 20)
+							var start = rootWindow.isIeeeSymbolStyle()
+								? rectangleEdge(busPoint, componentPoint, 32, 4)
+								: rectangleEdge(busPoint, componentPoint, 56, 26)
+							var end = rootWindow.isIeeeSymbolStyle()
+								? rectangleEdge(componentPoint, busPoint, 42, 28)
+								: rectangleEdge(componentPoint, busPoint, 43, 20)
 											var route = routes[block.id + "|" + busId]
 											ctx.beginPath(); ctx.moveTo(start.x, start.y)
 											if (route && route.length >= 2) {
@@ -1632,25 +1637,31 @@ ApplicationWindow {
 											var componentColor = component.kind === "source" || component.kind === "transformer"
 												? (rootWindow.dark ? "#6398d7" : "#467fc2")
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-											roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
-											ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
-													ctx.lineWidth = component.id === rootWindow.selectedComponentId ? 3 : 1.5
-													ctx.strokeStyle = component.id === rootWindow.selectedComponentId ? rootWindow.colorWarning : componentColor; ctx.stroke()
+							if (!rootWindow.isIeeeSymbolStyle()) {
+								roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
+								ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
+								ctx.lineWidth = component.id === rootWindow.selectedComponentId ? 3 : 1.5
+								ctx.strokeStyle = component.id === rootWindow.selectedComponentId ? rootWindow.colorWarning : componentColor; ctx.stroke()
+							}
 											var componentLabel = component.title || component.id
 											if (componentLabel === "PiLine") componentLabel = "Line " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "Transformer") componentLabel = "Transformer " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "PQ Load") componentLabel = "Load " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "Generator") componentLabel = "Generator " + (component.id.match(/\d+$/) || [""])[0]
-											ctx.fillStyle = rootWindow.colorText; ctx.font = "13px sans-serif"; ctx.fillText(componentLabel, componentCenter.x, componentCenter.y, componentWidth - 8)
+							if (!rootWindow.isIeeeSymbolStyle()) {
+								ctx.fillStyle = rootWindow.colorText; ctx.font = "13px sans-serif"; ctx.fillText(componentLabel, componentCenter.x, componentCenter.y, componentWidth - 8)
+							}
 										}
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
 											var busWidth = 112, busHeight = 52
-											roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
-											ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
-											ctx.lineWidth = 2; ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.stroke()
-											ctx.fillStyle = rootWindow.colorText; ctx.font = "17px sans-serif"; ctx.fillText(node.name || node.id, point.x, point.y, busWidth - 8)
+							if (!rootWindow.isIeeeSymbolStyle()) {
+								roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
+								ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
+								ctx.lineWidth = 2; ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.stroke()
+								ctx.fillStyle = rootWindow.colorText; ctx.font = "17px sans-serif"; ctx.fillText(node.name || node.id, point.x, point.y, busWidth - 8)
+							}
 										}
 										ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", 10, 14)
 										return
@@ -1722,8 +1733,32 @@ ApplicationWindow {
 										}
 									}
 								}
+							Repeater {
+								model: rootWindow.largeNetworkView() && rootWindow.isIeeeSymbolStyle() ? guiController.configuration.buses || [] : []
+								z: 3.2
+								delegate: Item {
+									property var bus: modelData
+									width: 88; height: 54
+									x: networkCanvas.x + bus.x * networkCanvas.width - width / 2
+									y: networkCanvas.y + bus.y * networkCanvas.height - height / 2
+									Image { anchors.centerIn: parent; width: 88; height: 54; source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true }
+									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; text: bus.name || bus.id; color: rootWindow.colorText; font.pixelSize: 12 * rootWindow.canvasFontScale; font.weight: Font.DemiBold }
+								}
+							}
+							Repeater {
+								model: rootWindow.largeNetworkView() && rootWindow.isIeeeSymbolStyle() ? rootWindow.componentBlocks() : []
+								z: 3.3
+								delegate: Item {
+									property var block: modelData
+									width: 96; height: 66
+									x: networkCanvas.x + block.x * networkCanvas.width - width / 2
+									y: networkCanvas.y + block.y * networkCanvas.height - height / 2
+									Image { anchors.centerIn: parent; width: 88; height: 60; source: rootWindow.componentSymbolUrl(block.kind); fillMode: Image.PreserveAspectFit; smooth: true; rotation: block.rotationDeg || 0 }
+									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
+								}
+							}
 							Rectangle {
-								x: networkCanvas.x; y: networkCanvas.y
+							x: networkCanvas.x; y: networkCanvas.y
 								width: networkCanvas.width; height: networkCanvas.height
 								z: 6
 								visible: rootWindow.isGenericCxxExample() && rootWindow.diagramBuses().length === 0
@@ -1740,6 +1775,7 @@ ApplicationWindow {
 								}
 								Connections {
 									target: guiController
+									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
 									networkCanvas.requestPaint()
 									if (rootWindow.selectedComponentId && !rootWindow.isGenericCxxExample() && !rootWindow.selectedComponentData()) {
@@ -1791,10 +1827,12 @@ ApplicationWindow {
 										onYChanged: busMouseArea.updateWirePreview()
 										Rectangle {
 										anchors.centerIn: parent; width: 64 * rootWindow.blockSizeScale; height: 34 * rootWindow.blockSizeScale; radius: 6
+									visible: !rootWindow.isIeeeSymbolStyle()
 											color: nodeDelegate.isSelected ? rootWindow.colorAccentSoft : rootWindow.colorPanel
 											border.width: rootWindow.hasValidationIssue(bus.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(bus.id) ? rootWindow.colorWarning : (nodeDelegate.isSelected ? rootWindow.colorAccent : rootWindow.colorBlue)
 											Label {
 												objectName: "networkBusLabel-" + bus.id
+												visible: !rootWindow.isIeeeSymbolStyle()
 												anchors.fill: parent; leftPadding: 13
 												z: 2
 												text: bus.name || bus.id
@@ -1802,8 +1840,19 @@ ApplicationWindow {
 												font.pixelSize: 10 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
 												horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
 											}
-										Image { anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true }
+										Image { visible: !rootWindow.isIeeeSymbolStyle(); anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true }
 										}
+									Image {
+									visible: rootWindow.isIeeeSymbolStyle()
+									anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 54 * rootWindow.blockSizeScale
+									source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true
+								}
+									Label {
+									visible: rootWindow.isIeeeSymbolStyle()
+									anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top
+									text: bus.name || bus.id; color: rootWindow.colorText
+									font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
+								}
 										Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
 										Rectangle { x: parent.width - 10; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
 										Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 2; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
@@ -1884,6 +1933,7 @@ ApplicationWindow {
 									onYChanged: componentMouseArea.updateWirePreview()
 										Rectangle {
 										anchors.centerIn: parent; width: 76 * rootWindow.blockSizeScale; height: 38 * rootWindow.blockSizeScale; radius: 7
+									visible: !rootWindow.isIeeeSymbolStyle()
 										rotation: block.rotationDeg || 0
 										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
@@ -1893,6 +1943,19 @@ ApplicationWindow {
 										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: 72 * rootWindow.blockSizeScale; horizontalAlignment: Text.AlignHCenter }
 										Label { width: 72 * rootWindow.blockSizeScale; anchors.horizontalCenter: parent.horizontalCenter; text: block.generic ? block.id : (rootWindow.isOneTerminalBlock(block) ? (block.bus || "connect") : (block.from && block.to ? block.from + " ↔ " + block.to : "connect ports")); color: rootWindow.colorMuted; font.pixelSize: 7 * rootWindow.canvasFontScale; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
 										}
+									}
+									Image {
+										visible: rootWindow.isIeeeSymbolStyle()
+										anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
+										source: rootWindow.componentSymbolUrl(block.kind); fillMode: Image.PreserveAspectFit; smooth: true
+										rotation: block.rotationDeg || 0
+									}
+									Label {
+										visible: rootWindow.isIeeeSymbolStyle()
+										anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
+										text: block.title || block.id; color: rootWindow.colorText
+										font.pixelSize: 8 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
+										elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter
 									}
 										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 0 : rootWindow.componentPortSide(block, 0) === 0; x: -3; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
 										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 1 : rootWindow.componentPortSide(block, 0) === 1; x: parent.width - 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
@@ -3307,6 +3370,14 @@ ApplicationWindow {
 			Label { text: "Component size · " + Math.round(guiController.blockSizeScale * 100) + "%"; color: rootWindow.colorText }
 			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.blockSizeScale; onMoved: guiController.setBlockSizeScale(value) }
 			RowLayout { Label { text: "Appearance"; color: rootWindow.colorText } ComboBox { model: ["System", "Light", "Dark"]; currentIndex: model.indexOf(guiController.theme); onActivated: guiController.theme = currentText } }
+			RowLayout {
+				Label { text: "Canvas symbols"; color: rootWindow.colorText }
+				ComboBox {
+					model: ["Rectangle blocks", "Professional IEEE symbols"]
+					currentIndex: guiController.symbolStyle === "IEEE" ? 1 : 0
+					onActivated: guiController.setSymbolStyle(currentIndex === 1 ? "IEEE" : "Rectangle")
+				}
+			}
 			Item { Layout.fillHeight: true }
 			Button { text: "Reset canvas sizes"; onClicked: { guiController.setCanvasFontScale(1.0); guiController.setBlockSizeScale(1.0) } }
 		}

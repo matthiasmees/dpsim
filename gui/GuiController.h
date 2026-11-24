@@ -35,6 +35,8 @@ class GuiController final : public QObject {
                  canvasAppearanceChanged)
   Q_PROPERTY(
       double blockSizeScale READ blockSizeScale NOTIFY canvasAppearanceChanged)
+  Q_PROPERTY(
+      QString symbolStyle READ symbolStyle NOTIFY canvasAppearanceChanged)
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
   Q_PROPERTY(bool previewing READ previewing NOTIFY previewingChanged)
   Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
@@ -69,6 +71,7 @@ public:
   void setTheme(const QString &theme);
   double canvasFontScale() const { return m_canvasFontScale; }
   double blockSizeScale() const { return m_blockSizeScale; }
+  QString symbolStyle() const { return m_symbolStyle; }
   bool running() const { return m_running; }
   bool previewing() const { return m_previewing; }
   bool layouting() const { return m_layouting; }
@@ -98,6 +101,7 @@ public:
   Q_INVOKABLE void setConfigurationValue(const QString &key, double value);
   Q_INVOKABLE void setCanvasFontScale(double value);
   Q_INVOKABLE void setBlockSizeScale(double value);
+  Q_INVOKABLE void setSymbolStyle(const QString &style);
   Q_INVOKABLE void setConfigurationString(const QString &key,
                                           const QString &value);
   Q_INVOKABLE void setComponentValue(const QString &kind,
@@ -195,6 +199,7 @@ private:
   QString m_theme = QStringLiteral("System");
   double m_canvasFontScale = 1.0;
   double m_blockSizeScale = 1.0;
+  QString m_symbolStyle = QStringLiteral("Rectangle");
   QString m_status = QStringLiteral("Ready · EMT simulation");
   QString m_errorTitle;
   QString m_errorDetails;

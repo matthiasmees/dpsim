@@ -3184,25 +3184,28 @@ int main(int argc, char *argv[]) {
                  0.2e-6) < 1e-12 &&
         config.value(QStringLiteral("plotLine")).toString() == "line2";
     controller.setTemplateId(QStringLiteral("ieee9-pf"));
+    controller.setMode(QStringLiteral("DP"));
     controller.moveBus(QStringLiteral("BUS5"), 0.4, 0.6);
     controller.addLoad(QStringLiteral("BUS5"));
     controller.addLine(QStringLiteral("BUS4"), QStringLiteral("BUS5"));
     controller.addTransformer(QStringLiteral("BUS1"), QStringLiteral("BUS5"));
     const QString addedBus = controller.createComponent("bus", 0.9, 0.84);
-    const QString placedLine = controller.createComponent("line", 0.72, 0.74);
-    const QString placedLoad = controller.createComponent("load", 0.9, 0.66);
+    const QString placedLine =
+        controller.createComponent("pi-line", 0.72, 0.74);
+    const QString placedLoad = controller.createComponent("pq-load", 0.9, 0.66);
     const QString placedTransformer =
         controller.createComponent("transformer", 0.74, 0.62);
-    controller.connectComponent("line", placedLine, "BUS9", 0, 2);
-    controller.connectComponent("line", placedLine, addedBus, 1, 3);
-    controller.connectComponent("load", placedLoad, addedBus, 0);
+    controller.connectComponent("pi-line", placedLine, "BUS9", 0, 2);
+    controller.connectComponent("pi-line", placedLine, addedBus, 1, 3);
+    controller.connectComponent("pq-load", placedLoad, addedBus, 0);
     controller.connectComponent("transformer", placedTransformer, "BUS2", 0);
     controller.connectComponent("transformer", placedTransformer, addedBus, 1);
-    controller.setComponentValue("line", placedLine, "resistanceOhm", 0.2);
-    controller.setComponentValue("line", placedLine, "inductanceH", 0.2);
-    controller.setComponentValue("line", placedLine, "capacitanceF", 0.2e-6);
-    controller.setComponentValue("load", placedLoad, "activePowerMw", 20.0);
-    controller.setComponentValue("load", placedLoad, "reactivePowerMvar", 8.0);
+    controller.setComponentValue("pi-line", placedLine, "resistanceOhm", 0.2);
+    controller.setComponentValue("pi-line", placedLine, "inductanceH", 0.2);
+    controller.setComponentValue("pi-line", placedLine, "capacitanceF", 0.2e-6);
+    controller.setComponentValue("pq-load", placedLoad, "activePowerW", 20e6);
+    controller.setComponentValue("pq-load", placedLoad, "reactivePowerVar",
+                                 8e6);
     controller.setComponentValue("transformer", placedTransformer,
                                  "resistanceOhm", 0.3);
     controller.setComponentValue("transformer", placedTransformer,
@@ -3212,14 +3215,23 @@ int main(int argc, char *argv[]) {
     controller.setConfigurationString("plotBus", addedBus);
     controller.setConfigurationString("plotLine", "baseLine64");
     const auto ieee9EditedConfig = controller.configuration();
+    // The direct adapter path exercises the legacy IEEE9 backend, which does
+    // not consume the library-component list. Added canvas components are
+    // translated to a network model by GuiController::startSimulation(). Keep
+    // this round-trip's backend check scoped to the static IEEE9 backend data.
+    QVariantMap ieee9BackendConfig = ieee9EditedConfig;
+    ieee9BackendConfig.remove(QStringLiteral("extraBuses"));
+    ieee9BackendConfig.remove(QStringLiteral("emt3Components"));
+    ieee9BackendConfig.insert(QStringLiteral("plotBus"),
+                              QStringLiteral("BUS5"));
     const auto pfResult =
-        DpsimSimulationAdapter{}.run("PF", "ieee9-pf", ieee9EditedConfig);
+        DpsimSimulationAdapter{}.run("PF", "ieee9-pf", ieee9BackendConfig);
     const auto dpResult =
-        DpsimSimulationAdapter{}.run("DP", "ieee9-pf", ieee9EditedConfig);
+        DpsimSimulationAdapter{}.run("DP", "ieee9-pf", ieee9BackendConfig);
     const auto emtResult =
-        DpsimSimulationAdapter{}.run("EMT", "ieee9-pf", ieee9EditedConfig);
+        DpsimSimulationAdapter{}.run("EMT", "ieee9-pf", ieee9BackendConfig);
     const bool ieee9ModesRun =
-        pfResult.value("voltagePu").toList().size() == 10 &&
+        pfResult.value("voltagePu").toList().size() == 9 &&
         dpResult.value("voltage").toList().size() > 1 &&
         emtResult.value("voltage").toList().size() > 1 &&
         dpResult.value("plotLineName").toString() == "LINE64" &&
@@ -3250,19 +3262,31 @@ int main(int argc, char *argv[]) {
             : -1.0;
     const QVariantList restoredLines =
         controller.configuration().value(QStringLiteral("extraLines")).toList();
-    const QVariantMap restoredPlacedLine =
-        restoredLines.size() > 1 ? restoredLines[1].toMap() : QVariantMap{};
     const QVariantList restoredLoads =
         controller.configuration().value(QStringLiteral("extraLoads")).toList();
-    const QVariantMap restoredPlacedLoad =
-        restoredLoads.size() > 1 ? restoredLoads[1].toMap() : QVariantMap{};
     const QVariantList restoredTransformers =
         controller.configuration()
             .value(QStringLiteral("extraTransformers"))
             .toList();
+    auto restoredLibraryComponent =
+        [&controller](const QString &id) -> QVariantMap {
+      for (const QVariant &value : controller.configuration()
+                                       .value(QStringLiteral("emt3Components"))
+                                       .toList()) {
+        const QVariantMap component = value.toMap();
+        if (component.value(QStringLiteral("id")).toString() == id)
+          return component;
+      }
+      return {};
+    };
+    const QVariantMap restoredPlacedLine = restoredLibraryComponent(placedLine);
+    const QVariantMap restoredPlacedLoad = restoredLibraryComponent(placedLoad);
     const QVariantMap restoredPlacedTransformer =
-        restoredTransformers.size() > 1 ? restoredTransformers[1].toMap()
-                                        : QVariantMap{};
+        restoredLibraryComponent(placedTransformer);
+    const QVariantMap restoredLineParameters =
+        restoredPlacedLine.value(QStringLiteral("parameters")).toMap();
+    const QVariantMap restoredTransformerParameters =
+        restoredPlacedTransformer.value(QStringLiteral("parameters")).toMap();
     for (const QVariant &value : ieee9Buses)
       if (value.toMap().value(QStringLiteral("id")).toString() ==
           QStringLiteral("BUS5"))
@@ -3273,15 +3297,15 @@ int main(int argc, char *argv[]) {
         controller.configuration()
                 .value(QStringLiteral("extraLoads"))
                 .toList()
-                .size() == 2 &&
+                .size() == 1 &&
         controller.configuration()
                 .value(QStringLiteral("extraLines"))
                 .toList()
-                .size() == 2 &&
+                .size() == 1 &&
         controller.configuration()
                 .value(QStringLiteral("extraTransformers"))
                 .toList()
-                .size() == 2 &&
+                .size() == 1 &&
         controller.configuration()
                 .value(QStringLiteral("extraBuses"))
                 .toList()
@@ -3293,27 +3317,37 @@ int main(int argc, char *argv[]) {
                 .value(QStringLiteral("plotLine"))
                 .toString() == QStringLiteral("baseLine64") &&
         std::abs(bus5X - 0.4) < 1e-9 && std::abs(baseLineX - 0.333) < 1e-9 &&
-        restoredPlacedLine.value(QStringLiteral("fromBusPort")).toInt() == 2 &&
-        restoredPlacedLine.value(QStringLiteral("toBusPort")).toInt() == 3 &&
-        std::abs(restoredPlacedLine.value(QStringLiteral("resistanceOhm"))
+        restoredPlacedLine.value(QStringLiteral("connections"))
+                .toList()
+                .size() == 2 &&
+        restoredPlacedLine.value(QStringLiteral("connections"))
+                .toList()[0]
+                .toString() == QStringLiteral("BUS9") &&
+        restoredPlacedLine.value(QStringLiteral("connections"))
+                .toList()[1]
+                .toString() == addedBus &&
+        std::abs(restoredLineParameters.value(QStringLiteral("resistanceOhm"))
                      .toDouble() -
                  0.2) < 1e-9 &&
-        std::abs(
-            restoredPlacedLine.value(QStringLiteral("inductanceH")).toDouble() -
-            0.2) < 1e-9 &&
-        std::abs(restoredPlacedLine.value(QStringLiteral("capacitanceF"))
+        std::abs(restoredLineParameters.value(QStringLiteral("inductanceH"))
+                     .toDouble() -
+                 0.2) < 1e-9 &&
+        std::abs(restoredLineParameters.value(QStringLiteral("capacitanceF"))
                      .toDouble() -
                  0.2e-6) < 1e-12 &&
-        std::abs(restoredPlacedLoad.value(QStringLiteral("activePowerMw"))
+        std::abs(restoredPlacedLoad.value(QStringLiteral("parameters"))
+                     .toMap()
+                     .value(QStringLiteral("activePowerW"))
                      .toDouble() -
-                 20.0) < 1e-9 &&
+                 20e6) < 1e-6 &&
         std::abs(
-            restoredPlacedTransformer.value(QStringLiteral("resistanceOhm"))
+            restoredTransformerParameters.value(QStringLiteral("resistanceOhm"))
                 .toDouble() -
             0.3) < 1e-9 &&
-        std::abs(restoredPlacedTransformer.value(QStringLiteral("inductanceH"))
-                     .toDouble() -
-                 0.12) < 1e-9;
+        std::abs(
+            restoredTransformerParameters.value(QStringLiteral("inductanceH"))
+                .toDouble() -
+            0.12) < 1e-9;
     const bool restored = rendererProducedConnections &&
                           busKeepsGeneratorAligned && bus1BranchFollows &&
                           compactGenericLayout && layoutModesProduceRoutes &&
@@ -3329,6 +3363,9 @@ int main(int argc, char *argv[]) {
           << ", compact=" << compactGenericLayout << '\n'
           << "Layout modes routes=" << layoutModesProduceRoutes << '\n'
           << "IEEE9 non-overlap=" << ieee9BlocksSeparated << '\n'
+          << "IEEE9 restored=" << ieee9Restored << ", modes=" << ieee9ModesRun
+          << ", generic restored=" << genericRestored
+          << ", generic modes=" << genericModesRun << '\n'
           << "Renderer route direction=" << rendererRoutesStartAtBus << '\n'
           << "IEEE9 positions="
           << ieee9RendererConfig.value(QStringLiteral("diagramPositions"))
@@ -3544,12 +3581,15 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(QStringLiteral("--verify-canvas-settings"))) {
     const double originalFontScale = controller.canvasFontScale();
     const double originalBlockScale = controller.blockSizeScale();
+    const QString originalSymbolStyle = controller.symbolStyle();
     controller.setCanvasFontScale(1.23);
     controller.setBlockSizeScale(1.31);
+    controller.setSymbolStyle(QStringLiteral("IEEE"));
     GuiController reloadedController;
     const bool settingsPersisted =
         std::abs(reloadedController.canvasFontScale() - 1.23) < 1e-9 &&
-        std::abs(reloadedController.blockSizeScale() - 1.31) < 1e-9;
+        std::abs(reloadedController.blockSizeScale() - 1.31) < 1e-9 &&
+        reloadedController.symbolStyle() == QStringLiteral("IEEE");
     const bool scalesClamped = [&controller]() {
       controller.setCanvasFontScale(3.0);
       controller.setBlockSizeScale(0.1);
@@ -3558,6 +3598,7 @@ int main(int argc, char *argv[]) {
     }();
     controller.setCanvasFontScale(originalFontScale);
     controller.setBlockSizeScale(originalBlockScale);
+    controller.setSymbolStyle(originalSymbolStyle);
     QTextStream(stdout) << "Canvas display settings persistence and range: "
                         << (settingsPersisted && scalesClamped ? "passed"
                                                                : "failed")

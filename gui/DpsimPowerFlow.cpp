@@ -260,6 +260,24 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
   busBaseVoltage[0] = data.gen1.RatedVoltage;
   busBaseVoltage[1] = data.gen2.RatedVoltage;
   busBaseVoltage[2] = data.gen3.RatedVoltage;
+  for (const QVariant &value : extraBuses) {
+    const QVariantMap bus = value.toMap();
+    QString busId = bus.value(QStringLiteral("id")).toString().toUpper();
+    if (busId.startsWith(QStringLiteral("BUS")))
+      busId.remove(0, 3);
+    bool ok = false;
+    const int busNumber = busId.toInt(&ok);
+    const double nominalVoltage =
+        bus.value(QStringLiteral("baseVoltageKv"), data.Vnom / 1000.0)
+            .toDouble() *
+        1000.0;
+    if (!ok || busNumber <= 9 ||
+        static_cast<std::size_t>(busNumber) > busBaseVoltage.size() ||
+        !std::isfinite(nominalVoltage) || nominalVoltage <= 0.0)
+      throw std::invalid_argument(
+          "An added IEEE 9-bus node needs a valid number and nominal voltage.");
+    busBaseVoltage[static_cast<std::size_t>(busNumber - 1)] = nominalVoltage;
+  }
   for (const QVariant &item :
        configuration.value(QStringLiteral("extraLoads")).toList()) {
     const QVariantMap loadData = item.toMap();
@@ -469,6 +487,24 @@ std::vector<Real> ieee9BaseVoltages(const ScenarioConfig &d,
   values[0] = d.gen1.RatedVoltage;
   values[1] = d.gen2.RatedVoltage;
   values[2] = d.gen3.RatedVoltage;
+  for (const QVariant &value :
+       configuration.value(QStringLiteral("extraBuses")).toList()) {
+    const QVariantMap bus = value.toMap();
+    QString busId = bus.value(QStringLiteral("id")).toString().toUpper();
+    if (busId.startsWith(QStringLiteral("BUS")))
+      busId.remove(0, 3);
+    bool ok = false;
+    const int busNumber = busId.toInt(&ok);
+    const double nominalVoltage =
+        bus.value(QStringLiteral("baseVoltageKv"), d.Vnom / 1000.0).toDouble() *
+        1000.0;
+    if (!ok || busNumber <= 9 ||
+        static_cast<std::size_t>(busNumber) > values.size() ||
+        !std::isfinite(nominalVoltage) || nominalVoltage <= 0.0)
+      throw std::invalid_argument(
+          "An added IEEE 9-bus node needs a valid number and nominal voltage.");
+    values[static_cast<std::size_t>(busNumber - 1)] = nominalVoltage;
+  }
   return values;
 }
 

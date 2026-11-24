@@ -1,4 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32">
-  <path d="M3 21h12m18 0h12M15 21l17-11" fill="none" stroke="#38b9a3" stroke-width="2.5" stroke-linecap="round"/>
-  <circle cx="15" cy="21" r="2.5" fill="#38b9a3"/><circle cx="33" cy="21" r="2.5" fill="#38b9a3"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="64" height="44" viewBox="0 0 64 44" version="1.1">
+  <g inkscape:groupmode="layer" inkscape:label="IEEE switch" id="layer1" fill="none" stroke="#00796b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 22h16m26 0h16M19 22l24-13"/>
+    <circle cx="19" cy="22" r="2.5" fill="#00796b"/>
+    <circle cx="45" cy="22" r="2.5" fill="#00796b"/>
+  </g>
 </svg>
