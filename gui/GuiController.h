@@ -104,6 +104,7 @@ public:
   Q_INVOKABLE void deleteComponent(const QString &kind,
                                    const QString &componentId);
   Q_INVOKABLE void saveCase(const QUrl &fileUrl);
+  Q_INVOKABLE QString saveResultsCsv();
   Q_INVOKABLE void loadCase(const QUrl &fileUrl);
   Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void importCimFiles(const QVariantList &fileUrls);

@@ -2,6 +2,8 @@
 #include "DpsimEmt3CaseGenerator.h"
 
 #include <QFile>
+#include <QDateTime>
+#include <QDir>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -9,7 +11,10 @@
 #include <QPointF>
 #include <QSaveFile>
 #include <QSet>
+#include <QStandardPaths>
 #include <QSettings>
+#include <QRegularExpression>
+#include <QTextStream>
 #include <QTimer>
 #include <QXmlStreamReader>
 #include <QtConcurrent/QtConcurrentRun>
@@ -786,6 +791,12 @@ void GuiController::setComponentValue(const QString &kind,
         continue;
       QVariantMap parameters =
           component.value(QStringLiteral("parameters")).toMap();
+      const QVariant currentValue = parameters.value(key);
+      if ((key == QStringLiteral("closed") &&
+           currentValue.toBool() == (value != 0.0)) ||
+          (key != QStringLiteral("closed") && currentValue.isValid() &&
+           currentValue.toDouble() == value))
+        return;
       if (key == QStringLiteral("closed"))
         parameters.insert(key, value != 0.0);
       else {
@@ -826,6 +837,8 @@ void GuiController::setComponentValue(const QString &kind,
       QVariantMap generator = entry.toMap();
       if (generator.value(QStringLiteral("id")).toString() != componentId)
         continue;
+      if (generator.contains(key) && generator.value(key).toDouble() == value)
+        return;
       generator.insert(key, value);
       entry = generator;
       m_configuration.insert(QStringLiteral("generators"), generators);
@@ -873,6 +886,8 @@ void GuiController::setComponentValue(const QString &kind,
     QVariantMap item = entry.toMap();
     if (item.value(QStringLiteral("id")).toString() != componentId)
       continue;
+    if (item.contains(key) && item.value(key).toDouble() == value)
+      return;
     item.insert(key, value);
     entry = item;
     m_configuration.insert(listKey, items);
@@ -2445,6 +2460,145 @@ void GuiController::saveCase(const QUrl &fileUrl) {
   appendLog(QStringLiteral("Saved case to %1").arg(path));
 }
 
+QString GuiController::saveResultsCsv() {
+  if (m_running || m_results.isEmpty()) {
+    appendLog(QStringLiteral("There is no completed simulation run to export."));
+    return {};
+  }
+
+  QString downloads =
+      QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+  if (downloads.isEmpty())
+    downloads = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+  if (downloads.isEmpty())
+    downloads = QDir::homePath();
+  if (!QDir().mkpath(downloads)) {
+    appendLog(QStringLiteral("Could not create the Downloads folder for the CSV."));
+    return {};
+  }
+
+  QString caseName = m_templateId;
+  caseName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
+                   QStringLiteral("-"));
+  const QString fileName =
+      QStringLiteral("dpsim-%1-%2.csv")
+          .arg(caseName,
+               QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+  const QString path = QDir(downloads).filePath(fileName);
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    appendLog(QStringLiteral("Could not save results CSV: %1").arg(output.errorString()));
+    return {};
+  }
+
+  QTextStream stream(&output);
+  const auto csvField = [](QString value) {
+    value.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    if (value.contains(QLatin1Char(',')) || value.contains(QLatin1Char('"')) ||
+        value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\r')))
+      value = QLatin1Char('"') + value + QLatin1Char('"');
+    return value;
+  };
+  const auto csvNumber = [](const QVariant &value) {
+    bool ok = false;
+    const double number = value.toDouble(&ok);
+    return ok && std::isfinite(number) ? QString::number(number, 'g', 16)
+                                       : QString{};
+  };
+
+  const QVariantList labels = m_results.value(QStringLiteral("labels")).toList();
+  if (m_mode == QStringLiteral("PF")) {
+    const QVariantList voltage =
+        m_results.value(QStringLiteral("voltagePu")).toList();
+    const QVariantList active =
+        m_results.value(QStringLiteral("activePowerMw")).toList();
+    const QVariantList reactive =
+        m_results.value(QStringLiteral("reactivePowerMvar")).toList();
+    stream << "Bus,Voltage (pu),Active power (MW),Reactive power (Mvar)\n";
+    for (qsizetype row = 0; row < voltage.size(); ++row) {
+      const QString bus = row < labels.size()
+                              ? labels[row].toString()
+                              : QStringLiteral("Bus %1").arg(row + 1);
+      stream << csvField(bus) << ',' << csvNumber(voltage[row]) << ','
+             << (row < active.size() ? csvNumber(active[row]) : QString{}) << ','
+             << (row < reactive.size() ? csvNumber(reactive[row]) : QString{})
+             << '\n';
+    }
+    if (voltage.isEmpty()) {
+      appendLog(QStringLiteral("The latest PF run has no bus results to export."));
+      return {};
+    }
+  } else {
+    QVariantList times = m_results.value(QStringLiteral("time")).toList();
+    QVariantList plotSeries =
+        m_results.value(QStringLiteral("plotSeries")).toList();
+    if (plotSeries.isEmpty()) {
+      for (const QString &key : {QStringLiteral("voltage"),
+                                 QStringLiteral("current"),
+                                 QStringLiteral("activePower"),
+                                 QStringLiteral("reactivePower"),
+                                 QStringLiteral("frequency")}) {
+        const QVariantList values = m_results.value(key).toList();
+        if (values.isEmpty())
+          continue;
+        QString unit = QStringLiteral("value");
+        if (key == QStringLiteral("voltage"))
+          unit = m_mode == QStringLiteral("EMT") ? QStringLiteral("V")
+                                                   : QStringLiteral("V rms");
+        else if (key == QStringLiteral("current"))
+          unit = m_mode == QStringLiteral("EMT") ? QStringLiteral("A")
+                                                   : QStringLiteral("A rms");
+        else if (key == QStringLiteral("activePower"))
+          unit = QStringLiteral("MW");
+        else if (key == QStringLiteral("reactivePower"))
+          unit = QStringLiteral("Mvar");
+        else if (key == QStringLiteral("frequency"))
+          unit = QStringLiteral("Hz");
+        plotSeries.push_back(QVariantMap{{QStringLiteral("name"), key},
+                                         {QStringLiteral("unit"), unit},
+                                         {QStringLiteral("values"), values}});
+      }
+    }
+    if (plotSeries.isEmpty()) {
+      appendLog(QStringLiteral("The latest run has no plotted signals to export."));
+      return {};
+    }
+    if (times.isEmpty())
+      times = plotSeries.first().toMap().value(QStringLiteral("times")).toList();
+    stream << "Time (s)";
+    QList<QVariantList> valuesBySeries;
+    qsizetype rowCount = times.size();
+    for (const QVariant &entry : plotSeries) {
+      const QVariantMap series = entry.toMap();
+      QString heading = series.value(QStringLiteral("name")).toString();
+      const QString unit = series.value(QStringLiteral("unit")).toString();
+      if (!unit.isEmpty())
+        heading += QStringLiteral(" (%1)").arg(unit);
+      stream << ',' << csvField(heading);
+      const QVariantList values = series.value(QStringLiteral("values")).toList();
+      valuesBySeries.push_back(values);
+      rowCount = qMax(rowCount, values.size());
+    }
+    stream << '\n';
+    for (qsizetype row = 0; row < rowCount; ++row) {
+      stream << (row < times.size() ? csvNumber(times[row]) : QString::number(row));
+      for (const QVariantList &values : valuesBySeries)
+        stream << ',' << (row < values.size() ? csvNumber(values[row]) : QString{});
+      stream << '\n';
+    }
+  }
+
+  stream.flush();
+  if (stream.status() != QTextStream::Ok || !output.commit()) {
+    appendLog(QStringLiteral("Could not finish results CSV: %1").arg(output.errorString()));
+    return {};
+  }
+  m_status = QStringLiteral("Results CSV saved to Downloads");
+  appendLog(QStringLiteral("Saved current run results to %1").arg(path));
+  emit statusChanged();
+  return path;
+}
+
 void GuiController::loadCase(const QUrl &fileUrl) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
@@ -3036,6 +3190,10 @@ void GuiController::setTheme(const QString &theme) {
 void GuiController::runSimulation() {
   if (m_running || m_previewing)
     return;
+  // Remove the previous run from the result dock immediately. The new results
+  // are published together when the current run completes, so old curves are
+  // never mistaken for this run while it is computing.
+  invalidateResults();
   QVariantMap configuration = m_configuration;
   if (m_mode != QStringLiteral("PF")) {
     const double timeStep =
