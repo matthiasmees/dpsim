@@ -4089,6 +4089,24 @@ void GuiController::runSimulation() {
     m_validationComponentIds = errorComponentIds;
     emit validationChanged();
   }
+  const auto highlightComponentsForErrors =
+      [this, &configuration](const QStringList &issues) {
+        QSet<QString> componentIds(m_validationComponentIds.cbegin(),
+                                   m_validationComponentIds.cend());
+        const QStringList modelIds = modelIdentifiers(configuration);
+        for (const QString &id : modelIds)
+          for (const QString &issue : issues)
+            if (issue.contains(id, Qt::CaseInsensitive)) {
+              componentIds.insert(id);
+              break;
+            }
+        QStringList updatedIds = componentIds.values();
+        updatedIds.sort(Qt::CaseInsensitive);
+        if (m_validationComponentIds != updatedIds) {
+          m_validationComponentIds = updatedIds;
+          emit validationChanged();
+        }
+      };
   if (!validationErrors.isEmpty()) {
     m_status = QStringLiteral("Model needs correction before simulation");
     emit statusChanged();
@@ -4121,6 +4139,7 @@ void GuiController::runSimulation() {
       const QStringList errors =
           generated.value(QStringLiteral("errors")).toStringList();
       if (!errors.isEmpty()) {
+        highlightComponentsForErrors(errors);
         m_status = QStringLiteral("Canvas case needs correction");
         emit statusChanged();
         reportError(
@@ -4138,6 +4157,7 @@ void GuiController::runSimulation() {
       const QStringList errors =
           translated.value(QStringLiteral("errors")).toStringList();
       if (!errors.isEmpty()) {
+        highlightComponentsForErrors(errors);
         reportError(
             QStringLiteral("This model needs PF/DP compatible blocks"),
             errors.join(QLatin1Char('\n')),
@@ -4316,6 +4336,7 @@ void GuiController::runSimulation() {
     const QStringList errors =
         translated.value(QStringLiteral("errors")).toStringList();
     if (!errors.isEmpty()) {
+      highlightComponentsForErrors(errors);
       reportError(
           QStringLiteral("Benchmark components need correction"),
           errors.join(QLatin1Char('\n')),

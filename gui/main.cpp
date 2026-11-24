@@ -869,11 +869,30 @@ int main(int argc, char *argv[]) {
         !disconnectedComponentController.running() &&
         disconnectedComponentController.validationComponentIds().contains(
             disconnectedLine);
+    GuiController invalidParameterController;
+    invalidParameterController.setTemplateId(QStringLiteral("emt3-canvas"));
+    const QString parameterBus = invalidParameterController.createComponent(
+        QStringLiteral("bus"), 0.5, 0.5);
+    const QString invalidSource = invalidParameterController.createComponent(
+        QStringLiteral("voltage-source-norton"), 0.5, 0.25);
+    invalidParameterController.connectComponent(
+        QStringLiteral("voltage-source-norton"), invalidSource, parameterBus,
+        0);
+    invalidParameterController.setComponentValue(
+        QStringLiteral("voltage-source-norton"), invalidSource,
+        QStringLiteral("resistanceOhm"), 0.0);
+    invalidParameterController.runSimulation();
+    const bool invalidParameterHighlighted =
+        !invalidParameterController.running() &&
+        invalidParameterController.validationComponentIds().contains(
+            invalidSource) &&
+        invalidParameterController.errorDetails().contains(invalidSource);
     if (!validAccepted || !invalidRejected || !pfEventRejected ||
         !excessiveStepsRejected || !rejectedBeforeLaunch ||
         !inverterEventAccepted || !inverterEventRejectedInDp ||
         !danglingBusRejected || !oneBusGroundingAccepted ||
-        !unsupportedComponentRejected || !disconnectedComponentHighlighted) {
+        !unsupportedComponentRejected || !disconnectedComponentHighlighted ||
+        !invalidParameterHighlighted) {
       std::cerr << "Network validator failed: valid=" << validAccepted
                 << ", invalid=" << invalidRejected
                 << ", PF events=" << pfEventRejected
@@ -885,14 +904,18 @@ int main(int argc, char *argv[]) {
                 << ", one-bus grounded branch=" << oneBusGroundingAccepted
                 << ", unsupported block=" << unsupportedComponentRejected
                 << ", disconnected component highlighted="
-                << disconnectedComponentHighlighted << '\n';
+                << disconnectedComponentHighlighted
+                << ", invalid parameter highlighted="
+                << invalidParameterHighlighted << '\n';
       return EXIT_FAILURE;
     }
     std::cout << "Network validator: invalid time/events, dangling bus "
                  "references, and unsupported blocks rejected with component "
-                 "IDs and highlighted before launch; one-bus grounded branches "
-                 "accepted; oversized runs rejected before solver start; "
-                 "supported VSI P/Q setpoints accepted in EMT only\n";
+                 "IDs and highlighted before launch; generator parameter "
+                 "errors also identify/highlight their component; one-bus "
+                 "grounded branches accepted; oversized runs rejected before "
+                 "solver start; supported VSI P/Q setpoints accepted in EMT "
+                 "only\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-undo-redo"))) {
