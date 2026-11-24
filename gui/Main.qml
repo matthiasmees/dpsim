@@ -700,13 +700,13 @@ ApplicationWindow {
 					visible: !rootWindow.isGenericCxxExample()
 					spacing: 3
 					Label {
-						text: "Δt (s)"; color: rootWindow.colorMuted; font.pixelSize: 9
+						text: "Δt (s)"; color: rootWindow.colorMuted; font.pixelSize: 11
 						ToolTip.text: "Simulation time step in seconds"; ToolTip.visible: hovered
 					}
 					TextField {
 						objectName: "simulationTimeStepInput"
-						Layout.preferredWidth: rootWindow.compact ? 66 : 82; implicitHeight: 30
-						font.pixelSize: 10
+						Layout.preferredWidth: rootWindow.compact ? 76 : 94; implicitHeight: 30
+						font.pixelSize: 13
 						text: String(guiController.configuration.timeStepSeconds || (guiController.mode === "DP" ? 0.001 : 0.00005))
 						validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
 						Accessible.name: "Simulation time step in seconds"
@@ -716,13 +716,13 @@ ApplicationWindow {
 						onAccepted: focus = false
 					}
 					Label {
-						text: "T (s)"; color: rootWindow.colorMuted; font.pixelSize: 9
+						text: "T (s)"; color: rootWindow.colorMuted; font.pixelSize: 11
 						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
 					}
 					TextField {
 						objectName: "simulationDurationInput"
-						Layout.preferredWidth: rootWindow.compact ? 66 : 82; implicitHeight: 30
-						font.pixelSize: 10
+						Layout.preferredWidth: rootWindow.compact ? 76 : 94; implicitHeight: 30
+						font.pixelSize: 13
 						text: String(guiController.configuration.simulationTimeSeconds || 0.1)
 						validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
 						Accessible.name: "Simulation duration in seconds"
@@ -733,14 +733,6 @@ ApplicationWindow {
 					}
 				}
 				Item { visible: !rootWindow.compact; Layout.fillWidth: true }
-				Label { visible: !rootWindow.compact; text: "Appearance"; color: rootWindow.colorMuted; font.pixelSize: 11 }
-				ComboBox {
-					visible: !rootWindow.compact
-					Layout.preferredWidth: 124
-					model: ["System", "Light", "Dark"]
-					currentIndex: model.indexOf(guiController.theme)
-					onActivated: guiController.theme = currentText
-				}
 				Rectangle {
 					visible: !rootWindow.compact
 					Layout.preferredWidth: 120; Layout.preferredHeight: 28; radius: 6
