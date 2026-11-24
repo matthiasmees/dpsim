@@ -853,9 +853,19 @@ ApplicationWindow {
 				label = "Initial active power · kW (slack output is calculated)"
 			var unitView = isNative ? engineeringParameterView(key, Number(item[key]), label) : null
 			if (unitView) label = unitView.label
+			var benchmarkEditable = false
+			if (!isNative) {
+				var isIeee9BaseComponent = guiController.templateId === "ieee9-pf" && String(item.id || "").indexOf("base") === 0
+				if (selectedComponentKind === "load")
+					benchmarkEditable = ["activePowerMw", "reactivePowerMvar", "activePowerKw", "reactivePowerKvar"].includes(key)
+				else if (selectedComponentKind === "line")
+					benchmarkEditable = ["resistanceOhm", "inductanceH", "capacitanceF"].includes(key) || (isIeee9BaseComponent && key === "conductanceS")
+				else if (selectedComponentKind === "transformer" && guiController.templateId === "ieee9-pf")
+					benchmarkEditable = ["resistanceOhm", "inductanceH"].includes(key) || (isIeee9BaseComponent && ["nominalVoltagePrimaryV", "nominalVoltageSecondaryV", "ratioAbs"].includes(key))
+			}
 			rows.push({label:label, value:String(item[key]), displayValue:unitView ? unitView.value : String(item[key]),
 				displayFactor:unitView ? unitView.factor : 1, key:key,
-				editable:generatorSetpoint || (isNative && typeof item[key] === "number"),
+				editable:generatorSetpoint || benchmarkEditable || (isNative && typeof item[key] === "number"),
 				booleanValue:isNative && typeof item[key] === "boolean"})
 		}
 		return rows

@@ -4994,6 +4994,78 @@ int main(int argc, char *argv[]) {
     const QVariantMap overlayScale = plotScale(
         {1.0}, QStringLiteral("A"),
         {QVariantMap{{QStringLiteral("values"), QVariantList{2500.0}}}});
+    const QString originalTemplate = controller.templateId();
+    const auto benchmarkParameterEditable = [root](const QVariantMap &component,
+                                                   const QString &kind,
+                                                   const QString &key) {
+      root->setProperty("selectedComponentId",
+                        component.value(QStringLiteral("id")));
+      root->setProperty("selectedComponentKind", kind);
+      QVariant rowsValue;
+      if (!QMetaObject::invokeMethod(root, "selectedParameterRows",
+                                     Q_RETURN_ARG(QVariant, rowsValue)))
+        return false;
+      for (const QVariant &rowValue : rowsValue.toList()) {
+        const QVariantMap row = rowValue.toMap();
+        if (row.value(QStringLiteral("key")).toString() == key)
+          return row.value(QStringLiteral("editable")).toBool();
+      }
+      return false;
+    };
+    bool benchmarkLoadFieldsEditable = true;
+    bool benchmarkLineFieldsEditable = true;
+    for (const QString &templateId :
+         {QStringLiteral("ieee9-pf"), QStringLiteral("ieee39"),
+          QStringLiteral("ieee118")}) {
+      controller.setTemplateId(templateId);
+      const QVariantMap configuration = controller.configuration();
+      const auto firstComponent = [&configuration](const QString &kind) {
+        const QStringList keys{
+            QStringLiteral("baseComponents"),
+            kind == QStringLiteral("load") ? QStringLiteral("loads")
+                                           : QStringLiteral("lines"),
+            kind == QStringLiteral("load") ? QStringLiteral("extraLoads")
+                                           : QStringLiteral("extraLines")};
+        for (const QString &listKey : keys)
+          for (const QVariant &entry : configuration.value(listKey).toList()) {
+            QVariantMap component = entry.toMap();
+            if (listKey == QStringLiteral("baseComponents")) {
+              if (component.value(QStringLiteral("kind")).toString() == kind)
+                return component;
+            } else {
+              component.insert(QStringLiteral("kind"), kind);
+              return component;
+            }
+          }
+        return QVariantMap{};
+      };
+      const QVariantMap load = firstComponent(QStringLiteral("load"));
+      const QVariantMap line = firstComponent(QStringLiteral("line"));
+      QString loadKey, lineKey;
+      for (const QString &key :
+           {QStringLiteral("activePowerMw"), QStringLiteral("activePowerKw"),
+            QStringLiteral("reactivePowerMvar"),
+            QStringLiteral("reactivePowerKvar")})
+        if (load.contains(key)) {
+          loadKey = key;
+          break;
+        }
+      for (const QString &key :
+           {QStringLiteral("resistanceOhm"), QStringLiteral("inductanceH")})
+        if (line.contains(key)) {
+          lineKey = key;
+          break;
+        }
+      benchmarkLoadFieldsEditable =
+          benchmarkLoadFieldsEditable && !load.isEmpty() &&
+          !loadKey.isEmpty() &&
+          benchmarkParameterEditable(load, QStringLiteral("load"), loadKey);
+      benchmarkLineFieldsEditable =
+          benchmarkLineFieldsEditable && !line.isEmpty() &&
+          !lineKey.isEmpty() &&
+          benchmarkParameterEditable(line, QStringLiteral("line"), lineKey);
+    }
+    controller.setTemplateId(originalTemplate);
     const bool passed =
         power.value(QStringLiteral("value")).toString() ==
             QStringLiteral("3") &&
@@ -5033,10 +5105,14 @@ int main(int argc, char *argv[]) {
         overlayScale.value(QStringLiteral("unit")).toString() ==
             QStringLiteral("kA") &&
         std::abs(overlayScale.value(QStringLiteral("factor")).toDouble() -
-                 1e-3) < 1e-15;
+                 1e-3) < 1e-15 &&
+        benchmarkLoadFieldsEditable && benchmarkLineFieldsEditable;
     QTextStream(stdout)
         << "Engineering unit display and SI writeback: "
-        << (passed ? "passed" : "failed")
+        << (passed ? "passed" : "failed") << "; benchmark load/line fields "
+        << (benchmarkLoadFieldsEditable && benchmarkLineFieldsEditable
+                ? "editable"
+                : "not editable")
         << (passed ? QString()
                    : QStringLiteral(
                          " (power: %1; inductance: %2; SI writeback: %3)")
