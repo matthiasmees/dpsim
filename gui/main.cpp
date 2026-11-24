@@ -2149,6 +2149,83 @@ int main(int argc, char *argv[]) {
         qCritical() << "GFM-slack EMT smoke returned no samples.";
         return EXIT_FAILURE;
       }
+      QVariantMap generatorEventConfiguration = singleBusConfiguration;
+      generatorEventConfiguration.insert(
+          QStringLiteral("simulationTimeSeconds"), 0.01);
+      generatorEventConfiguration.insert(
+          QStringLiteral("emt3Components"),
+          QVariantList{
+              component(
+                  QStringLiteral("machine"),
+                  QStringLiteral("synchronous-generator-transient-stability"),
+                  {QStringLiteral("bus1")},
+                  {{QStringLiteral("ratedApparentPowerVA"), 100000.0},
+                   {QStringLiteral("activePowerW"), 30000.0},
+                   {QStringLiteral("voltageV"), 400.0},
+                   {QStringLiteral("inertiaSeconds"), 3.5},
+                   {QStringLiteral("resistancePu"), 0.003},
+                   {QStringLiteral("transientReactancePu"), 0.3},
+                   {QStringLiteral("dampingPu"), 1.0}}),
+              component(QStringLiteral("machine_load"),
+                        QStringLiteral("pq-load"), {QStringLiteral("bus1")},
+                        {{QStringLiteral("activePowerW"), 30000.0},
+                         {QStringLiteral("reactivePowerVar"), 5000.0}})});
+      generatorEventConfiguration.insert(
+          QStringLiteral("events"),
+          QVariantList{QVariantMap{
+              {QStringLiteral("type"), QStringLiteral("setpoint")},
+              {QStringLiteral("timeSeconds"), 0.005},
+              {QStringLiteral("target"), QStringLiteral("machine")},
+              {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+              {QStringLiteral("value"), 40000.0}}});
+      const QVariantMap generatorEventGenerated =
+          DpsimEmt3CaseGenerator::generate(generatorEventConfiguration);
+      const QStringList generatorEventErrors =
+          generatorEventGenerated.value(QStringLiteral("errors"))
+              .toStringList();
+      if (!generatorEventErrors.isEmpty()) {
+        qCritical().noquote() << "Generator-setpoint EMT validation failed:"
+                              << generatorEventErrors.join(QLatin1Char('\n'));
+        return EXIT_FAILURE;
+      }
+      generatorEventConfiguration.insert(
+          QStringLiteral("_generatedCppSource"),
+          generatorEventGenerated.value(QStringLiteral("source")));
+      const QVariantMap generatorEventResult =
+          adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+                      generatorEventConfiguration, stop);
+      bool sawOldMechanicalPower = false;
+      bool sawNewMechanicalPower = false;
+      for (const QVariant &signalValue :
+           generatorEventResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QVariantMap signal = signalValue.toMap();
+        if (signal.value(QStringLiteral("name")).toString() !=
+            QStringLiteral("p_mech_machine"))
+          continue;
+        const QVariantList times =
+            signal.value(QStringLiteral("times")).toList();
+        const QVariantList values =
+            signal.value(QStringLiteral("values")).toList();
+        for (qsizetype i = 0; i < qMin(times.size(), values.size()); ++i) {
+          const double time = times[i].toDouble();
+          const double value = values[i].toDouble();
+          if (time < 0.005 && qAbs(value - 30000.0) < 1.0)
+            sawOldMechanicalPower = true;
+          if (time >= 0.005 && qAbs(value - 40000.0) < 1.0)
+            sawNewMechanicalPower = true;
+        }
+      }
+      if (generatorEventResult.value(QStringLiteral("sampleCount")).toInt() <
+              2 ||
+          !sawOldMechanicalPower || !sawNewMechanicalPower) {
+        qCritical() << "Generator active-power event did not change the logged "
+                       "mechanical-power setpoint."
+                    << "samples:"
+                    << generatorEventResult.value(QStringLiteral("sampleCount"))
+                    << "old/new observed:" << sawOldMechanicalPower
+                    << sawNewMechanicalPower;
+        return EXIT_FAILURE;
+      }
       QVariantMap ratingConfiguration = gfmConfiguration;
       ratingConfiguration.insert(
           QStringLiteral("buses"),
@@ -2199,7 +2276,8 @@ int main(int argc, char *argv[]) {
       qInfo().noquote()
           << "Grounded resistor PF-init/EMT smoke passed with" << samples
           << "samples and verified load-step and switch events; "
-             "single-bus source/load and source-free GFM PF-init/EMT passed; "
+             "single-bus source/load, source-free GFM, and generator "
+             "setpoint-event PF-init/EMT passed; "
              "the strongest generator was selected as VD slack.";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {

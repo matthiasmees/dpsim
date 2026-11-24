@@ -1315,17 +1315,25 @@ ApplicationWindow {
 		var list = [], seen = {}, config = guiController.configuration, buses = {}
 		var busList = config.buses || []
 		for (var bi = 0; bi < busList.length; bi++) buses[busList[bi].id] = true
+		function supportsMechanicalGeneratorSetpoint(kind) {
+			return ["synchronous-generator-transient-stability", "synchronous-generator-3vbr",
+				"synchronous-generator-4vbr", "synchronous-generator-5vbr",
+				"synchronous-generator-6avbr", "synchronous-generator-6bvbr",
+				"synchronous-generator-vbr", "synchronous-generator-dq-ode",
+				"synchronous-generator-dq-trapezoidal", "synchronous-generator-4pcm"].includes(kind)
+		}
 		function add(component, kind, category) {
 			var id = component.id || ""
 			var isSwitch = kind === "switch" || kind === "series-switch"
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
 			var isSetpointInverter = kind === "vsi-average-dq" && guiController.mode === "EMT"
+			var isSetpointGenerator = guiController.templateId === "emt3-canvas" && guiController.mode === "EMT" && supportsMechanicalGeneratorSetpoint(kind)
 			var bus = component.bus || component.busId || ((component.connections || [])[0] || "")
-			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter))
+			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter || isSetpointGenerator))
 			var toBus = component.to || component.toBus || ""
-			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch || isSetpointInverter) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
+			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch || isSetpointInverter || isSetpointGenerator) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
 			seen[id] = true
-			list.push({id:id, kind:isSwitch ? "switch" : (isSetpointInverter ? "inverter" : "load"), parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
+			list.push({id:id, kind:isSwitch ? "switch" : (isSetpointGenerator ? "generator" : (isSetpointInverter ? "inverter" : "load")), parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
 		}
 		var base = config.baseComponents || []
 		for (var b = 0; b < base.length; b++) add(base[b], base[b].kind)
@@ -1337,6 +1345,22 @@ ApplicationWindow {
 		var components = config.emt3Components || []
 		for (var i = 0; i < components.length; i++) add(components[i], components[i].kind)
 		return list
+	}
+	function eventParameters(type, targetId) {
+		var targets = eventTargets(type)
+		for (var i = 0; i < targets.length; i++) {
+			if (targets[i].id !== targetId) continue
+			if (targets[i].kind === "generator") return [{key:"activePowerW", label:"Mechanical power setpoint · W"}]
+			if (targets[i].kind === "inverter") return [{key:"activePowerW", label:"Active power · W"},{key:"reactivePowerVar", label:"Reactive power · var"}]
+		}
+		return [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]
+	}
+	function eventValueLabel(type, targetId, parameter) {
+		if (parameter === "voltageV") return "Voltage setpoint · V"
+		var options = eventParameters(type, targetId)
+		for (var i = 0; i < options.length; i++)
+			if (options[i].key === parameter) return options[i].label
+		return parameter === "reactivePowerVar" ? "Reactive power · var" : "Active power · W"
 	}
 	function chooseDefaultGenericPlots() {
 		var signals = genericSeriesList(), voltage = -1, current = -1
@@ -3281,7 +3305,7 @@ ApplicationWindow {
 			RowLayout {
 				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
 				Button { text: "+ Add event"; enabled: rootWindow.eventSupportAvailable(); onClicked: guiController.addCanvasEvent(newEventType.currentText) }
-				Label { visible: !rootWindow.eventSupportAvailable(); text: "Load steps and switch actions are supported on editable networks. EMT also supports P/Q setpoint steps on VSI average dq inverters. Standalone C++ examples keep their authored setup."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+				Label { visible: !rootWindow.eventSupportAvailable(); text: "Load steps and switch actions are supported on editable networks. EMT supports P/Q setpoint steps on VSI average dq inverters and mechanical-power steps on dynamic synchronous generators in canvas cases. Standalone C++ examples keep their authored setup."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 				Label { visible: rootWindow.eventSupportAvailable() && guiController.mode === "PF"; text: "Scheduled events run in DP or EMT mode."; color: rootWindow.colorWarning }
 			}
 			Label { visible: rootWindow.eventSupportAvailable() && (guiController.configuration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
@@ -3294,8 +3318,7 @@ ApplicationWindow {
 					width: ListView.view.width; height: 64; radius: 7; color: rootWindow.colorRaised; border.color: rootWindow.colorLine
 					property string eventType: modelData.type
 					property var eventValueView: rootWindow.engineeringParameterView(modelData.parameter,
-						Number(modelData.value), modelData.parameter === "voltageV" ? "Voltage setpoint · V" :
-						(modelData.parameter === "reactivePowerVar" ? "Reactive power · var" : "Active power · W"))
+						Number(modelData.value), rootWindow.eventValueLabel(eventType, modelData.target, modelData.parameter))
 					RowLayout {
 						anchors.fill: parent; anchors.margins: 8; spacing: 6
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
@@ -3305,7 +3328,7 @@ ApplicationWindow {
 							onAccepted: focus = false }
 						ComboBox { Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
 							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
-						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 155; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]; textRole: "label"; currentIndex: modelData.parameter === "reactivePowerVar" ? 1 : 0
+						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 190; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : rootWindow.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
 							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
 						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
 							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))

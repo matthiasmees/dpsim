@@ -43,6 +43,21 @@ namespace {
 constexpr int CurrentProjectSchemaVersion = 2;
 constexpr int FirstProjectSchemaVersion = 1;
 
+bool supportsMechanicalPowerEvent(const QString &kind) {
+  static const QSet<QString> supported{
+      QStringLiteral("synchronous-generator-transient-stability"),
+      QStringLiteral("synchronous-generator-3vbr"),
+      QStringLiteral("synchronous-generator-4vbr"),
+      QStringLiteral("synchronous-generator-5vbr"),
+      QStringLiteral("synchronous-generator-6avbr"),
+      QStringLiteral("synchronous-generator-6bvbr"),
+      QStringLiteral("synchronous-generator-vbr"),
+      QStringLiteral("synchronous-generator-dq-ode"),
+      QStringLiteral("synchronous-generator-dq-trapezoidal"),
+      QStringLiteral("synchronous-generator-4pcm")};
+  return supported.contains(kind);
+}
+
 QString exceptionDetails(const std::exception &error, int depth = 0) {
   QString message = QString::fromUtf8(error.what()).trimmed();
   if (message.isEmpty() || message == QStringLiteral("std::exception"))
@@ -798,22 +813,28 @@ int GuiController::addCanvasEvent(const QString &type) {
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("buses")).toList())
     buses.insert(value.toMap().value(QStringLiteral("id")).toString());
-  auto appendTarget = [&targets, &seen, &buses,
-                       type](const QString &id, const QString &kind,
-                             const QString &bus, double activePowerW) {
+  auto appendTarget = [&targets, &seen, &buses, type,
+                       this](const QString &id, const QString &kind,
+                             const QString &bus, double activePowerW,
+                             double ratedPowerVA = 0.0) {
     const bool isSwitch = kind == QStringLiteral("switch") ||
                           kind == QStringLiteral("series-switch");
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
     const bool isSetpointInverter = kind == QStringLiteral("vsi-average-dq");
+    const bool isSetpointGenerator =
+        m_templateId == QStringLiteral("emt3-canvas") &&
+        m_mode == QStringLiteral("EMT") && supportsMechanicalPowerEvent(kind);
     const bool typeAllows =
         (type == QStringLiteral("switch") && isSwitch) ||
         (type == QStringLiteral("load-step") && isLoad) ||
-        (type == QStringLiteral("setpoint") && (isLoad || isSetpointInverter));
+        (type == QStringLiteral("setpoint") &&
+         (isLoad || isSetpointInverter || isSetpointGenerator));
     if (id.isEmpty() || seen.contains(id) || !typeAllows ||
         (!buses.isEmpty() &&
-         ((isLoad || isSwitch || isSetpointInverter) && bus.isEmpty())) ||
+         ((isLoad || isSwitch || isSetpointInverter || isSetpointGenerator) &&
+          bus.isEmpty())) ||
         (!buses.isEmpty() && !bus.isEmpty() && !buses.contains(bus)))
       return;
     seen.insert(id);
@@ -821,9 +842,12 @@ int GuiController::addCanvasEvent(const QString &type) {
         {QStringLiteral("id"), id},
         {QStringLiteral("kind"),
          isSwitch ? QStringLiteral("switch")
-                  : (isSetpointInverter ? QStringLiteral("inverter")
-                                        : QStringLiteral("load"))},
-        {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)}});
+                  : (isSetpointGenerator
+                         ? QStringLiteral("generator")
+                         : (isSetpointInverter ? QStringLiteral("inverter")
+                                               : QStringLiteral("load")))},
+        {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)},
+        {QStringLiteral("ratedPowerVA"), ratedPowerVA}});
   };
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("baseComponents")).toList()) {
@@ -879,7 +903,9 @@ int GuiController::addCanvasEvent(const QString &type) {
     appendTarget(
         component.value(QStringLiteral("id")).toString(),
         component.value(QStringLiteral("kind")).toString(), bus,
-        parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble());
+        parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble(),
+        parameters.value(QStringLiteral("ratedApparentPowerVA"), 0.0)
+            .toDouble());
   }
   if (targets.isEmpty()) {
     appendLog(
@@ -889,14 +915,24 @@ int GuiController::addCanvasEvent(const QString &type) {
                   "switch event.")
             : (type == QStringLiteral("setpoint")
                    ? QStringLiteral(
-                         "Connect a load or a VSI average dq inverter before "
-                         "scheduling a supported P/Q setpoint event.")
+                         "Connect a load or supported inverter; EMT canvas "
+                         "also supports mechanical-power steps on dynamic "
+                         "synchronous generators.")
                    : QStringLiteral("Add a load with an existing bus "
                                     "connection before scheduling a load "
                                     "step.")));
     return -1;
   }
   const QVariantMap defaultTarget = targets.first().toMap();
+  double defaultSetpoint =
+      defaultTarget.value(QStringLiteral("activePowerW")).toDouble() * 1.1;
+  if (defaultTarget.value(QStringLiteral("kind")).toString() ==
+      QStringLiteral("generator")) {
+    const double ratedPower =
+        defaultTarget.value(QStringLiteral("ratedPowerVA")).toDouble();
+    if (ratedPower > 0.0)
+      defaultSetpoint = std::min(defaultSetpoint, ratedPower);
+  }
   const double duration =
       m_configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
           .toDouble();
@@ -905,8 +941,7 @@ int GuiController::addCanvasEvent(const QString &type) {
       {QStringLiteral("type"), type},
       {QStringLiteral("target"), defaultTarget.value(QStringLiteral("id"))},
       {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
-      {QStringLiteral("value"),
-       defaultTarget.value(QStringLiteral("activePowerW")).toDouble() * 1.1}};
+      {QStringLiteral("value"), defaultSetpoint}};
   if (switchEvent) {
     event.insert(QStringLiteral("parameter"), QStringLiteral("closed"));
     event.insert(QStringLiteral("value"), false);

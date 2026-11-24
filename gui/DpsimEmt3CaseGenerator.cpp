@@ -35,6 +35,30 @@ QString safeId(QString id) {
 
 QString number(double value) { return QString::number(value, 'g', 17); }
 
+bool supportsMechanicalPowerEvent(const QString &kind) {
+  return kind == QStringLiteral("synchronous-generator-transient-stability") ||
+         kind == QStringLiteral("synchronous-generator-3vbr") ||
+         kind == QStringLiteral("synchronous-generator-4vbr") ||
+         kind == QStringLiteral("synchronous-generator-5vbr") ||
+         kind == QStringLiteral("synchronous-generator-6avbr") ||
+         kind == QStringLiteral("synchronous-generator-6bvbr") ||
+         kind == QStringLiteral("synchronous-generator-vbr") ||
+         kind == QStringLiteral("synchronous-generator-dq-ode") ||
+         kind == QStringLiteral("synchronous-generator-dq-trapezoidal") ||
+         kind == QStringLiteral("synchronous-generator-4pcm");
+}
+
+QString mechanicalPowerAttribute(const QString &kind) {
+  return kind == QStringLiteral("synchronous-generator-3vbr") ||
+                 kind == QStringLiteral("synchronous-generator-4vbr") ||
+                 kind == QStringLiteral("synchronous-generator-5vbr") ||
+                 kind == QStringLiteral("synchronous-generator-6avbr") ||
+                 kind == QStringLiteral("synchronous-generator-6bvbr") ||
+                 kind == QStringLiteral("synchronous-generator-4pcm")
+             ? QStringLiteral("mMechTorque")
+             : QStringLiteral("mMechPower");
+}
+
 bool pccPowerFromFilterPowerReference(double pFilter, double qFilter,
                                       double lineVoltageRms,
                                       double couplingResistance, double &pPcc,
@@ -3068,6 +3092,14 @@ int main() {
                 "  logger->logAttribute(%1, %2EMT->attribute(\"i_intf\"));\n")
                 .arg(cppString(QStringLiteral("i_") + generator.id),
                      safeId(generator.id));
+  for (const Component &generator : pvGenerators) {
+    if (!supportsMechanicalPowerEvent(generator.kind))
+      continue;
+    const QString attribute = mechanicalPowerAttribute(generator.kind);
+    code += QStringLiteral("  logger->logAttribute(%1, %2EMT->%3);\n")
+                .arg(cppString(QStringLiteral("p_mech_") + generator.id),
+                     safeId(generator.id), attribute);
+  }
   for (const Component &inverter : pqInverters)
     code += QStringLiteral(
                 "  logger->logAttribute(%1, %2EMT->attribute(\"i_intf\"));\n")
@@ -3107,6 +3139,11 @@ int main() {
                  inverter.kind == QStringLiteral("vsi-average-dq");
         });
     const bool isSetpointInverter = inverterTarget != pqInverters.end();
+    const auto generatorTarget = std::find_if(
+        pvGenerators.begin(), pvGenerators.end(), [&](const Component &gen) {
+          return gen.id == target && supportsMechanicalPowerEvent(gen.kind);
+        });
+    const bool isSetpointGenerator = generatorTarget != pvGenerators.end();
     if (!std::isfinite(time) || time <= 0.0 || time >= duration) {
       errors << QStringLiteral("Event on %1 must occur after 0 and before the "
                                "simulation ends.")
@@ -3168,6 +3205,34 @@ int main() {
           QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
                          "%2EMT->%3, %4));\n")
               .arg(number(time), safeId(target), attribute, number(setpoint));
+    } else if (type == QStringLiteral("setpoint") && isSetpointGenerator &&
+               parameter == QStringLiteral("activePowerW")) {
+      const double setpoint = event.value(QStringLiteral("value")).toDouble();
+      const double ratedPower =
+          generatorTarget->parameters
+              .value(QStringLiteral("ratedApparentPowerVA"), 100000.0)
+              .toDouble();
+      if (!std::isfinite(setpoint) || setpoint < 0.0 ||
+          !std::isfinite(ratedPower) || ratedPower <= 0.0 ||
+          setpoint > ratedPower) {
+        errors << QStringLiteral(
+                      "Synchronous-generator event on %1 needs active power "
+                      "between 0 and its positive rated apparent power (%2 W).")
+                      .arg(target)
+                      .arg(ratedPower);
+        continue;
+      }
+      const QString attribute = mechanicalPowerAttribute(generatorTarget->kind);
+      const double backendSetpoint =
+          generatorTarget->kind ==
+                  QStringLiteral("synchronous-generator-transient-stability")
+              ? setpoint
+              : setpoint / ratedPower;
+      code +=
+          QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
+                         "%2EMT->%3, %4));\n")
+              .arg(number(time), safeId(target), attribute,
+                   number(backendSetpoint));
     } else if (type == QStringLiteral("switch") && isSwitch &&
                parameter == QStringLiteral("closed")) {
       const bool seriesSwitch =
@@ -3185,7 +3250,8 @@ int main() {
                        : QStringLiteral("false"));
     } else {
       errors << QStringLiteral("Event target %1 does not match a supported EMT "
-                               "load or three-phase switch.")
+                               "load, inverter, dynamic synchronous generator, "
+                               "or three-phase switch.")
                     .arg(target);
     }
   }
