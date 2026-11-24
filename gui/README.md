@@ -207,6 +207,8 @@ cmake --install build-gui --prefix "$HOME/.local"
 The install includes the generated example catalog, example executables, and
 renderer visuals. The catalog and executable paths are resolved relative to
 the installed application so the prefix can be moved as a unit.
+On Linux, the install also registers a desktop launcher and application icon;
+the launcher starts the installed `dpsim-gui` executable without a terminal.
 
 The toolbar selects PF, DP, or EMT and a C++ case template. Changing modes keeps
 the selected case. The picker includes the C++ executable targets registered

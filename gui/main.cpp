@@ -74,6 +74,7 @@ int main(int argc, char *argv[]) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral("DPsim GUI"));
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
+  QGuiApplication::setDesktopFileName(QStringLiteral("dpsim-gui"));
   const int cimVerifyIndex =
       app.arguments().indexOf(QStringLiteral("--verify-cim-import"));
   if (cimVerifyIndex >= 0) {

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=DPsim Power System Studio
+GenericName=Power System Simulator
+Comment=Build and simulate power system networks
+Exec=dpsim-gui
+Icon=dpsim
+Terminal=false
+StartupNotify=true
+StartupWMClass=dpsim-gui
+Categories=Science;Engineering;

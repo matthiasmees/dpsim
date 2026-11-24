@@ -96,8 +96,17 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_GENERATED_CASE_EXECUTABLE="$<TARGET_FILE:dpsim-gui-generated-case>")
 
 install(TARGETS dpsim-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
-	DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim)
+if(EXISTS "${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
+	install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
+		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim)
+endif()
+if(UNIX AND NOT APPLE)
+	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/dpsim-gui.desktop
+		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
+	install(FILES ${PROJECT_SOURCE_DIR}/docs/images/dpsim.png
+		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/400x400/apps
+		RENAME dpsim.png)
+endif()
 if(NOT DPSIM_BUILD_EXAMPLES)
 	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
