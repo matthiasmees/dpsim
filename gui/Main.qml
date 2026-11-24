@@ -790,9 +790,15 @@ ApplicationWindow {
 							Layout.fillWidth: true; Layout.fillHeight: true; radius: 10
 							color: rootWindow.colorPanel; border.color: rootWindow.colorLine
 							property real scaleFactor: 0.9
-							property real layoutWidth: Math.max(1600, canvasViewport.width)
-							property real layoutHeight: Math.max(900, canvasViewport.height)
-							Component.onCompleted: if (!rootWindow.isEmtCanvas()) guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+				property int overviewBusCount: (guiController.configuration.buses || []).length
+				property int overviewColumns: Math.max(1, Math.ceil(Math.sqrt(overviewBusCount)))
+				property int overviewRows: Math.max(1, Math.ceil(overviewBusCount / overviewColumns))
+				property real layoutWidth: rootWindow.largeNetworkView() ? Math.max(canvasViewport.width, overviewColumns * 340) : Math.max(1600, canvasViewport.width)
+				property real layoutHeight: rootWindow.largeNetworkView() ? Math.max(canvasViewport.height, overviewRows * 230) : Math.max(900, canvasViewport.height)
+				Component.onCompleted: {
+					if (rootWindow.largeNetworkView()) scaleFactor = 0.5
+					if (!rootWindow.isEmtCanvas()) guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+				}
 							Flickable {
 								id: canvasViewport
 				objectName: "canvasViewport"
@@ -827,6 +833,7 @@ ApplicationWindow {
 							Canvas {
 								id: networkCanvas
 								objectName: "networkCanvas"
+				property int overviewComponentCount: rootWindow.largeNetworkView() ? rootWindow.componentBlocks().length : 0
 								x: 0; y: 0; width: canvasScene.width; height: canvasScene.height
 								z: 1
 								property alias scaleFactor: diagram.scaleFactor
@@ -835,6 +842,7 @@ ApplicationWindow {
 									if (rootWindow.largeNetworkView()) {
 										var cfg = guiController.configuration
 										var buses = cfg.buses || [], points = {}
+									var blocks = rootWindow.componentBlocks(), centers = {}
 										for (var bi = 0; bi < buses.length; bi++) points[buses[bi].id] = {x:buses[bi].x * width, y:buses[bi].y * height}
 										function roundedRect(x, y, w, h, r) {
 											ctx.beginPath()
@@ -855,27 +863,71 @@ ApplicationWindow {
 										}
 										drawBranches(cfg.lines || [], rootWindow.dark ? "#3d9f91" : "#188b7c", false)
 										drawBranches(cfg.transformers || [], rootWindow.dark ? "#6398d7" : "#467fc2", true)
+										var parallelCounts = {}, parallelIndices = {}, deviceCounts = {}, deviceIndices = {}
+										function branchKey(block) {
+											var ids = [block.from, block.to].sort()
+											return ids[0] + "|" + ids[1]
+										}
+										for (var ci = 0; ci < blocks.length; ci++) {
+											var countBlock = blocks[ci]
+											if (countBlock.from && countBlock.to) {
+												var pairKey = branchKey(countBlock)
+												parallelCounts[pairKey] = (parallelCounts[pairKey] || 0) + 1
+											} else if (countBlock.bus) {
+												var deviceKey = countBlock.bus + "|" + countBlock.kind
+												deviceCounts[deviceKey] = (deviceCounts[deviceKey] || 0) + 1
+											}
+										}
+										for (var pi = 0; pi < blocks.length; pi++) {
+											var block = blocks[pi], center
+											if (block.from && block.to) {
+												var from = points[block.from], to = points[block.to]
+												if (!from || !to) continue
+												var key = branchKey(block), index = parallelIndices[key] || 0
+												parallelIndices[key] = index + 1
+												var span = Math.hypot(to.x - from.x, to.y - from.y) || 1
+												var offset = (index - (parallelCounts[key] - 1) / 2) * 48
+												center = {x:(from.x + to.x) / 2 - (to.y - from.y) / span * offset,
+													y:(from.y + to.y) / 2 + (to.x - from.x) / span * offset}
+											} else {
+												var busPoint = points[block.bus]
+												if (!busPoint) continue
+												var devKey = block.bus + "|" + block.kind
+												var devIndex = deviceIndices[devKey] || 0
+												deviceIndices[devKey] = devIndex + 1
+												var stack = devIndex - (deviceCounts[devKey] - 1) / 2
+												var side = block.kind === "source" ? 1 : -1
+												center = {x:busPoint.x + side * 102, y:busPoint.y + stack * 48}
+											}
+										centers[block.id] = center
+										}
+										ctx.textAlign = "center"; ctx.textBaseline = "middle"
+										for (var ci2 = 0; ci2 < blocks.length; ci2++) {
+											var component = blocks[ci2], componentCenter = centers[component.id]
+											if (!componentCenter) continue
+											var componentWidth = 86, componentHeight = 40
+											var componentColor = component.kind === "source" || component.kind === "transformer"
+												? (rootWindow.dark ? "#6398d7" : "#467fc2")
+												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
+											roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
+											ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
+											ctx.lineWidth = 1.5; ctx.strokeStyle = componentColor; ctx.stroke()
+											var componentLabel = component.title || component.id
+											if (componentLabel === "PiLine") componentLabel = "Line " + (component.id.match(/\d+$/) || [""])[0]
+											else if (componentLabel === "Transformer") componentLabel = "Transformer " + (component.id.match(/\d+$/) || [""])[0]
+											else if (componentLabel === "PQ Load") componentLabel = "Load " + (component.id.match(/\d+$/) || [""])[0]
+											else if (componentLabel === "Generator") componentLabel = "Generator " + (component.id.match(/\d+$/) || [""])[0]
+											ctx.fillStyle = rootWindow.colorText; ctx.font = "13px sans-serif"; ctx.fillText(componentLabel, componentCenter.x, componentCenter.y, componentWidth - 8)
+										}
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
-											var busWidth = 92, busHeight = 42
+											var busWidth = 112, busHeight = 52
 											roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
 											ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
 											ctx.lineWidth = 2; ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.stroke()
-											ctx.fillStyle = rootWindow.colorText; ctx.font = "16px sans-serif"; ctx.fillText(node.name || node.id, point.x, point.y, busWidth - 8)
+											ctx.fillStyle = rootWindow.colorText; ctx.font = "17px sans-serif"; ctx.fillText(node.name || node.id, point.x, point.y, busWidth - 8)
 										}
-										function drawMarkers(items, mark, color) {
-											ctx.fillStyle = color
-											for (var i = 0; i < items.length; i++) {
-												var point = points[items[i].bus]
-												if (!point) continue
-												var side = mark === "G" ? 1 : -1, markerX = point.x + side * 39, markerY = point.y - side * 17
-												roundedRect(markerX - 10, markerY - 9, 20, 18, 4); ctx.fillStyle = color; ctx.fill()
-												ctx.fillStyle = "#ffffff"; ctx.font = "bold 12px sans-serif"; ctx.fillText(mark, markerX, markerY, 16)
-												}
-										}
-										drawMarkers(cfg.generators || [], "G", rootWindow.dark ? "#6398d7" : "#467fc2")
-										drawMarkers(cfg.loads || [], "L", rootWindow.dark ? "#3d9f91" : "#188b7c")
 										ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", 10, 14)
 										return
 									}
@@ -981,6 +1033,8 @@ ApplicationWindow {
 											networkCanvas.requestPaint()
 											return
 										}
+									diagram.scaleFactor = rootWindow.largeNetworkView() ? 0.5 : 0.9
+									Qt.callLater(function() { canvasViewport.contentX = 0; canvasViewport.contentY = 0 })
 										if (guiController.templateId !== "ieee9-pf") rootWindow.selectNode(guiController.configuration.buses[0].id, guiController.configuration.buses[0].name)
 										else rootWindow.selectNode("BUS5", "Bus 5")
 									guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)

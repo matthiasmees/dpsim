@@ -2674,13 +2674,13 @@ int main(int argc, char *argv[]) {
             const bool overlapsX =
                 std::abs(first.value(QStringLiteral("x")).toDouble() -
                          second.value(QStringLiteral("x")).toDouble()) *
-                    1600.0 <
-                92.0;
+                    (canvas ? canvas->width() : 1600.0) <
+                112.0;
             const bool overlapsY =
                 std::abs(first.value(QStringLiteral("y")).toDouble() -
                          second.value(QStringLiteral("y")).toDouble()) *
-                    900.0 <
-                42.0;
+                    (canvas ? canvas->height() : 900.0) <
+                52.0;
             if (overlapsX && overlapsY)
               busRectanglesSeparated = false;
           }
@@ -2697,10 +2697,24 @@ int main(int argc, char *argv[]) {
                : expectedBuses ==
                          (templateId == QStringLiteral("ieee118") ? 118 : 39) &&
                      busRectanglesSeparated &&
+                     canvas->width() >= (templateId == QStringLiteral("ieee118")
+                                             ? 3740
+                                             : 2380) &&
+                     canvas->height() >=
+                         (templateId == QStringLiteral("ieee118") ? 2530
+                                                                  : 1380) &&
+                     canvas->property("overviewComponentCount").toInt() >
+                         expectedBuses &&
                      busRepeater->property("count").toInt() == 0 &&
                      componentRepeater->property("count").toInt() == 0);
       if (!canvasReady)
-        failures.push_back(templateId);
+        failures.push_back(
+            QStringLiteral("%1 (%2x%3, %4 component blocks)")
+                .arg(templateId)
+                .arg(canvas ? canvas->width() : 0)
+                .arg(canvas ? canvas->height() : 0)
+                .arg(canvas ? canvas->property("overviewComponentCount").toInt()
+                            : 0));
     }
     QTextStream(stdout) << "Benchmark canvas switching: "
                         << (failures.isEmpty() ? "passed" : "failed");
