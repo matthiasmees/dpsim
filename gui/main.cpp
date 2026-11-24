@@ -5699,6 +5699,8 @@ int main(int argc, char *argv[]) {
         controller.createComponent(QStringLiteral("pi-line"), 0.5, 0.5);
     const QString load =
         controller.createComponent(QStringLiteral("pq-load"), 0.8, 0.5);
+    const QString testSwitch =
+        controller.createComponent(QStringLiteral("switch"), 0.45, 0.3);
     const QString ssnInductor =
         controller.createComponent(QStringLiteral("ssn-inductor"), 0.7, 0.35);
     const QString ssnCapacitor =
@@ -5732,6 +5734,8 @@ int main(int argc, char *argv[]) {
     controller.connectComponent(QStringLiteral("pi-line"), line, bus1, 0);
     controller.connectComponent(QStringLiteral("pi-line"), line, bus2, 1);
     controller.connectComponent(QStringLiteral("pq-load"), load, bus2, 0);
+    controller.connectComponent(QStringLiteral("switch"), testSwitch, bus1, 0);
+    controller.connectComponent(QStringLiteral("switch"), testSwitch, bus2, 1);
     controller.connectComponent(QStringLiteral("ssn-gfm"), ssnGfm, bus2, 0);
     controller.connectComponent(QStringLiteral("gfl"), gfl, bus2, 0);
     controller.connectComponent(QStringLiteral("ssn-gfl"), ssnGfl, bus2, 0);
@@ -5760,6 +5764,43 @@ int main(int argc, char *argv[]) {
                                 1);
     controller.connectComponent(QStringLiteral("ssn-rlc"), ssnRlc, bus1, 0);
     controller.connectComponent(QStringLiteral("ssn-rlc"), ssnRlc, bus2, 1);
+    auto contextCanReceive = [window](const QString &id, const QString &kind,
+                                      const QString &eventType) {
+      window->setProperty("contextComponent",
+                          QVariantMap{{QStringLiteral("id"), id},
+                                      {QStringLiteral("kind"), kind},
+                                      {QStringLiteral("emt3"), true},
+                                      {QStringLiteral("removable"), true}});
+      QVariant supported;
+      return QMetaObject::invokeMethod(window, "contextComponentSupportsEvent",
+                                       Q_RETURN_ARG(QVariant, supported),
+                                       Q_ARG(QVariant, QVariant(eventType))) &&
+             supported.toBool();
+    };
+    const bool contextLoadEventsReady =
+        contextCanReceive(load, QStringLiteral("pq-load"),
+                          QStringLiteral("load-step")) &&
+        contextCanReceive(load, QStringLiteral("pq-load"),
+                          QStringLiteral("setpoint"));
+    const bool contextGeneratorEventsReady =
+        contextCanReceive(
+            transientStabilityGenerator,
+            QStringLiteral("synchronous-generator-transient-stability"),
+            QStringLiteral("setpoint")) &&
+        !contextCanReceive(
+            transientStabilityGenerator,
+            QStringLiteral("synchronous-generator-transient-stability"),
+            QStringLiteral("load-step"));
+    const bool contextInverterEventsReady =
+        contextCanReceive(averageDqVsi, QStringLiteral("vsi-average-dq"),
+                          QStringLiteral("setpoint")) &&
+        !contextCanReceive(averageDqVsi, QStringLiteral("vsi-average-dq"),
+                           QStringLiteral("load-step"));
+    const bool contextSwitchEventsReady =
+        contextCanReceive(testSwitch, QStringLiteral("switch"),
+                          QStringLiteral("switch")) &&
+        !contextCanReceive(testSwitch, QStringLiteral("switch"),
+                           QStringLiteral("setpoint"));
     controller.setComponentValue(QStringLiteral("ssn-inductor"), ssnInductor,
                                  QStringLiteral("inductanceH"), 0.5);
     controller.setComponentValue(QStringLiteral("ssn-capacitor"), ssnCapacitor,
@@ -5907,7 +5948,9 @@ int main(int argc, char *argv[]) {
         !ssnGfl.isEmpty() && !ssnGflSplit.isEmpty() &&
         !averageDqVsi.isEmpty() && !transientStabilityGenerator.isEmpty() &&
         !stateSpaceVsi.isEmpty() && !reducedOrderVbrGenerator.isEmpty() &&
-        !voltageControlVco.isEmpty();
+        !voltageControlVco.isEmpty() && contextLoadEventsReady &&
+        contextGeneratorEventsReady && contextInverterEventsReady &&
+        contextSwitchEventsReady;
     const QString testError =
         QStringLiteral("std::runtime_error: diagnostics remain complete across "
                        "wrapped detail text: ") +
@@ -5988,6 +6031,11 @@ int main(int argc, char *argv[]) {
         << (!reducedOrderVbrGenerator.isEmpty() ? "generated" : "missing")
         << "; voltage-control VCO "
         << (!voltageControlVco.isEmpty() ? "generated" : "missing")
+        << "; component context events for loads/generators/inverters/switches "
+        << (contextLoadEventsReady && contextGeneratorEventsReady &&
+                    contextInverterEventsReady && contextSwitchEventsReady
+                ? "passed"
+                : "failed")
         << "; full error popup/log " << (errorDialogReady ? "passed" : "failed")
         << ")\n";
     return completePassed ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -799,11 +799,19 @@ ApplicationWindow {
 	}
 
 	function contextComponentIsLoad() {
-		return contextComponent && (String(contextComponent.kind).indexOf("load") >= 0 || contextComponent.kind === "load")
+		return contextComponentSupportsEvent("load-step")
 	}
 
 	function contextComponentIsSwitch() {
-		return contextComponent && String(contextComponent.kind).indexOf("switch") >= 0
+		return contextComponentSupportsEvent("switch")
+	}
+
+	function contextComponentSupportsEvent(type) {
+		if (!contextComponent || !contextComponent.id) return false
+		var targets = eventTargets(type)
+		for (var i = 0; i < targets.length; ++i)
+			if (targets[i].id === contextComponent.id) return true
+		return false
 	}
 
 	function selectedComponentData() {
@@ -1324,13 +1332,14 @@ ApplicationWindow {
 		}
 		function add(component, kind, category) {
 			var id = component.id || ""
+			var connections = component.connections || []
 			var isSwitch = kind === "switch" || kind === "series-switch"
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
 			var isSetpointInverter = kind === "vsi-average-dq" && guiController.mode === "EMT"
 			var isSetpointGenerator = guiController.templateId === "emt3-canvas" && guiController.mode === "EMT" && supportsMechanicalGeneratorSetpoint(kind)
-			var bus = component.bus || component.busId || ((component.connections || [])[0] || "")
+			var bus = component.bus || component.busId || (connections[0] || "")
 			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter || isSetpointGenerator))
-			var toBus = component.to || component.toBus || ""
+			var toBus = component.to || component.toBus || (connections[1] || "")
 			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch || isSetpointInverter || isSetpointGenerator) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
 			seen[id] = true
 			list.push({id:id, kind:isSwitch ? "switch" : (isSetpointGenerator ? "generator" : (isSetpointInverter ? "inverter" : "load")), parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
@@ -3765,9 +3774,9 @@ ApplicationWindow {
 			onTriggered: guiController.rotateComponent(rootWindow.contextComponent.id)
 		}
 		MenuSeparator {}
-		MenuItem { text: "Add load step event"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("load-step") }
-		MenuItem { text: "Add setpoint change"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("setpoint") }
-		MenuItem { text: "Add switch event"; visible: rootWindow.contextComponentIsSwitch(); onTriggered: rootWindow.addEventForContextComponent("switch") }
+		MenuItem { objectName: "contextAddLoadStepEventAction"; text: "Add load step event"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("load-step") }
+		MenuItem { objectName: "contextAddSetpointEventAction"; text: "Add setpoint change"; visible: rootWindow.contextComponentSupportsEvent("setpoint"); onTriggered: rootWindow.addEventForContextComponent("setpoint") }
+		MenuItem { objectName: "contextAddSwitchEventAction"; text: "Add switch event"; visible: rootWindow.contextComponentIsSwitch(); onTriggered: rootWindow.addEventForContextComponent("switch") }
 		MenuItem { text: "Show results"; onTriggered: rootWindow.showContextComponentResults() }
 		MenuSeparator {}
 		MenuItem {
