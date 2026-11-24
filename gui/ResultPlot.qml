@@ -38,7 +38,17 @@ Rectangle {
 				if (!isFinite(value)) return "—"
 				if (Math.abs(value) >= 10000 || (Math.abs(value) > 0 && Math.abs(value) < 0.001))
 					return value.toExponential(1)
-				return Number(value.toPrecision(3)).toString()
+				return Number(value.toPrecision(5)).toString()
+			}
+			function niceStep(rawStep) {
+				if (!isFinite(rawStep) || rawStep <= 0) return 1
+				var magnitude = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10))
+				var normalized = rawStep / magnitude
+				var rounded = normalized <= 1 ? 1
+					: (normalized <= 2 ? 2
+					: (normalized <= 2.5 ? 2.5
+					: (normalized <= 5 ? 5 : 10)))
+				return rounded * magnitude
 			}
 			c.font = "10px sans-serif"
 			c.fillStyle = card.textColor
@@ -61,20 +71,40 @@ Rectangle {
 				c.fillText("No finite samples are available", left + 5, h * 0.56)
 				return
 			}
+			var tickStep
 			if (card.barProfile) {
 				// PF profiles use a zero baseline. Keep signed power on the
 				// appropriate side of zero while positive-only voltage plots begin
 				// exactly at zero.
 				low = Math.min(0, low)
 				high = Math.max(0, high)
-				if (low < 0) low *= 1.12
-				high = high > 0 ? high * 1.12 : 1
+				if (low < 0 && high > 0) {
+					var signedExtent = Math.max(-low, high)
+					tickStep = niceStep(signedExtent / 2.5)
+					var signedLimit = Math.ceil(signedExtent / tickStep) * tickStep
+					low = -signedLimit
+					high = signedLimit
+				} else if (high > 0) {
+					tickStep = niceStep(high / 6)
+					high = Math.ceil(high / tickStep) * tickStep
+				} else if (low < 0) {
+					tickStep = niceStep(-low / 6)
+					low = Math.floor(low / tickStep) * tickStep
+				} else {
+					tickStep = 1
+					high = 1
+				}
 			} else if (high === low) {
 				var pad = Math.max(Math.abs(high) * 0.08, 1)
 				low -= pad; high += pad
 			} else {
 				var margin = (high - low) * 0.12
 				low -= margin; high += margin
+			}
+			if (!card.barProfile) {
+				tickStep = niceStep((high - low) / 5)
+				low = Math.floor(low / tickStep) * tickStep
+				high = Math.ceil(high / tickStep) * tickStep
 			}
 			function yFor(value) {
 				return bottom - (value - low) * (bottom - top) / (high - low)
@@ -96,10 +126,11 @@ Rectangle {
 			c.font = "9px sans-serif"
 			c.textAlign = "right"
 			c.textBaseline = "middle"
-			for (var tick = 0; tick <= 4; tick++) {
-				var fraction = tick / 4
+			var tickCount = Math.max(1, Math.round((high - low) / tickStep))
+			for (var tick = 0; tick <= tickCount; tick++) {
+				var fraction = tick / tickCount
 				var y = top + (bottom - top) * fraction
-				var label = high - (high - low) * fraction
+				var label = high - tick * tickStep
 				c.beginPath(); c.moveTo(left, y); c.lineTo(right, y)
 				c.strokeStyle = card.gridColor; c.lineWidth = 1; c.stroke()
 				c.fillStyle = card.textColor
