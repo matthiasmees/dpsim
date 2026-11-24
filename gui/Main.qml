@@ -2007,16 +2007,18 @@ ApplicationWindow {
 							Layout.fillWidth: true; Layout.fillHeight: true
 							title: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).name : (guiController.mode === "PF" ? "Voltage magnitude" : "Voltage · " + (guiController.results.plotBusName || "selected bus")); unit: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit : (guiController.mode === "PF" ? "pu" : (guiController.mode === "EMT" ? "V" : "V rms"))
 							values: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).values : (guiController.mode === "PF" ? (guiController.results.voltagePu || []) : (guiController.results.voltage || []))
-			times: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"
+							labels: guiController.results.labels || []
+							times: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericPrimaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"
 							emptyMessage: rootWindow.usesLoggedSignalPlots() ? "No time-series CSV was produced by this example" : "Run a case to calculate results"
-							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorAccent; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas; tooltipBackgroundColor: rootWindow.colorPanel
 						}
 						ResultPlot {
 							Layout.fillWidth: true; Layout.fillHeight: true
 							title: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).name : (rootWindow.resultMetric === "Current" && guiController.results.plotLineName ? "Current · " + guiController.results.plotLineName : rootWindow.resultMetric); unit: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit : rootWindow.secondaryUnit(); values: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).values : rootWindow.secondarySeries()
-			times: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"
+							labels: guiController.results.labels || []
+							times: rootWindow.usesLoggedSignalPlots() ? rootWindow.genericSeries(rootWindow.genericSecondaryIndex).times : (guiController.results.time || []); busProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"
 							emptyMessage: rootWindow.usesLoggedSignalPlots() ? "Choose a logged signal to plot" : "Run a case to calculate results"
-							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorBlue; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas
+							mode: guiController.mode; barProfile: !rootWindow.usesLoggedSignalPlots() && guiController.mode === "PF"; plotColor: rootWindow.colorBlue; textColor: rootWindow.colorMuted; gridColor: rootWindow.colorLine; backgroundColor: rootWindow.colorCanvas; tooltipBackgroundColor: rootWindow.colorPanel
 						}
 						Rectangle {
 							Layout.preferredWidth: rootWindow.compact ? 180 : 300; Layout.fillHeight: true; radius: 7; color: rootWindow.colorCanvas; border.color: rootWindow.colorLine
