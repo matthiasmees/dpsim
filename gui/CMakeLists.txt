@@ -33,6 +33,7 @@ qt_add_qml_module(dpsim-gui
 	VERSION 1.0
 	QML_FILES
 		Main.qml
+		SymbolImage.qml
 		ResultPlot.qml
 	RESOURCES
 		data/symbols/bus.svg
@@ -46,6 +47,8 @@ qt_add_qml_module(dpsim-gui
 		data/symbols/capacitor.svg
 		data/symbols/switch.svg
 		data/symbols/converter.svg
+		data/symbols/README.md
+		data/symbols/UPB-LEA-CC0-1.0.txt
 )
 
 target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)

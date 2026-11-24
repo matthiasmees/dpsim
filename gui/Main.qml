@@ -486,6 +486,13 @@ ApplicationWindow {
 		return Qt.resolvedUrl("data/symbols/" + symbol + ".svg")
 	}
 
+	function componentSymbolTint(kind) {
+		var key = String(kind || "").toLowerCase()
+		if (key === "bus" || key.indexOf("generator") >= 0 || key.indexOf("source") >= 0 || key.indexOf("transformer") >= 0)
+			return colorBlue
+		return colorAccent
+	}
+
 	function startWire(block, port) {
 		pendingWire = {kind: block.kind, id: block.id, port: port}
 	}
@@ -838,6 +845,7 @@ ApplicationWindow {
 	function themePaletteSnapshot() {
 		return {window: palette.window, base: palette.base, text: palette.text,
 			button: palette.button, buttonText: palette.buttonText,
+			busSymbol: componentSymbolTint("bus"), loadSymbol: componentSymbolTint("load"),
 			highlight: palette.highlight, placeholder: palette.placeholderText}
 	}
 
@@ -1775,7 +1783,7 @@ ApplicationWindow {
 									width: 88; height: 54
 									x: networkCanvas.x + bus.x * networkCanvas.width - width / 2
 									y: networkCanvas.y + bus.y * networkCanvas.height - height / 2
-									Image { anchors.centerIn: parent; width: 88; height: 54; source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true }
+								SymbolImage { anchors.centerIn: parent; width: 88; height: 54; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
 									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; text: bus.name || bus.id; color: rootWindow.colorText; font.pixelSize: 12 * rootWindow.canvasFontScale; font.weight: Font.DemiBold }
 								}
 							}
@@ -1787,7 +1795,7 @@ ApplicationWindow {
 									width: 96; height: 66
 									x: networkCanvas.x + block.x * networkCanvas.width - width / 2
 									y: networkCanvas.y + block.y * networkCanvas.height - height / 2
-									Image { anchors.centerIn: parent; width: 88; height: 60; source: rootWindow.componentSymbolUrl(block.kind); fillMode: Image.PreserveAspectFit; smooth: true; rotation: block.rotationDeg || 0 }
+								SymbolImage { anchors.centerIn: parent; width: 88; height: 60; source: rootWindow.componentSymbolUrl(block.kind); tint: rootWindow.componentSymbolTint(block.kind); symbolRotation: block.rotationDeg || 0 }
 									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
 								}
 							}
@@ -1874,12 +1882,12 @@ ApplicationWindow {
 												font.pixelSize: 10 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
 												horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
 											}
-										Image { visible: !rootWindow.isIeeeSymbolStyle(); anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true }
+										SymbolImage { visible: !rootWindow.isIeeeSymbolStyle(); anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
 										}
-									Image {
+									SymbolImage {
 									visible: rootWindow.isIeeeSymbolStyle()
 									anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 54 * rootWindow.blockSizeScale
-									source: rootWindow.componentSymbolUrl("bus"); fillMode: Image.PreserveAspectFit; smooth: true
+									source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus")
 								}
 									Label {
 									visible: rootWindow.isIeeeSymbolStyle()
@@ -1973,16 +1981,16 @@ ApplicationWindow {
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
 										Column {
 										anchors.centerIn: parent; spacing: 0
-										Image { anchors.horizontalCenter: parent.horizontalCenter; width: 25 * rootWindow.blockSizeScale; height: 16 * rootWindow.blockSizeScale; source: rootWindow.componentSymbolUrl(block.kind); fillMode: Image.PreserveAspectFit; smooth: true }
+										SymbolImage { anchors.horizontalCenter: parent.horizontalCenter; width: 25 * rootWindow.blockSizeScale; height: 16 * rootWindow.blockSizeScale; source: rootWindow.componentSymbolUrl(block.kind); tint: rootWindow.componentSymbolTint(block.kind) }
 										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: 72 * rootWindow.blockSizeScale; horizontalAlignment: Text.AlignHCenter }
 										Label { width: 72 * rootWindow.blockSizeScale; anchors.horizontalCenter: parent.horizontalCenter; text: block.generic ? block.id : (rootWindow.isOneTerminalBlock(block) ? (block.bus || "connect") : (block.from && block.to ? block.from + " ↔ " + block.to : "connect ports")); color: rootWindow.colorMuted; font.pixelSize: 7 * rootWindow.canvasFontScale; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
 										}
 									}
-									Image {
+									SymbolImage {
 										visible: rootWindow.isIeeeSymbolStyle()
 										anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
-										source: rootWindow.componentSymbolUrl(block.kind); fillMode: Image.PreserveAspectFit; smooth: true
-										rotation: block.rotationDeg || 0
+										source: rootWindow.componentSymbolUrl(block.kind); tint: rootWindow.componentSymbolTint(block.kind)
+										symbolRotation: block.rotationDeg || 0
 									}
 									Label {
 										visible: rootWindow.isIeeeSymbolStyle()

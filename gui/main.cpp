@@ -3804,7 +3804,11 @@ int main(int argc, char *argv[]) {
         light.value(QStringLiteral("base")).value<QColor>() ==
             QColor(QStringLiteral("#ffffff")) &&
         light.value(QStringLiteral("text")).value<QColor>() ==
-            QColor(QStringLiteral("#202a35"));
+            QColor(QStringLiteral("#202a35")) &&
+        light.value(QStringLiteral("busSymbol")).value<QColor>() ==
+            QColor(QStringLiteral("#286bb4")) &&
+        light.value(QStringLiteral("loadSymbol")).value<QColor>() ==
+            QColor(QStringLiteral("#087e70"));
     controller.setTheme(QStringLiteral("Dark"));
     QCoreApplication::processEvents();
     const QVariantMap dark = snapshot();
@@ -3813,7 +3817,11 @@ int main(int argc, char *argv[]) {
         dark.value(QStringLiteral("base")).value<QColor>() ==
             QColor(QStringLiteral("#111923")) &&
         dark.value(QStringLiteral("text")).value<QColor>() ==
-            QColor(QStringLiteral("#e7edf4"));
+            QColor(QStringLiteral("#e7edf4")) &&
+        dark.value(QStringLiteral("busSymbol")).value<QColor>() ==
+            QColor(QStringLiteral("#7eb8ff")) &&
+        dark.value(QStringLiteral("loadSymbol")).value<QColor>() ==
+            QColor(QStringLiteral("#54c8b0"));
     controller.setTheme(QStringLiteral("System"));
     QCoreApplication::processEvents();
     const bool systemWorked =

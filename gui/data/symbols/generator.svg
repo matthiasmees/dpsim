@@ -1,8 +1,17 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="64" height="44" viewBox="0 0 64 44" version="1.1">
-  <g inkscape:groupmode="layer" inkscape:label="IEEE synchronous generator" id="layer1" fill="none" stroke="#00796b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M3 22h8m42 0h8"/>
-    <circle cx="32" cy="22" r="19"/>
-    <path d="M17 24c3-8 6-8 9 0s6 8 9 0 6-8 9 0"/>
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="44" viewBox="0 0 4.23374990 4.23374990">
+  <!-- Symbol artwork adapted from Inkscape Electrical Drawing Symbols by upb-lea (CC0 1.0). -->
+  <defs>
+    <symbol xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" id="g8223">
+      <title id="title7562">Generator</title>
+      <circle style="opacity:1;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.265;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;paint-order:normal" id="path5925-9-6-2-6" cx="144.19792" cy="146.18727" r="1.984375"/>
+      <text xml:space="preserve" style="font-style:normal;font-weight:normal;font-size:2.82222px;line-height:1.25;font-family:sans-serif;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.264583" x="143.14096" y="147.21481" id="text7978-1"><tspan sodipodi:role="line" id="tspan7976-2" x="143.14096" y="147.21481" style="stroke-width:0.264583">G</tspan></text>
+      <title id="title90347">Generator</title>
+    </symbol>
+  </defs>
+  <g transform="translate(-0.00000000,-0.00000000)">
+    <g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" transform="translate(-114.2998,-106.36209)" id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
+    <use xlink:href="#g8223" id="use90363" transform="translate(-27.781248,-37.708307)"/>
+  </g>
   </g>
 </svg>
