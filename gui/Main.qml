@@ -13,7 +13,17 @@ ApplicationWindow {
 	height: Math.min(900, Screen.height)
 	minimumWidth: Math.min(640, Screen.width)
 	minimumHeight: Math.min(520, Screen.height)
-	title: "DPsim · Power System Studio"
+	title: "DPsim · Power System Studio" + (guiController.modified ? " *" : "")
+	onClosing: function(close) {
+		if (rootWindow.allowCloseWithoutSave) {
+			rootWindow.allowCloseWithoutSave = false
+			return
+		}
+		if (!guiController.modified) return
+		close.accepted = false
+		rootWindow.pendingDocumentAction = "close"
+		unsavedChangesDialog.open()
+	}
 	property bool compact: width < 1000
 	property bool leftPanelExpanded: true
 	property bool rightPanelExpanded: true
@@ -47,6 +57,10 @@ ApplicationWindow {
 	property string resultMetric: "Active power"
 	property int genericPrimaryIndex: 0
 	property int genericSecondaryIndex: 2
+	property string pendingDocumentAction: ""
+	property url pendingDocumentUrl
+	property string pendingTemplateId: ""
+	property bool allowCloseWithoutSave: false
 	property string layoutMode: "Quadratic"
 	property var pendingWire: null
 	property string paletteDragKind: ""
@@ -370,6 +384,66 @@ ApplicationWindow {
 		pendingWire = null
 	}
 
+	function continuePendingDocumentAction() {
+		var action = rootWindow.pendingDocumentAction
+		var url = rootWindow.pendingDocumentUrl
+		rootWindow.pendingDocumentAction = ""
+		rootWindow.pendingDocumentUrl = ""
+		if (action === "new") {
+			guiController.createNewModel()
+			rootWindow.selectedComponentId = ""
+			rootWindow.selectedBusId = ""
+		} else if (action === "starter") {
+			guiController.createStarterModel()
+			rootWindow.selectedComponentId = ""
+			rootWindow.selectedBusId = ""
+		} else if (action === "open" && url) {
+			if (guiController.loadCase(url)) {
+				rootWindow.selectedComponentId = ""
+				rootWindow.selectedBusId = ""
+			}
+		} else if (action === "template") {
+			guiController.templateId = rootWindow.pendingTemplateId
+			rootWindow.pendingTemplateId = ""
+		} else if (action === "close") {
+			rootWindow.allowCloseWithoutSave = true
+			rootWindow.close()
+		}
+	}
+
+	function saveAndContinue() {
+		if (guiController.projectPath.length > 0) {
+			if (guiController.saveCurrentProject()) rootWindow.continuePendingDocumentAction()
+		} else {
+			saveCaseDialog.open()
+		}
+	}
+
+	function requestNewModel(starter) {
+		rootWindow.pendingDocumentAction = starter ? "starter" : "new"
+		if (guiController.modified) unsavedChangesDialog.open()
+		else rootWindow.continuePendingDocumentAction()
+	}
+
+	function requestTemplateChange(templateId) {
+		if (templateId === guiController.templateId) return
+		rootWindow.pendingDocumentAction = "template"
+		rootWindow.pendingTemplateId = templateId
+		if (guiController.modified) unsavedChangesDialog.open()
+		else rootWindow.continuePendingDocumentAction()
+	}
+
+	Shortcut {
+		sequence: StandardKey.Save
+		context: Qt.ApplicationShortcut
+		onActivated: rootWindow.saveAndContinue()
+	}
+	Shortcut {
+		sequence: StandardKey.Open
+		context: Qt.ApplicationShortcut
+		onActivated: openCaseDialog.open()
+	}
+
 	function startBusWire(busId, busPort) {
 		pendingWire = {kind:"bus", id:busId, busPort:busPort}
 	}
@@ -687,18 +761,28 @@ ApplicationWindow {
 				}
 				Rectangle { visible: !rootWindow.compact; Layout.preferredWidth: 1; Layout.preferredHeight: 30; color: rootWindow.colorLine; Layout.leftMargin: 8; Layout.rightMargin: 4 }
 				ToolButton {
+					objectName: "fileMenuButton"
+					text: "File ▾"
+					onClicked: fileMenuPopup.open()
+					Menu {
+						id: fileMenuPopup
+						objectName: "fileMenu"
+						MenuItem { text: "New blank model"; onTriggered: rootWindow.requestNewModel(false) }
+						MenuItem { text: "New guided starter circuit"; onTriggered: rootWindow.requestNewModel(true) }
+						MenuSeparator {}
+						MenuItem { text: "Open…"; onTriggered: openCaseDialog.open() }
+						MenuItem { text: "Save"; onTriggered: rootWindow.saveAndContinue() }
+						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
+					}
+				}
+				ToolButton {
 					objectName: "simulationMenuButton"
 					text: "Simulation ▾"
 					onClicked: simulationMenuPopup.open()
 					Menu {
 						id: simulationMenuPopup
 						objectName: "simulationMenu"
-						MenuItem { text: "New blank model"; onTriggered: { guiController.createNewModel(); selectedComponentId = ""; selectedBusId = "" } }
-						MenuItem { text: "New guided starter circuit"; onTriggered: { guiController.createStarterModel(); selectedComponentId = ""; selectedBusId = "" } }
-						MenuSeparator {}
-						MenuItem { text: "Open model…"; onTriggered: openCaseDialog.open() }
 						MenuItem { text: "Import CIM network…"; onTriggered: importCimDialog.open() }
-						MenuItem { text: "Save model…"; onTriggered: saveCaseDialog.open() }
 					}
 				}
 				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); eventsPopup.open() } } }
@@ -724,7 +808,7 @@ ApplicationWindow {
 							if (model[i].id === guiController.templateId) return i
 						return 0
 					}
-					onActivated: guiController.templateId = model[currentIndex].id
+					onActivated: rootWindow.requestTemplateChange(model[currentIndex].id)
 					ToolTip.text: "C++ source: " + (currentIndex >= 0 ? model[currentIndex].source : "")
 					ToolTip.visible: hovered
 				}
@@ -2374,6 +2458,7 @@ ApplicationWindow {
 							onClicked: guiController.saveResultsCsv()
 						}
 						Item { visible: rootWindow.resultsExpanded; Layout.fillWidth: true }
+						Label { visible: rootWindow.resultsExpanded && guiController.results.runSequence > 0; text: "Run " + guiController.results.runSequence; color: rootWindow.colorMuted; font.pixelSize: 10; ToolTip.text: guiController.results.runId; ToolTip.visible: hovered }
 						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact; text: guiController.status; color: guiController.running ? rootWindow.colorWarning : rootWindow.colorMuted; font.pixelSize: 10 }
 					}
 					RowLayout {
@@ -2541,7 +2626,17 @@ ApplicationWindow {
 		title: "Open DPsim case"
 		fileMode: FileDialog.OpenFile
 		nameFilters: ["DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
-		onAccepted: guiController.loadCase(selectedFile)
+		onAccepted: {
+			if (guiController.modified) {
+				rootWindow.pendingDocumentAction = "open"
+				rootWindow.pendingDocumentUrl = selectedFile
+				unsavedChangesDialog.open()
+			} else {
+				guiController.loadCase(selectedFile)
+				rootWindow.selectedComponentId = ""
+				rootWindow.selectedBusId = ""
+			}
+		}
 	}
 	FileDialog {
 		id: importCimDialog
@@ -2556,7 +2651,70 @@ ApplicationWindow {
 		fileMode: FileDialog.SaveFile
 		defaultSuffix: "dpsim.json"
 		nameFilters: ["DPsim case (*.dpsim.json)"]
-		onAccepted: guiController.saveCase(selectedFile)
+		onAccepted: {
+			if (guiController.saveCase(selectedFile) && rootWindow.pendingDocumentAction.length > 0)
+				Qt.callLater(rootWindow.continuePendingDocumentAction)
+		}
+		onRejected: {
+			rootWindow.pendingDocumentAction = ""
+			rootWindow.pendingDocumentUrl = ""
+			rootWindow.pendingTemplateId = ""
+		}
+	}
+	Dialog {
+		id: unsavedChangesDialog
+		objectName: "unsavedChangesDialog"
+		title: "Save changes?"
+		modal: true
+		anchors.centerIn: parent
+		width: Math.min(420, rootWindow.width - 40)
+		standardButtons: Dialog.NoButton
+		contentItem: ColumnLayout {
+			spacing: 14
+			Label {
+				Layout.fillWidth: true
+				text: "This model has unsaved changes. Save them before continuing?"
+				wrapMode: Text.WordWrap
+				color: rootWindow.colorText
+			}
+			RowLayout {
+				Layout.fillWidth: true
+				Item { Layout.fillWidth: true }
+				Button {
+					text: "Cancel"
+					onClicked: {
+						var wasTemplateChange = rootWindow.pendingDocumentAction === "template"
+						rootWindow.pendingDocumentAction = ""
+						rootWindow.pendingDocumentUrl = ""
+						rootWindow.pendingTemplateId = ""
+						if (wasTemplateChange) {
+							for (var i = 0; i < templateBox.model.length; ++i) {
+								if (templateBox.model[i].id === guiController.templateId) {
+									templateBox.currentIndex = i
+									break
+								}
+							}
+						}
+						unsavedChangesDialog.close()
+					}
+				}
+				Button {
+					text: "Don't Save"
+					onClicked: {
+						unsavedChangesDialog.close()
+						rootWindow.continuePendingDocumentAction()
+					}
+				}
+				Button {
+					text: "Save"
+					highlighted: true
+					onClicked: {
+						unsavedChangesDialog.close()
+						rootWindow.saveAndContinue()
+					}
+				}
+			}
+		}
 	}
 	Connections {
 		target: guiController

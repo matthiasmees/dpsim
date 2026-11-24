@@ -4,6 +4,7 @@
 #include "Emt3ComponentCatalog.h"
 #include "SimulationAdapter.h"
 
+#include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QStringList>
@@ -38,6 +39,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorRaised)
   Q_PROPERTY(QString errorGuidance READ errorGuidance NOTIFY errorRaised)
   Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
+  Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
+  Q_PROPERTY(QString projectPath READ projectPath NOTIFY projectPathChanged)
 
 public:
   explicit GuiController(QObject *parent = nullptr);
@@ -62,6 +65,8 @@ public:
   QString errorDetails() const { return m_errorDetails; }
   QString errorGuidance() const { return m_errorGuidance; }
   QVariantMap results() const { return m_results; }
+  bool modified() const { return m_modified; }
+  QString projectPath() const { return m_projectPath; }
 
   Q_INVOKABLE void runSimulation();
   Q_INVOKABLE void createNewModel();
@@ -103,9 +108,10 @@ public:
                                    double canvasHeight = 420.0);
   Q_INVOKABLE void deleteComponent(const QString &kind,
                                    const QString &componentId);
-  Q_INVOKABLE void saveCase(const QUrl &fileUrl);
+  Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
+  Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE QString saveResultsCsv();
-  Q_INVOKABLE void loadCase(const QUrl &fileUrl);
+  Q_INVOKABLE bool loadCase(const QUrl &fileUrl);
   Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void importCimFiles(const QVariantList &fileUrls);
   Q_INVOKABLE void stopPreview();
@@ -130,9 +136,14 @@ signals:
   void statusChanged();
   void resultsChanged();
   void errorRaised();
+  void modifiedChanged();
+  void projectPathChanged();
 
 private:
   void invalidateResults();
+  QByteArray projectFingerprint() const;
+  void updateProjectModified();
+  void setProjectSaved(const QString &path);
   DpsimSimulationAdapter m_adapter;
   DpsimTopologyLayout m_topologyLayout;
   QVariantMap m_ieee9BaseConfiguration;
@@ -155,6 +166,11 @@ private:
   QString m_topologyToRestoreTemplateId;
   QVariantMap m_topologyToRestore;
   QVariantMap m_results;
+  QString m_activeRunId;
+  quint64 m_runSequence = 0;
+  QString m_projectPath;
+  QByteArray m_savedProjectFingerprint;
+  bool m_modified = false;
   std::shared_ptr<std::atomic_bool> m_stopRequested;
   quint64 m_caseRevision = 0;
   QVariantMap m_configuration{

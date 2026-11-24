@@ -17,6 +17,7 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
+#include <QUuid>
 #include <QXmlStreamReader>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -107,6 +108,12 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   connect(this, &GuiController::modeChanged, this, invalidate);
   connect(this, &GuiController::templateChanged, this, invalidate);
   connect(this, &GuiController::configurationChanged, this, invalidate);
+  connect(this, &GuiController::modeChanged, this,
+          [this]() { updateProjectModified(); });
+  connect(this, &GuiController::templateChanged, this,
+          [this]() { updateProjectModified(); });
+  connect(this, &GuiController::configurationChanged, this,
+          [this]() { updateProjectModified(); });
   m_configuration.insert(
       QStringLiteral("buses"),
       QVariantList{
@@ -151,6 +158,44 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
               {"id", "BUS9"}, {"name", "Bus 9"}, {"x", 0.82}, {"y", 0.76}}});
   m_ieee9BaseConfiguration = m_configuration;
   m_initializing = false;
+  m_savedProjectFingerprint = projectFingerprint();
+}
+
+QByteArray GuiController::projectFingerprint() const {
+  QJsonObject configuration = QJsonObject::fromVariantMap(m_configuration);
+  // Runtime topology snapshots and prebuilt backend payloads are caches rather
+  // than edits to the user's model.
+  configuration.remove(QStringLiteral("genericTopology"));
+  configuration.remove(QStringLiteral("_generatedCppSource"));
+  configuration.remove(QStringLiteral("_canvasNetworkConfiguration"));
+  configuration.remove(QStringLiteral("_guiTopologyLayout"));
+  QJsonObject state{{QStringLiteral("schemaVersion"), 1},
+                    {QStringLiteral("templateId"), m_templateId},
+                    {QStringLiteral("mode"), m_mode},
+                    {QStringLiteral("configuration"), configuration}};
+  return QJsonDocument(state).toJson(QJsonDocument::Compact);
+}
+
+void GuiController::updateProjectModified() {
+  if (m_initializing)
+    return;
+  const bool modified = projectFingerprint() != m_savedProjectFingerprint;
+  if (modified == m_modified)
+    return;
+  m_modified = modified;
+  emit modifiedChanged();
+}
+
+void GuiController::setProjectSaved(const QString &path) {
+  const bool pathChanged = m_projectPath != path;
+  m_projectPath = path;
+  m_savedProjectFingerprint = projectFingerprint();
+  if (m_modified) {
+    m_modified = false;
+    emit modifiedChanged();
+  }
+  if (pathChanged)
+    emit projectPathChanged();
 }
 
 void GuiController::invalidateResults() {
@@ -300,6 +345,7 @@ void GuiController::setTemplateId(const QString &templateId) {
 }
 
 void GuiController::createNewModel() {
+  setProjectSaved(QString{});
   if (m_templateId != QStringLiteral("emt3-canvas")) {
     setTemplateId(QStringLiteral("emt3-canvas"));
     return;
@@ -317,6 +363,7 @@ void GuiController::createNewModel() {
 }
 
 void GuiController::createStarterModel() {
+  setProjectSaved(QString{});
   setTemplateId(QStringLiteral("emt3-canvas"));
   setMode(QStringLiteral("EMT"));
   const auto bus = [](const QString &id, const QString &name, double x) {
@@ -524,19 +571,17 @@ int GuiController::addCanvasEvent(const QString &type) {
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("buses")).toList())
     buses.insert(value.toMap().value(QStringLiteral("id")).toString());
-  auto appendTarget = [&targets, &seen, &buses, type](const QString &id,
-                                                       const QString &kind,
-                                                       const QString &bus,
-                                                       double activePowerW) {
+  auto appendTarget = [&targets, &seen, &buses,
+                       type](const QString &id, const QString &kind,
+                             const QString &bus, double activePowerW) {
     const bool isSwitch = kind == QStringLiteral("switch") ||
                           kind == QStringLiteral("series-switch");
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
-    const bool typeAllows =
-        (type == QStringLiteral("switch") && isSwitch) ||
-        (type == QStringLiteral("load-step") && isLoad) ||
-        (type == QStringLiteral("setpoint") && isLoad);
+    const bool typeAllows = (type == QStringLiteral("switch") && isSwitch) ||
+                            (type == QStringLiteral("load-step") && isLoad) ||
+                            (type == QStringLiteral("setpoint") && isLoad);
     if (id.isEmpty() || seen.contains(id) || !typeAllows ||
         (!buses.isEmpty() && ((isLoad || isSwitch) && bus.isEmpty())) ||
         (!buses.isEmpty() && !bus.isEmpty() && !buses.contains(bus)))
@@ -544,8 +589,8 @@ int GuiController::addCanvasEvent(const QString &type) {
     seen.insert(id);
     targets.push_back(QVariantMap{
         {QStringLiteral("id"), id},
-        {QStringLiteral("kind"), isSwitch ? QStringLiteral("switch")
-                                            : QStringLiteral("load")},
+        {QStringLiteral("kind"),
+         isSwitch ? QStringLiteral("switch") : QStringLiteral("load")},
         {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)}});
   };
   for (const QVariant &value :
@@ -593,8 +638,10 @@ int GuiController::addCanvasEvent(const QString &type) {
     appendTarget(
         component.value(QStringLiteral("id")).toString(),
         component.value(QStringLiteral("kind")).toString(),
-        component.value(QStringLiteral("bus"),
-                        component.value(QStringLiteral("busId"))).toString(),
+        component
+            .value(QStringLiteral("bus"),
+                   component.value(QStringLiteral("busId")))
+            .toString(),
         parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble());
   }
   if (targets.isEmpty()) {
@@ -616,8 +663,7 @@ int GuiController::addCanvasEvent(const QString &type) {
       {QStringLiteral("timeSeconds"), std::min(0.05, duration * 0.5)},
       {QStringLiteral("type"), type},
       {QStringLiteral("target"), defaultTarget.value(QStringLiteral("id"))},
-      {QStringLiteral("parameter"),
-       QStringLiteral("activePowerW")},
+      {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
       {QStringLiteral("value"),
        defaultTarget.value(QStringLiteral("activePowerW")).toDouble() * 1.1}};
   if (switchEvent) {
@@ -2745,11 +2791,11 @@ void GuiController::deleteComponent(const QString &kind,
   }
 }
 
-void GuiController::saveCase(const QUrl &fileUrl) {
+bool GuiController::saveCase(const QUrl &fileUrl) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
-    return;
+    return false;
   }
   QJsonObject document;
   document.insert(QStringLiteral("schemaVersion"), 1);
@@ -2765,9 +2811,17 @@ void GuiController::saveCase(const QUrl &fileUrl) {
     reportError(QStringLiteral("Could not save model"), output.errorString(),
                 QStringLiteral("Choose a writable local folder and check that "
                                "the file is not locked."));
-    return;
+    return false;
   }
+  setProjectSaved(path);
   appendLog(QStringLiteral("Saved case to %1").arg(path));
+  return true;
+}
+
+bool GuiController::saveCurrentProject() {
+  if (m_projectPath.isEmpty())
+    return false;
+  return saveCase(QUrl::fromLocalFile(m_projectPath));
 }
 
 QString GuiController::saveResultsCsv() {
@@ -2921,17 +2975,17 @@ QString GuiController::saveResultsCsv() {
   return path;
 }
 
-void GuiController::loadCase(const QUrl &fileUrl) {
+bool GuiController::loadCase(const QUrl &fileUrl) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
     appendLog(QStringLiteral("Open cancelled: choose a local case file."));
-    return;
+    return false;
   }
   QFile input(path);
   if (!input.open(QIODevice::ReadOnly)) {
     reportError(QStringLiteral("Could not open model"), input.errorString(),
                 QStringLiteral("Choose a readable DPsim .dpsim.json file."));
-    return;
+    return false;
   }
   QJsonParseError parseError{};
   const QJsonDocument document =
@@ -2940,7 +2994,7 @@ void GuiController::loadCase(const QUrl &fileUrl) {
     reportError(QStringLiteral("Invalid model file"), parseError.errorString(),
                 QStringLiteral("Check that the file is valid JSON and was "
                                "saved by a compatible DPsim GUI version."));
-    return;
+    return false;
   }
   const QJsonObject root = document.object();
   const QString templateId =
@@ -2958,7 +3012,7 @@ void GuiController::loadCase(const QUrl &fileUrl) {
                        "unsupported schema or simulation mode."),
         QStringLiteral("Open a version 1 DPsim .dpsim.json model using PF, DP, "
                        "or EMT mode."));
-    return;
+    return false;
   }
   bool knownTemplate = false;
   for (const auto &value : m_adapter.templates())
@@ -2971,7 +3025,7 @@ void GuiController::loadCase(const QUrl &fileUrl) {
                                "available in this build."),
                 QStringLiteral("Select a supported template or rebuild with "
                                "the required DPsim example."));
-    return;
+    return false;
   }
   const bool previewWillComplete = m_previewing || m_templateId != templateId;
   setTemplateId(templateId);
@@ -2984,7 +3038,9 @@ void GuiController::loadCase(const QUrl &fileUrl) {
         m_configuration.value(QStringLiteral("genericTopology")).toMap();
   }
   emit configurationChanged();
+  setProjectSaved(path);
   appendLog(QStringLiteral("Loaded case from %1").arg(path));
+  return true;
 }
 
 void GuiController::importCim(const QUrl &fileUrl) {
@@ -3776,10 +3832,14 @@ void GuiController::runSimulation() {
                            .size()));
   }
   m_running = true;
+  m_activeRunId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  const QString runId = m_activeRunId;
+  const quint64 runSequence = ++m_runSequence;
   m_status = QStringLiteral("Running %1 simulation…").arg(m_mode);
   emit runningChanged();
   emit statusChanged();
-  appendLog(QStringLiteral("Starting %1 run with template %2.")
+  appendLog(QStringLiteral("Starting run %1 (%2) with template %3.")
+                .arg(runSequence)
                 .arg(m_mode, m_templateId));
   const QString mode = m_mode;
   const QString templateId = m_templateId;
@@ -3791,7 +3851,8 @@ void GuiController::runSimulation() {
   auto *watcher = new QFutureWatcher<QVariantMap>(this);
   connect(
       watcher, &QFutureWatcher<QVariantMap>::finished, this,
-      [this, watcher, mode, templateId, caseRevision, configuration]() {
+      [this, watcher, mode, templateId, caseRevision, runId, runSequence,
+       configuration]() {
         try {
           const QVariantMap completedResults = watcher->result();
           if (completedResults.contains(QStringLiteral("_adapterException")))
@@ -3799,8 +3860,8 @@ void GuiController::runSimulation() {
                 completedResults.value(QStringLiteral("_adapterException"))
                     .toString()
                     .toStdString());
-          if (caseRevision != m_caseRevision || mode != m_mode ||
-              templateId != m_templateId) {
+          if (caseRevision != m_caseRevision || runId != m_activeRunId ||
+              mode != m_mode || templateId != m_templateId) {
             m_status = QStringLiteral("Case changed · run to refresh results");
             appendLog(QStringLiteral(
                 "Discarded results for an earlier case configuration."));
@@ -3811,6 +3872,8 @@ void GuiController::runSimulation() {
             return;
           }
           m_results = completedResults;
+          m_results.insert(QStringLiteral("runId"), runId);
+          m_results.insert(QStringLiteral("runSequence"), runSequence);
           const QVariantMap renderedTopology =
               m_results.value(QStringLiteral("topology")).toMap();
           if (!renderedTopology.value(QStringLiteral("buses"))
@@ -3923,6 +3986,8 @@ void GuiController::runSimulation() {
         } catch (const std::exception &error) {
           m_status = QStringLiteral("Simulation failed");
           const QString cause = exceptionDetails(error);
+          appendLog(
+              QStringLiteral("Run %1 failed: %2").arg(runSequence).arg(cause));
           const QStringList identifiers = modelIdentifiers(configuration);
           QString failedIdentifier;
           for (const QString &identifier : identifiers) {

@@ -192,9 +192,8 @@ int main(int argc, char *argv[]) {
         baselineEmtConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
                                         0.1);
         baselineEmtConfiguration.remove(QStringLiteral("events"));
-        const QVariantMap baselineEmtResult =
-            adapter.run(QStringLiteral("EMT"), templateId,
-                        baselineEmtConfiguration);
+        const QVariantMap baselineEmtResult = adapter.run(
+            QStringLiteral("EMT"), templateId, baselineEmtConfiguration);
         QVariantMap eventConfiguration = configuration;
         eventConfiguration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
         eventConfiguration.insert(
@@ -266,16 +265,17 @@ int main(int argc, char *argv[]) {
         QVariantList referenceEvents =
             referenceConfiguration.value(QStringLiteral("events")).toList();
         QVariantMap referenceEvent = referenceEvents.first().toMap();
-        referenceEvent.insert(QStringLiteral("type"), QStringLiteral("setpoint"));
+        referenceEvent.insert(QStringLiteral("type"),
+                              QStringLiteral("setpoint"));
         referenceEvent.insert(
             QStringLiteral("value"),
             eventLoad.value(QStringLiteral("activePowerKw")).toDouble() *
                 750.0);
         referenceEvents[0] = referenceEvent;
-        referenceConfiguration.insert(QStringLiteral("events"), referenceEvents);
-        const QVariantMap referenceResult =
-            adapter.run(QStringLiteral("EMT"), templateId,
-                        referenceConfiguration);
+        referenceConfiguration.insert(QStringLiteral("events"),
+                                      referenceEvents);
+        const QVariantMap referenceResult = adapter.run(
+            QStringLiteral("EMT"), templateId, referenceConfiguration);
         const QVariantList referencePower =
             referenceResult.value(QStringLiteral("activePower")).toList();
         if (referencePower.size() != baselinePower.size() ||
@@ -435,6 +435,129 @@ int main(int argc, char *argv[]) {
       return EXIT_FAILURE;
     }
   }
+  if (app.arguments().contains(QStringLiteral("--verify-sequential-runs"))) {
+    try {
+      GuiController controller;
+      controller.setTemplateId(QStringLiteral("ieee39"));
+      controller.setMode(QStringLiteral("EMT"));
+      controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 5e-5);
+      controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
+                                       0.01);
+      const auto runAndWait = [&controller]() {
+        QEventLoop loop;
+        QObject::connect(&controller, &GuiController::runningChanged, &loop,
+                         [&controller, &loop]() {
+                           if (!controller.running())
+                             loop.quit();
+                         });
+        QTimer::singleShot(120000, &loop, &QEventLoop::quit);
+        controller.runSimulation();
+        if (controller.running())
+          loop.exec();
+        if (controller.running())
+          throw std::runtime_error("Timed out waiting for the GUI simulation.");
+        if (!controller.errorTitle().isEmpty())
+          throw std::runtime_error(controller.errorDetails().toStdString());
+        return controller.results();
+      };
+      const QVariantMap firstRun = runAndWait();
+      const QString firstRunId =
+          firstRun.value(QStringLiteral("runId")).toString();
+      const QVariantList loads =
+          controller.configuration().value(QStringLiteral("loads")).toList();
+      if (firstRunId.isEmpty() ||
+          firstRun.value(QStringLiteral("sampleCount")).toInt() < 2 ||
+          loads.isEmpty())
+        throw std::runtime_error(
+            "The first sequential EMT run did not publish owned plot data.");
+      const QVariantMap load = loads.first().toMap();
+      const QString loadId = load.value(QStringLiteral("id")).toString();
+      const double initialPower =
+          load.value(QStringLiteral("activePowerKw")).toDouble();
+      controller.setComponentValue(QStringLiteral("load"), loadId,
+                                   QStringLiteral("activePowerKw"),
+                                   initialPower * 1.5);
+      const QVariantMap secondRun = runAndWait();
+      const QString secondRunId =
+          secondRun.value(QStringLiteral("runId")).toString();
+      const QVariantList firstPower =
+          firstRun.value(QStringLiteral("activePower")).toList();
+      const QVariantList secondPower =
+          secondRun.value(QStringLiteral("activePower")).toList();
+      if (secondRunId.isEmpty() || secondRunId == firstRunId ||
+          secondRun.value(QStringLiteral("sampleCount")).toInt() < 2 ||
+          firstPower.isEmpty() || secondPower.isEmpty() ||
+          std::abs(firstPower.last().toDouble() -
+                   secondPower.last().toDouble()) < 1e-5 ||
+          controller.results().value(QStringLiteral("runId")).toString() !=
+              secondRunId)
+        throw std::runtime_error(
+            "The second EMT run reused stale result identity or plot data.");
+      std::cout << "Sequential EMT GUI runs published distinct run IDs and "
+                   "the second run's updated load-power plot\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "Sequential run verification failed: " << error.what()
+                << '\n';
+      return EXIT_FAILURE;
+    }
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-project-persistence"))) {
+    try {
+      QTemporaryDir temporary;
+      if (!temporary.isValid())
+        throw std::runtime_error("Could not create a project test folder.");
+      GuiController controller;
+      controller.setTemplateId(QStringLiteral("slack-piline-load"));
+      controller.setMode(QStringLiteral("EMT"));
+      controller.setComponentValue(QStringLiteral("load"),
+                                   QStringLiteral("load1"),
+                                   QStringLiteral("activePowerKw"), 432.1);
+      const int eventIndex =
+          controller.addCanvasEvent(QStringLiteral("load-step"));
+      if (eventIndex < 0)
+        throw std::runtime_error("Could not create the project event fixture.");
+      controller.updateCanvasEvent(eventIndex, QStringLiteral("timeSeconds"),
+                                   0.025);
+      controller.moveBus(QStringLiteral("bus1"), 0.31, 0.42);
+      const QVariantMap expectedConfiguration = controller.configuration();
+      const QUrl projectUrl = QUrl::fromLocalFile(
+          temporary.filePath(QStringLiteral("roundtrip.dpsim.json")));
+      if (!controller.saveCase(projectUrl) || controller.modified())
+        throw std::runtime_error(
+            "Saving did not write the project or clear its dirty state.");
+      controller.setComponentValue(QStringLiteral("load"),
+                                   QStringLiteral("load1"),
+                                   QStringLiteral("activePowerKw"), 100.0);
+      if (!controller.modified() || !controller.loadCase(projectUrl) ||
+          controller.modified())
+        throw std::runtime_error(
+            "Editing or loading did not update the project dirty state.");
+      const QVariantMap restoredConfiguration = controller.configuration();
+      const QVariantList events =
+          restoredConfiguration.value(QStringLiteral("events")).toList();
+      if (controller.projectPath() != projectUrl.toLocalFile() ||
+          controller.templateId() != QStringLiteral("slack-piline-load") ||
+          controller.mode() != QStringLiteral("EMT") ||
+          restoredConfiguration != expectedConfiguration ||
+          events.size() != 1 ||
+          events.first()
+                  .toMap()
+                  .value(QStringLiteral("timeSeconds"))
+                  .toDouble() != 0.025)
+        throw std::runtime_error(
+            "Project round-trip changed the network, layout, parameters, or "
+            "scheduled event.");
+      std::cout << "Versioned project save/load preserved network parameters, "
+                   "layout, events, mode, and clean/dirty state\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "Project persistence verification failed: " << error.what()
+                << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
     try {
       GuiController startupDefaults;
@@ -448,23 +571,20 @@ int main(int argc, char *argv[]) {
       staleEventController.setTemplateId(QStringLiteral("ieee118"));
       const int ieee118LoadStep =
           staleEventController.addCanvasEvent(QStringLiteral("load-step"));
-      const QVariantList ieee118Events =
-          staleEventController.configuration()
-              .value(QStringLiteral("events"))
-              .toList();
-      const QVariantList ieee118Loads =
-          staleEventController.configuration()
-              .value(QStringLiteral("loads"))
-              .toList();
+      const QVariantList ieee118Events = staleEventController.configuration()
+                                             .value(QStringLiteral("events"))
+                                             .toList();
+      const QVariantList ieee118Loads = staleEventController.configuration()
+                                            .value(QStringLiteral("loads"))
+                                            .toList();
       if (ieee118LoadStep < 0 || ieee118Events.isEmpty() ||
           ieee118Events.last().toMap().value(QStringLiteral("target")) ==
               staleExtraLoad ||
           std::none_of(ieee118Loads.cbegin(), ieee118Loads.cend(),
                        [&ieee118Events](const QVariant &entry) {
                          return entry.toMap().value(QStringLiteral("id")) ==
-                                ieee118Events.last()
-                                    .toMap()
-                                    .value(QStringLiteral("target"));
+                                ieee118Events.last().toMap().value(
+                                    QStringLiteral("target"));
                        }))
         throw std::runtime_error(
             "Switching from IEEE 9 left an orphan load in the IEEE 118 event "
@@ -2768,8 +2888,11 @@ int main(int argc, char *argv[]) {
     const QUrl fileUrl = QUrl::fromLocalFile(
         temporary.filePath(QStringLiteral("roundtrip.dpsim.json")));
     controller.saveCase(fileUrl);
+    const bool saveMarkedProjectClean = !controller.modified();
     controller.removeBus(QStringLiteral("bus3"));
+    const bool editMarkedProjectDirty = controller.modified();
     controller.loadCase(fileUrl);
+    const bool loadMarkedProjectClean = !controller.modified();
     const QVariantMap config = controller.configuration();
     const bool genericRestored =
         controller.templateId() == QStringLiteral("slack-piline-load") &&
@@ -2929,11 +3052,13 @@ int main(int argc, char *argv[]) {
         std::abs(restoredPlacedTransformer.value(QStringLiteral("inductanceH"))
                      .toDouble() -
                  0.12) < 1e-9;
-    const bool restored =
-        rendererProducedConnections && busKeepsGeneratorAligned &&
-        bus1BranchFollows && compactGenericLayout && layoutModesProduceRoutes &&
-        ieee9BlocksSeparated && rendererRoutesStartAtBus && genericRestored &&
-        genericModesRun && ieee9Restored && ieee9ModesRun;
+    const bool restored = rendererProducedConnections &&
+                          busKeepsGeneratorAligned && bus1BranchFollows &&
+                          compactGenericLayout && layoutModesProduceRoutes &&
+                          ieee9BlocksSeparated && rendererRoutesStartAtBus &&
+                          genericRestored && genericModesRun && ieee9Restored &&
+                          ieee9ModesRun && saveMarkedProjectClean &&
+                          editMarkedProjectDirty && loadMarkedProjectClean;
     if (!restored)
       QTextStream(stderr)
           << "Layout checks: renderer=" << rendererProducedConnections
