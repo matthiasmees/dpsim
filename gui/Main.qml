@@ -14,8 +14,8 @@ ApplicationWindow {
 	minimumHeight: Math.min(520, Screen.height)
 	title: "DPsim · Power System Studio"
 	property bool compact: width < 1000
-	property bool showCompactLibrary: true
-	property bool showCompactProperties: false
+	property bool leftPanelExpanded: true
+	property bool rightPanelExpanded: true
 	property bool eventsPanelOpen: false
 	property bool settingsPanelOpen: false
 	property bool resultsExpanded: true
@@ -732,13 +732,19 @@ ApplicationWindow {
 
 				// Component library
 				Rectangle {
-					visible: !rootWindow.compact || rootWindow.showCompactLibrary
+					visible: rootWindow.leftPanelExpanded
 					SplitView.preferredWidth: rootWindow.compact ? 150 : 218; SplitView.minimumWidth: rootWindow.compact ? 130 : 170; SplitView.maximumWidth: rootWindow.compact ? 180 : 330
 					color: rootWindow.colorPanel
 					ColumnLayout {
 						anchors.fill: parent; anchors.margins: 14; spacing: 10
 						RowLayout {
 							Label { text: "COMPONENTS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+							ToolButton {
+								text: "‹"; font.pixelSize: 20; padding: 2
+								Accessible.name: "Hide component library"
+								ToolTip.text: "Hide component library"; ToolTip.visible: hovered
+								onClicked: rootWindow.leftPanelExpanded = false
+							}
 							Item { Layout.fillWidth: true }
 							Label { text: rootWindow.diagramBuses().length + " buses"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						}
@@ -838,12 +844,25 @@ ApplicationWindow {
 						anchors.fill: parent; anchors.margins: rootWindow.compact ? 7 : 16; spacing: rootWindow.compact ? 5 : 10
 						RowLayout {
 							spacing: rootWindow.compact ? 4 : 12
+							ToolButton {
+								visible: !rootWindow.leftPanelExpanded
+								text: "›"; font.pixelSize: 20; padding: 2
+								Accessible.name: "Show component library"
+								ToolTip.text: "Show component library"; ToolTip.visible: hovered
+								onClicked: rootWindow.leftPanelExpanded = true
+							}
 							ColumnLayout { spacing: 2
 							Label { text: rootWindow.isEmtCanvas() ? "Blank 3-phase EMT network" : (rootWindow.isGenericCxxExample() ? rootWindow.currentTemplate().name : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus network" : "Editable network")); color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold }
 								Label { visible: !rootWindow.compact; text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : "DPsim C++ case"; color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideMiddle }
 							}
 							Item { Layout.fillWidth: true }
-							Button { visible: rootWindow.compact; text: rootWindow.showCompactProperties ? "Blocks" : "Props"; onClicked: { if (rootWindow.showCompactProperties) { rootWindow.showCompactProperties = false; rootWindow.showCompactLibrary = true } else { rootWindow.showCompactProperties = true; rootWindow.showCompactLibrary = false } } }
+							ToolButton {
+								visible: !rootWindow.rightPanelExpanded
+								text: "‹"; font.pixelSize: 20; padding: 2
+								Accessible.name: "Show properties panel"
+								ToolTip.text: "Show properties panel"; ToolTip.visible: hovered
+								onClicked: rootWindow.rightPanelExpanded = true
+							}
 							ComboBox {
 								visible: !rootWindow.isEmtCanvas()
 								Layout.preferredWidth: rootWindow.compact ? 105 : 135
@@ -1312,7 +1331,7 @@ ApplicationWindow {
 
 				// Properties editor
 				Rectangle {
-					visible: !rootWindow.compact || rootWindow.showCompactProperties
+					visible: rootWindow.rightPanelExpanded
 					SplitView.preferredWidth: rootWindow.compact ? 200 : 246; SplitView.minimumWidth: rootWindow.compact ? 180 : 190; SplitView.maximumWidth: 360
 					color: rootWindow.colorPanel
 					ScrollView {
@@ -1322,7 +1341,16 @@ ApplicationWindow {
 						ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 						ColumnLayout {
 							width: parent.width; spacing: 12
-						Label { text: "PROPERTIES"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+							RowLayout {
+								Layout.fillWidth: true
+								Label { text: "PROPERTIES"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1; Layout.fillWidth: true }
+								ToolButton {
+									text: "›"; font.pixelSize: 20; padding: 2
+									Accessible.name: "Hide properties panel"
+									ToolTip.text: "Hide properties panel"; ToolTip.visible: hovered
+									onClicked: rootWindow.rightPanelExpanded = false
+								}
+							}
 						Rectangle {
 							Layout.fillWidth: true; implicitHeight: 58; radius: 8; color: rootWindow.colorRaised
 							RowLayout { anchors.fill: parent; anchors.margins: 10
@@ -2244,7 +2272,12 @@ ApplicationWindow {
 				ColumnLayout {
 						anchors.fill: parent; anchors.margins: rootWindow.resultsExpanded ? (rootWindow.compact ? 7 : 14) : 3; spacing: rootWindow.compact ? 5 : 8
 					RowLayout {
-						Button { text: rootWindow.resultsExpanded ? "Hide" : "Show"; onClicked: rootWindow.resultsExpanded = !rootWindow.resultsExpanded }
+						ToolButton {
+							text: rootWindow.resultsExpanded ? "⌄" : "⌃"; font.pixelSize: 18; padding: 2
+							Accessible.name: rootWindow.resultsExpanded ? "Hide results panel" : "Show results panel"
+							ToolTip.text: Accessible.name; ToolTip.visible: hovered
+							onClicked: rootWindow.resultsExpanded = !rootWindow.resultsExpanded
+						}
 						Label { text: rootWindow.compact ? "RESULTS" : "RESULTS & LOGS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
 						Rectangle { visible: rootWindow.resultsExpanded; width: 1; height: 16; color: rootWindow.colorLine }
 						Label { visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots(); text: "Voltage"; color: rootWindow.colorText; font.pixelSize: 10 }
