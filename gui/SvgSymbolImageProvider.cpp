@@ -6,7 +6,6 @@
 #include <QFile>
 #include <QImageReader>
 #include <QMutexLocker>
-#include <QRegularExpression>
 #include <QUrlQuery>
 
 SvgSymbolImageProvider::SvgSymbolImageProvider()
@@ -46,11 +45,6 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
   }
 
   QString svg = QString::fromUtf8(svgFile.readAll());
-  const QString tintName = tint.name(QColor::HexRgb);
-  static const QRegularExpression blackColor(
-      QStringLiteral("#000000|#000|black|currentColor"),
-      QRegularExpression::CaseInsensitiveOption);
-  svg.replace(blackColor, tintName);
   QByteArray svgBytes = svg.toUtf8();
 
   static const QRegularExpression viewBoxPattern(
@@ -88,6 +82,20 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
   QImage image = reader.read();
   if (image.isNull())
     return {};
+
+  // The supplied SVGs use a mixture of #000, #000000 and currentColor in
+  // inline styles. Rewriting SVG text is brittle (and some SVG renderers
+  // leave those strokes black), so preserve the artwork's antialiasing and
+  // apply the semantic theme tint directly to its alpha mask.
+  image = image.convertToFormat(QImage::Format_ARGB32);
+  for (int y = 0; y < image.height(); ++y) {
+    auto *pixels = reinterpret_cast<QRgb *>(image.scanLine(y));
+    for (int x = 0; x < image.width(); ++x) {
+      const int alpha = qAlpha(pixels[x]);
+      if (alpha > 0)
+        pixels[x] = qRgba(tint.red(), tint.green(), tint.blue(), alpha);
+    }
+  }
 
   {
     QMutexLocker lock(&m_cacheMutex);

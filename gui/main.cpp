@@ -4008,12 +4008,14 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             ("The " + asset.toStdString() + " tinted SVG did not render.")
                 .c_str());
+      const QColor expectedTint(QStringLiteral("#087e70"));
       bool containsTint = false;
       for (int y = 0; y < tinted.height() && !containsTint; ++y)
         for (int x = 0; x < tinted.width(); ++x) {
           const QColor pixel = tinted.pixelColor(x, y);
-          if (pixel.alpha() > 180 && pixel.green() > pixel.red() + 25 &&
-              pixel.green() > pixel.blue() + 10) {
+          if (pixel.alpha() > 180 && pixel.red() == expectedTint.red() &&
+              pixel.green() == expectedTint.green() &&
+              pixel.blue() == expectedTint.blue()) {
             containsTint = true;
             break;
           }
