@@ -11,6 +11,7 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -4701,6 +4702,7 @@ int main(int argc, char *argv[]) {
         QStringLiteral("resistor"),  QStringLiteral("source"),
         QStringLiteral("switch"),    QStringLiteral("transformer")};
     SvgSymbolImageProvider tintedSymbols;
+    QSet<QByteArray> distinctArtwork;
     for (const QString &asset : svgAssets) {
       const QString assetPath =
           QStringLiteral(":/qt/qml/DPsim/Gui/data/symbols/%1.svg").arg(asset);
@@ -4759,9 +4761,28 @@ int main(int argc, char *argv[]) {
             ("The " + asset.toStdString() +
              " SVG contains strokes that were not recolored for the theme.")
                 .c_str());
+      QByteArray shape;
+      shape.reserve(tinted.width() * tinted.height() + 24);
+      shape.append(QByteArray::number(tinted.width()));
+      shape.append('x');
+      shape.append(QByteArray::number(tinted.height()));
+      shape.append(':');
+      for (int y = 0; y < tinted.height(); ++y)
+        for (int x = 0; x < tinted.width(); ++x)
+          shape.append(static_cast<char>(qAlpha(tinted.pixel(x, y))));
+      distinctArtwork.insert(
+          QCryptographicHash::hash(shape, QCryptographicHash::Sha256));
     }
-    QTextStream(stdout) << "All " << svgAssets.size()
-                        << " SVGs render distinctly with the requested tint.\n";
+    // Loads intentionally reuse the IEC resistor glyph; the remaining assets
+    // must still keep distinct shapes to catch an accidental all-line mapping.
+    if (distinctArtwork.size() < svgAssets.size() - 2)
+      throw std::runtime_error(
+          "Canvas SVG assets render as too few distinct shapes; component "
+          "artwork may have collapsed to a generic line.");
+    QTextStream(stdout)
+        << "All " << svgAssets.size()
+        << " SVGs render with the requested tint and " << distinctArtwork.size()
+        << " distinct shapes (load/resistor share IEC artwork).\n";
     QTextStream(stdout) << "PiLine, passive, source, generator, transformer, "
                            "load, and converter "
                            "kinds map to their own SVG assets: passed\n";
