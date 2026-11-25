@@ -1,5 +1,4 @@
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent)
-option(DPSIM_GUI_ENABLE_QML_TESTS "Enable GUI QML interaction verification" OFF)
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
 endif()
@@ -126,4 +125,26 @@ if(NOT DPSIM_BUILD_EXAMPLES)
 	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
 		RENAME dpsim-cxx-examples.json)
+endif()
+
+if(DPSIM_GUI_ENABLE_QML_TESTS)
+	set(DPSIM_GUI_VERIFIERS
+		project-persistence
+		network-validator
+		engineering-units
+		undo-redo
+		sequential-runs
+		ieee9-emt-controller
+		emt-simulation-matrix
+		large-network-interactions
+		plot-workspace
+		theme-consistency
+	)
+	foreach(verifier IN LISTS DPSIM_GUI_VERIFIERS)
+		add_test(NAME "dpsim-gui-${verifier}"
+			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-${verifier}")
+		set_tests_properties("dpsim-gui-${verifier}" PROPERTIES
+			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+			TIMEOUT 240)
+	endforeach()
 endif()
