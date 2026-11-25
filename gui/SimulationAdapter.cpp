@@ -497,9 +497,18 @@ QVariantMap DpsimSimulationAdapter::run(
       return DpsimNetworkRunner{}.run(mode, networkConfiguration, stopRequested,
                                       progress);
     }
+    const QVariantMap inProcessTranslation =
+        DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
+    const QStringList inProcessErrors =
+        inProcessTranslation.value(QStringLiteral("errors")).toStringList();
+    if (inProcessErrors.isEmpty())
+      return DpsimNetworkRunner{}.run(
+          mode,
+          inProcessTranslation.value(QStringLiteral("configuration")).toMap(),
+          stopRequested, progress);
     if (!runningFromBuildTree())
-      throw std::runtime_error("Canvas-generated EMT cases currently require "
-                               "the DPsim development build.");
+      throw std::invalid_argument(
+          inProcessErrors.join(QLatin1Char('\n')).toStdString());
     const QVariantMap generated =
         DpsimEmt3CaseGenerator::generate(configuration);
     const QStringList errors =

@@ -111,9 +111,14 @@ as the dq trapezoidal model and initializes from the solved PV operating point.
 Other blocks can be placed and wired, but Run reports that their C++ generator
 is not enabled; support requires a matching parameter editor and power-flow
 initialization mapping. A visible block is not necessarily a runnable model.
-A blank canvas currently requires a development build tree because it writes
-and compiles a generated source file; installed-package generation is not wired
-yet. The example picker keeps the built-in IEEE 9-bus and editable network
+A blank canvas uses the in-process runner in installed builds for the component
+models it implements exactly: network injection, ideal/controlled/Norton voltage sources,
+standard PiLines and transformers, resistors, grounded capacitors/inductors,
+shunts, three-phase switches, PQ/RX loads, current sources, ideal synchronous
+generators, and SSN GFM. Load and switch events and automatic output logging
+work on that path. Other models are rejected with their component IDs and are
+never silently substituted with approximations. Development builds retain the
+generated-C++ path for the wider model catalog. The example picker keeps the built-in IEEE 9-bus and editable network
 templates, which run in PF, DP, and EMT, plus the blank EMT canvas. Repository
 C++ executables appear only when their manifest explicitly declares support for
 all three domains; the current executable manifest has no such domain metadata,
@@ -145,7 +150,15 @@ initialization mapping is implemented.
 The IEEE9 and editable-network templates retain their existing domain-aware
 adapters.
 
-The generated EMT case is exercised with small focused networks. A separate
+The generated EMT case is exercised with small focused networks. The installed
+runner has a separate source/load/event check covering both reference-source
+models and confirming that PQ and RX load steps alter plotted result samples:
+
+```sh
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-inprocess-emt-canvas
+```
+
+A separate
 three-domain smoke case checks a 400 V to 230 V transformer, RX and half-decoupling
 line branches, grounded and bus-to-bus resistors, capacitor, inductor, shunt, closed three-phase and open series switches,
 and PQ load; it checks PF voltage bases
@@ -415,11 +428,11 @@ mismatch.
   PiLine, RX and half-decoupling lines,
   bus-to-bus and grounded resistors, series resistor, inductor, capacitor, shunt, series switch,
   three-phase switch, half-decoupling line, transformer, Norton voltage source,
-  PQ load, and RX load currently have
-  generated C++ and PF initialization support. Unsupported blocks are rejected with an explicit
-  message instead of being silently omitted. Generated canvas cases currently
-  require a development build tree; installed-package source generation is not
-  wired yet.
+  PQ load, and RX load currently have generated C++ and PF initialization
+  support. Unsupported blocks are rejected with an explicit message instead of
+  being silently omitted. Installed builds run the exact subset described
+  above through the in-process EMT runner; other generated-C++ models require a
+  development build tree.
 - The IEEE 9-bus template uses synchronous-generator bus models for PF and the
   ideal-voltage-source transient variant for DP/EMT, initialized from the PF
   state. Added 230 kV buses, PQ loads, PiLines, and transformers are modeled in

@@ -5107,6 +5107,208 @@ int main(int argc, char *argv[]) {
                            "kinds map to their own SVG assets: passed\n";
     return EXIT_SUCCESS;
   }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-inprocess-emt-canvas"))) {
+    const auto runCase = [](const QString &sourceKind,
+                           const QString &loadKind, bool withLoadStep) {
+      QVariantMap sourceParameters{
+          {QStringLiteral("voltageV"), 400.0}};
+      if (sourceKind == QStringLiteral("voltage-source-norton"))
+        sourceParameters.insert(QStringLiteral("resistanceOhm"), 0.2);
+      const QVariantMap source{
+          {QStringLiteral("id"), QStringLiteral("source_1")},
+          {QStringLiteral("kind"), sourceKind},
+          {QStringLiteral("connections"), QVariantList{QStringLiteral("bus1")}},
+          {QStringLiteral("parameters"), sourceParameters}};
+      const QVariantMap line{
+          {QStringLiteral("id"), QStringLiteral("pi_line_1")},
+          {QStringLiteral("kind"), QStringLiteral("pi-line")},
+          {QStringLiteral("connections"),
+           QVariantList{QStringLiteral("bus1"), QStringLiteral("bus2")}},
+          {QStringLiteral("parameters"),
+           QVariantMap{{QStringLiteral("resistanceOhm"), 0.2},
+                       {QStringLiteral("inductanceH"), 0.002},
+                       {QStringLiteral("capacitanceF"), 10e-6}}}};
+      const QVariantMap load{
+          {QStringLiteral("id"), QStringLiteral("load_1")},
+          {QStringLiteral("kind"), loadKind},
+          {QStringLiteral("connections"), QVariantList{QStringLiteral("bus2")}},
+          {QStringLiteral("parameters"),
+           QVariantMap{{QStringLiteral("activePowerW"), 25e3},
+                       {QStringLiteral("reactivePowerVar"), 5e3}}}};
+      QVariantMap config{
+          {QStringLiteral("buses"),
+           QVariantList{
+               QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")},
+                           {QStringLiteral("name"), QStringLiteral("Bus 1")},
+                           {QStringLiteral("nominalVoltageV"), 400.0}},
+               QVariantMap{{QStringLiteral("id"), QStringLiteral("bus2")},
+                           {QStringLiteral("name"), QStringLiteral("Bus 2")},
+                           {QStringLiteral("nominalVoltageV"), 400.0}}}},
+          {QStringLiteral("emt3Components"), QVariantList{source, line, load}},
+          {QStringLiteral("frequencyHz"), 50.0},
+          {QStringLiteral("timeStepSeconds"), 50e-6},
+          {QStringLiteral("simulationTimeSeconds"), 0.02},
+          {QStringLiteral("nominalVoltageV"), 400.0}};
+      if (withLoadStep)
+        config.insert(
+            QStringLiteral("events"),
+            QVariantList{QVariantMap{
+                {QStringLiteral("type"), QStringLiteral("load-step")},
+                {QStringLiteral("target"), QStringLiteral("load_1")},
+                {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+                {QStringLiteral("timeSeconds"), 0.01},
+                {QStringLiteral("value"), 50e3}}});
+      return DpsimSimulationAdapter{}.run(
+          QStringLiteral("EMT"), QStringLiteral("emt3-canvas"), config,
+          std::make_shared<std::atomic_bool>(false));
+    };
+    try {
+      const QVariantMap networkSourceResult =
+          runCase(QStringLiteral("network-injection"),
+                  QStringLiteral("pq-load"), false);
+      const QVariantMap idealVoltageResult =
+          runCase(QStringLiteral("voltage-source"), QStringLiteral("pq-load"),
+                  false);
+      const QVariantMap controlledVoltageResult =
+          runCase(QStringLiteral("controlled-voltage-source"),
+                  QStringLiteral("pq-load"), false);
+      const QVariantMap nortonVoltageResult =
+          runCase(QStringLiteral("voltage-source-norton"),
+                  QStringLiteral("pq-load"), false);
+      const QVariantMap pqStepResult =
+          runCase(QStringLiteral("network-injection"),
+                  QStringLiteral("pq-load"), true);
+      const QVariantMap rxStepResult =
+          runCase(QStringLiteral("voltage-source"), QStringLiteral("rx-load"),
+                  true);
+      const auto samples = [](const QVariantMap &result) {
+        return result.value(QStringLiteral("sampleCount")).toInt();
+      };
+      const auto hasLoggedSamples = [](const QVariantMap &result) {
+        const QVariantList series =
+            result.value(QStringLiteral("plotSeries")).toList();
+        return std::any_of(series.cbegin(), series.cend(),
+                           [](const QVariant &value) {
+                             const QVariantMap entry = value.toMap();
+                             return entry.value(QStringLiteral("times"))
+                                            .toList()
+                                            .size() > 10 &&
+                                    entry.value(QStringLiteral("values"))
+                                            .toList()
+                                            .size() > 10;
+                           });
+      };
+      for (const QVariantMap *result : {&networkSourceResult,
+                                        &idealVoltageResult,
+                                        &controlledVoltageResult,
+                                        &nortonVoltageResult, &pqStepResult,
+                                        &rxStepResult})
+        if (samples(*result) < 300 || !hasLoggedSamples(*result))
+          throw std::runtime_error(
+              "An installed-runner EMT case did not produce time-series data.");
+
+      const auto changedPower = [](const QVariantMap &result) {
+        const QVariantList power =
+            result.value(QStringLiteral("activePower")).toList();
+        if (power.size() < 100)
+          return false;
+        const qsizetype split = power.size() / 2;
+        double before = 0.0, after = 0.0;
+        for (qsizetype i = 0; i < split; ++i)
+          before += power[i].toDouble();
+        for (qsizetype i = split; i < power.size(); ++i)
+          after += power[i].toDouble();
+        before /= split;
+        after /= power.size() - split;
+        QTextStream(stdout) << "load active-power window: " << before << " -> "
+                            << after << " MW\n";
+        return std::isfinite(before) && std::isfinite(after) &&
+               std::abs(after - before) > 0.01;
+      };
+      if (!changedPower(pqStepResult) || !changedPower(rxStepResult))
+        throw std::runtime_error(
+            "An EMT load-step event did not change the logged load power for "
+            "both PQ and RX load models.");
+
+      QVariantMap unsupportedConfig;
+      unsupportedConfig.insert(
+          QStringLiteral("buses"),
+          QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("b1")}},
+                       QVariantMap{{QStringLiteral("id"), QStringLiteral("b2")}}});
+      unsupportedConfig.insert(
+          QStringLiteral("emt3Components"),
+          QVariantList{QVariantMap{
+              {QStringLiteral("id"), QStringLiteral("unsupported_gfl")},
+              {QStringLiteral("kind"), QStringLiteral("gfl")}}});
+      const QStringList unsupportedErrors =
+          DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(unsupportedConfig)
+              .value(QStringLiteral("errors"))
+              .toStringList();
+      if (unsupportedErrors.join(QLatin1Char('\n')).contains(
+              QStringLiteral("approximation"), Qt::CaseInsensitive) == false ||
+          !unsupportedErrors.join(QLatin1Char('\n')).contains(
+              QStringLiteral("unsupported_gfl")))
+        throw std::runtime_error(
+            "Unsupported EMT models must identify the component and state that "
+            "no approximation was substituted.");
+      const QString applicationDirectory =
+          QDir::cleanPath(QCoreApplication::applicationDirPath());
+      const QString buildGuiDirectory =
+          QDir::cleanPath(QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
+                              .filePath(QStringLiteral("gui")));
+      if (applicationDirectory != buildGuiDirectory) {
+        QVariantMap runnableUnsupportedConfig = unsupportedConfig;
+        runnableUnsupportedConfig.insert(
+            QStringLiteral("nominalVoltageV"), 400.0);
+        const QVariantMap installedSource{
+            {QStringLiteral("id"), QStringLiteral("source_1")},
+            {QStringLiteral("kind"), QStringLiteral("network-injection")},
+            {QStringLiteral("connections"), QVariantList{QStringLiteral("b1")}},
+            {QStringLiteral("parameters"),
+             QVariantMap{{QStringLiteral("voltageV"), 400.0}}}};
+        const QVariantMap installedLine{
+            {QStringLiteral("id"), QStringLiteral("pi_line_1")},
+            {QStringLiteral("kind"), QStringLiteral("pi-line")},
+            {QStringLiteral("connections"),
+             QVariantList{QStringLiteral("b1"), QStringLiteral("b2")}},
+            {QStringLiteral("parameters"), QVariantMap{}}};
+        const QVariantMap installedUnsupported{
+            {QStringLiteral("id"), QStringLiteral("unsupported_gfl")},
+            {QStringLiteral("kind"), QStringLiteral("gfl")},
+            {QStringLiteral("connections"), QVariantList{QStringLiteral("b2")}}};
+        runnableUnsupportedConfig.insert(
+            QStringLiteral("emt3Components"),
+            QVariantList{installedSource, installedLine, installedUnsupported});
+        bool rejectedByInstalledAdapter = false;
+        try {
+          DpsimSimulationAdapter{}.run(
+              QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+              runnableUnsupportedConfig,
+              std::make_shared<std::atomic_bool>(false));
+        } catch (const std::invalid_argument &error) {
+          const QString message = QString::fromUtf8(error.what());
+          rejectedByInstalledAdapter =
+              message.contains(QStringLiteral("unsupported_gfl")) &&
+              message.contains(QStringLiteral("no approximation"));
+        }
+        if (!rejectedByInstalledAdapter)
+          throw std::runtime_error(
+              "The installed adapter did not report the unsupported model "
+              "without substituting another component.");
+      }
+      QTextStream(stdout)
+          << "Installed EMT canvas runner: network injection, ideal voltage "
+             "source, controlled voltage source, Norton source, PQ/RX load "
+             "steps, plotted samples, and explicit "
+             "unsupported-model diagnostics passed\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      QTextStream(stderr) << "Installed EMT canvas verification failed: "
+                          << error.what() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (app.arguments().contains(QStringLiteral("--verify-activity-severity"))) {
     controller.appendLog(QStringLiteral("Completed a test simulation run."));
     controller.appendLog(QStringLiteral("Warning: test topology warning."));

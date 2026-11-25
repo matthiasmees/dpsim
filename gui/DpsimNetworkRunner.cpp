@@ -16,6 +16,7 @@
 #include <dpsim-models/DP/DP_Ph1_Transformer.h>
 #include <dpsim-models/EMT/EMT_Ph3_Capacitor.h>
 #include <dpsim-models/EMT/EMT_Ph3_ControlledCurrentSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_ControlledVoltageSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_CurrentSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_Inductor.h>
 #include <dpsim-models/EMT/EMT_Ph3_PQLoad.h>
@@ -25,6 +26,8 @@
 #include <dpsim-models/EMT/EMT_Ph3_Switch.h>
 #include <dpsim-models/EMT/EMT_Ph3_SynchronGeneratorIdeal.h>
 #include <dpsim-models/EMT/EMT_Ph3_Transformer.h>
+#include <dpsim-models/EMT/EMT_Ph3_VoltageSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_VoltageSourceNorton.h>
 #include <dpsim-models/SP/SP_Ph1_Resistor.h>
 #include <dpsim-models/SP/SP_Ph1_Shunt.h>
 #include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
@@ -74,6 +77,7 @@ struct LoadSpec {
   QString id, bus;
   Real activePower = 100e3;
   Real reactivePower = 50e3;
+  QString modelKind;
 };
 struct CurrentSourceSpec {
   QString id, bus;
@@ -137,6 +141,8 @@ struct CaseSpec {
   std::vector<GeneratorSpec> generators;
   std::vector<EventSpec> events;
   QString sourceBus;
+  QString sourceId = QStringLiteral("Slack");
+  QString sourceKind = QStringLiteral("network-injection");
   QString plotBus;
   QString plotLine;
   Real voltage = 20e3;
@@ -144,6 +150,7 @@ struct CaseSpec {
   Real reactivePower = 50e3;
   Real resistance = 0.05;
   Real frequency = kFrequency;
+  Real sourceResistance = 0.1;
   Real timeStep = 0.0;
   Real duration = kDuration;
 };
@@ -179,6 +186,12 @@ CaseSpec parseCase(const QVariantMap &config) {
   spec.sourceBus =
       config.value(QStringLiteral("sourceBus"), QStringLiteral("bus1"))
           .toString();
+  spec.sourceId = config.value(QStringLiteral("sourceId"),
+                                QStringLiteral("Slack")).toString();
+  spec.sourceKind = config.value(QStringLiteral("sourceKind"),
+                                  QStringLiteral("network-injection")).toString();
+  spec.sourceResistance =
+      config.value(QStringLiteral("sourceResistanceOhm"), 0.1).toDouble();
   spec.plotBus = config.value(QStringLiteral("plotBus"), QString{}).toString();
   spec.plotLine =
       config.value(QStringLiteral("plotLine"), QString{}).toString();
@@ -247,7 +260,8 @@ CaseSpec parseCase(const QVariantMap &config) {
            map.value(QStringLiteral("reactivePowerKvar"),
                      spec.reactivePower / 1000.0)
                    .toDouble() *
-               1000.0});
+               1000.0,
+           map.value(QStringLiteral("modelKind")).toString()});
     }
     for (const QVariant &value :
          config.value(QStringLiteral("currentSources")).toList()) {
@@ -372,6 +386,7 @@ CaseSpec parseCase(const QVariantMap &config) {
         "A runnable case supports up to 200 buses and 500 branches or devices; "
         "it also needs at least one connected branch.");
   if (!std::isfinite(spec.voltage) || spec.voltage <= 0 || spec.voltage > 1e6 ||
+      !std::isfinite(spec.sourceResistance) || spec.sourceResistance <= 0 ||
       !std::isfinite(spec.frequency) || spec.frequency <= 0 ||
       !std::isfinite(spec.duration) || spec.duration <= 0 ||
       !std::isfinite(spec.timeStep) || spec.timeStep < 0 ||
@@ -391,7 +406,11 @@ CaseSpec parseCase(const QVariantMap &config) {
           "Bus identifiers and names must be non-empty and unique.");
     busIndex[bus.id] = i;
   }
-  if (!busIndex.count(spec.sourceBus))
+  if (!busIndex.count(spec.sourceBus) || spec.sourceId.isEmpty() ||
+      (spec.sourceKind != QStringLiteral("network-injection") &&
+       spec.sourceKind != QStringLiteral("voltage-source") &&
+       spec.sourceKind != QStringLiteral("controlled-voltage-source") &&
+       spec.sourceKind != QStringLiteral("voltage-source-norton")))
     throw std::invalid_argument(
         "The slack source must be connected to an existing bus.");
   if (spec.plotBus.isEmpty() || !busIndex.count(spec.plotBus))
@@ -1379,11 +1398,53 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     std::vector<EMT::SimNode::Ptr> nodes;
     for (const auto &bus : spec.buses)
       nodes.push_back(EMT::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
-    auto source = EMT::Ph3::NetworkInjection::make("Slack", Logger::Level::off);
-    source->setParameters(Math::singlePhaseVariableToThreePhase(spec.voltage),
-                          spec.frequency);
-    source->connect({nodes[indexFor(spec, spec.sourceBus)]});
-    SystemComponentList components{source};
+    std::shared_ptr<EMT::Ph3::NetworkInjection> networkSource;
+    std::shared_ptr<EMT::Ph3::VoltageSource> idealVoltageSource;
+    std::shared_ptr<EMT::Ph3::ControlledVoltageSource> controlledVoltageSource;
+    std::shared_ptr<EMT::Ph3::VoltageSourceNorton> nortonVoltageSource;
+    if (spec.sourceKind == QStringLiteral("voltage-source")) {
+      idealVoltageSource = EMT::Ph3::VoltageSource::make(
+          spec.sourceId.toStdString(), Logger::Level::off);
+      idealVoltageSource->setParameters(
+          (RMS3PH_TO_PEAK1PH *
+           Math::singlePhaseVariableToThreePhase(Complex(spec.voltage, 0.0)))
+              .real());
+      idealVoltageSource->connect(
+          {EMT::SimNode::GND, nodes[indexFor(spec, spec.sourceBus)]});
+    } else if (spec.sourceKind ==
+               QStringLiteral("controlled-voltage-source")) {
+      controlledVoltageSource = EMT::Ph3::ControlledVoltageSource::make(
+          spec.sourceId.toStdString(), Logger::Level::off);
+      controlledVoltageSource->setParameters(
+          (RMS3PH_TO_PEAK1PH *
+           Math::singlePhaseVariableToThreePhase(Complex(spec.voltage, 0.0)))
+              .real());
+      controlledVoltageSource->connect(
+          {EMT::SimNode::GND, nodes[indexFor(spec, spec.sourceBus)]});
+    } else if (spec.sourceKind == QStringLiteral("voltage-source-norton")) {
+      nortonVoltageSource = EMT::Ph3::VoltageSourceNorton::make(
+          spec.sourceId.toStdString(), Logger::Level::off);
+      nortonVoltageSource->setParameters(
+          Complex(RMS3PH_TO_PEAK1PH * spec.voltage, 0.0), spec.frequency,
+          spec.sourceResistance);
+      nortonVoltageSource->connect(
+          {EMT::SimNode::GND, nodes[indexFor(spec, spec.sourceBus)]});
+    } else {
+      networkSource = EMT::Ph3::NetworkInjection::make(
+          spec.sourceId.toStdString(), Logger::Level::off);
+      networkSource->setParameters(
+          Math::singlePhaseVariableToThreePhase(spec.voltage), spec.frequency);
+      networkSource->connect({nodes[indexFor(spec, spec.sourceBus)]});
+    }
+    SystemComponentList components;
+    if (networkSource)
+      components.push_back(networkSource);
+    else if (idealVoltageSource)
+      components.push_back(idealVoltageSource);
+    else if (controlledVoltageSource)
+      components.push_back(controlledVoltageSource);
+    else
+      components.push_back(nortonVoltageSource);
     std::vector<std::shared_ptr<EMT::Ph3::PiLine>> lines;
     std::vector<std::shared_ptr<EMT::Ph3::Transformer>> transformers;
     std::vector<std::shared_ptr<EMT::Ph3::Resistor>> resistors;
@@ -1479,7 +1540,10 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                                (event.type == QStringLiteral("load-step") ||
                                 event.type == QStringLiteral("setpoint"));
                       });
-      if (hasSetpointEvent) {
+      const bool usePqLoad =
+          ls.modelKind == QStringLiteral("pq-load") ||
+          (ls.modelKind.isEmpty() && hasSetpointEvent);
+      if (usePqLoad) {
         auto load =
             EMT::Ph3::PQLoad::make(ls.id.toStdString(), Logger::Level::off);
         load->setParameters(ls.activePower, ls.reactivePower,
@@ -1628,7 +1692,10 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
         logger->logAttribute("q_load" + suffix, rxLoads[i]->mReactivePower);
       }
     }
-    logger->logAttribute("frequency", source->attribute("f_src"));
+    if (networkSource)
+      logger->logAttribute("frequency", networkSource->attribute("f_src"));
+    else if (idealVoltageSource)
+      logger->logAttribute("frequency", idealVoltageSource->attribute("f_src"));
     Simulation simulation(name.toStdString(), Logger::Level::off);
     simulation.setSystem(system);
     simulation.setDomain(Domain::EMT);
@@ -1652,11 +1719,21 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           [&event](const LoadSpec &load) { return load.id == event.target; });
       const auto index =
           static_cast<std::size_t>(std::distance(spec.loads.begin(), it));
-      const auto &attribute = event.parameter == QStringLiteral("activePowerW")
-                                  ? pqLoads[index]->mActivePower
-                                  : pqLoads[index]->mReactivePower;
-      simulation.addEvent(DPsim::AttributeEvent<Real>::make(
-          event.time, attribute, event.value));
+      if (pqLoads[index]) {
+        const auto &attribute =
+            event.parameter == QStringLiteral("activePowerW")
+                ? pqLoads[index]->mActivePower
+                : pqLoads[index]->mReactivePower;
+        simulation.addEvent(DPsim::AttributeEvent<Real>::make(
+            event.time, attribute, event.value));
+      } else {
+        const auto &attribute =
+            event.parameter == QStringLiteral("activePowerW")
+                ? rxLoads[index]->mActivePower
+                : rxLoads[index]->mReactivePower;
+        simulation.addEvent(DPsim::AttributeEvent<Matrix>::make(
+            event.time, attribute, Matrix::Identity(3, 3) * (event.value / 3.0)));
+      }
     }
     simulation.start();
     for (const auto &initialized : currentSourceInitializers)
@@ -1696,14 +1773,17 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   QStringList pColumns, qColumns;
   for (std::size_t i = 0; i < spec.loads.size(); ++i) {
     const QString suffix = QString::number(i + 1);
-    const bool dynamicPq =
-        mode == QStringLiteral("EMT") &&
+    const bool eventMakesPq =
+        spec.loads[i].modelKind.isEmpty() &&
         std::any_of(spec.events.cbegin(), spec.events.cend(),
                     [&spec, i](const EventSpec &event) {
                       return event.target == spec.loads[i].id &&
                              event.type != QStringLiteral("switch");
                     });
-    if (mode == QStringLiteral("EMT") && !dynamicPq) {
+    const bool isPqLoad = spec.loads[i].modelKind == QStringLiteral("pq-load") ||
+                          eventMakesPq;
+    const bool matrixLoad = mode == QStringLiteral("EMT") && !isPqLoad;
+    if (matrixLoad) {
       for (int phase = 0; phase < 3; ++phase) {
         const auto diagonal = QStringLiteral("_%1_%1").arg(phase);
         pColumns.push_back("p_load" + suffix + diagonal);
@@ -1720,7 +1800,16 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     active[i] = active[i].toDouble() / 1e6;
     reactive[i] = reactive[i].toDouble() / 1e6;
   }
-  QVariantList freq = readColumns(rows, headers, {"frequency"}, false);
+  QVariantList freq;
+  if (std::find(headers.begin(), headers.end(), "frequency") != headers.end()) {
+    freq = readColumns(rows, headers, {"frequency"}, false);
+  } else {
+    // Controlled and Norton voltage sources have a fixed configured
+    // frequency but do not expose an f_src attribute to the logger.
+    freq.reserve(times.size());
+    for (qsizetype i = 0; i < times.size(); ++i)
+      freq.push_back(spec.frequency);
+  }
   const auto plotBus = spec.buses[indexFor(spec, spec.plotBus)].name;
   QVariantList plotSeries = loggedPlotSeries(rows, headers);
   appendVoltageRmsPerUnit(plotSeries, rows, headers, spec, step, mode);
