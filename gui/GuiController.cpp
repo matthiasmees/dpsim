@@ -4809,9 +4809,24 @@ void GuiController::stopPreview() {
 }
 
 void GuiController::appendLog(const QString &message) {
+  const QString severity =
+      message.startsWith(QStringLiteral("Warning:"), Qt::CaseInsensitive)
+          ? QStringLiteral("warning")
+      : message.startsWith(QStringLiteral("Error:"), Qt::CaseInsensitive)
+          ? QStringLiteral("error")
+          : QStringLiteral("activity");
+  appendActivityLog(message, severity);
+}
+
+void GuiController::appendActivityLog(const QString &message,
+                                      const QString &severity) {
   m_logs.prepend(message);
+  m_logEntries.prepend(QVariantMap{{QStringLiteral("message"), message},
+                                   {QStringLiteral("severity"), severity}});
   while (m_logs.size() > 100)
     m_logs.removeLast();
+  while (m_logEntries.size() > 100)
+    m_logEntries.removeLast();
   emit logsChanged();
 }
 
@@ -4820,6 +4835,7 @@ void GuiController::reportError(const QString &title, const QString &details,
   m_errorTitle = title;
   m_errorDetails = details;
   m_errorGuidance = guidance;
-  appendLog(QStringLiteral("%1: %2").arg(title, details));
+  appendActivityLog(QStringLiteral("%1: %2").arg(title, details),
+                    QStringLiteral("error"));
   emit errorRaised();
 }

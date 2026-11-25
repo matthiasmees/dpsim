@@ -56,6 +56,7 @@ ApplicationWindow {
 	property color colorAccentSoft: dark ? "#1b403e" : "#dff2ed"
 	property color colorBlue: dark ? "#7eb8ff" : "#286bb4"
 	property color colorWarning: dark ? "#e8bd69" : "#98701d"
+	property color colorError: dark ? "#ff7777" : "#a32127"
 	property color colorInput: dark ? "#111923" : "#ffffff"
 	color: rootWindow.colorWindow
 	palette.window: rootWindow.colorPanel
@@ -3299,8 +3300,21 @@ ApplicationWindow {
 							ColumnLayout { anchors.fill: parent; anchors.margins: 9; spacing: 4
 								Label { text: "Activity"; color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.DemiBold }
 								ListView {
-									Layout.fillWidth: true; Layout.fillHeight: true; clip: true; model: guiController.logs; spacing: 3
-								delegate: Label { width: ListView.view.width; text: "›  " + modelData; color: rootWindow.colorMuted; font.pixelSize: 9; wrapMode: Text.WordWrap; height: implicitHeight }
+									Layout.fillWidth: true; Layout.fillHeight: true; clip: true; model: guiController.logEntries; spacing: 5
+									delegate: RowLayout {
+										width: ListView.view.width; spacing: 6
+										property string severity: modelData.severity || "activity"
+										Label {
+											Layout.preferredWidth: 52; Layout.alignment: Qt.AlignTop
+											text: parent.severity === "error" ? "ERROR" : (parent.severity === "warning" ? "WARN" : "INFO")
+											color: parent.severity === "error" ? rootWindow.colorError : (parent.severity === "warning" ? rootWindow.colorWarning : rootWindow.colorBlue)
+											font.pixelSize: 8; font.weight: Font.DemiBold
+										}
+										Label {
+											Layout.fillWidth: true; text: modelData.message || ""; color: parent.severity === "error" ? rootWindow.colorError : rootWindow.colorText
+											font.pixelSize: 9; wrapMode: Text.WordWrap
+										}
+									}
 								}
 							}
 						}

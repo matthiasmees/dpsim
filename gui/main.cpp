@@ -4788,6 +4788,36 @@ int main(int argc, char *argv[]) {
                            "kinds map to their own SVG assets: passed\n";
     return EXIT_SUCCESS;
   }
+  if (app.arguments().contains(QStringLiteral("--verify-activity-severity"))) {
+    controller.appendLog(QStringLiteral("Completed a test simulation run."));
+    controller.appendLog(QStringLiteral("Warning: test topology warning."));
+    controller.reportError(QStringLiteral("Test simulation failed"),
+                           QStringLiteral("Full diagnostic details."),
+                           QStringLiteral("Check the test component."));
+    const QVariantList entries = controller.logEntries();
+    const QStringList logs = controller.logs();
+    if (entries.size() < 3 || logs.size() < 3 ||
+        entries[0].toMap().value(QStringLiteral("severity")).toString() !=
+            QStringLiteral("error") ||
+        entries[0].toMap().value(QStringLiteral("message")).toString() !=
+            QStringLiteral(
+                "Test simulation failed: Full diagnostic details.") ||
+        entries[1].toMap().value(QStringLiteral("severity")).toString() !=
+            QStringLiteral("warning") ||
+        entries[2].toMap().value(QStringLiteral("severity")).toString() !=
+            QStringLiteral("activity") ||
+        logs[0] !=
+            entries[0].toMap().value(QStringLiteral("message")).toString() ||
+        logs[1] !=
+            entries[1].toMap().value(QStringLiteral("message")).toString() ||
+        logs[2] !=
+            entries[2].toMap().value(QStringLiteral("message")).toString())
+      throw std::runtime_error(
+          "Activity severity or message ordering is inconsistent.");
+    QTextStream(stdout) << "Activity keeps full messages and distinguishes "
+                           "errors, warnings and general updates: passed\n";
+    return EXIT_SUCCESS;
+  }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   if (app.arguments().contains(QStringLiteral("--verify-theme-consistency"))) {
     QObject *root = engine.rootObjects().first();

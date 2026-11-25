@@ -310,6 +310,7 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-component-drop
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-emt3-canvas-ui
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-symbol-assets
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-activity-severity
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-plot-workspace
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-theme-consistency
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-benchmark-switching

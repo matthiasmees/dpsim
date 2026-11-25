@@ -41,6 +41,7 @@ class GuiController final : public QObject {
   Q_PROPERTY(bool previewing READ previewing NOTIFY previewingChanged)
   Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
   Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
+  Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(QString errorTitle READ errorTitle NOTIFY errorRaised)
   Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorRaised)
@@ -76,6 +77,7 @@ public:
   bool previewing() const { return m_previewing; }
   bool layouting() const { return m_layouting; }
   QStringList logs() const { return m_logs; }
+  QVariantList logEntries() const { return m_logEntries; }
   QString status() const { return m_status; }
   QString errorTitle() const { return m_errorTitle; }
   QString errorDetails() const { return m_errorDetails; }
@@ -192,6 +194,7 @@ private:
   void updateProjectModified();
   void setProjectSaved(const QString &path);
   void setProgress(double progress);
+  void appendActivityLog(const QString &message, const QString &severity);
   QVariantMap editorSnapshot() const;
   void recordUndoSnapshot();
   void restoreUndoSnapshot(const QVariantMap &snapshot);
@@ -211,6 +214,10 @@ private:
   QString m_errorGuidance;
   QStringList m_logs{
       QStringLiteral("Choose a C++ case template and run PF, DP, or EMT.")};
+  QVariantList m_logEntries{QVariantMap{
+      {QStringLiteral("message"),
+       QStringLiteral("Choose a C++ case template and run PF, DP, or EMT.")},
+      {QStringLiteral("severity"), QStringLiteral("activity")}}};
   QString m_topologyLayoutName = QStringLiteral("Quadratic");
   QString m_pendingLayoutName;
   QString m_pendingLayoutTemplateId;
