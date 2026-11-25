@@ -10,6 +10,7 @@ qt_add_executable(dpsim-gui
 	main.cpp
 	GuiController.cpp
 	GuiController.h
+	GuiPaths.h
 	NetworkValidator.cpp
 	NetworkValidator.h
 	SimulationAdapter.cpp
@@ -54,12 +55,19 @@ qt_add_qml_module(dpsim-gui
 )
 
 target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
-file(RELATIVE_PATH DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR
-	"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-	"${CMAKE_INSTALL_PREFIX}")
-file(RELATIVE_PATH DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR
-	"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-	"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/dpsim")
+if(APPLE)
+	# A bundled executable lives in Contents/MacOS rather than <prefix>/bin.
+	set(DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR "../../../")
+	set(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR
+		"../../../${CMAKE_INSTALL_DATADIR}/dpsim")
+else()
+	file(RELATIVE_PATH DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR
+		"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
+		"${CMAKE_INSTALL_PREFIX}")
+	file(RELATIVE_PATH DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR
+		"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
+		"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/dpsim")
+endif()
 target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_SYMBOL_DIR="${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals"
 	DPSIM_GUI_CXX_MANIFEST="${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
@@ -108,23 +116,30 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_GENERATED_CASE_EXECUTABLE="$<TARGET_FILE:dpsim-gui-generated-case>")
 
 install(TARGETS dpsim-gui
-	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-	BUNDLE DESTINATION .)
+	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DPsimGUI
+	BUNDLE DESTINATION . COMPONENT DPsimGUI)
 if(EXISTS "${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
 	install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
-		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim)
+		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
+		COMPONENT DPsimGUI)
 endif()
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
+	DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim/gui-data
+	COMPONENT DPsimGUI)
 if(UNIX AND NOT APPLE)
 	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/dpsim-gui.desktop
-		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
+		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+		COMPONENT DPsimGUI)
 	install(FILES ${PROJECT_SOURCE_DIR}/docs/images/dpsim.png
 		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/400x400/apps
-		RENAME dpsim.png)
+		RENAME dpsim.png
+		COMPONENT DPsimGUI)
 endif()
 if(NOT DPSIM_BUILD_EXAMPLES)
 	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
-		RENAME dpsim-cxx-examples.json)
+		RENAME dpsim-cxx-examples.json
+		COMPONENT DPsimGUI)
 endif()
 
 if(DPSIM_GUI_ENABLE_QML_TESTS)

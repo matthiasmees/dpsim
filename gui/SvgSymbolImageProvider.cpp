@@ -1,4 +1,5 @@
 #include "SvgSymbolImageProvider.h"
+#include "GuiPaths.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -47,8 +48,7 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
   QFile svgFile(resourcePath);
   if (!svgFile.open(QIODevice::ReadOnly)) {
     svgFile.setFileName(
-        QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-            .filePath(QStringLiteral("symbols/%1.svg").arg(symbolName)));
+        GuiPaths::dataFile(QStringLiteral("symbols/%1.svg").arg(symbolName)));
     if (!svgFile.open(QIODevice::ReadOnly))
       return {};
   }

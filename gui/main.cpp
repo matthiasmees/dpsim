@@ -3,6 +3,7 @@
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
 #include "GuiController.h"
+#include "GuiPaths.h"
 #include "NetworkValidator.h"
 #include "SimulationAdapter.h"
 #include "SvgSymbolImageProvider.h"
@@ -91,8 +92,8 @@ int main(int argc, char *argv[]) {
       if (realProfiles) {
         controller.importCimFiles(inputFiles);
       } else {
-        const QString fixture = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                                    .filePath(QStringLiteral("test-cim.xml"));
+        const QString fixture =
+            GuiPaths::dataFile(QStringLiteral("test-cim.xml"));
         controller.importCim(QUrl::fromLocalFile(fixture));
       }
       const QVariantMap configuration = controller.configuration();

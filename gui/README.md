@@ -221,6 +221,17 @@ cmake --install build-gui --prefix "$HOME/.local"
 "$HOME/.local/bin/dpsim-gui"
 ```
 
+To install only the desktop GUI, without copying every registered C++ example
+program, install the `DPsimGUI` component instead:
+
+```sh
+cmake --install build-gui --prefix "$HOME/.local" --component DPsimGUI
+```
+
+This component includes the GUI executable, launcher, icon, and renderer
+visuals. It omits the optional standalone C++ example catalog and executables;
+the network editor, benchmarks, and native PF/DP/EMT runs remain available.
+
 The install includes the generated example catalog, example executables, and
 renderer visuals. The catalog and executable paths are resolved relative to
 the installed application so the prefix can be moved as a unit.

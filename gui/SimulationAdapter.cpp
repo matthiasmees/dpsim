@@ -7,6 +7,7 @@
 #include "DpsimIeee9Runner.h"
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
+#include "GuiPaths.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -62,7 +63,7 @@ QString preferredExamplesManifestPath() {
 }
 
 QString guiDataPath(const QString &fileName) {
-  return QDir(QStringLiteral(DPSIM_GUI_DATA_DIR)).filePath(fileName);
+  return GuiPaths::dataFile(fileName);
 }
 
 QVariantMap readNetworkTemplate(const QString &fileName) {
