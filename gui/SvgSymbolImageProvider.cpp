@@ -22,7 +22,13 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
   if (!validName.match(symbolName).hasMatch() || !tint.isValid())
     return {};
 
-  const QString cacheKey = symbolName + QLatin1Char('|') + tint.name();
+  // Palette icons are requested at a much smaller size than canvas symbols.
+  // Reusing the first raster for every later request made the canvas upscale
+  // a tiny palette bitmap, which flattened the IEC symbols into dark dashes.
+  const QString cacheKey =
+      symbolName + QLatin1Char('|') + tint.name() + QLatin1Char('|') +
+      QString::number(requestedSize.width()) + QLatin1Char('x') +
+      QString::number(requestedSize.height());
   {
     QMutexLocker lock(&m_cacheMutex);
     const auto cached = m_cache.constFind(cacheKey);

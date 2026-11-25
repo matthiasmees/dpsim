@@ -4993,6 +4993,17 @@ int main(int argc, char *argv[]) {
         QStringLiteral("resistor"),  QStringLiteral("source"),
         QStringLiteral("switch"),    QStringLiteral("transformer")};
     SvgSymbolImageProvider tintedSymbols;
+    const QString tintQuery = QStringLiteral("?tint=%23087e70");
+    const QImage smallPaletteSymbol = tintedSymbols.requestImage(
+        QStringLiteral("generator") + tintQuery, nullptr, QSize(16, 16));
+    const QImage canvasGeneratorSymbol = tintedSymbols.requestImage(
+        QStringLiteral("generator") + tintQuery, nullptr, QSize(176, 120));
+    if (smallPaletteSymbol.isNull() || canvasGeneratorSymbol.isNull() ||
+        canvasGeneratorSymbol.width() <= smallPaletteSymbol.width() * 4 ||
+        canvasGeneratorSymbol.height() <= smallPaletteSymbol.height() * 4)
+      throw std::runtime_error(
+          "Canvas IEC symbols must be rasterized at canvas resolution, not "
+          "reused from the small palette icon cache.");
     QSet<QByteArray> distinctArtwork;
     for (const QString &asset : svgAssets) {
       const QString assetPath =
