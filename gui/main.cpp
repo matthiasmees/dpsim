@@ -744,7 +744,12 @@ int main(int argc, char *argv[]) {
                {QStringLiteral("name"), QStringLiteral("Bus voltage")},
                {QStringLiteral("unit"), QStringLiteral("pu")},
                {QStringLiteral("times"), QVariantList{0.0, 0.1}},
-               {QStringLiteral("values"), QVariantList{1.0, 0.99}}}}}};
+               {QStringLiteral("values"), QVariantList{1.0, 0.99}}}}},
+          {QStringLiteral("rawDataSources"),
+           QVariantList{QVariantMap{
+               {QStringLiteral("path"),
+                temporary.filePath(QStringLiteral("missing-full-run.csv"))},
+               {QStringLiteral("sampleCount"), 2}}}}};
       const QString resultReference =
           controller.archivePlotRunSnapshot(archivedRunId, expectedRunResult);
       if (resultReference.isEmpty())
@@ -800,6 +805,16 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "Project round-trip changed the network, layout, parameters, or "
             "scheduled event.");
+      const QStringList activityLogs = controller.logs();
+      if (std::none_of(activityLogs.cbegin(), activityLogs.cend(),
+                       [](const QString &message) {
+                         return message.contains(
+                             QStringLiteral("Full-resolution CSV data is "
+                                            "unavailable"));
+                       }))
+        throw std::runtime_error(
+            "Loading archived plots did not report their missing "
+            "full-resolution CSV source.");
       QFile savedProject(projectUrl.toLocalFile());
       if (!savedProject.open(QIODevice::ReadOnly))
         throw std::runtime_error("Could not inspect the saved project schema.");

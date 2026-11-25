@@ -3213,7 +3213,19 @@ QVariantMap GuiController::loadPlotRunSnapshot(const QString &filePath) {
                   .arg(filePath, parseError.errorString()));
     return {};
   }
-  return document.object().toVariantMap();
+  const QVariantMap snapshot = document.object().toVariantMap();
+  for (const QVariant &sourceValue :
+       snapshot.value(QStringLiteral("rawDataSources")).toList()) {
+    const QString sourcePath =
+        sourceValue.toMap().value(QStringLiteral("path")).toString();
+    if (!sourcePath.isEmpty() && !QFileInfo::exists(sourcePath)) {
+      appendLog(QStringLiteral("Full-resolution CSV data is unavailable at %1; "
+                               "the archived plot samples are still available.")
+                    .arg(sourcePath));
+      break;
+    }
+  }
+  return snapshot;
 }
 
 QString GuiController::saveResultsCsv() {
