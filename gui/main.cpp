@@ -4806,8 +4806,9 @@ int main(int argc, char *argv[]) {
   }
   if (app.arguments().contains(QStringLiteral("--verify-symbol-assets"))) {
     QObject *root = engine.rootObjects().first();
+    controller.setSymbolStyle(QStringLiteral("IEC"));
     controller.setTemplateId(QStringLiteral("ieee39"));
-    QCoreApplication::processEvents();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 500);
     QVariant largeGlyphScale;
     QVariant largeView;
     if (!QMetaObject::invokeMethod(root, "canvasGlyphScale",
@@ -4817,6 +4818,47 @@ int main(int argc, char *argv[]) {
         !largeView.toBool() || largeGlyphScale.toDouble() < 1.5)
       throw std::runtime_error("Large-network IEC symbols must retain readable "
                                "screen size at the overview zoom.");
+#ifdef DPSIM_GUI_ENABLE_QML_TESTS
+    // Inspect the actual QML Image instances used by the visible canvas, not
+    // only direct SVG-provider output. This catches broken image URLs and tint
+    // queries that would otherwise make the canvas show black dashes or blanks.
+    int qmlSymbolImages = 0;
+    int qmlSymbolImageErrors = 0;
+    auto *window = qobject_cast<QQuickWindow *>(root);
+    std::function<void(QQuickItem *)> inspectVisualTree;
+    inspectVisualTree = [&](QQuickItem *item) {
+      if (!item)
+        return;
+      const QString source = item->property("source").toUrl().toString();
+      if (source.startsWith(QStringLiteral("image://dpsim-symbols/"))) {
+        ++qmlSymbolImages;
+        if (item->property("status").toInt() != 1 ||
+            !source.contains(QStringLiteral("?tint=%23")))
+          ++qmlSymbolImageErrors;
+      }
+      for (QQuickItem *child : item->childItems())
+        inspectVisualTree(child);
+    };
+    inspectVisualTree(window ? window->contentItem() : nullptr);
+    if (qmlSymbolImages < 30 || qmlSymbolImageErrors != 0)
+      throw std::runtime_error(
+          QStringLiteral(
+              "Live canvas QML loaded %1 SVG images with %2 missing, "
+              "untinted, or failed images.")
+              .arg(qmlSymbolImages)
+              .arg(qmlSymbolImageErrors)
+              .toStdString());
+    const QImage canvasCapture = window ? window->grabWindow() : QImage{};
+    if (!window || canvasCapture.isNull() ||
+        !canvasCapture.save(
+            QDir(QDir::tempPath())
+                .filePath(QStringLiteral("dpsim-symbol-verification.png"))))
+      throw std::runtime_error(
+          "Could not capture the live QML canvas for symbol inspection.");
+    QTextStream(stdout) << "Live QML rendered " << qmlSymbolImages
+                        << " tinted SVG images; canvas capture saved for "
+                           "visual inspection.\n";
+#endif
     const QVariantMap expectedSymbols{
         {QStringLiteral("PiLine"), QStringLiteral("line")},
         {QStringLiteral("emt-ph3-pi-line"), QStringLiteral("line")},
