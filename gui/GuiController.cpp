@@ -4711,8 +4711,23 @@ void GuiController::runSimulation() {
                        identifiers.isEmpty()
                            ? QStringLiteral("none reported")
                            : identifiers.join(QStringLiteral(", ")));
+          const bool cimTransformerVoltageMismatch =
+              templateId == QStringLiteral("cim-import") &&
+              cause.contains(QStringLiteral("transformer"),
+                             Qt::CaseInsensitive) &&
+              cause.contains(QStringLiteral("configured for"),
+                             Qt::CaseInsensitive);
           const QString guidance =
-              failedIdentifier.isEmpty()
+              cimTransformerVoltageMismatch
+                  ? QStringLiteral(
+                        "Import all related CGMES files together, including "
+                        "the EQ, SSH, TP, SV and available "
+                        "boundary/common-data "
+                        "profiles. Then check the transformer-end → terminal → "
+                        "connectivity-node mapping and confirm both bus "
+                        "voltage "
+                        "bases match the winding nameplates.")
+              : failedIdentifier.isEmpty()
                   ? QStringLiteral(
                         "Check the component connections and required values "
                         "named in the details. Confirm the selected simulation "

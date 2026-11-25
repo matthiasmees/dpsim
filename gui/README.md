@@ -364,6 +364,10 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-canvas \
   /path/to/Profiles/*.xml
 ```
 
+The optional `--expect-incomplete-cim-guidance` switch checks the actionable
+hint shown when a partial CGMES profile set causes a transformer-to-bus voltage
+mismatch.
+
 ## Current scope and limits
 
 - PF plots show bus voltage in pu and net active/reactive injection in MW/Mvar.

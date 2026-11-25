@@ -4542,6 +4542,8 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   if (app.arguments().contains(QStringLiteral("--verify-cim-canvas"))) {
     try {
+      const bool expectIncompleteProfileGuidance = app.arguments().contains(
+          QStringLiteral("--expect-incomplete-cim-guidance"));
       struct SymbolStyleRestore {
         GuiController &controller;
         QString original;
@@ -4689,6 +4691,20 @@ int main(int argc, char *argv[]) {
       controller.runSimulation();
       if (controller.running())
         runLoop.exec();
+      if (expectIncompleteProfileGuidance) {
+        const bool usefulHint =
+            !controller.running() && !controller.errorTitle().isEmpty() &&
+            controller.errorDetails().contains(QStringLiteral("Transformer"),
+                                               Qt::CaseInsensitive) &&
+            controller.errorGuidance().contains(
+                QStringLiteral("boundary/common-data"), Qt::CaseInsensitive);
+        if (!usefulHint)
+          throw std::runtime_error("Incomplete CIM profiles did not produce an "
+                                   "actionable boundary-profile hint.");
+        QTextStream(stdout) << "Partial CIM import: transformer mismatch "
+                               "reports boundary/common-data guidance\n";
+        return EXIT_SUCCESS;
+      }
       const QVariantList voltagePu =
           controller.results().value(QStringLiteral("voltagePu")).toList();
       bool finiteVoltages = voltagePu.size() == buses.size();
