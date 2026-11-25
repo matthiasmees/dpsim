@@ -822,7 +822,8 @@ int GuiController::addCanvasEvent(const QString &type) {
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
-    const bool isSetpointInverter = kind == QStringLiteral("vsi-average-dq");
+    const bool isSetpointInverter = kind == QStringLiteral("vsi-average-dq") ||
+                                    kind == QStringLiteral("ssn-gfm");
     const bool isSetpointGenerator =
         m_templateId == QStringLiteral("emt3-canvas") &&
         m_mode == QStringLiteral("EMT") && supportsMechanicalPowerEvent(kind);

@@ -128,6 +128,16 @@ struct EventSpec {
   Real time = 0.0, value = 0.0;
   bool state = false;
 };
+class CallbackEvent final : public DPsim::Event {
+public:
+  CallbackEvent(Real time, std::function<void()> callback)
+      : Event(time), mCallback(std::move(callback)) {}
+
+  void execute() override { mCallback(); }
+
+private:
+  std::function<void()> mCallback;
+};
 struct CaseSpec {
   std::vector<BusSpec> buses;
   std::vector<LineSpec> lines;
@@ -667,13 +677,31 @@ CaseSpec parseCase(const QVariantMap &config) {
       const bool loadParameter =
           event.parameter == QStringLiteral("activePowerW") ||
           event.parameter == QStringLiteral("reactivePowerVar");
-      if (!loadExists || !loadParameter || !std::isfinite(event.value) ||
-          (event.parameter == QStringLiteral("activePowerW") &&
-           event.value < 0.0))
+      const auto generator =
+          std::find_if(spec.generators.cbegin(), spec.generators.cend(),
+                       [&event](const GeneratorSpec &entry) {
+                         return entry.id == event.target &&
+                                entry.modelKind == QStringLiteral("ssn-gfm");
+                       });
+      const bool gfmParameter =
+          event.type == QStringLiteral("setpoint") &&
+          (event.parameter == QStringLiteral("activePowerW") ||
+           event.parameter == QStringLiteral("reactivePowerVar"));
+      const bool validGfmEvent =
+          generator != spec.generators.cend() && gfmParameter &&
+          std::isfinite(event.value) &&
+          (event.parameter != QStringLiteral("activePowerW") ||
+           (event.value >= 0.0 && (generator->ratedPower <= 0.0 ||
+                                   event.value <= generator->ratedPower)));
+      if ((!loadExists || !loadParameter || !std::isfinite(event.value) ||
+           (event.parameter == QStringLiteral("activePowerW") &&
+            event.value < 0.0)) &&
+          !validGfmEvent)
         throw std::invalid_argument(
-            QStringLiteral("Load event '%1' needs an existing load target, "
-                           "active/reactive power field, and a finite "
-                           "setpoint (active power must be non-negative).")
+            QStringLiteral("Setpoint event '%1' needs an existing load or "
+                           "SSN GFM target, a supported P/Q field, and a "
+                           "finite setpoint (active power must be between "
+                           "zero and the rated power).")
                 .arg(event.target)
                 .toStdString());
     } else if (event.type == QStringLiteral("switch")) {
@@ -1704,6 +1732,29 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     simulation.setFinalTime(duration);
     simulation.addLogger(logger);
     for (const auto &event : spec.events) {
+      if (event.type == QStringLiteral("setpoint") &&
+          (event.parameter == QStringLiteral("activePowerW") ||
+           event.parameter == QStringLiteral("reactivePowerVar"))) {
+        const auto gfm = std::find_if(
+            gridFormingConverters.cbegin(), gridFormingConverters.cend(),
+            [&event](const auto &component) {
+              return QString::fromStdString(component->name()) == event.target;
+            });
+        if (gfm != gridFormingConverters.cend()) {
+          const Real setpoint = event.value;
+          if (event.parameter == QStringLiteral("activePowerW"))
+            simulation.addEvent(std::make_shared<CallbackEvent>(
+                event.time, [component = *gfm, setpoint]() {
+                  component->setActivePowerReference(setpoint);
+                }));
+          else
+            simulation.addEvent(std::make_shared<CallbackEvent>(
+                event.time, [component = *gfm, setpoint]() {
+                  component->setReactivePowerReference(setpoint);
+                }));
+          continue;
+        }
+      }
       if (event.type == QStringLiteral("switch")) {
         const auto it = std::find_if(
             spec.switches.begin(), spec.switches.end(),

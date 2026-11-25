@@ -1413,7 +1413,7 @@ ApplicationWindow {
 			var connections = component.connections || []
 			var isSwitch = kind === "switch" || kind === "series-switch"
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
-			var isSetpointInverter = kind === "vsi-average-dq" && guiController.mode === "EMT"
+			var isSetpointInverter = ["vsi-average-dq", "ssn-gfm"].includes(kind) && guiController.mode === "EMT"
 			var isSetpointGenerator = guiController.templateId === "emt3-canvas" && guiController.mode === "EMT" && supportsMechanicalGeneratorSetpoint(kind)
 			var bus = component.bus || component.busId || (connections[0] || "")
 			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter || isSetpointGenerator))

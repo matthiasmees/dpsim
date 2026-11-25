@@ -1347,6 +1347,26 @@ int main(int argc, char *argv[]) {
              .value(QStringLiteral("errors"))
              .toStringList()
              .isEmpty();
+    QVariantMap gfmEventConfiguration = inverterEventConfiguration;
+    QVariantList gfmComponents =
+        gfmEventConfiguration.value(QStringLiteral("emt3Components")).toList();
+    QVariantMap gfmComponent = gfmComponents.first().toMap();
+    gfmComponent.insert(QStringLiteral("kind"), QStringLiteral("ssn-gfm"));
+    gfmComponent.insert(
+        QStringLiteral("parameters"),
+        QVariantMap{{QStringLiteral("activePowerW"), 10000.0},
+                    {QStringLiteral("reactivePowerVar"), 5000.0},
+                    {QStringLiteral("ratedApparentPowerVA"), 100000.0}});
+    gfmComponents[0] = gfmComponent;
+    gfmEventConfiguration.insert(QStringLiteral("emt3Components"),
+                                 gfmComponents);
+    const bool gfmEventAccepted =
+        NetworkValidator::validate(QStringLiteral("EMT"),
+                                   QStringLiteral("emt3-canvas"),
+                                   gfmEventConfiguration)
+            .value(QStringLiteral("errors"))
+            .toStringList()
+            .isEmpty();
     const QStringList invalidErrors =
         invalid.value(QStringLiteral("errors")).toStringList();
     const QStringList invalidComponentIds =
@@ -1480,7 +1500,7 @@ int main(int argc, char *argv[]) {
     if (!validAccepted || !invalidRejected || !pfEventRejected ||
         !excessiveStepsRejected || !rejectedBeforeLaunch ||
         !inverterEventAccepted || !inverterEventRejectedInDp ||
-        !danglingBusRejected || !oneBusGroundingAccepted ||
+        !gfmEventAccepted || !danglingBusRejected || !oneBusGroundingAccepted ||
         !danglingBenchmarkReferenceRejected ||
         !missingPowerFlowReferenceRejected || !gfmPowerFlowReferenceAccepted ||
         !benchmarkValidationErrors.isEmpty() || !unsupportedComponentRejected ||
@@ -1492,6 +1512,7 @@ int main(int argc, char *argv[]) {
           << ", step limit=" << excessiveStepsRejected
           << ", preflight launch guard=" << rejectedBeforeLaunch
           << ", EMT inverter event=" << inverterEventAccepted
+          << ", EMT GFM event=" << gfmEventAccepted
           << ", DP inverter rejection=" << inverterEventRejectedInDp
           << ", dangling bus=" << danglingBusRejected
           << ", one-bus grounded branch=" << oneBusGroundingAccepted
@@ -1516,7 +1537,7 @@ int main(int argc, char *argv[]) {
                  "grounded branches accepted; oversized runs rejected before "
                  "PF reference sources validated; "
                  "solver start; IEEE 9/39/118 pass PF/DP/EMT preflight; "
-                 "supported VSI P/Q setpoints accepted in EMT only\n";
+                 "supported VSI/GFM P/Q setpoints accepted in EMT only\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-undo-redo"))) {
@@ -6311,21 +6332,106 @@ int main(int argc, char *argv[]) {
     const bool plottedSetpoints =
         stepped.value(QStringLiteral("sampleCount")).toInt() > 100 &&
         maximumCurrentChange > 1e-6;
-    const bool passed = generatedEvents && plottedSetpoints;
+    GuiController gfmController;
+    gfmController.createStarterModel();
+    const QVariantList gfmBuses =
+        gfmController.configuration().value(QStringLiteral("buses")).toList();
+    const QString gfmId =
+        gfmController.createComponent(QStringLiteral("ssn-gfm"), 0.65, 0.35);
+    gfmController.connectComponent(
+        QStringLiteral("ssn-gfm"), gfmId,
+        gfmBuses.value(1).toMap().value(QStringLiteral("id")).toString(), 0);
+    const int gfmEvent =
+        gfmController.addCanvasEvent(QStringLiteral("setpoint"));
+    if (gfmEvent < 0)
+      throw std::runtime_error(
+          "The connected SSN GFM was not offered a P/Q setpoint event.");
+    gfmController.updateCanvasEvent(gfmEvent, QStringLiteral("target"), gfmId);
+    gfmController.updateCanvasEvent(gfmEvent, QStringLiteral("parameter"),
+                                    QStringLiteral("activePowerW"));
+    gfmController.updateCanvasEvent(gfmEvent, QStringLiteral("timeSeconds"),
+                                    0.01);
+    gfmController.updateCanvasEvent(gfmEvent, QStringLiteral("value"), 60000.0);
+    const QVariantMap generatedGfmEvent =
+        DpsimEmt3CaseGenerator::generate(gfmController.configuration());
+    const QString generatedGfmSource =
+        generatedGfmEvent.value(QStringLiteral("source")).toString();
+    const bool generatedGfmEventWorks =
+        generatedGfmEvent.value(QStringLiteral("runnable")).toBool() &&
+        generatedGfmSource.contains(QStringLiteral("CanvasCallbackEvent")) &&
+        generatedGfmSource.contains(QStringLiteral("setActivePowerReference"));
+    QVariantMap gfmBaselineConfiguration = gfmController.configuration();
+    gfmBaselineConfiguration.remove(QStringLiteral("events"));
+    const QVariantMap gfmBaseline =
+        adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+                    gfmBaselineConfiguration);
+    const QVariantMap gfmStepped =
+        adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
+                    gfmController.configuration());
+    const QString gfmPowerName =
+        QStringLiteral("p_") + gfmId + QStringLiteral("_inst");
+    QVariantList baselineGfmPower, steppedGfmPower, steppedGfmTimes;
+    QStringList gfmSeriesNames;
+    for (const QVariant &entry :
+         gfmBaseline.value(QStringLiteral("plotSeries")).toList()) {
+      const QVariantMap series = entry.toMap();
+      const QString name = series.value(QStringLiteral("name")).toString();
+      if (name.startsWith(QStringLiteral("p_") + gfmId)) {
+        gfmSeriesNames.push_back(name);
+        baselineGfmPower = series.value(QStringLiteral("values")).toList();
+      }
+    }
+    for (const QVariant &entry :
+         gfmStepped.value(QStringLiteral("plotSeries")).toList()) {
+      const QVariantMap series = entry.toMap();
+      const QString name = series.value(QStringLiteral("name")).toString();
+      if (name.startsWith(QStringLiteral("p_") + gfmId)) {
+        gfmSeriesNames.push_back(name);
+        steppedGfmPower = series.value(QStringLiteral("values")).toList();
+        steppedGfmTimes = series.value(QStringLiteral("times")).toList();
+      }
+    }
+    double gfmPowerChange = 0.0;
+    const qsizetype gfmCount =
+        std::min({baselineGfmPower.size(), steppedGfmPower.size(),
+                  steppedGfmTimes.size()});
+    for (qsizetype i = 0; i < gfmCount; ++i)
+      if (steppedGfmTimes[i].toDouble() >= 0.011)
+        gfmPowerChange =
+            std::max(gfmPowerChange, std::abs(steppedGfmPower[i].toDouble() -
+                                              baselineGfmPower[i].toDouble()));
+    const bool gfmSetpointWorks =
+        gfmController.configuration()
+                .value(QStringLiteral("events"))
+                .toList()
+                .size() == 1 &&
+        generatedGfmEventWorks &&
+        gfmStepped.value(QStringLiteral("sampleCount")).toInt() > 100 &&
+        gfmPowerChange > 1.0;
+    if (!gfmSetpointWorks)
+      QTextStream(stderr) << "GFM event diagnostics: expected=" << gfmPowerName
+                          << ", series="
+                          << gfmSeriesNames.join(QStringLiteral(", "))
+                          << ", baseline/step sample counts="
+                          << baselineGfmPower.size() << "/"
+                          << steppedGfmPower.size()
+                          << ", event response=" << gfmPowerChange << " W\n";
+    const bool passed = generatedEvents && plottedSetpoints && gfmSetpointWorks;
     QTextStream(stdout)
-        << "VSI average-dq P/Q event generation and plotted response: "
+        << "VSI and SSN GFM P/Q event generation and plotted response: "
         << (passed ? "passed" : "failed")
         << (passed
                 ? QString()
                 : QStringLiteral(
-                      " (generation=%1, sample count=%2, maximum current "
+                      " (VSI generation=%1, sample count=%2, maximum current "
                       "change=%3 A, compared channels=%4, current channels=%5; "
-                      "errors: %6)")
+                      "GFM active-power change=%6 W; errors: %7)")
                       .arg(generatedEvents)
                       .arg(stepped.value(QStringLiteral("sampleCount")).toInt())
                       .arg(maximumCurrentChange, 0, 'g', 8)
                       .arg(comparedCurrentSeries)
                       .arg(currentNames.join(QStringLiteral(", ")))
+                      .arg(gfmPowerChange, 0, 'g', 8)
                       .arg(generated.value(QStringLiteral("errors"))
                                .toStringList()
                                .join(QStringLiteral("; "))))

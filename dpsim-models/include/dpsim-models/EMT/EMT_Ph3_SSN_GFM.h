@@ -228,6 +228,12 @@ public:
   /// droopGain is Dq [V/var]; cutoff [rad/s] > 0 enables it.
   void setReactivePowerDroop(Real droopGain, Real cutoff);
 
+  /// Update the active-power reference while the simulation is running.
+  void setActivePowerReference(Real reference) { mPRef = reference; }
+
+  /// Update the reactive-power reference while the simulation is running.
+  void setReactivePowerReference(Real reference) { mQRef = reference; }
+
   /// \brief Analytically calculate A, B, C and D, as the simulation does.
   void calculateAnalyticalJacobians(const Matrix &x, const Matrix &u, Matrix &A,
                                     Matrix &B, Matrix &C, Matrix &D) const;

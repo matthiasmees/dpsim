@@ -84,6 +84,7 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QSet<QString> loads;
   QSet<QString> switches;
   QSet<QString> setpointInverters;
+  QSet<QString> setpointGfms;
   QSet<QString> busIds;
   const QVariantList busList =
       configuration.value(QStringLiteral("buses")).toList() +
@@ -253,6 +254,8 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     }
     if (kind == QStringLiteral("vsi-average-dq"))
       setpointInverters.insert(id);
+    else if (kind == QStringLiteral("ssn-gfm"))
+      setpointGfms.insert(id);
 
     QVariantMap descriptor;
     for (const QVariant &catalogEntry : emt3ComponentCatalog()) {
@@ -360,14 +363,15 @@ QVariantMap NetworkValidator::validate(const QString &mode,
             event.value(QStringLiteral("parameter")).toString();
         const double value = event.value(QStringLiteral("value")).toDouble();
         const bool inverterTarget = setpointInverters.contains(target);
+        const bool gfmTarget = setpointGfms.contains(target);
         const bool supportedTarget =
             loads.contains(target) ||
-            (type == QStringLiteral("setpoint") && inverterTarget &&
-             mode == QStringLiteral("EMT"));
+            (type == QStringLiteral("setpoint") &&
+             (inverterTarget || gfmTarget) && mode == QStringLiteral("EMT"));
         if (!supportedTarget) {
           issue = QStringLiteral(
-                      "Event target '%1' is not a supported load or inverter "
-                      "setpoint target in this "
+                      "Event target '%1' is not a supported load, inverter, or "
+                      "grid-forming converter setpoint target in this "
                       "backend.")
                       .arg(target);
         } else if (parameter != QStringLiteral("activePowerW") &&

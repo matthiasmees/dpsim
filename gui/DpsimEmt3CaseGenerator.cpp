@@ -1948,9 +1948,21 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
 #include <dpsim/Event.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Transformer.h>
+#include <functional>
+#include <utility>
 
 using namespace CPS;
 using namespace DPsim;
+
+class CanvasCallbackEvent final : public Event {
+public:
+  CanvasCallbackEvent(Real time, std::function<void()> callback)
+      : Event(time), mCallback(std::move(callback)) {}
+  void execute() override { mCallback(); }
+
+private:
+  std::function<void()> mCallback;
+};
 
 int main() {
   const Real frequency = %1;
@@ -3431,6 +3443,14 @@ int main() {
                 .arg(cppString(QStringLiteral("i_") + generator.id),
                      safeId(generator.id));
   for (const Component &generator : pvGenerators) {
+    if (generator.kind == QStringLiteral("ssn-gfm")) {
+      code += QStringLiteral("  logger->logAttribute(%1, %2EMT->mPInst);\n"
+                             "  logger->logAttribute(%3, %2EMT->mQInst);\n")
+                  .arg(cppString(QStringLiteral("p_") + generator.id),
+                       safeId(generator.id),
+                       cppString(QStringLiteral("q_") + generator.id));
+      continue;
+    }
     if (!supportsMechanicalPowerEvent(generator.kind))
       continue;
     const QString attribute = mechanicalPowerAttribute(generator.kind);
@@ -3477,6 +3497,11 @@ int main() {
                  inverter.kind == QStringLiteral("vsi-average-dq");
         });
     const bool isSetpointInverter = inverterTarget != pqInverters.end();
+    const auto gfmTarget = std::find_if(
+        pvGenerators.begin(), pvGenerators.end(), [&](const Component &gen) {
+          return gen.id == target && gen.kind == QStringLiteral("ssn-gfm");
+        });
+    const bool isSetpointGfm = gfmTarget != pvGenerators.end();
     const auto generatorTarget = std::find_if(
         pvGenerators.begin(), pvGenerators.end(), [&](const Component &gen) {
           return gen.id == target && supportsMechanicalPowerEvent(gen.kind);
@@ -3543,6 +3568,32 @@ int main() {
           QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
                          "%2EMT->%3, %4));\n")
               .arg(number(time), safeId(target), attribute, number(setpoint));
+    } else if (type == QStringLiteral("setpoint") && isSetpointGfm &&
+               (parameter == QStringLiteral("activePowerW") ||
+                parameter == QStringLiteral("reactivePowerVar"))) {
+      const double setpoint = event.value(QStringLiteral("value")).toDouble();
+      const double ratedPower =
+          gfmTarget->parameters
+              .value(QStringLiteral("ratedApparentPowerVA"), 100000.0)
+              .toDouble();
+      if (!std::isfinite(setpoint) ||
+          (parameter == QStringLiteral("activePowerW") &&
+           (setpoint < 0.0 || !std::isfinite(ratedPower) || ratedPower <= 0.0 ||
+            setpoint > ratedPower))) {
+        errors << QStringLiteral(
+                      "SSN GFM event on %1 needs finite active/reactive power; "
+                      "active power must be between zero and its rated power.")
+                      .arg(target);
+        continue;
+      }
+      const QString setter = parameter == QStringLiteral("activePowerW")
+                                 ? QStringLiteral("setActivePowerReference")
+                                 : QStringLiteral("setReactivePowerReference");
+      code += QStringLiteral(
+                  "  sim.addEvent(std::make_shared<CanvasCallbackEvent>(%1, "
+                  "[%2 = %3EMT, setpoint = %4]() { %2->%5(setpoint); }));\n")
+                  .arg(number(time), safeId(target), safeId(target),
+                       number(setpoint), setter);
     } else if (type == QStringLiteral("setpoint") && isSetpointGenerator &&
                parameter == QStringLiteral("activePowerW")) {
       const double setpoint = event.value(QStringLiteral("value")).toDouble();
