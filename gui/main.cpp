@@ -4807,8 +4807,24 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(QStringLiteral("--verify-symbol-assets"))) {
     QObject *root = engine.rootObjects().first();
     controller.setSymbolStyle(QStringLiteral("IEC"));
+    const auto waitForLayout = [&controller]() {
+      if (!controller.layouting())
+        return;
+      QEventLoop layoutLoop;
+      QObject::connect(&controller, &GuiController::layoutingChanged,
+                       &layoutLoop, [&controller, &layoutLoop]() {
+                         if (!controller.layouting())
+                           layoutLoop.quit();
+                       });
+      QTimer::singleShot(30000, &layoutLoop, &QEventLoop::quit);
+      layoutLoop.exec();
+      if (controller.layouting())
+        throw std::runtime_error("Timed out waiting for canvas auto-layout.");
+      QCoreApplication::processEvents();
+    };
     controller.setTemplateId(QStringLiteral("ieee39"));
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 500);
+    QCoreApplication::processEvents();
+    waitForLayout();
     QVariant largeGlyphScale;
     QVariant largeView;
     if (!QMetaObject::invokeMethod(root, "canvasGlyphScale",
@@ -5032,6 +5048,7 @@ int main(int argc, char *argv[]) {
     for (const QString &benchmarkId : benchmarkIds) {
       controller.setTemplateId(benchmarkId);
       QCoreApplication::processEvents();
+      waitForLayout();
       QVariant blocksValue;
       if (!QMetaObject::invokeMethod(root, "componentBlocks",
                                      Q_RETURN_ARG(QVariant, blocksValue)))
