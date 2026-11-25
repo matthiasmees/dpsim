@@ -4830,6 +4830,12 @@ int main(int argc, char *argv[]) {
                : nullptr;
     if (!plot || !canvas)
       throw std::runtime_error("The compact primary plot was not created.");
+    if (window) {
+      window->setWidth(1440);
+      window->setHeight(900);
+      QTest::qWait(100);
+      QCoreApplication::processEvents();
+    }
 
     constexpr int sampleCount = 100000;
     QVariantList samples;
@@ -4846,6 +4852,7 @@ int main(int argc, char *argv[]) {
     plot->setProperty("unit", QStringLiteral("test"));
     plot->setProperty("values", samples);
     plot->setProperty("overlays", QVariantList{overlay});
+    QTest::qWait(50);
     QCoreApplication::processEvents();
 
     const QVariantList primaryEnvelope =
@@ -4896,10 +4903,20 @@ int main(int argc, char *argv[]) {
         !preservedOverlayPeak || cachedLow != -4.0 || cachedHigh != 12.0 ||
         columns <= 0 || primaryEnvelope.size() > columns ||
         !hoverDidNotRebuild || !zoomRebuiltCache ||
-        narrowLastColumn < columns - 2)
+        narrowLastColumn < columns - 2) {
+      std::cerr << "Plot cache diagnostics: primary extrema="
+                << preservedPrimaryMinimum << '/' << preservedPrimaryMaximum
+                << ", overlay peak=" << preservedOverlayPeak
+                << ", range=" << cachedLow << '/' << cachedHigh
+                << ", columns=" << columns
+                << ", primary envelope=" << primaryEnvelope.size()
+                << ", hover stable=" << hoverDidNotRebuild
+                << ", zoom rebuilt=" << zoomRebuiltCache
+                << ", narrow last column=" << narrowLastColumn << '\n';
       throw std::runtime_error(
           "Large-series plot cache did not preserve extrema or avoid pointer-"
           "move rescans.");
+    }
     QTextStream(stdout)
         << "100,000-point plots preserve primary/overlay extrema, keep hover "
            "redraws cache-stable, and span the viewport when zoomed: passed\n";
