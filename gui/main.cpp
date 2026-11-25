@@ -5624,6 +5624,14 @@ int main(int argc, char *argv[]) {
             ("The packaged " + asset.toStdString() +
              " SVG is missing from the application resources.")
                 .c_str());
+      if (asset == QStringLiteral("transformer")) {
+        QFile transformerAsset(assetPath);
+        if (!transformerAsset.open(QIODevice::ReadOnly) ||
+            !transformerAsset.readAll().contains(
+                QByteArrayLiteral("id=\"transformer-enclosure\"")))
+          throw std::runtime_error(
+              "The transformer SVG must retain its winding enclosure.");
+      }
       QImageReader reader(assetPath);
       reader.setScaledSize(QSize(128, 88));
       const QImage rendered = reader.read();
@@ -7333,6 +7341,17 @@ int main(int argc, char *argv[]) {
         return -1;
       return result.toInt();
     };
+    const auto symbolTerminalReach = [window](const QString &kind) {
+      const QVariantMap fixture{{QStringLiteral("kind"), kind}};
+      QVariant result;
+      if (!window ||
+          !QMetaObject::invokeMethod(
+              window, "componentSymbolTerminalReach",
+              Q_RETURN_ARG(QVariant, result),
+              Q_ARG(QVariant, QVariant::fromValue(fixture))))
+        return -1.0;
+      return result.toDouble();
+    };
     const bool symbolAxesCorrect =
         symbolSide(QStringLiteral("resistor"), 0, 0) == 0 &&
         symbolSide(QStringLiteral("resistor"), 0, 1) == 1 &&
@@ -7344,6 +7363,8 @@ int main(int argc, char *argv[]) {
         symbolSide(QStringLiteral("transformer"), 0, 1) == 1 &&
         symbolSide(QStringLiteral("transformer"), 90, 0) == 2 &&
         symbolSide(QStringLiteral("transformer"), 90, 1) == 3 &&
+        std::abs(symbolTerminalReach(QStringLiteral("transformer")) -
+                 24.49) < 0.05 &&
         symbolSide(QStringLiteral("generator"), 0, 0) == 2 &&
         symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&
