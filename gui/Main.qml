@@ -787,6 +787,23 @@ ApplicationWindow {
 		}
 	}
 
+	function pasteCopiedComponentAt(x, y) {
+		if (!copiedComponentId) return ""
+		var newId = guiController.duplicateComponent(copiedComponentId, x, y)
+		if (!newId) {
+			guiController.appendLog("Could not paste the copied component here.")
+			return ""
+		}
+		var blocks = componentBlocks()
+		for (var i = 0; i < blocks.length; ++i) {
+			if (blocks[i].id === newId) {
+				selectComponent(blocks[i])
+				break
+			}
+		}
+		return newId
+	}
+
 	function openCanvasContextMenu(mouseArea, x, y) {
 		contextCanvasPosition = Qt.point(x / Math.max(1, networkCanvas.width), y / Math.max(1, networkCanvas.height))
 		var pointInWindow = mouseArea.mapToItem(rootWindow, x, y)
@@ -3765,8 +3782,19 @@ ApplicationWindow {
 		}
 		MenuItem {
 			text: "Copy"
+			objectName: "contextCopyComponentAction"
 			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
 			onTriggered: rootWindow.copiedComponentId = rootWindow.contextComponent.id
+		}
+		MenuItem {
+			text: "Paste beside component"
+			objectName: "contextPasteComponentAction"
+			visible: rootWindow.copiedComponentId !== ""
+			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
+			onTriggered: {
+				var block = rootWindow.contextComponent
+				rootWindow.pasteCopiedComponentAt(block.x + 0.055, block.y + 0.055)
+			}
 		}
 		MenuItem {
 			text: "Duplicate"
@@ -3823,8 +3851,9 @@ ApplicationWindow {
 		}
 		MenuItem {
 			text: "Paste component"
+			objectName: "canvasPasteComponentAction"
 			enabled: rootWindow.copiedComponentId !== ""
-			onTriggered: guiController.duplicateComponent(rootWindow.copiedComponentId, rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
+			onTriggered: rootWindow.pasteCopiedComponentAt(rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
 		}
 		MenuItem { text: "Show component palette"; onTriggered: rootWindow.leftPanelExpanded = true }
 		MenuSeparator {}

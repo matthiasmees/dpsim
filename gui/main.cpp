@@ -1256,12 +1256,13 @@ int main(int argc, char *argv[]) {
       if (ieee118LoadStep < 0 || ieee118Events.isEmpty() ||
           ieee118Events.last().toMap().value(QStringLiteral("target")) ==
               staleExtraLoad ||
-          std::none_of(ieee118Loads.cbegin(), ieee118Loads.cend(),
-                       [&ieee118Events](const QVariant &entry) {
-                         return entry.toMap().value(QStringLiteral("id")) ==
-                                ieee118Events.last().toMap().value(
-                                    QStringLiteral("target"));
-                       }))
+          std::none_of(
+              ieee118Loads.cbegin(), ieee118Loads.cend(),
+              [&ieee118Events](const QVariant &entry) {
+                return entry.toMap().value(QStringLiteral("id")) ==
+                       ieee118Events.last().toMap().value(
+                           QStringLiteral("target"));
+              }))
         throw std::runtime_error(
             "Switching from IEEE 9 left an orphan load in the IEEE 118 event "
             "target list.");
@@ -6382,6 +6383,58 @@ int main(int argc, char *argv[]) {
         placementFinished && !placedComponentId.toString().isEmpty() &&
         !window->property("awaitingPaletteComponent").toBool() &&
         componentPlacedAtContext;
+    window->setProperty("copiedComponentId", placedComponentId);
+    window->setProperty(
+        "contextComponent",
+        QVariant::fromValue(
+            QVariantMap{{QStringLiteral("id"), placedComponentId},
+                        {QStringLiteral("kind"), QStringLiteral("resistor")},
+                        {QStringLiteral("title"), QStringLiteral("Resistor")},
+                        {QStringLiteral("x"), 0.72},
+                        {QStringLiteral("y"), 0.38},
+                        {QStringLiteral("emt3"), true},
+                        {QStringLiteral("removable"), true}}));
+    const qsizetype beforePaste = controller.configuration()
+                                      .value(QStringLiteral("emt3Components"))
+                                      .toList()
+                                      .size();
+    QObject *componentPasteAction = window->findChild<QObject *>(
+        QStringLiteral("contextPasteComponentAction"));
+    QObject *canvasPasteAction = window->findChild<QObject *>(
+        QStringLiteral("canvasPasteComponentAction"));
+    QVariant pastedComponentId;
+    const bool pasteInvoked = QMetaObject::invokeMethod(
+        window, "pasteCopiedComponentAt",
+        Q_RETURN_ARG(QVariant, pastedComponentId),
+        Q_ARG(QVariant, QVariant(0.82)), Q_ARG(QVariant, QVariant(0.44)));
+    bool pastedComponentCorrectly = false;
+    for (const QVariant &value : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("id")).toString() ==
+          pastedComponentId.toString())
+        pastedComponentCorrectly =
+            component.value(QStringLiteral("kind")).toString() ==
+                QStringLiteral("resistor") &&
+            std::abs(component.value(QStringLiteral("x")).toDouble() - 0.82) <
+                1e-9 &&
+            std::abs(component.value(QStringLiteral("y")).toDouble() - 0.44) <
+                1e-9;
+    }
+    const bool pasteActionsAvailable =
+        componentPasteAction && canvasPasteAction &&
+        componentPasteAction->property("enabled").toBool() &&
+        canvasPasteAction->property("enabled").toBool();
+    const bool componentPasteWorks =
+        pasteInvoked && !pastedComponentId.toString().isEmpty() &&
+        pastedComponentCorrectly &&
+        controller.configuration()
+                .value(QStringLiteral("emt3Components"))
+                .toList()
+                .size() == beforePaste + 1 &&
+        window->property("selectedComponentId").toString() ==
+            pastedComponentId.toString();
     auto busX = [&controller]() {
       for (const QVariant &value : controller.configuration()
                                        .value(QStringLiteral("layoutBuses"))
@@ -6425,7 +6478,8 @@ int main(int argc, char *argv[]) {
                         after == before + 1 && componentSource &&
                         afterComponents == beforeComponents + 1 &&
                         addComponentAction && palettePlacementArmed &&
-                        palettePlacementFinished && busItem &&
+                        palettePlacementFinished && pasteActionsAvailable &&
+                        componentPasteWorks && busItem &&
                         dragPreviewStayedLocal && dragCommittedOnRelease;
     QTextStream(stdout)
         << "Component palette drops: " << (passed ? "passed" : "failed")
@@ -6440,6 +6494,15 @@ int main(int argc, char *argv[]) {
                     palettePlacementFinished
                 ? "passed"
                 : "failed")
+        << ") (context/canvas paste "
+        << (pasteActionsAvailable && componentPasteWorks ? "passed" : "failed")
+        << "; actions=" << pasteActionsAvailable
+        << ", operation=" << pasteInvoked
+        << ", copied=" << placedComponentId.toString()
+        << ", pasted=" << pastedComponentId.toString()
+        << ", model=" << pastedComponentCorrectly << ", selected="
+        << (window->property("selectedComponentId").toString() ==
+            pastedComponentId.toString())
         << ")"
         << " (buses " << before << " -> " << after << ", components "
         << beforeComponents << " -> " << afterComponents << ")\n"
