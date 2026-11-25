@@ -118,6 +118,7 @@ QString resolveSymbolDirectory() {
 struct CsvSamples {
   QVariantList times;
   QVariantList series;
+  QVariantList rawDataSources;
   qsizetype sampleCount = 0;
   qsizetype rawSampleCount = 0;
 };
@@ -198,13 +199,13 @@ CsvSamples loadTimeSeriesCsvs(const QString &directory) {
     }
     if (times.isEmpty())
       continue;
-    const qsizetype stride = qMax<qsizetype>(1, (times.size() + 9999) / 10000);
-    QVariantList sampledTimes;
-    for (qsizetype i = 0; i < times.size(); i += stride)
-      sampledTimes.push_back(times[i]);
-    if (!times.isEmpty() && (sampledTimes.isEmpty() ||
-                             sampledTimes.last().toDouble() != times.last()))
-      sampledTimes.push_back(times.last());
+    best.rawDataSources.push_back(QVariantMap{
+        {QStringLiteral("path"), QFileInfo(file).absoluteFilePath()},
+        {QStringLiteral("sampleCount"), times.size()}});
+    const QVariantMap sampledTimeSeries =
+        DpsimSimulationAdapter::decimateSeriesForDisplay(times, times);
+    const QVariantList sampledTimes =
+        sampledTimeSeries.value(QStringLiteral("times")).toList();
     QVector<QVariantMap> orderedSeries;
     QSet<qsizetype> used;
     for (qsizetype i = 0; i < columns.size(); ++i) {
@@ -228,12 +229,8 @@ CsvSamples loadTimeSeriesCsvs(const QString &directory) {
           label = base + QStringLiteral(" magnitude");
         }
       }
-      QVariantList samples;
-      for (qsizetype j = 0; j < rawSamples.size(); j += stride)
-        samples.push_back(rawSamples[j]);
-      if (!rawSamples.isEmpty() &&
-          (samples.isEmpty() || samples.last().toDouble() != rawSamples.last()))
-        samples.push_back(rawSamples.last());
+      const QVariantMap sampledSeries =
+          DpsimSimulationAdapter::decimateSeriesForDisplay(times, rawSamples);
       QString uniqueLabel = label;
       if (usedLabels.contains(uniqueLabel)) {
         const QString suffix = QFileInfo(file.fileName()).completeBaseName();
@@ -247,8 +244,10 @@ CsvSamples loadTimeSeriesCsvs(const QString &directory) {
       orderedSeries.push_back(
           QVariantMap{{QStringLiteral("name"), uniqueLabel},
                       {QStringLiteral("unit"), inferredUnit(label)},
-                      {QStringLiteral("values"), samples},
-                      {QStringLiteral("times"), sampledTimes}});
+                      {QStringLiteral("values"),
+                       sampledSeries.value(QStringLiteral("values"))},
+                      {QStringLiteral("times"),
+                       sampledSeries.value(QStringLiteral("times"))}});
     }
     for (const QVariantMap &item : orderedSeries)
       allSeries.push_back(item);
@@ -351,6 +350,62 @@ void appendCanvasVoltageRmsPu(CsvSamples &samples,
   }
 }
 } // namespace
+
+QVariantMap
+DpsimSimulationAdapter::decimateSeriesForDisplay(const QVector<double> &times,
+                                                 const QVector<double> &values,
+                                                 qsizetype maxPoints) {
+  const qsizetype count = qMin(times.size(), values.size());
+  if (count <= 0)
+    return {{QStringLiteral("times"), QVariantList{}},
+            {QStringLiteral("values"), QVariantList{}}};
+  const qsizetype limit = qMax<qsizetype>(2, maxPoints);
+  QVariantList sampledTimes;
+  QVariantList sampledValues;
+  qsizetype lastIndex = -1;
+  const auto append = [&times, &values, &sampledTimes, &sampledValues,
+                       &lastIndex, count](qsizetype index) {
+    if (index < 0 || index >= count || index == lastIndex)
+      return;
+    lastIndex = index;
+    sampledTimes.push_back(times[index]);
+    sampledValues.push_back(values[index]);
+  };
+  if (count <= limit) {
+    sampledTimes.reserve(count);
+    sampledValues.reserve(count);
+    for (qsizetype i = 0; i < count; ++i)
+      append(i);
+  } else {
+    const qsizetype bucketCount = qMax<qsizetype>(1, (limit - 2) / 2);
+    append(0);
+    for (qsizetype bucket = 0; bucket < bucketCount; ++bucket) {
+      const qsizetype begin = 1 + bucket * (count - 2) / bucketCount;
+      const qsizetype end = 1 + (bucket + 1) * (count - 2) / bucketCount;
+      if (begin >= end)
+        continue;
+      qsizetype minimumIndex = begin;
+      qsizetype maximumIndex = begin;
+      for (qsizetype i = begin + 1; i < end; ++i) {
+        if (values[i] < values[minimumIndex])
+          minimumIndex = i;
+        if (values[i] > values[maximumIndex])
+          maximumIndex = i;
+      }
+      if (minimumIndex < maximumIndex) {
+        append(minimumIndex);
+        append(maximumIndex);
+      } else {
+        append(maximumIndex);
+        append(minimumIndex);
+      }
+    }
+    append(count - 1);
+  }
+  return {{QStringLiteral("times"), sampledTimes},
+          {QStringLiteral("values"), sampledValues},
+          {QStringLiteral("rawSampleCount"), count}};
+}
 
 QVariantList DpsimSimulationAdapter::templates() const {
   static const QVariantList cached = []() {
@@ -550,6 +605,8 @@ QVariantMap DpsimSimulationAdapter::run(
             {QStringLiteral("cancelled"), cancelled},
             {QStringLiteral("time"), samples.times},
             {QStringLiteral("plotSeries"), samples.series},
+            {QStringLiteral("rawDataSources"), samples.rawDataSources},
+            {QStringLiteral("rawSampleCount"), samples.rawSampleCount},
             {QStringLiteral("sampleCount"), samples.sampleCount}};
   }
   if (templateId.startsWith(QStringLiteral("cpp-"))) {
@@ -745,6 +802,8 @@ QVariantMap DpsimSimulationAdapter::run(
             {QStringLiteral("cancelled"), true},
             {QStringLiteral("time"), partial.times},
             {QStringLiteral("plotSeries"), partial.series},
+            {QStringLiteral("rawDataSources"), partial.rawDataSources},
+            {QStringLiteral("rawSampleCount"), partial.rawSampleCount},
             {QStringLiteral("sampleCount"), partial.sampleCount}};
         if (QFileInfo::exists(svgPath)) {
           stopped.insert(QStringLiteral("topology"),
@@ -771,6 +830,8 @@ QVariantMap DpsimSimulationAdapter::run(
         {QStringLiteral("cancelled"), false},
         {QStringLiteral("time"), logged.times},
         {QStringLiteral("plotSeries"), logged.series},
+        {QStringLiteral("rawDataSources"), logged.rawDataSources},
+        {QStringLiteral("rawSampleCount"), logged.rawSampleCount},
         {QStringLiteral("sampleCount"), logged.sampleCount},
         {QStringLiteral("mode"), QStringLiteral("As authored")}};
     if (QFileInfo::exists(svgPath)) {

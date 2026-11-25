@@ -283,10 +283,13 @@ plot on X and Y, synchronize X axes, and save named layouts in the user's
 application settings. The active plot arrangement, panel visibility, canvas zoom,
 viewport, and references to the two most recent plotted runs are stored with
 the project. Run samples stay in separate JSON files under the user's DPsim
-application data folder. If an archived result file is missing, Activity logs
-the missing run and the workspace asks for a new simulation. Drag a box to zoom
-into a time range, middle-drag to pan, and use Export PNG or Save Run as CSV to
-take results out of the GUI.
+application data folder, with references to each run's retained full-resolution
+CSV sources and sample counts. Large CSV signals are reduced for display using
+per-bucket minimum and maximum points so narrow peaks survive; source CSV files
+remain unchanged. If an archived result file is missing, Activity logs the
+missing run and the workspace asks for a new simulation. Drag a box to zoom into
+a time range, middle-drag to pan, and use Export PNG or Save Run as CSV to take
+results out of the GUI.
 
 CLI smoke runs (no GUI window) are available with:
 
@@ -295,6 +298,7 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --list-cxx-examples
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --solve-ieee9-pf
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-case-file-roundtrip
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-project-persistence
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-csv-result-sampling
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-sequential-runs
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-network-validator
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-undo-redo

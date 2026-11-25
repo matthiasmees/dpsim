@@ -2,6 +2,7 @@
 
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 
 #include <QString>
 
@@ -25,6 +26,9 @@ public:
 
 class DpsimSimulationAdapter final : public SimulationAdapter {
 public:
+  static QVariantMap decimateSeriesForDisplay(const QVector<double> &times,
+                                              const QVector<double> &values,
+                                              qsizetype maxPoints = 10000);
   QVariantList templates() const override;
   QVariantMap run(const QString &mode, const QString &templateId,
                   const QVariantMap &configuration = {},

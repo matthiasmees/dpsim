@@ -567,6 +567,52 @@ int main(int argc, char *argv[]) {
       return EXIT_FAILURE;
     }
   }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-csv-result-sampling"))) {
+    QVector<double> times;
+    QVector<double> values;
+    constexpr qsizetype sampleCount = 100000;
+    times.reserve(sampleCount);
+    values.reserve(sampleCount);
+    for (qsizetype i = 0; i < sampleCount; ++i) {
+      times.push_back(static_cast<double>(i) * 1e-5);
+      values.push_back(std::sin(static_cast<double>(i) * 0.01));
+    }
+    values[54321] = 125.0;
+    values[77777] = -240.0;
+    const QVariantMap sampled =
+        DpsimSimulationAdapter::decimateSeriesForDisplay(times, values, 1000);
+    const QVariantList sampledTimes =
+        sampled.value(QStringLiteral("times")).toList();
+    const QVariantList sampledValues =
+        sampled.value(QStringLiteral("values")).toList();
+    bool preservedPeak = false;
+    bool preservedTrough = false;
+    for (const QVariant &value : sampledValues) {
+      preservedPeak |= value.toDouble() == 125.0;
+      preservedTrough |= value.toDouble() == -240.0;
+    }
+    const bool passed =
+        sampled.value(QStringLiteral("rawSampleCount")).toLongLong() ==
+            sampleCount &&
+        sampledTimes.size() <= 1000 &&
+        sampledTimes.size() == sampledValues.size() &&
+        !sampledTimes.isEmpty() &&
+        sampledTimes.first().toDouble() == times.first() &&
+        sampledTimes.last().toDouble() == times.last() && preservedPeak &&
+        preservedTrough;
+    if (!passed) {
+      QTextStream(stderr)
+          << "CSV display sampling failed to cap points, keep endpoints, or "
+             "preserve narrow peaks.\n";
+      return EXIT_FAILURE;
+    }
+    QTextStream(stdout)
+        << "CSV display decimation kept both narrow extrema and endpoints from "
+        << sampleCount << " raw samples in " << sampledTimes.size()
+        << " plotted points\n";
+    return EXIT_SUCCESS;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-sequential-runs"))) {
     try {
       GuiController controller;
@@ -602,13 +648,25 @@ int main(int argc, char *argv[]) {
       const QVariantMap firstRun = runAndWait();
       const QString firstRunId =
           firstRun.value(QStringLiteral("runId")).toString();
+      const QVariantList firstRawSources =
+          firstRun.value(QStringLiteral("rawDataSources")).toList();
+      const QString firstRawPath = firstRawSources.isEmpty()
+                                       ? QString{}
+                                       : firstRawSources.first()
+                                             .toMap()
+                                             .value(QStringLiteral("path"))
+                                             .toString();
       const QVariantList loads =
           controller.configuration().value(QStringLiteral("loads")).toList();
       if (firstRunId.isEmpty() ||
           firstRun.value(QStringLiteral("sampleCount")).toInt() < 2 ||
-          loads.isEmpty())
+          loads.isEmpty() || firstRawPath.isEmpty() ||
+          !QFileInfo::exists(firstRawPath) ||
+          firstRun.value(QStringLiteral("rawSampleCount")).toInt() <
+              firstRun.value(QStringLiteral("sampleCount")).toInt())
         throw std::runtime_error(
-            "The first sequential EMT run did not publish owned plot data.");
+            "The first sequential EMT run did not retain and reference its "
+            "full-resolution CSV data.");
       const QVariantMap load = loads.first().toMap();
       const QString loadId = load.value(QStringLiteral("id")).toString();
       const double initialPower =
@@ -619,12 +677,24 @@ int main(int argc, char *argv[]) {
       const QVariantMap secondRun = runAndWait();
       const QString secondRunId =
           secondRun.value(QStringLiteral("runId")).toString();
+      const QVariantList secondRawSources =
+          secondRun.value(QStringLiteral("rawDataSources")).toList();
+      const QString secondRawPath = secondRawSources.isEmpty()
+                                        ? QString{}
+                                        : secondRawSources.first()
+                                              .toMap()
+                                              .value(QStringLiteral("path"))
+                                              .toString();
       const QVariantList firstPower =
           firstRun.value(QStringLiteral("activePower")).toList();
       const QVariantList secondPower =
           secondRun.value(QStringLiteral("activePower")).toList();
       if (secondRunId.isEmpty() || secondRunId == firstRunId ||
           secondRun.value(QStringLiteral("sampleCount")).toInt() < 2 ||
+          secondRawPath.isEmpty() || !QFileInfo::exists(secondRawPath) ||
+          secondRawPath == firstRawPath ||
+          secondRun.value(QStringLiteral("rawSampleCount")).toInt() <
+              secondRun.value(QStringLiteral("sampleCount")).toInt() ||
           firstPower.isEmpty() || secondPower.isEmpty() ||
           std::abs(firstPower.last().toDouble() -
                    secondPower.last().toDouble()) < 1e-5 ||
@@ -633,8 +703,9 @@ int main(int argc, char *argv[]) {
               secondRunId)
         throw std::runtime_error(
             "The second EMT run reused stale result identity or plot data.");
-      std::cout << "Sequential EMT GUI runs published distinct run IDs and "
-                   "the second run's updated load-power plot\n";
+      std::cout << "Sequential EMT GUI runs published distinct run IDs, "
+                   "retained separate full-resolution CSV sources, and "
+                   "refreshed the second run's load-power plot\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Sequential run verification failed: " << error.what()
@@ -5843,11 +5914,27 @@ int main(int argc, char *argv[]) {
         const QVariantMap starterResult = DpsimSimulationAdapter{}.run(
             QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
             runnableStarter, std::make_shared<std::atomic_bool>(false));
+        const QVariantList starterRawSources =
+            starterResult.value(QStringLiteral("rawDataSources")).toList();
+        const bool retainedStarterCsv =
+            !starterRawSources.isEmpty() &&
+            std::all_of(starterRawSources.cbegin(), starterRawSources.cend(),
+                        [](const QVariant &source) {
+                          const QVariantMap dataSource = source.toMap();
+                          return QFileInfo::exists(
+                                     dataSource.value(QStringLiteral("path"))
+                                         .toString()) &&
+                                 dataSource.value(QStringLiteral("sampleCount"))
+                                         .toInt() > 1;
+                        }) &&
+            starterResult.value(QStringLiteral("rawSampleCount")).toInt() >=
+                starterResult.value(QStringLiteral("sampleCount")).toInt();
         starterSimulationReady =
             starterResult.value(QStringLiteral("sampleCount")).toInt() > 1 &&
             !starterResult.value(QStringLiteral("plotSeries"))
                  .toList()
-                 .isEmpty();
+                 .isEmpty() &&
+            retainedStarterCsv;
       } catch (const std::exception &error) {
         starterFailure = QString::fromUtf8(error.what());
       }
