@@ -1,4 +1,4 @@
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Qml)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Qml Network)
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
 endif()
@@ -11,6 +11,8 @@ qt_add_executable(dpsim-gui
 	GuiController.cpp
 	GuiController.h
 	SimulationErrorDetails.h
+	SingleInstanceGuard.cpp
+	SingleInstanceGuard.h
 	GuiPaths.h
 	NetworkValidator.cpp
 	NetworkValidator.h
@@ -79,7 +81,8 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_CMAKE_COMMAND="${CMAKE_COMMAND}"
 	DPSIM_GUI_BUILD_CONFIG="$<CONFIG>"
 )
-target_link_libraries(dpsim-gui PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent dpsim)
+target_link_libraries(dpsim-gui PRIVATE
+	Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Network dpsim)
 if(WIN32)
 	# Build this as a desktop GUI application so launching it does not open a
 	# second console window alongside the Qt window.
@@ -170,6 +173,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		engineering-units
 		undo-redo
 		sequential-runs
+		single-instance
 		ieee9-emt-controller
 		emt-simulation-matrix
 		large-network-interactions

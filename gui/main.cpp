@@ -7,6 +7,7 @@
 #include "NetworkValidator.h"
 #include "SimulationAdapter.h"
 #include "SimulationErrorDetails.h"
+#include "SingleInstanceGuard.h"
 #include "SvgSymbolImageProvider.h"
 
 #include <dpsim-models/Config.h>
@@ -31,18 +32,19 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QSet>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
 #include <QXmlStreamReader>
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include <QQuickItem>
-#include <QQuickWindow>
 #include <QtTest/QTest>
 #endif
 
@@ -79,6 +81,60 @@ int main(int argc, char *argv[]) {
   QGuiApplication::setApplicationName(QStringLiteral("DPsim GUI"));
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
   QGuiApplication::setDesktopFileName(QStringLiteral("dpsim-gui"));
+  if (app.arguments().contains(QStringLiteral("--verify-single-instance"))) {
+    const QString instanceId =
+        QStringLiteral("single-instance-test-%1")
+            .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    SingleInstanceGuard primary(instanceId);
+    SingleInstanceGuard duplicate(instanceId);
+    bool activationRequested = false;
+    primary.setActivationHandler(
+        [&activationRequested]() { activationRequested = true; });
+    const auto primaryOutcome = primary.acquire();
+    const auto duplicateOutcome = duplicate.acquire();
+    for (int attempt = 0; attempt < 20 && !activationRequested; ++attempt) {
+      QCoreApplication::processEvents();
+      QThread::msleep(10);
+    }
+    const bool passed =
+        primaryOutcome == SingleInstanceGuard::Outcome::Primary &&
+        duplicateOutcome == SingleInstanceGuard::Outcome::ExistingActivated &&
+        activationRequested;
+    QTextStream(stdout)
+        << "Single-instance guard " << (passed ? "passed" : "failed")
+        << " (second launch was forwarded to the active instance)\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  const QStringList automatedPrefixes{
+      QStringLiteral("--verify-"), QStringLiteral("--run-"),
+      QStringLiteral("--solve-"), QStringLiteral("--list-"),
+      QStringLiteral("--preview-")};
+  const QStringList arguments = app.arguments();
+  const bool automatedLaunch = std::any_of(
+      arguments.cbegin() + 1, arguments.cend(),
+      [&automatedPrefixes](const QString &argument) {
+        return std::any_of(automatedPrefixes.cbegin(), automatedPrefixes.cend(),
+                           [&argument](const QString &prefix) {
+                             return argument.startsWith(prefix);
+                           });
+      });
+  std::unique_ptr<SingleInstanceGuard> singleInstance;
+  if (!automatedLaunch) {
+    singleInstance =
+        std::make_unique<SingleInstanceGuard>(QStringLiteral("dpsim-gui"));
+    const SingleInstanceGuard::Outcome instanceOutcome =
+        singleInstance->acquire();
+    if (instanceOutcome == SingleInstanceGuard::Outcome::ExistingActivated)
+      return EXIT_SUCCESS;
+    if (instanceOutcome != SingleInstanceGuard::Outcome::Primary) {
+      qCritical().noquote()
+          << (singleInstance->errorString().isEmpty()
+                  ? QStringLiteral("Another DPsim GUI instance is already "
+                                   "open, but it could not be activated.")
+                  : singleInstance->errorString());
+      return EXIT_FAILURE;
+    }
+  }
   const int cimVerifyIndex =
       app.arguments().indexOf(QStringLiteral("--verify-cim-import"));
   if (cimVerifyIndex >= 0) {
@@ -8528,6 +8584,18 @@ int main(int argc, char *argv[]) {
   // The default IEEE9 template starts with its ready-made results. When a
   // standalone C++ example is opened directly, keep its native topology
   // preview visible and wait for the user's Run action.
+  if (singleInstance)
+    singleInstance->setActivationHandler([&engine]() {
+      if (engine.rootObjects().isEmpty())
+        return;
+      if (auto *window =
+              qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
+        if (!window->isVisible() || window->visibility() == QWindow::Minimized)
+          window->showNormal();
+        window->raise();
+        window->requestActivate();
+      }
+    });
   if (openExampleIndex < 0)
     controller.runSimulation();
   return app.exec();
