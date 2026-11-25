@@ -1031,9 +1031,40 @@ int main(int argc, char *argv[]) {
               secondRunId)
         throw std::runtime_error(
             "The second EMT run reused stale result identity or plot data.");
+      GuiController canvasController;
+      canvasController.createStarterModel();
+      canvasController.setConfigurationValue(
+          QStringLiteral("simulationTimeSeconds"), 0.01);
+      std::vector<double> canvasProgressUpdates;
+      QObject::connect(&canvasController, &GuiController::progressChanged,
+                       [&canvasController, &canvasProgressUpdates]() {
+                         if (canvasController.running() &&
+                             !canvasController.progressIndeterminate())
+                           canvasProgressUpdates.push_back(
+                               canvasController.progress());
+                       });
+      QEventLoop canvasLoop;
+      QObject::connect(&canvasController, &GuiController::runningChanged,
+                       &canvasLoop, [&canvasController, &canvasLoop]() {
+                         if (!canvasController.running())
+                           canvasLoop.quit();
+                       });
+      QTimer::singleShot(120000, &canvasLoop, &QEventLoop::quit);
+      canvasController.runSimulation();
+      if (canvasController.running())
+        canvasLoop.exec();
+      if (canvasController.running() ||
+          canvasController.progressIndeterminate() ||
+          canvasProgressUpdates.size() < 2 ||
+          canvasController.progress() < 0.999 ||
+          !canvasController.errorTitle().isEmpty())
+        throw std::runtime_error(
+            "The in-process EMT canvas run did not publish percentage "
+            "progress through completion.");
       std::cout << "Sequential EMT GUI runs published distinct run IDs, "
                    "retained separate full-resolution CSV sources, and "
-                   "refreshed the second run's load-power plot\n";
+                   "refreshed the second run's load-power plot; in-process "
+                   "canvas progress reached 100%\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Sequential run verification failed: " << error.what()
@@ -5252,6 +5283,52 @@ int main(int argc, char *argv[]) {
             "An EMT load-step event did not change the logged load power for "
             "both PQ and RX load models.");
 
+      GuiController generatedController;
+      generatedController.createStarterModel();
+      generatedController.setConfigurationValue(
+          QStringLiteral("simulationTimeSeconds"), 0.002);
+      std::vector<double> generatedProgressUpdates;
+      generatedController.setConfigurationValue(
+          QStringLiteral("_guiForceGeneratedEmtForVerification"), true);
+      QObject::connect(&generatedController, &GuiController::progressChanged,
+                       [&generatedController, &generatedProgressUpdates]() {
+                         if (generatedController.running() &&
+                             !generatedController.progressIndeterminate())
+                           generatedProgressUpdates.push_back(
+                               generatedController.progress());
+                       });
+      QEventLoop generatedLoop;
+      QObject::connect(&generatedController, &GuiController::runningChanged,
+                       &generatedLoop,
+                       [&generatedController, &generatedLoop]() {
+                         if (!generatedController.running())
+                           generatedLoop.quit();
+                       });
+      QTimer::singleShot(120000, &generatedLoop, &QEventLoop::quit);
+      generatedController.runSimulation();
+      if (generatedController.running())
+        generatedLoop.exec();
+      const QVariantMap generatedProgressResult = generatedController.results();
+      const QStringList generatedActivity = generatedController.logs();
+      if (generatedProgressUpdates.size() < 2 ||
+          generatedProgressUpdates.back() < 0.999 ||
+          generatedController.progressIndeterminate() ||
+          generatedController.running() ||
+          !generatedController.errorTitle().isEmpty() ||
+          generatedProgressResult.value(QStringLiteral("sampleCount")).toInt() <
+              2 ||
+          !generatedProgressResult.value(QStringLiteral("externalLog"))
+               .toString()
+               .contains(QStringLiteral("DPsimGUI_PROGRESS=100")) ||
+          std::any_of(generatedActivity.cbegin(), generatedActivity.cend(),
+                      [](const QString &line) {
+                        return line.startsWith(
+                            QStringLiteral("DPsimGUI_PROGRESS="));
+                      }))
+        throw std::runtime_error(
+            "The generated EMT executable did not report percentage progress "
+            "through the GUI without polluting Activity.");
+
       QVariantMap unsupportedConfig;
       unsupportedConfig.insert(
           QStringLiteral("buses"),
@@ -5321,7 +5398,7 @@ int main(int argc, char *argv[]) {
       QTextStream(stdout)
           << "Installed EMT canvas runner: network injection, ideal voltage "
              "source, controlled voltage source, Norton source, PQ/RX load "
-             "steps, plotted samples, and explicit "
+             "steps, plotted samples, generated-run progress, and explicit "
              "unsupported-model diagnostics passed\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {

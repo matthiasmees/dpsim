@@ -501,14 +501,24 @@ QVariantMap DpsimSimulationAdapter::run(
         DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
     const QStringList inProcessErrors =
         inProcessTranslation.value(QStringLiteral("errors")).toStringList();
-    if (inProcessErrors.isEmpty())
+    bool forceGeneratedForVerification = false;
+#ifdef DPSIM_GUI_ENABLE_QML_TESTS
+    forceGeneratedForVerification =
+        configuration
+            .value(QStringLiteral("_guiForceGeneratedEmtForVerification"))
+            .toBool();
+#endif
+    if (inProcessErrors.isEmpty() && !forceGeneratedForVerification)
       return DpsimNetworkRunner{}.run(
           mode,
           inProcessTranslation.value(QStringLiteral("configuration")).toMap(),
           stopRequested, progress);
     if (!runningFromBuildTree())
       throw std::invalid_argument(
-          inProcessErrors.join(QLatin1Char('\n')).toStdString());
+          forceGeneratedForVerification
+              ? "The generated EMT verification path is only available in a "
+                "development build."
+              : inProcessErrors.join(QLatin1Char('\n')).toStdString());
     const QVariantMap generated =
         DpsimEmt3CaseGenerator::generate(configuration);
     const QStringList errors =
@@ -588,7 +598,29 @@ QVariantMap DpsimSimulationAdapter::run(
               .arg(child.errorString())
               .toStdString());
     bool cancelled = false;
+    QByteArray simulationOutput;
+    QByteArray pendingProgressOutput;
+    const auto drainSimulationOutput = [&]() {
+      const QByteArray chunk = child.readAll();
+      if (chunk.isEmpty())
+        return;
+      simulationOutput += chunk;
+      pendingProgressOutput += chunk;
+      qsizetype lineEnd = -1;
+      while ((lineEnd = pendingProgressOutput.indexOf('\n')) >= 0) {
+        const QByteArray line = pendingProgressOutput.left(lineEnd).trimmed();
+        pendingProgressOutput.remove(0, lineEnd + 1);
+        constexpr char progressPrefix[] = "DPsimGUI_PROGRESS=";
+        if (!line.startsWith(progressPrefix) || !progress)
+          continue;
+        bool ok = false;
+        const int percent = line.mid(sizeof(progressPrefix) - 1).toInt(&ok);
+        if (ok)
+          progress(qBound(0, percent, 100) / 100.0);
+      }
+    };
     while (!child.waitForFinished(100)) {
+      drainSimulationOutput();
       if (stopRequested && stopRequested->load()) {
         cancelled = true;
         child.terminate();
@@ -598,7 +630,8 @@ QVariantMap DpsimSimulationAdapter::run(
         break;
       }
     }
-    const QString simulationLog = QString::fromUtf8(child.readAll());
+    drainSimulationOutput();
+    const QString simulationLog = QString::fromUtf8(simulationOutput);
     if (!cancelled &&
         (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0))
       throw std::runtime_error(

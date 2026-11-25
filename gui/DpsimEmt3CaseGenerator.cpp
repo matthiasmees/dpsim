@@ -1948,7 +1948,9 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
 #include <dpsim/Event.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Transformer.h>
+#include <algorithm>
 #include <functional>
+#include <iostream>
 #include <utility>
 
 using namespace CPS;
@@ -3648,7 +3650,22 @@ int main() {
     return {{QStringLiteral("runnable"), false},
             {QStringLiteral("errors"), errors},
             {QStringLiteral("warnings"), warnings}};
-  code += QStringLiteral("  sim.run();\n  return 0;\n}\n");
+  code += QStringLiteral(
+      "  sim.start();\n"
+      "  const Int totalSteps = static_cast<Int>(finalTime / timeStep);\n"
+      "  const Int progressStride = std::max<Int>(1, totalSteps / 100);\n"
+      "  while (sim.time() < finalTime + DOUBLE_EPSILON) {\n"
+      "    sim.next();\n"
+      "    if (sim.timeStepCount() % progressStride == 0 ||\n"
+      "        sim.time() >= finalTime) {\n"
+      "      const Int percent = static_cast<Int>(std::min<Real>(\n"
+      "          100.0, 100.0 * sim.time() / finalTime));\n"
+      "      std::cout << \"DPsimGUI_PROGRESS=\" << percent << std::endl;\n"
+      "    }\n"
+      "  }\n"
+      "  sim.stop();\n"
+      "  std::cout << \"DPsimGUI_PROGRESS=100\" << std::endl;\n"
+      "  return 0;\n}\n");
 
   return {{QStringLiteral("runnable"), true},
           {QStringLiteral("source"), code},

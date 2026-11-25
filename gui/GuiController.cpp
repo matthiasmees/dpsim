@@ -4498,10 +4498,8 @@ void GuiController::runSimulation() {
   const QString runId = m_activeRunId;
   const quint64 runSequence = ++m_runSequence;
   m_progress = 0.0;
-  m_progressIndeterminate = m_mode == QStringLiteral("PF") ||
-                            m_templateId.startsWith("cpp-") ||
-                            (m_templateId == QStringLiteral("emt3-canvas") &&
-                             m_mode == QStringLiteral("EMT"));
+  m_progressIndeterminate =
+      m_mode == QStringLiteral("PF") || m_templateId.startsWith("cpp-");
   m_status = QStringLiteral("Running %1 simulation…").arg(m_mode);
   emit runningChanged();
   emit progressChanged();
@@ -4568,8 +4566,11 @@ void GuiController::runSimulation() {
             const QStringList lines =
                 output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
             const qsizetype firstLine = qMax<qsizetype>(0, lines.size() - 30);
-            for (qsizetype i = firstLine; i < lines.size(); ++i)
-              appendLog(lines[i].trimmed());
+            for (qsizetype i = firstLine; i < lines.size(); ++i) {
+              const QString line = lines[i].trimmed();
+              if (!line.startsWith(QStringLiteral("DPsimGUI_PROGRESS=")))
+                appendLog(line);
+            }
             m_status =
                 stopped
                     ? QStringLiteral(
