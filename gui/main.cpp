@@ -7249,6 +7249,8 @@ int main(int argc, char *argv[]) {
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-benchmark-switching"))) {
+    const QString originalBenchmarkSymbolStyle = controller.symbolStyle();
+    controller.setSymbolStyle(QStringLiteral("IEC"));
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     QQuickItem *canvas = window
                              ? findVisualItem(window->contentItem(),
@@ -7315,6 +7317,38 @@ int main(int argc, char *argv[]) {
         validTerminalSides && rotationQueriesWorked &&
         rotatedTerminalZero.toInt() == rotatedSides[terminalZeroSide] &&
         rotatedTerminalOne.toInt() == rotatedSides[terminalOneSide];
+    const auto symbolSide = [window](const QString &kind, int rotation,
+                                     int terminal) {
+      QVariantMap fixture{{QStringLiteral("kind"), kind},
+                          {QStringLiteral("terminalCount"), 2},
+                          {QStringLiteral("x"), 0.3},
+                          {QStringLiteral("y"), 0.3},
+                          {QStringLiteral("rotationDeg"), rotation}};
+      QVariant result;
+      if (!window ||
+          !QMetaObject::invokeMethod(
+              window, "componentPortSide", Q_RETURN_ARG(QVariant, result),
+              Q_ARG(QVariant, QVariant::fromValue(fixture)),
+              Q_ARG(QVariant, terminal)))
+        return -1;
+      return result.toInt();
+    };
+    const bool symbolAxesCorrect =
+        symbolSide(QStringLiteral("resistor"), 0, 0) == 0 &&
+        symbolSide(QStringLiteral("resistor"), 0, 1) == 1 &&
+        symbolSide(QStringLiteral("load"), 0, 0) == 0 &&
+        symbolSide(QStringLiteral("load"), 0, 1) == 1 &&
+        symbolSide(QStringLiteral("resistor"), 90, 0) == 2 &&
+        symbolSide(QStringLiteral("resistor"), 90, 1) == 3 &&
+        symbolSide(QStringLiteral("generator"), 0, 0) == 2 &&
+        symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
+        symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&
+        symbolSide(QStringLiteral("generator"), 90, 1) == 0;
+    if (!symbolAxesCorrect)
+      failures.push_back(QStringLiteral(
+          "IEC terminals do not follow the symbol artwork axes: horizontal "
+          "symbols should use left/right, vertical symbols top/bottom, and "
+          "rotation should turn the terminals with the artwork."));
     if (!opposingTerminalSides || !rotationPreservesTerminalIdentity) {
       if (!rotationPreservesTerminalIdentity)
         failures.push_back(
@@ -7487,15 +7521,23 @@ int main(int argc, char *argv[]) {
                      componentRepeater->property("count").toInt() == 0);
       if (!canvasReady)
         failures.push_back(
-            QStringLiteral("%1 (%2x%3, %4 blocks, buses-separated=%5, "
-                           "components-present=%6, components-separated=%7, "
-                           "positions=%8, routes=%9, missing=%10, "
-                           "bus-collision=%11, component-collision=%12)")
+            QStringLiteral("%1 (%2x%3, %4 blocks, buses=%5, visible=%6, "
+                           "hit-area=%7, repeaters=%8/%9, buses-separated=%10, "
+                           "components-present=%11, components-separated=%12, "
+                           "positions=%13, routes=%14, missing=%15, "
+                           "bus-collision=%16, component-collision=%17)")
                 .arg(templateId)
                 .arg(canvas ? canvas->width() : 0)
                 .arg(canvas ? canvas->height() : 0)
                 .arg(canvas ? canvas->property("overviewComponentCount").toInt()
                             : 0)
+                .arg(expectedBuses)
+                .arg(canvas && canvas->isVisible())
+                .arg(hitArea && hitArea->isVisible())
+                .arg(busRepeater ? busRepeater->property("count").toInt() : -1)
+                .arg(componentRepeater
+                         ? componentRepeater->property("count").toInt()
+                         : -1)
                 .arg(busRectanglesSeparated)
                 .arg(componentsHaveLayout)
                 .arg(componentRectanglesSeparated)
@@ -7556,6 +7598,7 @@ int main(int argc, char *argv[]) {
       QTextStream(stdout) << " (canvas failed after: " << failures.join(", ")
                           << ')';
     QTextStream(stdout) << '\n';
+    controller.setSymbolStyle(originalBenchmarkSymbolStyle);
     return failures.isEmpty() ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-emt3-canvas-ui"))) {

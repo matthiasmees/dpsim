@@ -759,11 +759,66 @@ ApplicationWindow {
 
 	function onePortSide(block) {
 		var bus = findBus(block.bus)
-		if (!bus) return 0
-		var dx = (bus.x - block.x) * networkCanvas.width
-		var dy = (bus.y - block.y) * networkCanvas.height
-		var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
-		return rotatePortSide(side, block.rotationDeg || 0)
+		if (!isIecSymbolStyle()) {
+			if (!bus) return 0
+			var dx = (bus.x - block.x) * networkCanvas.width
+			var dy = (bus.y - block.y) * networkCanvas.height
+			var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+			return rotatePortSide(side, block.rotationDeg || 0)
+		}
+		var busDx = bus ? (bus.x - block.x) * networkCanvas.width : -1
+		var busDy = bus ? (bus.y - block.y) * networkCanvas.height : 1
+		var axis = componentSymbolPortAxis(block)
+		var rotationSteps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		if (rotationSteps % 2) axis = axis === "horizontal" ? "vertical" : "horizontal"
+		// A one-terminal model still uses an actual end of its IEC glyph. Keep
+		// that terminal on the glyph's axis so a 90° rotation moves the port
+		// from left/right to top/bottom with the symbol.
+		if (axis === "horizontal") return busDx <= 0 ? 0 : 1
+		return busDy <= 0 ? 2 : 3
+	}
+
+	function componentSymbolPortAxis(block) {
+		var artwork = componentArtworkName(block.kind, block.title, block.symbolKind)
+		return artwork === "source" || artwork === "generator" ? "vertical" : "horizontal"
+	}
+
+	function componentSymbolTerminalReach(block) {
+		var artwork = componentArtworkName(block.kind, block.title, block.symbolKind)
+		if (artwork === "source" || artwork === "generator") return 24.49
+		if (artwork === "resistor" || artwork === "load" || artwork === "capacitor" || artwork === "inductor") return 35.9
+		if (artwork === "switch") return 38.82
+		if (artwork === "line") return 40.48
+		if (artwork === "transformer") return 17.25
+		return 30
+	}
+
+	function componentPortOffset(block, port, additionalScale) {
+		var side = isOneTerminalBlock(block) ? onePortSide(block) : componentPortSide(block, port)
+		var reach = isIecSymbolStyle() ? componentSymbolTerminalReach(block) : (side === 0 || side === 1 ? 43 : 25)
+		reach *= blockSizeScale * (additionalScale === undefined ? 1 : additionalScale)
+		if (side === 0) return Qt.point(-reach, 0)
+		if (side === 1) return Qt.point(reach, 0)
+		if (side === 2) return Qt.point(0, -reach)
+		return Qt.point(0, reach)
+	}
+
+	function componentPortPosition(block, port, additionalScale) {
+		var offset = componentPortOffset(block, port, additionalScale)
+		return Qt.point(block.x * networkCanvas.width + offset.x,
+			block.y * networkCanvas.height + offset.y)
+	}
+
+	function componentGlyphWidth(block) {
+		if (!isIecSymbolStyle()) return 88 * blockSizeScale
+		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		return (steps % 2 ? 60 : 88) * blockSizeScale
+	}
+
+	function componentGlyphHeight(block) {
+		if (!isIecSymbolStyle()) return 50 * blockSizeScale
+		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		return (steps % 2 ? 88 : 60) * blockSizeScale
 	}
 
 	function rotatePortSide(side, rotationDeg) {
@@ -778,8 +833,13 @@ ApplicationWindow {
 	}
 
 	function componentPortSide(block, port) {
-		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[0] : block.from)
 		if (block.terminalCount > 2) return rotatePortSide(port % 4, block.rotationDeg || 0)
+		if (isIecSymbolStyle()) {
+			var firstSide = componentSymbolPortAxis(block) === "vertical" ? 2 : 0
+			var side = port === 0 ? firstSide : [1, 0, 3, 2][firstSide]
+			return rotatePortSide(side, block.rotationDeg || 0)
+		}
+		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[0] : block.from)
 		var bus = findBus(busId)
 		var firstSide = 0
 		if (bus) {
@@ -1855,7 +1915,7 @@ ApplicationWindow {
 									Rectangle { width: 28; height: 28; radius: 5; color: rootWindow.colorAccentSoft
 										Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold }
 									}
-								Label { text: modelData.title; color: rootWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: modelData.model || modelData.title }
+									Label { text: modelData.title; color: rootWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: modelData.model || modelData.title }
 									Label { text: "⠿"; color: rootWindow.colorMuted; font.pixelSize: 16 }
 								}
 								MouseArea {
@@ -2031,17 +2091,23 @@ ApplicationWindow {
 											var scale = Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / halfHeight, 1e-6)
 											return {x:center.x + dx / scale, y:center.y + dy / scale}
 										}
-										function drawConnection(block, busId) {
+						function drawConnection(block, busId, terminal) {
 											var busPoint = points[busId], componentPoint = centers[block.id]
 											if (!busPoint || !componentPoint) return
 											var color = block.kind === "transformer" || block.kind === "source"
 												? (rootWindow.dark ? "#6398d7" : "#467fc2")
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-							var start = rootWindow.isIecSymbolStyle()
-								? rectangleEdge(busPoint, componentPoint, 32, 4)
-								: rectangleEdge(busPoint, componentPoint, 56, 26)
+							var glyphScale = rootWindow.canvasGlyphScale()
+							var start
+							if (rootWindow.isIecSymbolStyle()) {
+								// The IEC bus is a horizontal bar. Every connection lands on
+								// its visible line instead of an invisible top/bottom box edge.
+								var barHalfWidth = 32 * glyphScale * rootWindow.blockSizeScale
+								start = {x: busPoint.x + Math.max(-barHalfWidth,
+									Math.min(barHalfWidth, componentPoint.x - busPoint.x)), y: busPoint.y}
+							} else start = rectangleEdge(busPoint, componentPoint, 56, 26)
 							var end = rootWindow.isIecSymbolStyle()
-								? rectangleEdge(componentPoint, busPoint, 42, 28)
+								? rootWindow.componentPortPosition(block, terminal, glyphScale)
 								: rectangleEdge(componentPoint, busPoint, 43, 20)
 											var route = routes[block.id + "|" + busId]
 											ctx.beginPath(); ctx.moveTo(start.x, start.y)
@@ -2058,9 +2124,9 @@ ApplicationWindow {
 										for (var wi = 0; wi < blocks.length; wi++) {
 											var wiredBlock = blocks[wi]
 											if (wiredBlock.from && wiredBlock.to) {
-												drawConnection(wiredBlock, wiredBlock.from)
-												drawConnection(wiredBlock, wiredBlock.to)
-											} else if (wiredBlock.bus) drawConnection(wiredBlock, wiredBlock.bus)
+								drawConnection(wiredBlock, wiredBlock.from, 0)
+								drawConnection(wiredBlock, wiredBlock.to, 1)
+							} else if (wiredBlock.bus) drawConnection(wiredBlock, wiredBlock.bus, 0)
 										}
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ci2 = 0; ci2 < blocks.length; ci2++) {
@@ -2107,6 +2173,12 @@ ApplicationWindow {
 										for (var bi = 0; bi < busesForPaint.length; bi++) {
 											var bus = busesForPaint[bi]
 											if (bus.id === busId) {
+								if (rootWindow.isIecSymbolStyle()) {
+									var barHalfWidth = 32 * rootWindow.blockSizeScale
+									var projectedX = nearX * width
+									return {x: Math.max(bus.x * width - barHalfWidth,
+										Math.min(bus.x * width + barHalfWidth, projectedX)), y: bus.y * height}
+								}
 												var port = explicitPort
 												if (port === undefined || port < 0 || port > 3) {
 									var dx = (nearX - bus.x) * width, dy = (nearY - bus.y) * height
@@ -2139,13 +2211,9 @@ ApplicationWindow {
 										}
 										ctx.lineTo(b.x, b.y); ctx.strokeStyle = color; ctx.stroke()
 									}
-									function componentPort(block, terminal) {
-						var cx = block.x * width, cy = block.y * height
-										var side = rootWindow.componentPortSide(block, terminal)
-										if (side === 0) return {x:cx - 43, y:cy}
-										if (side === 1) return {x:cx + 43, y:cy}
-										if (side === 2) return {x:cx, y:cy - 25}
-										return {x:cx, y:cy + 25}
+					function componentPort(block, terminal) {
+						var offset = rootWindow.componentPortOffset(block, terminal)
+						return {x:block.x * width + offset.x, y:block.y * height + offset.y}
 									}
 									ctx.setLineDash([]); ctx.lineWidth = 1.5
 									for (var wi = 0; wi < blocksForPaint.length; wi++) {
@@ -2185,11 +2253,12 @@ ApplicationWindow {
 								delegate: Item {
 									property var block: modelData
 									property real glyphScale: rootWindow.canvasGlyphScale()
-									width: 96 * glyphScale; height: 66 * glyphScale
+									width: rootWindow.componentGlyphWidth(block) * glyphScale
+									height: rootWindow.componentGlyphHeight(block) * glyphScale
 									x: networkCanvas.x + block.x * networkCanvas.width - width / 2
 									y: networkCanvas.y + block.y * networkCanvas.height - height / 2
-											SymbolImage { anchors.centerIn: parent; width: 88 * parent.glyphScale; height: 60 * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind); symbolRotation: block.rotationDeg || 0 }
-									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
+										SymbolImage { anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale * parent.glyphScale; height: 60 * rootWindow.blockSizeScale * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind); symbolRotation: block.rotationDeg || 0 }
+										Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: Math.max(parent.width, 88 * parent.glyphScale); horizontalAlignment: Text.AlignHCenter }
 								}
 							}
 							Rectangle {
@@ -2292,8 +2361,8 @@ ApplicationWindow {
 								}
 										Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
 										Rectangle { x: parent.width - 10; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
-										Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 2; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
-										Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 10; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+										Rectangle { visible: !rootWindow.isIecSymbolStyle(); anchors.horizontalCenter: parent.horizontalCenter; y: 2; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+										Rectangle { visible: !rootWindow.isIecSymbolStyle(); anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 10; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
 										MouseArea {
 											id: busMouseArea
 							property real pressDelegateX: 0
@@ -2335,7 +2404,7 @@ ApplicationWindow {
 										ToolTip.text: rootWindow.pendingWire ? "Connect here" : bus.name + " · drag to rearrange · right-click to remove added buses"; ToolTip.visible: containsMouse
 										}
 										Repeater {
-											model: [0, 1, 2, 3]
+											model: rootWindow.isIecSymbolStyle() ? [0, 1] : [0, 1, 2, 3]
 											delegate: MouseArea {
 												property int portIndex: modelData
 												width: 20; height: 20; cursorShape: Qt.CrossCursor
@@ -2360,7 +2429,7 @@ ApplicationWindow {
 									id: componentDelegate
 					objectName: "networkComponent-" + block.id
 									property var block: modelData
-									width: 88 * rootWindow.blockSizeScale; height: 50 * rootWindow.blockSizeScale
+									width: rootWindow.componentGlyphWidth(block); height: rootWindow.componentGlyphHeight(block)
 						x: networkCanvas.x + block.x * networkCanvas.width - width / 2
 						y: networkCanvas.y + block.y * networkCanvas.height - height / 2
 									onXChanged: componentMouseArea.updateWirePreview()
@@ -2380,25 +2449,35 @@ ApplicationWindow {
 									}
 									SymbolImage {
 										visible: rootWindow.isIecSymbolStyle()
-										anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
+												anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
 										source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind)
 										symbolRotation: block.rotationDeg || 0
 									}
 									Label {
 										visible: rootWindow.isIecSymbolStyle()
-										anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
+										anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom
 										text: block.title || block.id; color: rootWindow.colorText
 										font.pixelSize: 8 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
 										elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter
 									}
-										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 0 : rootWindow.componentPortSide(block, 0) === 0; x: -3; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 1 : rootWindow.componentPortSide(block, 0) === 1; x: parent.width - 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 2 : rootWindow.componentPortSide(block, 0) === 2; anchors.horizontalCenter: parent.horizontalCenter; y: -3; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: rootWindow.isOneTerminalBlock(block) ? rootWindow.onePortSide(block) === 3 : rootWindow.componentPortSide(block, 0) === 3; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 0; x: -3; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 1; x: parent.width - 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 2; anchors.horizontalCenter: parent.horizontalCenter; y: -3; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
-										Rectangle { visible: !rootWindow.isOneTerminalBlock(block) && rootWindow.componentPortSide(block, 1) === 3; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 8; height: 8; radius: 4; color: block.kind === "transformer" ? rootWindow.colorBlue : rootWindow.colorAccent }
+										Repeater {
+										model: rootWindow.isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
+										delegate: Item {
+											property int terminal: index
+											property var portOffset: rootWindow.componentPortOffset(block, terminal)
+											width: 28; height: 28
+											x: parent.width / 2 + portOffset.x - width / 2
+											y: parent.height / 2 + portOffset.y - height / 2
+											z: 5
+											Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
+											MouseArea {
+												anchors.fill: parent; visible: !block.locked
+												cursorShape: Qt.CrossCursor
+												onClicked: rootWindow.handleComponentPort(block, terminal)
+												ToolTip.text: "Connect terminal " + (terminal + 1) + " to a bus"; ToolTip.visible: containsMouse
+											}
+										}
+									}
 									MouseArea {
 										id: componentMouseArea
 						property real pressDelegateX: 0
@@ -2439,24 +2518,8 @@ ApplicationWindow {
 										}
 						ToolTip.text: block.removable ? "Drag to move · right-click for actions" : "Drag to move · right-click for actions"; ToolTip.visible: containsMouse
 									}
-											MouseArea { property int side: block.kind === "load" || block.kind === "source" ? rootWindow.onePortSide(block) : rootWindow.componentPortSide(block, 0); x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15); y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15); width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30; visible: !block.locked; onClicked: rootWindow.handleComponentPort(block, 0); cursorShape: Qt.CrossCursor; ToolTip.text: "Connect this terminal to a bus"; ToolTip.visible: containsMouse }
-										MouseArea { property int side: rootWindow.componentPortSide(block, 1); x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15); y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15); width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30; visible: !block.locked && !rootWindow.isOneTerminalBlock(block); onClicked: rootWindow.handleComponentPort(block, 1); cursorShape: Qt.CrossCursor; ToolTip.text: "Connect this terminal to a bus"; ToolTip.visible: containsMouse }
-										Repeater {
-										model: Math.max(0, Number(block.terminalCount || 0) - 2)
-										delegate: MouseArea {
-											property int terminal: index + 2
-											property int side: rootWindow.componentPortSide(block, terminal)
-											x: side === 0 ? -8 : (side === 1 ? parent.width - 10 : parent.width / 2 - 15)
-											y: side === 2 ? -8 : (side === 3 ? parent.height - 10 : parent.height / 2 - 15)
-											width: side === 2 || side === 3 ? 30 : 18; height: side === 2 || side === 3 ? 18 : 30
-											visible: !block.locked; cursorShape: Qt.CrossCursor
-											onClicked: rootWindow.handleComponentPort(block, terminal)
-											ToolTip.text: "Connect terminal " + (terminal + 1) + " to a bus"; ToolTip.visible: containsMouse
-											Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue }
-										}
-									}
-								}
 							}
+			}
 							MouseArea {
 								objectName: "largeNetworkHitArea"
 								x: networkCanvas.x; y: networkCanvas.y
