@@ -4311,6 +4311,28 @@ int main(int argc, char *argv[]) {
         !linearArtwork.toString().isEmpty())
       throw std::runtime_error(
           "A component with 'linear' in its name must not be drawn as a line.");
+    const QList<QVariantList> kindFirstSymbolCases{
+        {QStringLiteral("line"), QStringLiteral("Generator line monitor"),
+         QStringLiteral("line")},
+        {QStringLiteral("transformer"), QStringLiteral("Line 12"),
+         QStringLiteral("transformer")},
+        {QStringLiteral("load"), QStringLiteral("Synchronous generator"),
+         QStringLiteral("load")},
+        {QStringLiteral("source"), QStringLiteral("Generator"),
+         QStringLiteral("generator")}};
+    for (const QVariantList &testCase : kindFirstSymbolCases) {
+      QVariant actualArtwork;
+      if (!QMetaObject::invokeMethod(root, "componentSymbolName",
+                                     Q_RETURN_ARG(QVariant, actualArtwork),
+                                     Q_ARG(QVariant, testCase[0]),
+                                     Q_ARG(QVariant, testCase[1])) ||
+          actualArtwork.toString() != testCase[2].toString())
+        throw std::runtime_error(
+            ("Component kind " + testCase[0].toString().toStdString() +
+             " must use " + testCase[2].toString().toStdString() +
+             " artwork regardless of its display name.")
+                .c_str());
+    }
     QVariant generatorSymbol;
     if (!QMetaObject::invokeMethod(
             root, "componentSymbolName",

@@ -502,24 +502,31 @@ ApplicationWindow {
 		}
 		var key = normalize(kind)
 		var label = normalize(title)
-		var identity = key + " " + label
-		var tokens = identity.split(/[^a-z0-9]+/).filter(function(token) { return token.length > 0 })
-		function hasToken(token) { return tokens.indexOf(token) >= 0 }
-		// Resolve the electrical function, not a generic visual fallback. In
-		// particular, a substring such as "linear" must never turn an
-		// unrelated component into a transmission line.
-		if (key === "bus" || key === "busbar") return "bus"
-		if (hasToken("generator")) return "generator"
-		if (hasToken("transformer")) return "transformer"
-		if (hasToken("switch") || hasToken("breaker")) return "switch"
-		if (hasToken("motor")) return "motor"
-		if (hasToken("load") || hasToken("impedance")) return "load"
-		if (hasToken("capacitor") || key === "shunt") return "capacitor"
-		if (hasToken("inductor")) return "inductor"
-		if (hasToken("resistor") || hasToken("rlc")) return "resistor"
-		if (hasToken("line") || hasToken("piline")) return "line"
-		if (hasToken("gfl") || hasToken("gfm") || hasToken("vsi") || hasToken("converter")) return "converter"
-		if (hasToken("source") || hasToken("injection")) return "source"
+		function classify(value) {
+			var tokens = value.split(/[^a-z0-9]+/).filter(function(token) { return token.length > 0 })
+			function hasToken(token) { return tokens.indexOf(token) >= 0 }
+			if (value === "bus" || value === "busbar") return "bus"
+			if (hasToken("generator")) return "generator"
+			if (hasToken("transformer")) return "transformer"
+			if (hasToken("switch") || hasToken("breaker")) return "switch"
+			if (hasToken("motor")) return "motor"
+			if (hasToken("load") || hasToken("impedance")) return "load"
+			if (hasToken("capacitor") || value === "shunt") return "capacitor"
+			if (hasToken("inductor")) return "inductor"
+			if (hasToken("resistor") || hasToken("rlc")) return "resistor"
+			if (hasToken("line") || hasToken("piline")) return "line"
+			if (hasToken("gfl") || hasToken("gfm") || hasToken("vsi") || hasToken("converter")) return "converter"
+			if (hasToken("source") || hasToken("injection")) return "source"
+			return ""
+		}
+		// The technical model kind wins over a user-visible name. Otherwise a
+		// component named, for example, "Generator line monitor" could borrow
+		// generator or PiLine artwork even though its actual model is a line.
+		var kindArtwork = classify(key)
+		if (kindArtwork && !(key === "source" && label.split(/[^a-z0-9]+/).indexOf("generator") >= 0))
+			return kindArtwork
+		var titleArtwork = classify(label)
+		if (titleArtwork) return titleArtwork
 		// Unknown models remain explicitly unillustrated instead of borrowing
 		// the PiLine or another unrelated component's artwork.
 		return ""
