@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
@@ -78,6 +79,80 @@ QString exceptionDetails(const std::exception &error, int depth = 0) {
     }
   }
   return message;
+}
+
+QString validateProjectCollections(const QJsonObject &configuration,
+                                   const QJsonObject &workspace,
+                                   const QJsonObject &appearance) {
+  static const QSet<QString> collectionKeys{
+      QStringLiteral("baseComponents"), QStringLiteral("buses"),
+      QStringLiteral("emt3Components"), QStringLiteral("events"),
+      QStringLiteral("extraBuses"),     QStringLiteral("extraLines"),
+      QStringLiteral("extraLoads"),     QStringLiteral("extraTransformers"),
+      QStringLiteral("generators"),     QStringLiteral("layoutBuses"),
+      QStringLiteral("lines"),          QStringLiteral("loads"),
+      QStringLiteral("switches"),       QStringLiteral("transformers")};
+  for (const QString &key : collectionKeys) {
+    if (!configuration.contains(key))
+      continue;
+    const QJsonValue value = configuration.value(key);
+    if (!value.isArray())
+      return QStringLiteral("configuration.%1 must be an array.").arg(key);
+    const QJsonArray entries = value.toArray();
+    for (qsizetype index = 0; index < entries.size(); ++index) {
+      const QJsonValue entry = entries.at(index);
+      if (!entry.isObject())
+        return QStringLiteral("configuration.%1[%2] must be an object.")
+            .arg(key)
+            .arg(index);
+      const QJsonObject object = entry.toObject();
+      if (object.contains(QStringLiteral("id")) &&
+          (!object.value(QStringLiteral("id")).isString() ||
+           object.value(QStringLiteral("id")).toString().trimmed().isEmpty()))
+        return QStringLiteral("configuration.%1[%2].id must be a non-empty "
+                              "string.")
+            .arg(key)
+            .arg(index);
+    }
+  }
+
+  for (const QString &key :
+       {QStringLiteral("genericTopology"), QStringLiteral("diagramPositions"),
+        QStringLiteral("diagramRoutes")}) {
+    if (configuration.contains(key) && !configuration.value(key).isObject())
+      return QStringLiteral("configuration.%1 must be an object.").arg(key);
+  }
+
+  if (workspace.contains(QStringLiteral("plotRuns"))) {
+    const QJsonValue runsValue = workspace.value(QStringLiteral("plotRuns"));
+    if (!runsValue.isArray())
+      return QStringLiteral("workspace.plotRuns must be an array.");
+    const QJsonArray runs = runsValue.toArray();
+    for (qsizetype index = 0; index < runs.size(); ++index) {
+      if (!runs.at(index).isObject())
+        return QStringLiteral("workspace.plotRuns[%1] must be an object.")
+            .arg(index);
+    }
+  }
+  if (workspace.contains(QStringLiteral("tiles"))) {
+    const QJsonValue tilesValue = workspace.value(QStringLiteral("tiles"));
+    if (!tilesValue.isArray())
+      return QStringLiteral("workspace.tiles must be an array.");
+    const QJsonArray tiles = tilesValue.toArray();
+    for (qsizetype index = 0; index < tiles.size(); ++index) {
+      if (!tiles.at(index).isObject() && !tiles.at(index).isNull())
+        return QStringLiteral("workspace.tiles[%1] must be an object or null.")
+            .arg(index);
+    }
+  }
+  if (appearance.contains(QStringLiteral("canvasSymbolStyle"))) {
+    const QString style =
+        appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
+    if (style != QStringLiteral("Rectangle") &&
+        style != QStringLiteral("IEC") && style != QStringLiteral("IEEE"))
+      return QStringLiteral("appearance.canvasSymbolStyle is unsupported.");
+  }
+  return {};
 }
 
 QStringList modelIdentifiers(const QVariantMap &configuration) {
@@ -3650,6 +3725,16 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
                                "available in this build."),
                 QStringLiteral("Select a supported template or rebuild with "
                                "the required DPsim example."));
+    return false;
+  }
+  const QString structureError = validateProjectCollections(
+      configObject, root.value(QStringLiteral("workspace")).toObject(),
+      appearance);
+  if (!structureError.isEmpty()) {
+    reportError(QStringLiteral("Invalid model contents"), structureError,
+                QStringLiteral("Correct the named field or reopen a valid "
+                               "DPsim project file. The current model was "
+                               "left unchanged."));
     return false;
   }
   const bool previewWillComplete = m_previewing || m_templateId != templateId;

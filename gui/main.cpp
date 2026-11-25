@@ -1249,10 +1249,41 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "Version 1 project migration did not preserve the model or the "
             "current appearance preference.");
+      QJsonObject malformedConfiguration =
+          savedProjectDocument.object()
+              .value(QStringLiteral("configuration"))
+              .toObject();
+      malformedConfiguration.insert(QStringLiteral("emt3Components"),
+                                    QStringLiteral("not-an-array"));
+      QJsonObject malformedProject = savedProjectDocument.object();
+      malformedProject.insert(QStringLiteral("configuration"),
+                              malformedConfiguration);
+      const QUrl malformedUrl = QUrl::fromLocalFile(
+          temporary.filePath(QStringLiteral("malformed.dpsim.json")));
+      QFile malformedFile(malformedUrl.toLocalFile());
+      const QByteArray malformedBytes =
+          QJsonDocument(malformedProject).toJson();
+      if (!malformedFile.open(QIODevice::WriteOnly) ||
+          malformedFile.write(malformedBytes) != malformedBytes.size() ||
+          !malformedFile.flush())
+        throw std::runtime_error("Could not create a malformed project file.");
+      malformedFile.close();
+      const QVariantMap beforeInvalidLoad = controller.configuration();
+      const QString pathBeforeInvalidLoad = controller.projectPath();
+      if (controller.loadCase(malformedUrl) ||
+          controller.configuration() != beforeInvalidLoad ||
+          controller.projectPath() != pathBeforeInvalidLoad ||
+          !controller.errorDetails().contains(
+              QStringLiteral("configuration.emt3Components")))
+        throw std::runtime_error(
+            "A project with malformed component data was accepted or "
+            "partially replaced the open project.");
       QFile::remove(resultReference);
       std::cout << "Version 2 project save/load and version 1 migration "
                    "preserved network parameters, layout, events, workspace, "
-                   "symbol style, mode, and clean/dirty state\n";
+                   "symbol style, mode, and clean/dirty state; malformed "
+                   "project data was rejected without replacing the current "
+                   "model\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Project persistence verification failed: " << error.what()
