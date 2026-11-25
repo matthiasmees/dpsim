@@ -7340,6 +7340,10 @@ int main(int argc, char *argv[]) {
         symbolSide(QStringLiteral("load"), 0, 1) == 1 &&
         symbolSide(QStringLiteral("resistor"), 90, 0) == 2 &&
         symbolSide(QStringLiteral("resistor"), 90, 1) == 3 &&
+        symbolSide(QStringLiteral("transformer"), 0, 0) == 0 &&
+        symbolSide(QStringLiteral("transformer"), 0, 1) == 1 &&
+        symbolSide(QStringLiteral("transformer"), 90, 0) == 2 &&
+        symbolSide(QStringLiteral("transformer"), 90, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 0, 0) == 2 &&
         symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&
@@ -7347,8 +7351,9 @@ int main(int argc, char *argv[]) {
     if (!symbolAxesCorrect)
       failures.push_back(QStringLiteral(
           "IEC terminals do not follow the symbol artwork axes: horizontal "
-          "symbols should use left/right, vertical symbols top/bottom, and "
-          "rotation should turn the terminals with the artwork."));
+          "symbols (including the boxed transformer) should use left/right, "
+          "vertical symbols top/bottom, and rotation should turn terminals "
+          "with the artwork."));
     if (!opposingTerminalSides || !rotationPreservesTerminalIdentity) {
       if (!rotationPreservesTerminalIdentity)
         failures.push_back(

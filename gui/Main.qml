@@ -789,7 +789,9 @@ ApplicationWindow {
 		if (artwork === "resistor" || artwork === "load" || artwork === "capacitor" || artwork === "inductor") return 35.9
 		if (artwork === "switch") return 38.82
 		if (artwork === "line") return 40.48
-		if (artwork === "transformer") return 17.25
+		// The square transformer asset scales to 60×60 scene pixels. Its left
+		// and right winding leads end 20/49 of that width from the center.
+		if (artwork === "transformer") return 24.49
 		return 30
 	}
 
