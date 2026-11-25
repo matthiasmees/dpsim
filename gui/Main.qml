@@ -93,6 +93,7 @@ ApplicationWindow {
 	property bool plotWorkspaceSyncingX: false
 	property var plotWorkspaceCharts: []
 	property var plotRuns: []
+	property int maximumArchivedPlotRuns: 10
 	property var plotTileConfigurations: []
 	property url plotWorkspaceExportPath
 	property var plotWorkspaceSavedLayouts: guiController.plotWorkspaceLayoutNames()
@@ -1012,13 +1013,32 @@ ApplicationWindow {
 		var runId = result.runId || ""
 		if (!runId || (!((result.plotSeries || []).length) && !((result.voltagePu || []).length)) ||
 			(plotRuns.length > 0 && plotRuns[0].runId === runId)) return
+		var previousRuns = plotRuns.slice(0)
 		var resultReference = guiController.archivePlotRunSnapshot(runId, result)
 		var updated = [{runId: runId, sequence: result.runSequence || 0,
 			mode: guiController.mode, templateId: guiController.templateId,
 			resultReference: resultReference, available: true, result: result}]
-		for (var i = 0; i < plotRuns.length && updated.length < 2; i++)
-			if (plotRuns[i].runId !== runId) updated.push(plotRuns[i])
+		for (var i = 0; i < previousRuns.length && updated.length < maximumArchivedPlotRuns; i++)
+			if (previousRuns[i].runId !== runId) updated.push(previousRuns[i])
+		var remappedConfigurations = plotTileConfigurations.slice(0)
+		for (var ci = 0; ci < remappedConfigurations.length; ci++) {
+			if (!remappedConfigurations[ci]) continue
+			var config = remappedConfigurations[ci], remapped = {}
+			for (var key in config) remapped[key] = config[key]
+			for (var ri = 0; ri < 2; ri++) {
+				var runKey = ri === 0 ? "run" : "compareRun"
+				if (remapped[runKey] === undefined) continue
+				var oldIndex = Number(remapped[runKey])
+				if (oldIndex < 0 || oldIndex >= previousRuns.length) continue
+				var previousRunId = previousRuns[oldIndex].runId, newIndex = -1
+				for (var ui = 0; ui < updated.length; ui++)
+					if (updated[ui].runId === previousRunId) { newIndex = ui; break }
+				remapped[runKey] = newIndex >= 0 ? newIndex : (runKey === "compareRun" ? -1 : 0)
+			}
+			remappedConfigurations[ci] = remapped
+		}
 		plotRuns = updated
+		plotTileConfigurations = remappedConfigurations
 		persistProjectWorkspaceState()
 	}
 	function currentProjectWorkspaceState() {
@@ -1045,7 +1065,7 @@ ApplicationWindow {
 		applyingWorkspaceState = true
 		plotRuns = []
 		if (state.plotRuns instanceof Array) {
-			for (var i = 0; i < state.plotRuns.length && i < 2; i++) {
+			for (var i = 0; i < state.plotRuns.length && i < maximumArchivedPlotRuns; i++) {
 				var savedRun = state.plotRuns[i]
 				var restoredResult = savedRun.resultReference
 					? guiController.loadPlotRunSnapshot(savedRun.resultReference) : ({})
@@ -3452,8 +3472,8 @@ ApplicationWindow {
 			Label {
 				Layout.fillWidth: true
 				text: rootWindow.plotRuns.length > 1
-					? "Choose a signal for each subplot; select another run to compare it as an overlay."
-					: "Choose a signal for each subplot. Run another case to add run comparisons."
+					? "Choose a signal for each subplot; select another run to compare it as an overlay. The newest 10 runs are retained."
+					: "Choose a signal for each subplot. Run another case to add run comparisons; the newest 10 runs are retained."
 				color: rootWindow.colorMuted; wrapMode: Text.WordWrap
 			}
 			CheckBox { text: "Synchronize X axes"; checked: rootWindow.plotWorkspaceSyncX; onToggled: rootWindow.plotWorkspaceSyncX = checked }

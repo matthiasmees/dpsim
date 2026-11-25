@@ -286,7 +286,7 @@ plot and overlay colors, overlay matching signals for comparison, zoom each time
 plot on X and Y, synchronize X axes, and save named layouts in the user's
 application settings. The active plot arrangement, panel visibility, canvas zoom,
 viewport, and references to the two most recent plotted runs are stored with
-the project. Run samples stay in separate JSON files under the user's DPsim
+the project. The ten most recent run samples stay in separate JSON files under the user's DPsim
 application data folder, with references to each run's retained full-resolution
 CSV sources and sample counts. Large CSV signals are reduced for display using
 per-bucket minimum and maximum points so narrow peaks survive; source CSV files

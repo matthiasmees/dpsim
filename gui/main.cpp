@@ -5017,6 +5017,39 @@ int main(int argc, char *argv[]) {
           recordedRuns.size() < 2)
         throw std::runtime_error(
             "The workspace did not retain results from both simulation runs.");
+      const bool assignedFirstRun = QMetaObject::invokeMethod(
+          root, "setTileConfiguration", Q_ARG(QVariant, 0),
+          Q_ARG(QVariant, QStringLiteral("run")), Q_ARG(QVariant, 1));
+      const bool assignedSecondRunComparison = QMetaObject::invokeMethod(
+          root, "setTileConfiguration", Q_ARG(QVariant, 0),
+          Q_ARG(QVariant, QStringLiteral("compareRun")), Q_ARG(QVariant, 0));
+      if (!assignedFirstRun || !assignedSecondRunComparison)
+        throw std::runtime_error(
+            "Could not configure stable run assignments for a subplot.");
+      controller.setComponentValue(
+          QStringLiteral("load"), loadId, QStringLiteral("activePowerKw"),
+          firstLoad.value(QStringLiteral("activePowerKw")).toDouble() * 1.6);
+      const QVariantMap third = runAndWait();
+      QCoreApplication::processEvents();
+      const QVariantList threeRecordedRuns =
+          root->property("plotRuns").toList();
+      const QVariantList tileConfigurations =
+          root->property("plotTileConfigurations").toList();
+      const QVariantMap firstTileConfiguration =
+          tileConfigurations.isEmpty() ? QVariantMap{}
+                                       : tileConfigurations.first().toMap();
+      if (third.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
+          threeRecordedRuns.size() != 3 || tileConfigurations.isEmpty() ||
+          firstTileConfiguration.value(QStringLiteral("run")).toInt() != 2 ||
+          firstTileConfiguration.value(QStringLiteral("compareRun")).toInt() !=
+              1 ||
+          threeRecordedRuns[2].toMap().value(QStringLiteral("runId")) !=
+              first.value(QStringLiteral("runId")) ||
+          threeRecordedRuns[1].toMap().value(QStringLiteral("runId")) !=
+              second.value(QStringLiteral("runId")))
+        throw std::runtime_error(
+            "A third run did not preserve the subplot's selected run IDs and "
+            "comparison assignment.");
       if (!QMetaObject::invokeMethod(root, "openPlotWorkspace"))
         throw std::runtime_error("Could not open the plot workspace.");
       QCoreApplication::processEvents();
@@ -5379,10 +5412,13 @@ int main(int argc, char *argv[]) {
       QVariantMap missingResultState = workspaceStateValue.toMap();
       QVariantList missingResultRuns =
           missingResultState.value(QStringLiteral("plotRuns")).toList();
-      QVariantMap missingResultRun = missingResultRuns.first().toMap();
+      const int missingRunIndex =
+          qBound(0, firstTileConfiguration.value(QStringLiteral("run")).toInt(),
+                 missingResultRuns.size() - 1);
+      QVariantMap missingResultRun = missingResultRuns[missingRunIndex].toMap();
       missingResultRun.insert(QStringLiteral("resultReference"),
                               QStringLiteral("/missing/dpsim-result.json"));
-      missingResultRuns[0] = missingResultRun;
+      missingResultRuns[missingRunIndex] = missingResultRun;
       missingResultState.insert(QStringLiteral("plotRuns"), missingResultRuns);
       controller.setWorkspaceState(missingResultState);
       QCoreApplication::processEvents();
@@ -5392,8 +5428,8 @@ int main(int argc, char *argv[]) {
           Q_ARG(QVariant, 0));
       const QVariantList missingRestoredRuns =
           root->property("plotRuns").toList();
-      if (!emptyMessageRead || missingRestoredRuns.isEmpty() ||
-          missingRestoredRuns.first()
+      if (!emptyMessageRead || missingRunIndex >= missingRestoredRuns.size() ||
+          missingRestoredRuns[missingRunIndex]
               .toMap()
               .value(QStringLiteral("available"))
               .toBool() ||
@@ -5427,7 +5463,8 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error("Loading project workspace state did not "
                                  "restore its panels, plots, and canvas zoom.");
       QTextStream(stdout)
-          << "Plot workspace retains sequential runs, opens independent plots, "
+          << "Plot workspace retains three sequential runs with stable subplot "
+             "comparisons, opens independent plots, "
              "overlays matching signals, exports selected CSV and PNG/PDF/SVG "
              "snapshots, saves layouts, restores project state, and supports "
              "axis zoom/reset: passed\n";
