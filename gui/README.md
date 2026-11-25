@@ -343,7 +343,9 @@ The palette drag interaction check is included when configuring with
 `-DDPSIM_GUI_ENABLE_QML_TESTS=ON`.
 
 To verify a real CGMES/RDF import, pass all related profile files after the
-same command, for example:
+same command, for example. The verifier checks unique bus IDs, valid branch and
+device terminal links, transformer voltage/nameplate data, generator ratings,
+the selected reference machine, and converged PF results:
 
 ```sh
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import \

@@ -29,6 +29,7 @@
 #include <QQmlContext>
 #include <QQmlError>
 #include <QRectF>
+#include <QSet>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -39,7 +40,6 @@
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QSet>
 #include <QtTest/QTest>
 #endif
 
@@ -102,6 +102,67 @@ int main(int argc, char *argv[]) {
           configuration.value(QStringLiteral("lines")).toList().size();
       const qsizetype loadCount =
           configuration.value(QStringLiteral("loads")).toList().size();
+      const QVariantList buses =
+          configuration.value(QStringLiteral("buses")).toList();
+      const QVariantList lines =
+          configuration.value(QStringLiteral("lines")).toList();
+      const QVariantList transformers =
+          configuration.value(QStringLiteral("transformers")).toList();
+      const QVariantList loads =
+          configuration.value(QStringLiteral("loads")).toList();
+      const QVariantList generators =
+          configuration.value(QStringLiteral("generators")).toList();
+      QSet<QString> busIds;
+      for (const QVariant &busValue : buses) {
+        const QVariantMap bus = busValue.toMap();
+        const QString id = bus.value(QStringLiteral("id")).toString();
+        const double voltage =
+            bus.value(QStringLiteral("nominalVoltageV")).toDouble();
+        if (id.isEmpty() || busIds.contains(id) || !std::isfinite(voltage) ||
+            voltage <= 0.0)
+          throw std::runtime_error(
+              "CIM import produced a duplicate bus or invalid voltage base.");
+        busIds.insert(id);
+      }
+      const auto verifyBranches = [&busIds](const QVariantList &branches,
+                                            const QString &kind) {
+        for (const QVariant &branchValue : branches) {
+          const QVariantMap branch = branchValue.toMap();
+          const QString from = branch.value(QStringLiteral("from")).toString();
+          const QString to = branch.value(QStringLiteral("to")).toString();
+          if (from.isEmpty() || to.isEmpty() || from == to ||
+              !busIds.contains(from) || !busIds.contains(to))
+            throw std::runtime_error(
+                ("CIM " + kind.toStdString() +
+                 " has missing or invalid terminal-to-bus connectivity.")
+                    .c_str());
+        }
+      };
+      verifyBranches(lines, QStringLiteral("line"));
+      verifyBranches(transformers, QStringLiteral("transformer"));
+      const QString sourceBus =
+          configuration.value(QStringLiteral("sourceBus")).toString();
+      const QString slackMachineId =
+          configuration.value(QStringLiteral("slackMachineId")).toString();
+      const double sourceVoltageKv =
+          configuration.value(QStringLiteral("sourceVoltageKv")).toDouble();
+      if (!busIds.contains(sourceBus) || slackMachineId.isEmpty() ||
+          !std::isfinite(sourceVoltageKv) || sourceVoltageKv <= 0.0)
+        throw std::runtime_error(
+            "CIM import did not preserve a connected slack/reference machine.");
+      const auto verifyDeviceBuses = [&busIds](const QVariantList &devices,
+                                               const QString &kind) {
+        for (const QVariant &deviceValue : devices) {
+          const QVariantMap device = deviceValue.toMap();
+          if (!busIds.contains(device.value(QStringLiteral("bus")).toString()))
+            throw std::runtime_error(
+                ("CIM " + kind.toStdString() +
+                 " is disconnected from the imported bus topology.")
+                    .c_str());
+        }
+      };
+      verifyDeviceBuses(loads, QStringLiteral("load"));
+      verifyDeviceBuses(generators, QStringLiteral("generator"));
       if (controller.templateId() != QStringLiteral("cim-import") ||
           busCount < (realProfiles ? 50 : 2) || lineCount == 0 ||
           loadCount == 0)
@@ -122,6 +183,36 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "CIM fallback did not select the external network injection as "
             "the reference source.");
+      if (realProfiles) {
+        const bool hasValidTransformer = std::any_of(
+            transformers.cbegin(), transformers.cend(), [](const QVariant &v) {
+              const QVariantMap transformer = v.toMap();
+              return transformer.value(QStringLiteral("nominalVoltagePrimaryV"))
+                             .toDouble() > 0.0 &&
+                     transformer
+                             .value(QStringLiteral("nominalVoltageSecondaryV"))
+                             .toDouble() > 0.0 &&
+                     transformer.value(QStringLiteral("ratedPowerVA"))
+                             .toDouble() > 0.0;
+            });
+        const bool hasEnergizedLoad =
+            std::any_of(loads.cbegin(), loads.cend(), [](const QVariant &v) {
+              return v.toMap()
+                         .value(QStringLiteral("activePowerKw"))
+                         .toDouble() > 0.0;
+            });
+        const bool hasRatedGenerator = std::any_of(
+            generators.cbegin(), generators.cend(), [](const QVariant &v) {
+              return v.toMap()
+                         .value(QStringLiteral("ratedPowerVA"))
+                         .toDouble() > 0.0;
+            });
+        if (transformers.isEmpty() || !hasValidTransformer ||
+            generators.isEmpty() || !hasRatedGenerator || !hasEnergizedLoad)
+          throw std::runtime_error(
+              "Real CGMES profiles did not map transformer nameplates, "
+              "generator ratings, and load power into connected equipment.");
+      }
       DpsimSimulationAdapter adapter;
       const QStringList modes =
           realProfiles
@@ -144,19 +235,17 @@ int main(int argc, char *argv[]) {
             !result.value(QStringLiteral("converged")).toBool())
           throw std::runtime_error(
               "The real CGMES CIM power flow did not converge.");
-        std::cout
-            << "CIM " << (realProfiles ? "real profiles " : "fixture ")
-            << mode.toStdString() << ": "
-            << result.value(QStringLiteral("sampleCount")).toInt()
-            << " samples, " << busCount << " buses, " << lineCount << " lines, "
-            << loadCount << " loads, "
-            << configuration.value(QStringLiteral("generators")).toList().size()
-            << " generators"
-            << (result.contains(QStringLiteral("converged"))
-                    ? (result.value(QStringLiteral("converged")).toBool()
-                           ? ", converged\n"
-                           : ", not converged (last iterate plotted)\n")
-                    : "\n");
+        std::cout << "CIM " << (realProfiles ? "real profiles " : "fixture ")
+                  << mode.toStdString() << ": "
+                  << result.value(QStringLiteral("sampleCount")).toInt()
+                  << " samples, " << busCount << " buses, " << lineCount
+                  << " lines, " << loadCount << " loads, " << generators.size()
+                  << " generators, " << transformers.size() << " transformers"
+                  << (result.contains(QStringLiteral("converged"))
+                          ? (result.value(QStringLiteral("converged")).toBool()
+                                 ? ", converged\n"
+                                 : ", not converged (last iterate plotted)\n")
+                          : "\n");
       }
       QEventLoop pfRunLoop;
       QObject::connect(&controller, &GuiController::runningChanged, &pfRunLoop,
