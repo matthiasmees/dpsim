@@ -1256,13 +1256,12 @@ int main(int argc, char *argv[]) {
       if (ieee118LoadStep < 0 || ieee118Events.isEmpty() ||
           ieee118Events.last().toMap().value(QStringLiteral("target")) ==
               staleExtraLoad ||
-          std::none_of(
-              ieee118Loads.cbegin(), ieee118Loads.cend(),
-              [&ieee118Events](const QVariant &entry) {
-                return entry.toMap().value(QStringLiteral("id")) ==
-                       ieee118Events.last().toMap().value(
-                           QStringLiteral("target"));
-              }))
+          std::none_of(ieee118Loads.cbegin(), ieee118Loads.cend(),
+                       [&ieee118Events](const QVariant &entry) {
+                         return entry.toMap().value(QStringLiteral("id")) ==
+                                ieee118Events.last().toMap().value(
+                                    QStringLiteral("target"));
+                       }))
         throw std::runtime_error(
             "Switching from IEEE 9 left an orphan load in the IEEE 118 event "
             "target list.");

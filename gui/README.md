@@ -258,8 +258,11 @@ with scrollbars or by dragging the empty canvas. The zoom buttons scale the
 grid, blocks, connection points, labels, and wires together.
 Use the canvas search field or Ctrl+F/Cmd+F to find a bus or component by its
 name or identifier and center the view on it.
-Select a bus to choose its DP/EMT voltage plot, and right-click an added block to
-remove it. The properties panel selects the slack
+Select a bus to choose its DP/EMT voltage plot. Right-click a component for
+Edit Properties, Copy, Paste beside component, Duplicate, Add Event, Show
+Results, Rotate 90°, and Delete where each action applies. Right-click empty
+canvas to place a component, paste at that position, auto-layout, fit the view,
+or reset zoom. The properties panel selects the slack
 bus and edits source voltage plus default load P/Q and line resistance. Select
 an added PQ Load to edit its own active/reactive power, or a PiLine to edit
 resistance, inductance, and capacitance; those values are used in PF, DP, and
@@ -291,11 +294,17 @@ CLI smoke runs (no GUI window) are available with:
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --list-cxx-examples
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --solve-ieee9-pf
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-case-file-roundtrip
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-project-persistence
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-sequential-runs
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-network-validator
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-undo-redo
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-component-drop
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-emt3-canvas-ui
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-symbol-assets
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-plot-workspace
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-theme-consistency
+QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-benchmark-switching
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --run-blank-emt3-smoke
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --preview-cxx-example cpp-EMT_Ph3_SSN_Grid_Validation
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cxx-layout-plots cpp-DP_Slack_PiLine_PQLoad_with_PF_Init
@@ -385,8 +394,9 @@ QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import \
 - Closed switches use a 0.01 Ω minimum series resistance in the PF equivalent
   to keep the Newton solve well-conditioned; DP and EMT retain the configured
   switch resistance and switching model.
-- Saved documents use schema version 1 and their structure is validated when
-  reopened. Graphviz enables the three topology-renderer layouts and routed
+- Saved documents use schema version 2, migrate version 1 files when opened,
+  and validate their structure on reload. Graphviz enables the three
+  topology-renderer layouts and routed
   wires; builds without Graphviz use the compact fallback arrangement. The
   GUI draws its own editable block shapes, so the renderer's optional SVG
   symbol pack is not required.
