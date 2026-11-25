@@ -447,6 +447,9 @@ ApplicationWindow {
 					bus: item.bus || "", fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
 					toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
 					busPort: item.busPort === undefined ? -1 : item.busPort,
+					// Keep the model's semantic artwork explicit on every block so
+					// canvas rendering never has to infer a PiLine or other symbol
+					// from a display name.
 					symbolKind: key || kind,
 					title: item.name || (kind === "line" ? "PiLine" : (kind === "transformer" ? "Transformer" : (kind === "source" ? "Generator" : "PQ Load"))), locked: kind === "source", removable: kind !== "source", editable: kind !== "source"})
 			}
@@ -454,11 +457,11 @@ ApplicationWindow {
 		function addLineBlock(id, from, to, kind, title, offsetX, offsetY, fromPort, toPort) {
 			var a = busById(from), b = busById(to)
 			if (!a || !b) return
-			blocks.push({kind:kind, id:id, x:(a.x+b.x)/2+(offsetX||0), y:(a.y+b.y)/2+(offsetY||0), from:from, to:to, fromBusPort:fromPort, toBusPort:toPort, bus:"", title:title, locked:true, removable:false})
+			blocks.push({kind:kind, symbolKind:kind, id:id, x:(a.x+b.x)/2+(offsetX||0), y:(a.y+b.y)/2+(offsetY||0), from:from, to:to, fromBusPort:fromPort, toBusPort:toPort, bus:"", title:title, locked:true, removable:false})
 		}
 		function addDeviceBlock(id, kind, title, busId, dx, dy) {
 			var bus = busById(busId)
-			if (bus) blocks.push({kind:kind, id:id, x:Math.max(0.06,Math.min(0.94,bus.x+dx)), y:Math.max(0.08,Math.min(0.92,bus.y+dy)), bus:busId, from:"", to:"", title:title, locked:true, removable:false})
+			if (bus) blocks.push({kind:kind, symbolKind:kind === "source" ? "generator" : kind, id:id, x:Math.max(0.06,Math.min(0.94,bus.x+dx)), y:Math.max(0.08,Math.min(0.92,bus.y+dy)), bus:busId, from:"", to:"", title:title, locked:true, removable:false})
 		}
 		append(isIeee9 ? (config.extraLines || []) : (config.lines || []), "line")
 		if (isIeee9) {
@@ -480,7 +483,7 @@ ApplicationWindow {
 			append(config.extraTransformers || [], "transformer")
 		} else {
 			var sourceBus = busById(config.sourceBus)
-			if (sourceBus) blocks.push({kind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
+			if (sourceBus) blocks.push({kind:"source", symbolKind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
 			append(config.transformers || [], "transformer")
 			append(config.generators || [], "source", "generator")
 		}

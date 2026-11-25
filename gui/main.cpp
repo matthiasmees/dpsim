@@ -4952,6 +4952,12 @@ int main(int argc, char *argv[]) {
         const QString title = block.value(QStringLiteral("title")).toString();
         const QString symbolKind =
             block.value(QStringLiteral("symbolKind")).toString();
+        if (symbolKind.isEmpty())
+          throw std::runtime_error(
+              (benchmarkId.toStdString() + " component " +
+               block.value(QStringLiteral("id")).toString().toStdString() +
+               " is missing its explicit artwork kind.")
+                  .c_str());
         QVariant symbolValue;
         if (!QMetaObject::invokeMethod(
                 root, "componentArtworkName",
@@ -4968,6 +4974,13 @@ int main(int argc, char *argv[]) {
           throw std::runtime_error(
               (benchmarkId.toStdString() + " component " + kind.toStdString() +
                " (" + title.toStdString() + ") has no matching artwork.")
+                  .c_str());
+        if (symbolValue.toString() != symbolKind)
+          throw std::runtime_error(
+              (benchmarkId.toStdString() + " component " + kind.toStdString() +
+               " must render as " + symbolKind.toStdString() +
+               " artwork, but resolves to " + symbolValue.toString().toStdString() +
+               ".")
                   .c_str());
       }
       if (resolvedSymbols.contains(QStringLiteral("line")) &&
