@@ -4634,13 +4634,15 @@ int main(int argc, char *argv[]) {
         const QVariantMap block = blockValue.toMap();
         const QString id = block.value(QStringLiteral("id")).toString();
         const QString kind = block.value(QStringLiteral("kind")).toString();
-        const QString artworkKind = kind;
+        const QString symbolKind =
+            block.value(QStringLiteral("symbolKind")).toString();
         const QString title = block.value(QStringLiteral("title")).toString();
         if (id.isEmpty() || blockIds.contains(id))
           throw std::runtime_error("The CIM canvas contains a missing or "
                                    "duplicate component identifier.");
         blockIds.insert(id);
-        if (kind.contains(QStringLiteral("generator"), Qt::CaseInsensitive) ||
+        if (symbolKind == QStringLiteral("generator") ||
+            kind.contains(QStringLiteral("generator"), Qt::CaseInsensitive) ||
             title.contains(QStringLiteral("generator"), Qt::CaseInsensitive))
           ++mappedGenerators;
         if (!block.value(QStringLiteral("bus")).toString().isEmpty() &&
@@ -4656,14 +4658,15 @@ int main(int argc, char *argv[]) {
                                       " references an unknown terminal bus.")
                                          .c_str());
         QVariant symbol;
-        if (!QMetaObject::invokeMethod(root, "componentSymbolName",
+        if (!QMetaObject::invokeMethod(root, "componentArtworkName",
                                        Q_RETURN_ARG(QVariant, symbol),
-                                       Q_ARG(QVariant, QVariant(artworkKind)),
-                                       Q_ARG(QVariant, QVariant(title))) ||
+                                       Q_ARG(QVariant, QVariant(kind)),
+                                       Q_ARG(QVariant, QVariant(title)),
+                                       Q_ARG(QVariant, QVariant(symbolKind))) ||
             symbol.toString().isEmpty())
           throw std::runtime_error(("CIM canvas component " + id.toStdString() +
                                     " has no IEC artwork for kind " +
-                                    artworkKind.toStdString() + ".")
+                                    kind.toStdString() + ".")
                                        .c_str());
         artworkCounts.insert(symbol.toString(),
                              artworkCounts.value(symbol.toString()) + 1);
@@ -4822,6 +4825,26 @@ int main(int argc, char *argv[]) {
              " artwork regardless of its display name.")
                 .c_str());
     }
+    QVariant cimGeneratorArtwork;
+    if (!QMetaObject::invokeMethod(
+            root, "componentArtworkName",
+            Q_RETURN_ARG(QVariant, cimGeneratorArtwork),
+            Q_ARG(QVariant, QVariant(QStringLiteral("source"))),
+            Q_ARG(QVariant, QVariant(QStringLiteral("Machine 1"))),
+            Q_ARG(QVariant, QVariant(QStringLiteral("generator")))) ||
+        cimGeneratorArtwork.toString() != QStringLiteral("generator"))
+      throw std::runtime_error(
+          "A CIM generator hint must select the generator artwork.");
+    QVariant conflictingArtworkHint;
+    if (!QMetaObject::invokeMethod(
+            root, "componentArtworkName",
+            Q_RETURN_ARG(QVariant, conflictingArtworkHint),
+            Q_ARG(QVariant, QVariant(QStringLiteral("transformer"))),
+            Q_ARG(QVariant, QVariant(QStringLiteral("Line 12"))),
+            Q_ARG(QVariant, QVariant(QStringLiteral("line")))) ||
+        conflictingArtworkHint.toString() != QStringLiteral("transformer"))
+      throw std::runtime_error(
+          "An artwork hint must not replace a recognized component model.");
     QVariant generatorSymbol;
     if (!QMetaObject::invokeMethod(
             root, "componentSymbolName",
@@ -4927,11 +4950,15 @@ int main(int argc, char *argv[]) {
         const QVariantMap block = blockValue.toMap();
         const QString kind = block.value(QStringLiteral("kind")).toString();
         const QString title = block.value(QStringLiteral("title")).toString();
+        const QString symbolKind =
+            block.value(QStringLiteral("symbolKind")).toString();
         QVariant symbolValue;
-        if (!QMetaObject::invokeMethod(root, "componentSymbolName",
-                                       Q_RETURN_ARG(QVariant, symbolValue),
-                                       Q_ARG(QVariant, QVariant(kind)),
-                                       Q_ARG(QVariant, QVariant(title))))
+        if (!QMetaObject::invokeMethod(
+                root, "componentArtworkName",
+                Q_RETURN_ARG(QVariant, symbolValue),
+                Q_ARG(QVariant, QVariant(kind)),
+                Q_ARG(QVariant, QVariant(title)),
+                Q_ARG(QVariant, QVariant(symbolKind))))
           throw std::runtime_error(
               ("Could not resolve canvas symbol for " + kind.toStdString())
                   .c_str());
