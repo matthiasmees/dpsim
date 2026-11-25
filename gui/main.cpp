@@ -434,6 +434,39 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(QStringLiteral("--verify-network-benchmarks"))) {
     DpsimSimulationAdapter adapter;
     try {
+      const auto verifyBoundedPlotSamples = [](const QVariantMap &result,
+                                               const QString &templateId,
+                                               const QString &mode) {
+        if (mode == QStringLiteral("PF"))
+          return;
+        const qsizetype rawCount =
+            result.value(QStringLiteral("rawSampleCount")).toLongLong();
+        const QVariantList series =
+            result.value(QStringLiteral("plotSeries")).toList();
+        if (rawCount < 2 || series.isEmpty())
+          throw std::runtime_error(
+              (templateId + QLatin1Char(' ') + mode +
+               QStringLiteral(" omitted raw sample metadata or plot signals."))
+                  .toStdString());
+        for (const QVariant &entry : series) {
+          const QVariantMap signal = entry.toMap();
+          const QVariantList times =
+              signal.value(QStringLiteral("times")).toList();
+          const QVariantList values =
+              signal.value(QStringLiteral("values")).toList();
+          const qsizetype signalRawCount =
+              signal.value(QStringLiteral("rawSampleCount")).toLongLong();
+          if (times.size() != values.size() || values.size() > 2000 ||
+              signalRawCount < values.size() || signalRawCount > rawCount ||
+              (signalRawCount > 2000 && values.size() < 2))
+            throw std::runtime_error(
+                (templateId + QLatin1Char(' ') + mode +
+                 QStringLiteral(" returned malformed or unbounded display "
+                                "samples for signal '%1'.")
+                     .arg(signal.value(QStringLiteral("name")).toString()))
+                    .toStdString());
+        }
+      };
       for (const QString &templateId :
            {QStringLiteral("ieee39"), QStringLiteral("ieee118")}) {
         QVariantMap configuration;
@@ -468,6 +501,7 @@ int main(int argc, char *argv[]) {
             throw std::runtime_error((templateId + QLatin1Char(' ') + mode +
                                       QStringLiteral(" returned no plot data."))
                                          .toStdString());
+          verifyBoundedPlotSamples(result, templateId, mode);
           if (mode == QStringLiteral("PF"))
             powerFlowBaseline = result;
           std::cout
@@ -506,6 +540,7 @@ int main(int argc, char *argv[]) {
                      1500.0}}});
         const QVariantMap eventResult =
             adapter.run(QStringLiteral("EMT"), templateId, eventConfiguration);
+        verifyBoundedPlotSamples(eventResult, templateId, QStringLiteral("EMT"));
         const QVariantList eventTimes =
             eventResult.value(QStringLiteral("time")).toList();
         const QVariantList eventPower =

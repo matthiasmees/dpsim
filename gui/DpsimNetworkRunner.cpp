@@ -745,14 +745,142 @@ CaseSpec parseCase(const QVariantMap &config) {
   return spec;
 }
 
-using CsvRows = std::vector<std::vector<double>>;
-CsvRows readCsv(const QString &path, std::vector<std::string> &headers) {
-  std::ifstream input(path.toStdString());
-  if (!input)
-    throw std::runtime_error("DPsim did not create its result CSV.");
-  std::string line;
-  if (!std::getline(input, line))
-    throw std::runtime_error("DPsim result CSV is empty.");
+struct DisplayExtreme {
+  qsizetype index = -1;
+  double time = 0.0;
+  double value = 0.0;
+};
+
+class CsvDisplaySeries {
+public:
+  explicit CsvDisplaySeries(qsizetype sampleCount = 0)
+      : m_sampleCount(sampleCount),
+        m_bucketCount(sampleCount > 2000 ? 999 : sampleCount) {
+    if (sampleCount > 0 && sampleCount <= 2000)
+      m_all.reserve(sampleCount);
+    else
+      m_buckets.resize(m_bucketCount);
+  }
+
+  void add(qsizetype index, double time, double value) {
+    if (!std::isfinite(value)) {
+      m_finite = false;
+      return;
+    }
+    const DisplayExtreme point{index, time, value};
+    if (index == 0)
+      m_first = point;
+    if (index == m_sampleCount - 1)
+      m_last = point;
+    if (m_sampleCount <= 2000) {
+      m_all.push_back(point);
+      return;
+    }
+    const qsizetype bucket =
+        std::min(m_bucketCount - 1, index * m_bucketCount / m_sampleCount);
+    auto &range = m_buckets[static_cast<std::size_t>(bucket)];
+    if (!range.hasValue) {
+      range.minimum = range.maximum = point;
+      range.hasValue = true;
+      return;
+    }
+    if (value < range.minimum.value)
+      range.minimum = point;
+    if (value > range.maximum.value)
+      range.maximum = point;
+  }
+
+  bool finite() const { return m_finite; }
+
+  QVariantMap toVariantMap(qsizetype rawSampleCount) const {
+    std::vector<DisplayExtreme> points;
+    if (m_sampleCount <= 2000) {
+      points = m_all;
+    } else {
+      points.reserve(static_cast<std::size_t>(m_bucketCount * 2 + 2));
+      points.push_back(m_first);
+      for (const auto &range : m_buckets) {
+        if (!range.hasValue)
+          continue;
+        points.push_back(range.minimum);
+        if (range.maximum.index != range.minimum.index)
+          points.push_back(range.maximum);
+      }
+      points.push_back(m_last);
+      std::sort(points.begin(), points.end(),
+                [](const DisplayExtreme &a, const DisplayExtreme &b) {
+                  return a.index < b.index;
+                });
+      points.erase(
+          std::unique(points.begin(), points.end(),
+                      [](const DisplayExtreme &a, const DisplayExtreme &b) {
+                        return a.index == b.index;
+                      }),
+          points.end());
+    }
+    QVariantList times;
+    QVariantList values;
+    times.reserve(static_cast<qsizetype>(points.size()));
+    values.reserve(static_cast<qsizetype>(points.size()));
+    for (const auto &point : points) {
+      times.push_back(point.time);
+      values.push_back(point.value);
+    }
+    return {{QStringLiteral("times"), times},
+            {QStringLiteral("values"), values},
+            {QStringLiteral("rawSampleCount"), rawSampleCount}};
+  }
+
+private:
+  struct BucketRange {
+    DisplayExtreme minimum;
+    DisplayExtreme maximum;
+    bool hasValue = false;
+  };
+  qsizetype m_sampleCount = 0;
+  qsizetype m_bucketCount = 0;
+  bool m_finite = true;
+  DisplayExtreme m_first;
+  DisplayExtreme m_last;
+  std::vector<DisplayExtreme> m_all;
+  std::vector<BucketRange> m_buckets;
+};
+
+struct LoggedSignal {
+  QString name;
+  QString unit;
+  std::size_t column = 0;
+  std::size_t otherColumn = 0;
+  bool magnitude = false;
+  bool finite = true;
+  CsvDisplaySeries display;
+};
+
+struct RmsSignal {
+  QString name;
+  double nominalVoltage = 0.0;
+  std::array<std::size_t, 3> columns{};
+  std::vector<std::array<double, 3>> window;
+  std::size_t windowSize = 0;
+  double squaredSum = 0.0;
+  std::size_t outputCount = 0;
+  bool finite = true;
+  CsvDisplaySeries display;
+};
+
+struct NetworkCsvResults {
+  qsizetype sampleCount = 0;
+  QVariantList time;
+  QVariantList voltage;
+  QVariantList current;
+  QVariantList activePower;
+  QVariantList reactivePower;
+  QVariantList frequency;
+  QVariantList plotSeries;
+};
+
+NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
+                          const QString &mode, Real step) {
   auto split = [](const std::string &row) {
     std::vector<std::string> cells;
     std::stringstream stream(row);
@@ -766,7 +894,20 @@ CsvRows readCsv(const QString &path, std::vector<std::string> &headers) {
     }
     return cells;
   };
-  headers = split(line);
+  const auto number = [](const std::string &cell) {
+    try {
+      return std::stod(cell);
+    } catch (...) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+  };
+  std::ifstream input(path.toStdString());
+  if (!input)
+    throw std::runtime_error("DPsim did not create its result CSV.");
+  std::string line;
+  if (!std::getline(input, line))
+    throw std::runtime_error("DPsim result CSV is empty.");
+  const std::vector<std::string> headers = split(line);
   const auto columnIndex = [&headers](const QString &name) {
     const auto it =
         std::find(headers.begin(), headers.end(), name.toStdString());
@@ -787,76 +928,39 @@ CsvRows readCsv(const QString &path, std::vector<std::string> &headers) {
       currentIndex >= headers.size())
     throw std::runtime_error("DPsim result CSV is missing the time, bus "
                              "voltage, or current signal.");
-  CsvRows rows;
+
+  qsizetype rowCount = 0;
   while (std::getline(input, line)) {
     const auto cells = split(line);
-    if (cells.size() != headers.size())
-      continue;
-    std::vector<double> row;
-    row.reserve(cells.size());
-    for (const auto &cell : cells) {
-      try {
-        row.push_back(std::stod(cell));
-      } catch (...) {
-        row.push_back(std::numeric_limits<double>::quiet_NaN());
-      }
-    }
-    if (std::isfinite(row[timeIndex]) && std::isfinite(row[voltageIndex]) &&
-        std::isfinite(row[currentIndex]))
-      rows.push_back(std::move(row));
+    if (cells.size() == headers.size() &&
+        std::isfinite(number(cells[timeIndex])) &&
+        std::isfinite(number(cells[voltageIndex])) &&
+        std::isfinite(number(cells[currentIndex])))
+      ++rowCount;
   }
-  if (rows.empty())
+  if (rowCount == 0)
     throw std::runtime_error("DPsim completed without finite result samples.");
-  return rows;
-}
 
-QVariantList readColumns(const CsvRows &rows,
-                         const std::vector<std::string> &headers,
-                         const QStringList &names, bool sum) {
-  QList<int> indices;
-  for (const auto &name : names) {
-    const auto it =
-        std::find(headers.begin(), headers.end(), name.toStdString());
-    if (it == headers.end())
-      throw std::runtime_error(
-          ("DPsim output is missing " + name).toStdString());
-    indices.push_back(static_cast<int>(it - headers.begin()));
-  }
-  QVariantList result;
-  result.reserve(static_cast<qsizetype>(rows.size()));
-  for (const auto &row : rows) {
-    double value = 0.0;
-    for (const int index : indices)
-      value = sum ? value + row[static_cast<std::size_t>(index)]
-                  : row[static_cast<std::size_t>(index)];
-    result.push_back(value);
-  }
-  return result;
-}
-
-QVariantList loggedPlotSeries(const CsvRows &rows,
-                              const std::vector<std::string> &headers) {
-  QVector<double> times;
-  times.reserve(static_cast<qsizetype>(rows.size()));
-  for (const auto &row : rows)
-    times.push_back(row.front());
-
-  QVariantList series;
+  std::vector<LoggedSignal> loggedSignals;
   QSet<QString> consumed;
-  for (std::size_t column = 1; column < headers.size(); ++column) {
+  for (std::size_t column = 0; column < headers.size(); ++column) {
+    if (column == timeIndex)
+      continue;
     const QString name = QString::fromStdString(headers[column]);
     if (consumed.contains(name))
       continue;
     QString label = name;
     QString unit;
     bool magnitude = false;
-    QString otherName;
+    std::size_t otherColumn = column;
     if (name.endsWith(QStringLiteral(".re"))) {
-      otherName = name.left(name.size() - 3) + QStringLiteral(".im");
+      const QString otherName =
+          name.left(name.size() - 3) + QStringLiteral(".im");
       const auto found =
           std::find(headers.begin(), headers.end(), otherName.toStdString());
       if (found != headers.end()) {
         magnitude = true;
+        otherColumn = static_cast<std::size_t>(found - headers.begin());
         consumed.insert(otherName);
         label = name.left(name.size() - 3) + QStringLiteral(" magnitude");
       }
@@ -876,112 +980,212 @@ QVariantList loggedPlotSeries(const CsvRows &rows,
       unit = QStringLiteral("W");
     else if (name.startsWith(QStringLiteral("q_")))
       unit = QStringLiteral("var");
-    QVector<double> values;
-    values.reserve(static_cast<qsizetype>(rows.size()));
-    const auto other =
-        magnitude
-            ? static_cast<std::size_t>(std::distance(
-                  headers.begin(), std::find(headers.begin(), headers.end(),
-                                             otherName.toStdString())))
-            : column;
-    for (const auto &row : rows) {
-      const double value =
-          magnitude ? std::hypot(row[column], row[other]) : row[column];
-      values.push_back(value);
-    }
-    if (std::any_of(values.cbegin(), values.cend(),
-                    [](double value) { return !std::isfinite(value); }))
-      continue;
+    LoggedSignal signal;
+    signal.name = label;
+    signal.unit = unit;
+    signal.column = column;
+    signal.otherColumn = otherColumn;
+    signal.magnitude = magnitude;
+    signal.display = CsvDisplaySeries(rowCount);
+    loggedSignals.push_back(std::move(signal));
     consumed.insert(name);
-    const QVariantMap display =
-        DpsimSimulationAdapter::decimateSeriesForDisplay(times, values, 2000);
-    series.push_back(QVariantMap{{QStringLiteral("name"), label},
-                                 {QStringLiteral("unit"), unit},
-                                 {QStringLiteral("times"),
-                                  display.value(QStringLiteral("times"))},
-                                 {QStringLiteral("values"),
-                                  display.value(QStringLiteral("values"))},
-                                 {QStringLiteral("rawSampleCount"),
-                                  static_cast<qsizetype>(rows.size())}});
   }
-  return series;
-}
 
-void appendVoltageRmsPerUnit(QVariantList &series, const CsvRows &rows,
-                             const std::vector<std::string> &headers,
-                             const CaseSpec &spec, Real step,
-                             const QString &mode) {
-  if (mode != QStringLiteral("EMT") || rows.empty() || step <= 0.0 ||
-      spec.frequency <= 0.0)
-    return;
-
-  const auto findPhaseColumn = [&headers](const QString &base, int phase) {
-    const QString flat = base + QLatin1Char('_') + QString::number(phase);
-    auto found = std::find(headers.begin(), headers.end(), flat.toStdString());
-    if (found != headers.end())
-      return static_cast<std::size_t>(found - headers.begin());
-    const QString matrix = flat + QLatin1Char('_') + QString::number(phase);
-    found = std::find(headers.begin(), headers.end(), matrix.toStdString());
-    if (found != headers.end())
-      return static_cast<std::size_t>(found - headers.begin());
-    return headers.size();
+  QStringList pColumns, qColumns;
+  for (std::size_t i = 0; i < spec.loads.size(); ++i) {
+    const QString suffix = QString::number(i + 1);
+    const bool eventMakesPq =
+        spec.loads[i].modelKind.isEmpty() &&
+        std::any_of(spec.events.cbegin(), spec.events.cend(),
+                    [&spec, i](const EventSpec &event) {
+                      return event.target == spec.loads[i].id &&
+                             event.type != QStringLiteral("switch");
+                    });
+    const bool isPqLoad =
+        spec.loads[i].modelKind == QStringLiteral("pq-load") || eventMakesPq;
+    const bool matrixLoad = mode == QStringLiteral("EMT") && !isPqLoad;
+    if (matrixLoad) {
+      for (int phase = 0; phase < 3; ++phase) {
+        const auto diagonal = QStringLiteral("_%1_%1").arg(phase);
+        pColumns.push_back("p_load" + suffix + diagonal);
+        qColumns.push_back("q_load" + suffix + diagonal);
+      }
+    } else {
+      pColumns.push_back("p_load" + suffix);
+      qColumns.push_back("q_load" + suffix);
+    }
+  }
+  const auto columnIndices = [&columnIndex,
+                              &headers](const QStringList &names) {
+    std::vector<std::size_t> indices;
+    indices.reserve(static_cast<std::size_t>(names.size()));
+    for (const auto &name : names) {
+      const std::size_t index = columnIndex(name);
+      if (index >= headers.size())
+        throw std::runtime_error(
+            ("DPsim output is missing " + name).toStdString());
+      indices.push_back(index);
+    }
+    return indices;
   };
-  const auto windowSize = static_cast<std::size_t>(
-      std::llround(1.0 / (static_cast<double>(spec.frequency) * step)));
-  if (windowSize < 2 || rows.size() < windowSize)
-    return;
-  QVector<double> times;
-  times.reserve(static_cast<qsizetype>(rows.size() - windowSize + 1));
-  for (std::size_t i = windowSize - 1; i < rows.size(); ++i)
-    times.push_back(rows[i].front());
+  const auto sumColumns = [](const std::vector<double> &row,
+                             const std::vector<std::size_t> &indices) {
+    double total = 0.0;
+    for (const std::size_t index : indices)
+      total += row[index];
+    return total;
+  };
+  const auto pIndices = columnIndices(pColumns);
+  const auto qIndices = columnIndices(qColumns);
+  const std::size_t voltageImaginaryIndex =
+      columnIndex(QStringLiteral("voltage.im"));
+  const std::size_t currentImaginaryIndex =
+      columnIndex(QStringLiteral("current.im"));
+  const std::size_t frequencyIndex = columnIndex(QStringLiteral("frequency"));
 
-  for (const auto &bus : spec.buses) {
-    if (bus.nominalVoltage <= 0.0)
+  std::vector<RmsSignal> rmsSignals;
+  if (mode == QStringLiteral("EMT") && step > 0.0 && spec.frequency > 0.0) {
+    const std::size_t windowSize = static_cast<std::size_t>(
+        std::llround(1.0 / (static_cast<double>(spec.frequency) * step)));
+    if (windowSize >= 2 && static_cast<qsizetype>(windowSize) <= rowCount) {
+      for (const auto &bus : spec.buses) {
+        if (bus.nominalVoltage <= 0.0)
+          continue;
+        RmsSignal signal;
+        signal.name = QStringLiteral("Voltage RMS · pu · %1").arg(bus.name);
+        signal.nominalVoltage = bus.nominalVoltage;
+        signal.windowSize = windowSize;
+        signal.window.resize(windowSize);
+        signal.display =
+            CsvDisplaySeries(rowCount - static_cast<qsizetype>(windowSize) + 1);
+        bool valid = true;
+        for (int phase = 0; phase < 3; ++phase) {
+          const QString flat = QStringLiteral("v_%1_%2").arg(bus.id).arg(phase);
+          std::size_t index = columnIndex(flat);
+          if (index >= headers.size())
+            index =
+                columnIndex(flat + QLatin1Char('_') + QString::number(phase));
+          signal.columns[static_cast<std::size_t>(phase)] = index;
+          valid = valid && index < headers.size();
+        }
+        if (valid)
+          rmsSignals.push_back(std::move(signal));
+      }
+    }
+  }
+
+  NetworkCsvResults result;
+  result.sampleCount = rowCount;
+  result.time.reserve(rowCount);
+  result.voltage.reserve(rowCount);
+  result.current.reserve(rowCount);
+  result.activePower.reserve(rowCount);
+  result.reactivePower.reserve(rowCount);
+  result.frequency.reserve(rowCount);
+  input.clear();
+  input.seekg(0);
+  if (!std::getline(input, line))
+    throw std::runtime_error("DPsim result CSV could not be rewound.");
+  std::vector<double> row(headers.size());
+  qsizetype sampleIndex = 0;
+  while (std::getline(input, line)) {
+    const auto cells = split(line);
+    if (cells.size() != headers.size())
       continue;
-    const QString base = QStringLiteral("v_%1").arg(bus.id);
-    const std::array<std::size_t, 3> columns{findPhaseColumn(base, 0),
-                                             findPhaseColumn(base, 1),
-                                             findPhaseColumn(base, 2)};
-    if (std::any_of(columns.cbegin(), columns.cend(),
-                    [&headers](std::size_t column) {
-                      return column >= headers.size();
-                    }))
+    for (std::size_t column = 0; column < cells.size(); ++column)
+      row[column] = number(cells[column]);
+    const double time = row[timeIndex];
+    if (!std::isfinite(time) || !std::isfinite(row[voltageIndex]) ||
+        !std::isfinite(row[currentIndex]))
       continue;
 
-    QVector<double> values;
-    values.reserve(static_cast<qsizetype>(rows.size() - windowSize + 1));
-    double rollingSquaredSum = 0.0;
-    for (std::size_t sample = 0; sample < rows.size(); ++sample) {
+    result.time.push_back(time);
+    double voltage = row[voltageIndex];
+    double current = row[currentIndex];
+    if (mode == QStringLiteral("DP")) {
+      if (voltageImaginaryIndex < headers.size())
+        voltage = std::hypot(voltage, row[voltageImaginaryIndex]);
+      if (currentImaginaryIndex < headers.size())
+        current = std::hypot(current, row[currentImaginaryIndex]);
+    }
+    result.voltage.push_back(voltage);
+    result.current.push_back(current);
+    if (!pIndices.empty())
+      result.activePower.push_back(sumColumns(row, pIndices) / 1e6);
+    if (!qIndices.empty())
+      result.reactivePower.push_back(sumColumns(row, qIndices) / 1e6);
+    result.frequency.push_back(frequencyIndex < headers.size()
+                                   ? row[frequencyIndex]
+                                   : static_cast<double>(spec.frequency));
+
+    for (auto &signal : loggedSignals) {
+      const double value =
+          signal.magnitude
+              ? std::hypot(row[signal.column], row[signal.otherColumn])
+              : row[signal.column];
+      if (!std::isfinite(value)) {
+        signal.finite = false;
+        continue;
+      }
+      signal.display.add(sampleIndex, time, value);
+    }
+
+    for (auto &signal : rmsSignals) {
       double sampleSquaredSum = 0.0;
-      for (const std::size_t column : columns) {
-        const double value = rows[sample][column];
+      for (std::size_t phase = 0; phase < 3; ++phase) {
+        const double value = row[signal.columns[phase]];
         sampleSquaredSum += value * value;
       }
-      rollingSquaredSum += sampleSquaredSum;
-      if (sample >= windowSize)
-        for (const std::size_t column : columns) {
-          const double value = rows[sample - windowSize][column];
-          rollingSquaredSum -= value * value;
-        }
-      if (sample + 1 < windowSize)
-        continue;
-      const double phaseRms =
-          std::sqrt(std::max(0.0, rollingSquaredSum) /
-                    (3.0 * static_cast<double>(windowSize)));
-      values.push_back(phaseRms / (bus.nominalVoltage / std::sqrt(3.0)));
+      const std::size_t windowIndex =
+          static_cast<std::size_t>(sampleIndex) % signal.windowSize;
+      auto &sampleValues = signal.window[windowIndex];
+      if (sampleIndex >= static_cast<qsizetype>(signal.windowSize))
+        for (const double value : sampleValues)
+          signal.squaredSum -= value * value;
+      for (std::size_t phase = 0; phase < 3; ++phase)
+        sampleValues[phase] = row[signal.columns[phase]];
+      signal.squaredSum += sampleSquaredSum;
+      if (sampleIndex + 1 >= static_cast<qsizetype>(signal.windowSize)) {
+        const double phaseRms = std::sqrt(
+            std::max(0.0, signal.squaredSum /
+                              (3.0 * static_cast<double>(signal.windowSize))));
+        const double nominalPhaseVoltage =
+            signal.nominalVoltage / std::sqrt(3.0);
+        const double rmsPu = phaseRms / nominalPhaseVoltage;
+        if (!std::isfinite(rmsPu))
+          signal.finite = false;
+        else
+          signal.display.add(signal.outputCount, time, rmsPu);
+        ++signal.outputCount;
+      }
     }
-    const QVariantMap display =
-        DpsimSimulationAdapter::decimateSeriesForDisplay(times, values, 2000);
-    series.push_back(
-        QVariantMap{{QStringLiteral("name"),
-                     QStringLiteral("Voltage RMS · pu · %1").arg(bus.name)},
-                    {QStringLiteral("unit"), QStringLiteral("pu")},
-                    {QStringLiteral("times"),
-                     display.value(QStringLiteral("times"))},
-                    {QStringLiteral("values"),
-                     display.value(QStringLiteral("values"))},
-                    {QStringLiteral("rawSampleCount"), values.size()}});
+    ++sampleIndex;
   }
+  if (sampleIndex != rowCount)
+    throw std::runtime_error(
+        "DPsim result CSV changed while it was being read.");
+
+  QVariantList plotSeries;
+  for (const auto &signal : loggedSignals) {
+    if (!signal.finite || !signal.display.finite())
+      continue;
+    QVariantMap entry = signal.display.toVariantMap(rowCount);
+    entry.insert(QStringLiteral("name"), signal.name);
+    entry.insert(QStringLiteral("unit"), signal.unit);
+    plotSeries.push_back(entry);
+  }
+  for (std::size_t i = 0; i < rmsSignals.size(); ++i) {
+    const auto &signal = rmsSignals[i];
+    if (!signal.finite || !signal.display.finite())
+      continue;
+    QVariantMap entry =
+        signal.display.toVariantMap(static_cast<qsizetype>(signal.outputCount));
+    entry.insert(QStringLiteral("name"), signal.name);
+    entry.insert(QStringLiteral("unit"), QStringLiteral("pu"));
+    plotSeries.push_back(entry);
+  }
+  result.plotSeries = plotSeries;
+  return result;
 }
 
 std::size_t indexFor(const CaseSpec &spec, const QString &id) {
@@ -1842,85 +2046,24 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     resultPath = logDir + "/" + name + ".csv";
   }
 
-  std::vector<std::string> headers;
-  const auto rows = readCsv(resultPath, headers);
-  QVariantList times;
-  for (const auto &row : rows)
-    times.push_back(row.front());
-  const bool dp = mode == QStringLiteral("DP");
-  QVariantList voltage = readColumns(
-      rows, headers, dp ? QStringList{"voltage.re"} : QStringList{"voltage_0"},
-      false);
-  QVariantList current = readColumns(
-      rows, headers, dp ? QStringList{"current.re"} : QStringList{"current_0"},
-      false);
-  if (dp) {
-    const auto vim = readColumns(rows, headers, {"voltage.im"}, false),
-               iim = readColumns(rows, headers, {"current.im"}, false);
-    for (qsizetype i = 0; i < voltage.size(); ++i) {
-      voltage[i] = std::hypot(voltage[i].toDouble(), vim[i].toDouble());
-      current[i] = std::hypot(current[i].toDouble(), iim[i].toDouble());
-    }
-  }
-  QStringList pColumns, qColumns;
-  for (std::size_t i = 0; i < spec.loads.size(); ++i) {
-    const QString suffix = QString::number(i + 1);
-    const bool eventMakesPq =
-        spec.loads[i].modelKind.isEmpty() &&
-        std::any_of(spec.events.cbegin(), spec.events.cend(),
-                    [&spec, i](const EventSpec &event) {
-                      return event.target == spec.loads[i].id &&
-                             event.type != QStringLiteral("switch");
-                    });
-    const bool isPqLoad =
-        spec.loads[i].modelKind == QStringLiteral("pq-load") || eventMakesPq;
-    const bool matrixLoad = mode == QStringLiteral("EMT") && !isPqLoad;
-    if (matrixLoad) {
-      for (int phase = 0; phase < 3; ++phase) {
-        const auto diagonal = QStringLiteral("_%1_%1").arg(phase);
-        pColumns.push_back("p_load" + suffix + diagonal);
-        qColumns.push_back("q_load" + suffix + diagonal);
-      }
-    } else {
-      pColumns.push_back("p_load" + suffix);
-      qColumns.push_back("q_load" + suffix);
-    }
-  }
-  QVariantList active = readColumns(rows, headers, pColumns, true),
-               reactive = readColumns(rows, headers, qColumns, true);
-  for (qsizetype i = 0; i < active.size(); ++i) {
-    active[i] = active[i].toDouble() / 1e6;
-    reactive[i] = reactive[i].toDouble() / 1e6;
-  }
-  QVariantList freq;
-  if (std::find(headers.begin(), headers.end(), "frequency") != headers.end()) {
-    freq = readColumns(rows, headers, {"frequency"}, false);
-  } else {
-    // Controlled and Norton voltage sources have a fixed configured
-    // frequency but do not expose an f_src attribute to the logger.
-    freq.reserve(times.size());
-    for (qsizetype i = 0; i < times.size(); ++i)
-      freq.push_back(spec.frequency);
-  }
+  const NetworkCsvResults samples = readCsv(resultPath, spec, mode, step);
   const auto plotBus = spec.buses[indexFor(spec, spec.plotBus)].name;
-  QVariantList plotSeries = loggedPlotSeries(rows, headers);
-  appendVoltageRmsPerUnit(plotSeries, rows, headers, spec, step, mode);
   return {{"mode", mode},
           {"caseName", "Editable DPsim network"},
-          {"time", times},
-          {"plotSeries", plotSeries},
-          {"voltage", voltage},
-          {"current", current},
-          {"activePower", active},
-          {"reactivePower", reactive},
+          {"time", samples.time},
+          {"plotSeries", samples.plotSeries},
+          {"voltage", samples.voltage},
+          {"current", samples.current},
+          {"activePower", samples.activePower},
+          {"reactivePower", samples.reactivePower},
           {"rawDataSources",
            QVariantList{QVariantMap{
                {"path", resultPath},
-               {"sampleCount", static_cast<qsizetype>(rows.size())}}}},
-          {"rawSampleCount", static_cast<qsizetype>(rows.size())},
+               {"sampleCount", samples.sampleCount}}}},
+          {"rawSampleCount", samples.sampleCount},
           {"initializedCurrentSources", initializedCurrentSources},
-          {"frequency", freq},
-          {"sampleCount", times.size()},
+          {"frequency", samples.frequency},
+          {"sampleCount", samples.sampleCount},
           {"plotBusName", plotBus},
           {"plotLineName", spec.plotLine},
           {"cancelled", stopRequested && stopRequested->load()}};
