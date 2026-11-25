@@ -213,6 +213,9 @@ renderer visuals. The catalog and executable paths are resolved relative to
 the installed application so the prefix can be moved as a unit.
 On Linux, the install also registers a desktop launcher and application icon;
 the launcher starts the installed `dpsim-gui` executable without a terminal.
+Windows builds use the GUI subsystem, and macOS builds install a named `.app`
+bundle. Native Windows/macOS deployment and runtime checks have not yet been
+run, so platform-specific library bundling remains to be validated.
 
 The toolbar selects PF, DP, or EMT and a C++ case template. Changing modes keeps
 the selected case. The picker includes the C++ executable targets registered

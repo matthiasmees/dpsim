@@ -72,6 +72,18 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_BUILD_CONFIG="$<CONFIG>"
 )
 target_link_libraries(dpsim-gui PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent dpsim)
+if(WIN32)
+	# Build this as a desktop GUI application so launching it does not open a
+	# second console window alongside the Qt window.
+	set_target_properties(dpsim-gui PROPERTIES WIN32_EXECUTABLE TRUE)
+elseif(APPLE)
+	# Give macOS a conventional application bundle instead of a bare binary.
+	set_target_properties(dpsim-gui PROPERTIES
+		MACOSX_BUNDLE TRUE
+		MACOSX_BUNDLE_BUNDLE_NAME "DPsim Power System Studio"
+		MACOSX_BUNDLE_GUI_IDENTIFIER "org.dpsim.PowerSystemStudio"
+	)
+endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
 	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
@@ -96,7 +108,9 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_GENERATED_CASE_TARGET="dpsim-gui-generated-case"
 	DPSIM_GUI_GENERATED_CASE_EXECUTABLE="$<TARGET_FILE:dpsim-gui-generated-case>")
 
-install(TARGETS dpsim-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS dpsim-gui
+	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+	BUNDLE DESTINATION .)
 if(EXISTS "${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
 	install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
 		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim)
