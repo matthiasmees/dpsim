@@ -1215,10 +1215,42 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "The in-process EMT canvas run did not publish percentage "
             "progress through completion.");
+      GuiController ieee9Controller;
+      ieee9Controller.setConfigurationValue(QStringLiteral("timeStepSeconds"),
+                                            5e-5);
+      ieee9Controller.setConfigurationValue(
+          QStringLiteral("simulationTimeSeconds"), 0.01);
+      std::vector<double> ieee9ProgressUpdates;
+      QObject::connect(&ieee9Controller, &GuiController::progressChanged,
+                       [&ieee9Controller, &ieee9ProgressUpdates]() {
+                         if (ieee9Controller.running() &&
+                             !ieee9Controller.progressIndeterminate())
+                           ieee9ProgressUpdates.push_back(
+                               ieee9Controller.progress());
+                       });
+      QEventLoop ieee9Loop;
+      QObject::connect(&ieee9Controller, &GuiController::runningChanged,
+                       &ieee9Loop, [&ieee9Controller, &ieee9Loop]() {
+                         if (!ieee9Controller.running())
+                           ieee9Loop.quit();
+                       });
+      QTimer::singleShot(120000, &ieee9Loop, &QEventLoop::quit);
+      ieee9Controller.runSimulation();
+      if (ieee9Controller.running())
+        ieee9Loop.exec();
+      if (ieee9Controller.running() ||
+          ieee9Controller.progressIndeterminate() ||
+          ieee9ProgressUpdates.size() < 2 ||
+          ieee9Controller.progress() < 0.999 ||
+          !ieee9Controller.errorTitle().isEmpty())
+        throw std::runtime_error(
+            "The IEEE 9-bus EMT runner did not publish percentage progress "
+            "through completion.");
       std::cout << "Sequential EMT GUI runs published distinct run IDs, "
-                   "retained separate full-resolution CSV sources, and "
-                   "refreshed the second run's load-power plot; in-process "
-                   "canvas progress reached 100%\n";
+                   "retained separate full-resolution CSV sources, refreshed "
+                   "the second run's load-power plot, and reported progress "
+                   "through completion for editable canvas and IEEE 9-bus "
+                   "runs\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "Sequential run verification failed: " << error.what()

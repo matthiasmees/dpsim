@@ -893,7 +893,8 @@ QVariantMap DpsimSimulationAdapter::run(
       return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
                                       progress);
     if (mode != QStringLiteral("PF"))
-      return DpsimIeee9Runner{}.run(mode, configuration, stopRequested);
+      return DpsimIeee9Runner{}.run(mode, configuration, stopRequested,
+                                    progress);
     QVariantMap results = DpsimPowerFlow{}.solveIeee9(configuration);
     results.insert(QStringLiteral("mode"), mode);
     results.insert(QStringLiteral("caseName"),

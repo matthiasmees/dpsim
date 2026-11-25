@@ -462,6 +462,7 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -714,7 +715,8 @@ QVariantList column(const CsvData &data, const QString &name) {
   return result;
 }
 QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
-                       const std::shared_ptr<std::atomic_bool> &stop) {
+                       const std::shared_ptr<std::atomic_bool> &stop,
+                       const std::function<void(double)> &progress) {
   const bool dp = mode == QStringLiteral("DP");
   const Real duration =
       configuration
@@ -736,6 +738,13 @@ QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
         "IEEE 9-bus simulation requests too many steps. Increase the timestep "
         "or reduce the duration (maximum 10 million steps).");
   const std::size_t stepCount = static_cast<std::size_t>(requestedSteps);
+  const std::size_t progressStride = std::max<std::size_t>(1, stepCount / 100);
+  const auto reportProgress = [&progress, progressStride,
+                               stepCount](std::size_t completedSteps) {
+    if (progress &&
+        (completedSteps % progressStride == 0 || completedSteps == stepCount))
+      progress(std::min(1.0, static_cast<double>(completedSteps) / stepCount));
+  };
   ScenarioConfig d(60.0);
   applyBaseComponentValues(d, configuration);
   const QVariantList extraLoads =
@@ -952,8 +961,10 @@ QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
     sim.setFinalTime(duration);
     sim.addLogger(logger);
     sim.start();
-    for (std::size_t i = 0; i < stepCount && !(stop && stop->load()); ++i)
+    for (std::size_t i = 0; i < stepCount && !(stop && stop->load()); ++i) {
       sim.next();
+      reportProgress(i + 1);
+    }
     sim.stop();
     resultPath =
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
@@ -1145,8 +1156,10 @@ QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
     sim.setFinalTime(duration);
     sim.addLogger(logger);
     sim.start();
-    for (std::size_t i = 0; i < stepCount && !(stop && stop->load()); ++i)
+    for (std::size_t i = 0; i < stepCount && !(stop && stop->load()); ++i) {
       sim.next();
+      reportProgress(i + 1);
+    }
     sim.stop();
     resultPath =
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
@@ -1218,9 +1231,10 @@ QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
 }
 } // namespace
 
-QVariantMap DpsimIeee9Runner::run(
-    const QString &mode, const QVariantMap &configuration,
-    const std::shared_ptr<std::atomic_bool> &stopRequested) const {
+QVariantMap
+DpsimIeee9Runner::run(const QString &mode, const QVariantMap &configuration,
+                      const std::shared_ptr<std::atomic_bool> &stopRequested,
+                      const std::function<void(double)> &progress) const {
   if (mode != QStringLiteral("DP") && mode != QStringLiteral("EMT"))
     throw std::invalid_argument("Unknown IEEE 9-bus dynamic mode.");
   const QString dir =
@@ -1228,5 +1242,5 @@ QVariantMap DpsimIeee9Runner::run(
       QStringLiteral("/results");
   if (!QDir().mkpath(dir))
     throw std::runtime_error("Could not create the DPsim results folder.");
-  return runDynamic(mode, configuration, stopRequested);
+  return runDynamic(mode, configuration, stopRequested, progress);
 }
