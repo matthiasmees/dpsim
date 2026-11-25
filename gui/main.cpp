@@ -4540,6 +4540,177 @@ int main(int argc, char *argv[]) {
   engine.loadFromModule("DPsim.Gui", "Main");
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
+  if (app.arguments().contains(QStringLiteral("--verify-cim-canvas"))) {
+    try {
+      struct SymbolStyleRestore {
+        GuiController &controller;
+        QString original;
+        ~SymbolStyleRestore() { controller.setSymbolStyle(original); }
+      } restoreSymbolStyle{controller, controller.symbolStyle()};
+      controller.setSymbolStyle(QStringLiteral("IEC"));
+      const int flagIndex =
+          app.arguments().indexOf(QStringLiteral("--verify-cim-canvas"));
+      QVariantList files;
+      for (int i = flagIndex + 1; i < app.arguments().size(); ++i) {
+        if (app.arguments()[i].startsWith(QLatin1Char('-')))
+          break;
+        files.push_back(QUrl::fromLocalFile(app.arguments()[i]));
+      }
+      if (files.isEmpty())
+        throw std::runtime_error(
+            "Pass the real CIM/CGMES profile XML files to this canvas check.");
+      controller.importCimFiles(files);
+      if (!controller.errorTitle().isEmpty())
+        throw std::runtime_error(controller.errorDetails().toStdString());
+      QCoreApplication::processEvents();
+
+      QObject *root = engine.rootObjects().first();
+      const auto invokeRoot = [root](const char *method) {
+        QVariant value;
+        if (!QMetaObject::invokeMethod(root, method,
+                                       Q_RETURN_ARG(QVariant, value)))
+          throw std::runtime_error(
+              (std::string("Could not read canvas ") + method + ".").c_str());
+        return value;
+      };
+      const QVariantList buses = invokeRoot("diagramBuses").toList();
+      const QVariantList blocks = invokeRoot("componentBlocks").toList();
+      if (!invokeRoot("largeNetworkView").toBool())
+        throw std::runtime_error("The imported CIM network did not activate "
+                                 "the large-network canvas.");
+      const QVariantMap configuration = controller.configuration();
+      QObject *canvas =
+          root->findChild<QObject *>(QStringLiteral("networkCanvas"));
+      const QVariantList modelBuses =
+          configuration.value(QStringLiteral("buses")).toList();
+      const QVariantList lines =
+          configuration.value(QStringLiteral("lines")).toList();
+      const QVariantList transformers =
+          configuration.value(QStringLiteral("transformers")).toList();
+      const QVariantList loads =
+          configuration.value(QStringLiteral("loads")).toList();
+      const QVariantList generators =
+          configuration.value(QStringLiteral("generators")).toList();
+      const qsizetype slackSource =
+          configuration.value(QStringLiteral("sourceBus")).toString().isEmpty()
+              ? 0
+              : 1;
+      const qsizetype expectedBlocks = lines.size() + transformers.size() +
+                                       loads.size() + generators.size() +
+                                       slackSource;
+      if (!canvas ||
+          canvas->property("overviewBusCount").toInt() != modelBuses.size() ||
+          canvas->property("overviewComponentCount").toInt() !=
+              expectedBlocks ||
+          buses.size() != modelBuses.size() || blocks.size() != expectedBlocks)
+        throw std::runtime_error(
+            QStringLiteral(
+                "CIM canvas mapping counts differ (canvas buses/components "
+                "%1/%2, QML buses %3/%4, blocks %5/%6).")
+                .arg(canvas ? canvas->property("overviewBusCount").toInt() : -1)
+                .arg(canvas ? canvas->property("overviewComponentCount").toInt()
+                            : -1)
+                .arg(buses.size())
+                .arg(modelBuses.size())
+                .arg(blocks.size())
+                .arg(expectedBlocks)
+                .toStdString());
+
+      QSet<QString> busIds;
+      for (const QVariant &busValue : buses) {
+        const QVariantMap bus = busValue.toMap();
+        const QString id = bus.value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || busIds.contains(id))
+          throw std::runtime_error(
+              "The CIM canvas contains a missing or duplicate bus identifier.");
+        busIds.insert(id);
+      }
+      QSet<QString> blockIds;
+      QMap<QString, int> artworkCounts;
+      int mappedGenerators = 0;
+      for (const QVariant &blockValue : blocks) {
+        const QVariantMap block = blockValue.toMap();
+        const QString id = block.value(QStringLiteral("id")).toString();
+        const QString kind = block.value(QStringLiteral("kind")).toString();
+        const QString symbolKind =
+            block.value(QStringLiteral("symbolKind")).toString();
+        const QString artworkKind = symbolKind.isEmpty() ? kind : symbolKind;
+        const QString title = block.value(QStringLiteral("title")).toString();
+        if (id.isEmpty() || blockIds.contains(id))
+          throw std::runtime_error("The CIM canvas contains a missing or "
+                                   "duplicate component identifier.");
+        blockIds.insert(id);
+        if (symbolKind == QStringLiteral("generator"))
+          ++mappedGenerators;
+        if (!block.value(QStringLiteral("bus")).toString().isEmpty() &&
+            !busIds.contains(block.value(QStringLiteral("bus")).toString()))
+          throw std::runtime_error(("CIM canvas device " + id.toStdString() +
+                                    " references an unknown bus.")
+                                       .c_str());
+        for (const QString &terminal :
+             {block.value(QStringLiteral("from")).toString(),
+              block.value(QStringLiteral("to")).toString()})
+          if (!terminal.isEmpty() && !busIds.contains(terminal))
+            throw std::runtime_error(("CIM canvas branch " + id.toStdString() +
+                                      " references an unknown terminal bus.")
+                                         .c_str());
+        QVariant symbol;
+        if (!QMetaObject::invokeMethod(root, "componentSymbolName",
+                                       Q_RETURN_ARG(QVariant, symbol),
+                                       Q_ARG(QVariant, QVariant(artworkKind)),
+                                       Q_ARG(QVariant, QVariant(title))) ||
+            symbol.toString().isEmpty())
+          throw std::runtime_error(("CIM canvas component " + id.toStdString() +
+                                    " has no IEC artwork for kind " +
+                                    artworkKind.toStdString() + ".")
+                                       .c_str());
+        artworkCounts.insert(symbol.toString(),
+                             artworkCounts.value(symbol.toString()) + 1);
+      }
+      if (mappedGenerators != generators.size())
+        throw std::runtime_error(
+            "Imported generators must use generator artwork even when their "
+            "CIM names are generic.");
+      for (const QString &requiredArtwork :
+           {QStringLiteral("line"), QStringLiteral("transformer"),
+            QStringLiteral("load"), QStringLiteral("generator")})
+        if (artworkCounts.value(requiredArtwork) == 0)
+          throw std::runtime_error(("The imported CIM canvas is missing " +
+                                    requiredArtwork.toStdString() + " artwork.")
+                                       .c_str());
+
+      QEventLoop runLoop;
+      QObject::connect(&controller, &GuiController::runningChanged, &runLoop,
+                       [&controller, &runLoop]() {
+                         if (!controller.running())
+                           runLoop.quit();
+                       });
+      QTimer::singleShot(120000, &runLoop, &QEventLoop::quit);
+      controller.runSimulation();
+      if (controller.running())
+        runLoop.exec();
+      const QVariantList voltagePu =
+          controller.results().value(QStringLiteral("voltagePu")).toList();
+      bool finiteVoltages = voltagePu.size() == buses.size();
+      for (const QVariant &voltage : voltagePu)
+        finiteVoltages = finiteVoltages && std::isfinite(voltage.toDouble());
+      if (controller.running() || !controller.errorTitle().isEmpty() ||
+          !finiteVoltages)
+        throw std::runtime_error(controller.errorDetails().isEmpty()
+                                     ? "The imported CIM canvas did not "
+                                       "produce one finite PF voltage per bus."
+                                     : controller.errorDetails().toStdString());
+      QTextStream(stdout) << "Real CIM canvas: " << buses.size() << " buses, "
+                          << blocks.size() << " equipment blocks, "
+                          << mappedGenerators
+                          << " generator symbols; PF produced "
+                          << voltagePu.size() << " finite bus voltages.\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "CIM canvas verification failed: " << error.what() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (app.arguments().contains(QStringLiteral("--verify-layout-menus"))) {
     QObject *root = engine.rootObjects().first();
     const QStringList expectedObjects{
@@ -4738,14 +4909,16 @@ int main(int argc, char *argv[]) {
       QSet<QString> resolvedSymbols;
       QMap<QString, int> symbolsByKind;
       for (const QVariant &blockValue : blocks) {
-        const QString kind =
-            blockValue.toMap().value(QStringLiteral("kind")).toString();
-        const QString title =
-            blockValue.toMap().value(QStringLiteral("title")).toString();
+        const QVariantMap block = blockValue.toMap();
+        const QString kind = block.value(QStringLiteral("kind")).toString();
+        const QString symbolKind =
+            block.value(QStringLiteral("symbolKind")).toString();
+        const QString artworkKind = symbolKind.isEmpty() ? kind : symbolKind;
+        const QString title = block.value(QStringLiteral("title")).toString();
         QVariant symbolValue;
         if (!QMetaObject::invokeMethod(root, "componentSymbolName",
                                        Q_RETURN_ARG(QVariant, symbolValue),
-                                       Q_ARG(QVariant, QVariant(kind)),
+                                       Q_ARG(QVariant, QVariant(artworkKind)),
                                        Q_ARG(QVariant, QVariant(title))))
           throw std::runtime_error(
               ("Could not resolve canvas symbol for " + kind.toStdString())
@@ -4753,18 +4926,20 @@ int main(int argc, char *argv[]) {
         resolvedSymbols.insert(symbolValue.toString());
         symbolsByKind.insert(kind, symbolsByKind.value(kind) + 1);
         const QString expected =
-            kind == QStringLiteral("source") &&
+            artworkKind == QStringLiteral("source") &&
                     title.contains(QStringLiteral("generator"),
                                    Qt::CaseInsensitive)
                 ? QStringLiteral("generator")
-            : kind == QStringLiteral("source") ? QStringLiteral("source")
-            : kind == QStringLiteral("line") ||
-                    kind.contains(QStringLiteral("line"))
+            : artworkKind == QStringLiteral("source") ? QStringLiteral("source")
+            : artworkKind == QStringLiteral("generator")
+                ? QStringLiteral("generator")
+            : artworkKind == QStringLiteral("line") ||
+                    artworkKind.contains(QStringLiteral("line"))
                 ? QStringLiteral("line")
-            : kind == QStringLiteral("load") ||
-                    kind.contains(QStringLiteral("load"))
+            : artworkKind == QStringLiteral("load") ||
+                    artworkKind.contains(QStringLiteral("load"))
                 ? QStringLiteral("load")
-            : kind.contains(QStringLiteral("transformer"))
+            : artworkKind.contains(QStringLiteral("transformer"))
                 ? QStringLiteral("transformer")
                 : QString{};
         if (!expected.isEmpty() && symbolValue.toString() != expected)
