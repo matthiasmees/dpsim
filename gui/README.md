@@ -228,9 +228,11 @@ program, install the `DPsimGUI` component instead:
 cmake --install build-gui --prefix "$HOME/.local" --component DPsimGUI
 ```
 
-This component includes the GUI executable, launcher, icon, and renderer
-visuals. It omits the optional standalone C++ example catalog and executables;
-the network editor, benchmarks, and native PF/DP/EMT runs remain available.
+This component includes the GUI executable, data files, and renderer visuals.
+On Windows and macOS, installation also deploys the Qt runtime and QML imports.
+Linux packages use the system Qt runtime. The component omits the optional
+standalone C++ example catalog and executables; the network editor, benchmarks,
+and native PF/DP/EMT runs remain available.
 
 The install includes the generated example catalog, example executables, and
 renderer visuals. The catalog and executable paths are resolved relative to

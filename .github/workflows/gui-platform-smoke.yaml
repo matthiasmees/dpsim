@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2026 Institute for Automation of Complex Power Systems, EONERC, RWTH Aachen University
+# SPDX-License-Identifier: MPL-2.0
+
+name: GUI platform smoke checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/gui-platform-smoke.yaml'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'gui/**'
+      - 'dpsim/**'
+      - 'dpsim-models/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - title: Windows
+            runner: windows-2022
+            qt-host: windows
+            qt-arch: win64_msvc2022_64
+          - title: macOS
+            runner: macos-14
+            qt-host: mac
+            qt-arch: clang_64
+      runs-on: ${{ matrix.runner }}
+      name: ${{ matrix.title }} GUI build and package
+      steps:
+        - name: Checkout
+          uses: actions/checkout@v6
+        - name: Install Qt
+          uses: jurplel/install-qt-action@v4
+          with:
+            version: '6.8.3'
+            host: ${{ matrix.qt-host }}
+            target: desktop
+            arch: ${{ matrix.qt-arch }}
+            modules: qtsvg
+        - name: Configure GUI
+          shell: bash
+          run: >-
+            cmake -S . -B build-gui
+            -DCMAKE_BUILD_TYPE=Release
+            -DDPSIM_BUILD_GUI=ON
+            -DDPSIM_GUI_ENABLE_QML_TESTS=ON
+            -DDPSIM_BUILD_EXAMPLES=OFF
+            -DDPSIM_BUILD_DOC=OFF
+            -DWITH_PYBIND=OFF
+            -DWITH_CIM=OFF
+            -DWITH_SUNDIALS=OFF
+            -DFETCH_EIGEN=ON
+            -DFETCH_SUITESPARSE=ON
+            -DFETCH_SPDLOG=ON
+            -DFETCH_JSON=ON
+            -DFETCH_READERWRITERQUEUE=ON
+            -DFETCH_GRID_DATA=OFF
+        - name: Build GUI
+          shell: bash
+          run: cmake --build build-gui --target dpsim-gui --parallel 2
+        - name: Install GUI component
+          shell: bash
+          run: cmake --install build-gui --prefix "$GITHUB_WORKSPACE/gui-package" --component DPsimGUI
+        - name: Verify installed file set
+          shell: bash
+          run: cmake -DPREFIX="$GITHUB_WORKSPACE/gui-package" -P gui/VerifyGuiInstall.cmake
+        - name: Run platform smoke tests
+          shell: bash
+          run: ctest --test-dir build-gui --output-on-failure -R 'dpsim-gui-(cim-import|ieee118-open|symbol-assets)'

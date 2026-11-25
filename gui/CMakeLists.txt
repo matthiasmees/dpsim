@@ -1,4 +1,4 @@
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Qml)
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
 endif()
@@ -118,6 +118,12 @@ target_compile_definitions(dpsim-gui PRIVATE
 install(TARGETS dpsim-gui
 	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DPsimGUI
 	BUNDLE DESTINATION . COMPONENT DPsimGUI)
+if(WIN32 OR APPLE)
+	qt_generate_deploy_qml_app_script(
+		TARGET dpsim-gui
+		OUTPUT_SCRIPT DPSIM_GUI_DEPLOY_SCRIPT)
+	install(SCRIPT ${DPSIM_GUI_DEPLOY_SCRIPT} COMPONENT DPsimGUI)
+endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
 	install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
 		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
