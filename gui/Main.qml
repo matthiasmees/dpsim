@@ -640,30 +640,30 @@ ApplicationWindow {
 	}
 
 	Shortcut {
-		sequence: StandardKey.Save
+		sequences: [StandardKey.Save]
 		context: Qt.ApplicationShortcut
 		onActivated: rootWindow.saveAndContinue()
 	}
 	Shortcut {
-		sequence: StandardKey.Open
+		sequences: [StandardKey.Open]
 		context: Qt.ApplicationShortcut
 		onActivated: openCaseDialog.open()
 	}
 	Shortcut {
-		sequence: StandardKey.Undo
+		sequences: [StandardKey.Undo]
 		context: Qt.ApplicationShortcut
 		enabled: guiController.canUndo
 		onActivated: guiController.undo()
 	}
 	Shortcut {
-		sequence: StandardKey.Find
+		sequences: [StandardKey.Find]
 		 onActivated: {
 			componentSearchField.forceActiveFocus()
 			componentSearchField.selectAll()
 		}
 	}
 	Shortcut {
-		sequence: StandardKey.Redo
+		sequences: [StandardKey.Redo]
 		context: Qt.ApplicationShortcut
 		enabled: guiController.canRedo
 		onActivated: guiController.redo()
@@ -2167,7 +2167,9 @@ ApplicationWindow {
 									anchors.fill: networkCanvas
 									z: 1.5
 									acceptedButtons: Qt.RightButton
-									onClicked: rootWindow.openCanvasContextMenu(this, mouse.x, mouse.y)
+								onClicked: function(mouse) {
+									rootWindow.openCanvasContextMenu(this, mouse.x, mouse.y)
+								}
 								}
 								Repeater {
 								objectName: "networkBusRepeater"
@@ -2248,7 +2250,7 @@ ApplicationWindow {
 									(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
 											}
 											onCanceled: rootWindow.finishDraggedBlock()
-										onClicked: {
+									onClicked: function(mouse) {
 											if (mouse.button === Qt.RightButton) {
 												rootWindow.contextBusId = bus.id
 												rootWindow.selectNode(bus.id, bus.name)
@@ -2359,7 +2361,7 @@ ApplicationWindow {
 									(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
 										}
 										onCanceled: rootWindow.finishDraggedBlock()
-							onClicked: {
+							onClicked: function(mouse) {
 							if (mouse.button === Qt.RightButton)
 								rootWindow.openComponentContextMenu(block, componentMouseArea, mouse.x, mouse.y)
 							else if (mouse.button === Qt.LeftButton) rootWindow.selectComponent(block)
