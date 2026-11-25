@@ -1827,6 +1827,83 @@ int main(int argc, char *argv[]) {
                                           .toInt() == 0;
     controller.undo();
     const bool duplicateUndoRemoved = componentWithId(duplicateId).isEmpty();
+    const double originalLineResistance =
+        componentWithId(createdId)
+            .value(QStringLiteral("parameters"))
+            .toMap()
+            .value(QStringLiteral("resistanceOhm"), 0.01)
+            .toDouble();
+    controller.setComponentValue(QStringLiteral("pi-line"), createdId,
+                                 QStringLiteral("resistanceOhm"), 0.2);
+    const bool componentParameterApplied =
+        std::abs(componentWithId(createdId)
+                     .value(QStringLiteral("parameters"))
+                     .toMap()
+                     .value(QStringLiteral("resistanceOhm"))
+                     .toDouble() -
+                 0.2) < 1e-9;
+    controller.undo();
+    const bool componentParameterUndoRestored =
+        std::abs(componentWithId(createdId)
+                     .value(QStringLiteral("parameters"))
+                     .toMap()
+                     .value(QStringLiteral("resistanceOhm"))
+                     .toDouble() -
+                 originalLineResistance) < 1e-9;
+    controller.redo();
+    const bool componentParameterRedoRestored =
+        std::abs(componentWithId(createdId)
+                     .value(QStringLiteral("parameters"))
+                     .toMap()
+                     .value(QStringLiteral("resistanceOhm"))
+                     .toDouble() -
+                 0.2) < 1e-9;
+    const int eventIndex =
+        controller.addCanvasEvent(QStringLiteral("load-step"));
+    const auto eventList = [&controller]() {
+      return controller.configuration()
+          .value(QStringLiteral("events"))
+          .toList();
+    };
+    const bool eventCreationApplied =
+        eventIndex >= 0 && eventList().size() == 1;
+    controller.undo();
+    const bool eventCreationUndoRemoved = eventList().isEmpty();
+    controller.redo();
+    const bool eventCreationRedoRestored = eventList().size() == 1;
+    if (eventCreationRedoRestored) {
+      controller.updateCanvasEvent(eventIndex, QStringLiteral("timeSeconds"),
+                                   0.025);
+    }
+    const double changedEventTime =
+        eventList().isEmpty() ? 0.0
+                              : eventList()
+                                    .first()
+                                    .toMap()
+                                    .value(QStringLiteral("timeSeconds"))
+                                    .toDouble();
+    controller.undo();
+    const bool eventEditUndoRestored =
+        eventList().size() == 1 && eventList()
+                                           .first()
+                                           .toMap()
+                                           .value(QStringLiteral("timeSeconds"))
+                                           .toDouble() != changedEventTime;
+    controller.redo();
+    const bool eventEditRedoRestored =
+        eventList().size() == 1 &&
+        std::abs(eventList()
+                     .first()
+                     .toMap()
+                     .value(QStringLiteral("timeSeconds"))
+                     .toDouble() -
+                 changedEventTime) < 1e-9;
+    controller.removeCanvasEvent(eventIndex);
+    const bool eventRemovalApplied = eventList().isEmpty();
+    controller.undo();
+    const bool eventRemovalUndoRestored = eventList().size() == 1;
+    controller.redo();
+    const bool eventRemovalRedoRemoved = eventList().isEmpty();
     if (!editIsUndoable || !editCanBeRedone || undone != original ||
         redone != 275.0 || !controller.modified() ||
         !consecutiveFieldEditsCoalesced || !separateFieldsRemainSeparate ||
@@ -1834,7 +1911,12 @@ int main(int argc, char *argv[]) {
         !connectionApplied || !connectionUndoRestored ||
         !movementUndoRestored || !deletionApplied || !deletionUndoRestored ||
         !duplicateAndRotationApplied || !rotationUndoRestored ||
-        !duplicateUndoRemoved) {
+        !duplicateUndoRemoved || !componentParameterApplied ||
+        !componentParameterUndoRestored || !componentParameterRedoRestored ||
+        !eventCreationApplied || !eventCreationUndoRemoved ||
+        !eventCreationRedoRestored || !eventEditUndoRestored ||
+        !eventEditRedoRestored || !eventRemovalApplied ||
+        !eventRemovalUndoRestored || !eventRemovalRedoRemoved) {
       std::cerr << "Undo/redo verification failed: undoable=" << editIsUndoable
                 << ", redoable=" << editCanBeRedone << ", original=" << original
                 << ", after undo=" << undone << ", after redo=" << redone
@@ -1848,12 +1930,20 @@ int main(int argc, char *argv[]) {
                 << creationRedoRestored
                 << ", connection=" << connectionUndoRestored
                 << ", move=" << movementUndoRestored
-                << ", delete=" << deletionUndoRestored << "\n";
+                << ", delete=" << deletionUndoRestored
+                << ", component parameter=" << componentParameterUndoRestored
+                << "/" << componentParameterRedoRestored
+                << ", event create=" << eventCreationUndoRemoved << "/"
+                << eventCreationRedoRestored
+                << ", event edit=" << eventEditUndoRestored << "/"
+                << eventEditRedoRestored
+                << ", event removal=" << eventRemovalUndoRestored << "/"
+                << eventRemovalRedoRemoved << "\n";
       return EXIT_FAILURE;
     }
     std::cout << "Undo/redo covers creation, deletion, movement, connection, "
-                 "rotation, parameter edits, same-field coalescing, and "
-                 "separate-field boundaries\n";
+                 "rotation, component parameters, event creation/edit/removal, "
+                 "same-field coalescing, and separate-field boundaries\n";
     return EXIT_SUCCESS;
   }
   if (app.arguments().contains(QStringLiteral("--verify-ieee9-edits"))) {
