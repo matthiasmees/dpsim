@@ -3412,19 +3412,19 @@ ApplicationWindow {
 						ComboBox {
 							visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""
 							Layout.fillWidth: true
-							model: guiController.configuration.buses
+							model: guiController.configuration.buses || []
 							textRole: "name"
 							currentIndex: {
-								var buses = guiController.configuration.buses
+								var buses = guiController.configuration.buses || []
 								for (var i = 0; i < buses.length; i++) if (buses[i].id === guiController.configuration.sourceBus) return i
 								return 0
 							}
-							onActivated: guiController.setConfigurationString("sourceBus", model[index].id)
+							onActivated: function(index) { guiController.setConfigurationString("sourceBus", model[index].id) }
 						}
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Source voltage"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: guiController.configuration.sourceVoltageKv.toString(); Layout.fillWidth: true; implicitHeight: 32
+								text: String(guiController.configuration.sourceVoltageKv === undefined ? 20 : guiController.configuration.sourceVoltageKv); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 1; top: 1000; decimals: 3 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("sourceVoltageKv", Number(text))
@@ -3436,7 +3436,7 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default load active power"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: guiController.configuration.loadActiveKw.toString(); Layout.fillWidth: true; implicitHeight: 32
+								text: String(guiController.configuration.loadActiveKw === undefined ? 100 : guiController.configuration.loadActiveKw); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("loadActiveKw", Number(text))
@@ -3448,7 +3448,7 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default load reactive power"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: guiController.configuration.loadReactiveKvar.toString(); Layout.fillWidth: true; implicitHeight: 32
+								text: String(guiController.configuration.loadReactiveKvar === undefined ? 50 : guiController.configuration.loadReactiveKvar); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("loadReactiveKvar", Number(text))
@@ -3460,7 +3460,7 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default line resistance"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: guiController.configuration.lineResistance.toString(); Layout.fillWidth: true; implicitHeight: 32
+								text: String(guiController.configuration.lineResistance === undefined ? 0.05 : guiController.configuration.lineResistance); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
 								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("lineResistance", Number(text))
