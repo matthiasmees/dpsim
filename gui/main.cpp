@@ -340,6 +340,85 @@ int main(int argc, char *argv[]) {
                   .toStdString());
         std::cout << templateId.toStdString()
                   << " EMT setpoint event changes the plotted load power\n";
+        const QVariantList benchmarkLines =
+            configuration.value(QStringLiteral("lines")).toList();
+        if (benchmarkLines.isEmpty())
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" has no line for the switch-event "
+                                           "verification"))
+                  .toStdString());
+        const QVariantMap switchedLine = benchmarkLines.first().toMap();
+        QVariantMap switchConfiguration = configuration;
+        switchConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                   0.1);
+        switchConfiguration.insert(
+            QStringLiteral("switches"),
+            QVariantList{QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("verification_switch")},
+                {QStringLiteral("from"),
+                 switchedLine.value(QStringLiteral("from"))},
+                {QStringLiteral("to"),
+                 switchedLine.value(QStringLiteral("to"))},
+                {QStringLiteral("openResistanceOhm"), 1e6},
+                {QStringLiteral("closedResistanceOhm"), 100.0},
+                {QStringLiteral("closed"), false}}});
+        switchConfiguration.remove(QStringLiteral("events"));
+        const QVariantMap baselineSwitchResult =
+            adapter.run(QStringLiteral("EMT"), templateId, switchConfiguration);
+        QVariantMap switchEventConfiguration = switchConfiguration;
+        switchEventConfiguration.insert(
+            QStringLiteral("events"),
+            QVariantList{QVariantMap{
+                {QStringLiteral("type"), QStringLiteral("switch")},
+                {QStringLiteral("target"),
+                 QStringLiteral("verification_switch")},
+                {QStringLiteral("timeSeconds"), 0.05},
+                {QStringLiteral("parameter"), QStringLiteral("closed")},
+                {QStringLiteral("value"), true}}});
+        const QVariantMap switchEventResult = adapter.run(
+            QStringLiteral("EMT"), templateId, switchEventConfiguration);
+        const auto switchCurrentRange = [](const QVariantMap &result) {
+          double before = 0.0, after = 0.0;
+          bool found = false;
+          for (const QVariant &entry :
+               result.value(QStringLiteral("plotSeries")).toList()) {
+            const QVariantMap signal = entry.toMap();
+            if (!signal.value(QStringLiteral("name"))
+                     .toString()
+                     .contains(QStringLiteral("verification_switch")))
+              continue;
+            found = true;
+            const QVariantList times =
+                signal.value(QStringLiteral("times")).toList();
+            const QVariantList values =
+                signal.value(QStringLiteral("values")).toList();
+            for (qsizetype i = 0; i < qMin(times.size(), values.size()); ++i) {
+              const double magnitude = std::abs(values[i].toDouble());
+              if (times[i].toDouble() < 0.045)
+                before = std::max(before, magnitude);
+              if (times[i].toDouble() >= 0.055 && times[i].toDouble() < 0.095)
+                after = std::max(after, magnitude);
+            }
+          }
+          return QVariantMap{{QStringLiteral("found"), found},
+                             {QStringLiteral("before"), before},
+                             {QStringLiteral("after"), after}};
+        };
+        const QVariantMap baselineSwitchCurrent =
+            switchCurrentRange(baselineSwitchResult);
+        const QVariantMap switchedCurrent =
+            switchCurrentRange(switchEventResult);
+        if (!baselineSwitchCurrent.value(QStringLiteral("found")).toBool() ||
+            !switchedCurrent.value(QStringLiteral("found")).toBool() ||
+            switchedCurrent.value(QStringLiteral("after")).toDouble() < 0.01 ||
+            baselineSwitchCurrent.value(QStringLiteral("after")).toDouble() >=
+                switchedCurrent.value(QStringLiteral("after")).toDouble())
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" switch event did not change the "
+                                           "plotted switch current"))
+                  .toStdString());
+        std::cout << templateId.toStdString()
+                  << " EMT switch close event changed plotted branch current\n";
         const QVariantList baselineVoltages =
             powerFlowBaseline.value(QStringLiteral("voltagePu")).toList();
         const auto assertEditedCaseChangesResults =
