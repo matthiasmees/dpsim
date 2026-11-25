@@ -861,6 +861,8 @@ ApplicationWindow {
 	}
 
 	function openComponentContextMenu(block, mouseArea, x, y) {
+		canvasContextMenu.close()
+		busContextMenu.close()
 		contextComponent = block
 		selectComponent(block)
 		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
@@ -910,12 +912,26 @@ ApplicationWindow {
 	}
 
 	function openCanvasContextMenu(mouseArea, x, y) {
+		componentContextMenu.close()
+		busContextMenu.close()
 		contextCanvasPosition = Qt.point(x / Math.max(1, networkCanvas.width), y / Math.max(1, networkCanvas.height))
 		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
 		canvasContextMenu.parent = rootWindow.contentItem
 		canvasContextMenu.x = pointInContent.x
 		canvasContextMenu.y = pointInContent.y
 		canvasContextMenu.open()
+	}
+
+	function openBusContextMenu(busId, busName, mouseArea, x, y) {
+		componentContextMenu.close()
+		canvasContextMenu.close()
+		contextBusId = busId
+		selectNode(busId, busName)
+		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
+		busContextMenu.parent = rootWindow.contentItem
+		busContextMenu.x = pointInContent.x
+		busContextMenu.y = pointInContent.y
+		busContextMenu.open()
 	}
 
 	function fitCanvasView() {
@@ -2252,13 +2268,7 @@ ApplicationWindow {
 											onCanceled: rootWindow.finishDraggedBlock()
 									onClicked: function(mouse) {
 											if (mouse.button === Qt.RightButton) {
-												rootWindow.contextBusId = bus.id
-												rootWindow.selectNode(bus.id, bus.name)
-								var pointInContent = busMouseArea.mapToItem(rootWindow.contentItem, mouse.x, mouse.y)
-								busContextMenu.parent = rootWindow.contentItem
-								busContextMenu.x = pointInContent.x
-								busContextMenu.y = pointInContent.y
-								busContextMenu.open()
+												rootWindow.openBusContextMenu(bus.id, bus.name, busMouseArea, mouse.x, mouse.y)
 											} else rootWindow.selectNode(bus.id, bus.name)
 										}
 										ToolTip.text: rootWindow.pendingWire ? "Connect here" : bus.name + " · drag to rearrange · right-click to remove added buses"; ToolTip.visible: containsMouse

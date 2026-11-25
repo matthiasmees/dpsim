@@ -7698,8 +7698,10 @@ int main(int argc, char *argv[]) {
                      });
     QObject *canvasMenu =
         window->findChild<QObject *>(QStringLiteral("canvasContextMenu"));
+    QObject *canvasAddAction = window->findChild<QObject *>(
+        QStringLiteral("canvasAddComponentAction"));
     bool canvasMenuRemainsDistinct = false;
-    if (canvasMenu) {
+    if (canvasMenu && canvasAddAction) {
       const QPoint emptyCanvasPosition =
           hitArea->mapToScene(QPointF(8, 8)).toPoint();
       QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
@@ -7707,7 +7709,13 @@ int main(int argc, char *argv[]) {
       QCoreApplication::processEvents();
       canvasMenuRemainsDistinct =
           canvasMenu->property("visible").toBool() &&
-          (!contextMenu || !contextMenu->property("visible").toBool());
+          (!contextMenu || !contextMenu->property("visible").toBool()) &&
+          canvasAddAction->property("visible").toBool() &&
+          canvasAddAction->property("text").toString() ==
+              QStringLiteral("Add component at this position…") &&
+          removeAction &&
+          removeAction->property("text").toString() ==
+              QStringLiteral("Remove component");
       QMetaObject::invokeMethod(canvasMenu, "close");
     }
     const bool passed =
