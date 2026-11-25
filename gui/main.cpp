@@ -6,6 +6,7 @@
 #include "GuiPaths.h"
 #include "NetworkValidator.h"
 #include "SimulationAdapter.h"
+#include "SimulationErrorDetails.h"
 #include "SvgSymbolImageProvider.h"
 
 #include <dpsim-models/Config.h>
@@ -1110,6 +1111,56 @@ int main(int argc, char *argv[]) {
                           << error.what() << '\n';
       return EXIT_FAILURE;
     }
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-simulation-error-details"))) {
+    QString nestedDetails;
+    try {
+      try {
+        throw std::runtime_error("inner solver failure at component bus42");
+      } catch (...) {
+        std::throw_with_nested(
+            std::runtime_error("simulation worker execution failed"));
+      }
+    } catch (const std::exception &error) {
+      nestedDetails = SimulationErrorDetails::format(error);
+    }
+    class EmptyDiagnosticException final : public std::exception {
+    public:
+      const char *what() const noexcept override { return ""; }
+    };
+    const QString emptyDetails =
+        SimulationErrorDetails::format(EmptyDiagnosticException{});
+    QString nonStandardNestedDetails;
+    try {
+      try {
+        throw 17;
+      } catch (...) {
+        std::throw_with_nested(std::runtime_error("outer backend failure"));
+      }
+    } catch (const std::exception &error) {
+      nonStandardNestedDetails = SimulationErrorDetails::format(error);
+    }
+    if (!nestedDetails.contains(QStringLiteral("simulation worker")) ||
+        !nestedDetails.contains(QStringLiteral("inner solver failure")) ||
+        !nestedDetails.contains(QStringLiteral("bus42")) ||
+        emptyDetails.isEmpty() ||
+        emptyDetails == QStringLiteral("std::exception") ||
+        !nonStandardNestedDetails.contains(
+            QStringLiteral("outer backend failure")) ||
+        !nonStandardNestedDetails.contains(
+            QStringLiteral("non-standard nested exception"))) {
+      QTextStream(stderr)
+          << "Simulation exception formatting dropped a cause or emitted an "
+             "empty diagnostic. Standard chain: "
+          << nestedDetails << "; empty: " << emptyDetails
+          << "; non-standard chain: " << nonStandardNestedDetails << '\n';
+      return EXIT_FAILURE;
+    }
+    QTextStream(stdout)
+        << "Nested standard and non-standard backend exceptions retain their "
+           "diagnostics, with a useful empty-message fallback\n";
+    return EXIT_SUCCESS;
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-project-persistence"))) {

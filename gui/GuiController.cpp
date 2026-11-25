@@ -2,6 +2,7 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
 #include "NetworkValidator.h"
+#include "SimulationErrorDetails.h"
 
 #include <QBuffer>
 #include <QDateTime>
@@ -57,28 +58,6 @@ bool supportsMechanicalPowerEvent(const QString &kind) {
       QStringLiteral("synchronous-generator-dq-trapezoidal"),
       QStringLiteral("synchronous-generator-4pcm")};
   return supported.contains(kind);
-}
-
-QString exceptionDetails(const std::exception &error, int depth = 0) {
-  QString message = QString::fromUtf8(error.what()).trimmed();
-  if (message.isEmpty() || message == QStringLiteral("std::exception"))
-    message = QStringLiteral(
-        "The backend raised an exception without a diagnostic message.");
-  if (depth >= 8)
-    return message + QStringLiteral("\nNested exception depth limit reached.");
-  if (const auto *nested =
-          dynamic_cast<const std::nested_exception *>(&error)) {
-    try {
-      nested->rethrow_nested();
-    } catch (const std::exception &inner) {
-      message +=
-          QStringLiteral("\nCaused by: ") + exceptionDetails(inner, depth + 1);
-    } catch (...) {
-      message +=
-          QStringLiteral("\nCaused by: a non-standard nested exception.");
-    }
-  }
-  return message;
 }
 
 QString validateProjectCollections(const QJsonObject &configuration,
@@ -4776,7 +4755,7 @@ void GuiController::runSimulation() {
           emit resultsChanged();
         } catch (const std::exception &error) {
           m_status = QStringLiteral("Simulation failed");
-          const QString cause = exceptionDetails(error);
+          const QString cause = SimulationErrorDetails::format(error);
           appendLog(
               QStringLiteral("Run %1 failed: %2").arg(runSequence).arg(cause));
           const QStringList identifiers = modelIdentifiers(configuration);
@@ -4911,8 +4890,8 @@ void GuiController::runSimulation() {
           return m_adapter.run(mode, templateId, configuration, stopRequested,
                                progress);
         } catch (const std::exception &error) {
-          return QVariantMap{
-              {QStringLiteral("_adapterException"), exceptionDetails(error)}};
+          return QVariantMap{{QStringLiteral("_adapterException"),
+                              SimulationErrorDetails::format(error)}};
         } catch (...) {
           return QVariantMap{
               {QStringLiteral("_adapterException"),

@@ -10,6 +10,7 @@ qt_add_executable(dpsim-gui
 	main.cpp
 	GuiController.cpp
 	GuiController.h
+	SimulationErrorDetails.h
 	GuiPaths.h
 	NetworkValidator.cpp
 	NetworkValidator.h
@@ -164,6 +165,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		network-benchmarks
 		plot-render-cache
 		project-persistence
+	simulation-error-details
 		network-validator
 		engineering-units
 		undo-redo
