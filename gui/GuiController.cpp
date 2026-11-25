@@ -529,7 +529,6 @@ void GuiController::setTemplateId(const QString &templateId) {
         m_configuration.insert(
             QStringLiteral("plotLine"),
             lines.first().toMap().value(QStringLiteral("id")));
-      setMode(QStringLiteral("PF"));
       emit configurationChanged();
       emit templateChanged();
       appendLog(QStringLiteral("Loaded benchmark network: %1")
@@ -556,7 +555,6 @@ void GuiController::setTemplateId(const QString &templateId) {
   }
   if (templateId == QStringLiteral("ieee9-pf")) {
     m_configuration = m_ieee9BaseConfiguration;
-    setMode(QStringLiteral("PF"));
     m_configuration.insert(QStringLiteral("plotBus"), QStringLiteral("BUS5"));
     m_configuration.insert(QStringLiteral("plotLine"),
                            QStringLiteral("baseLine54"));
@@ -2041,9 +2039,12 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"y", std::clamp(y, 0.08, 0.92)}};
     if (!ieee9) {
       double nominalVoltageV =
-          m_configuration.value(QStringLiteral("sourceVoltageKv"), 230.0)
-              .toDouble() *
-          1000.0;
+          m_configuration.contains(QStringLiteral("nominalVoltageV"))
+              ? m_configuration.value(QStringLiteral("nominalVoltageV"))
+                    .toDouble()
+              : m_configuration.value(QStringLiteral("sourceVoltageKv"), 230.0)
+                        .toDouble() *
+                    1000.0;
       double nearestDistance = std::numeric_limits<double>::infinity();
       for (const QVariant &existingValue : std::as_const(buses)) {
         const QVariantMap existing = existingValue.toMap();

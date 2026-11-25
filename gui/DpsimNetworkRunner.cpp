@@ -196,10 +196,13 @@ CaseSpec parseCase(const QVariantMap &config) {
   spec.sourceBus =
       config.value(QStringLiteral("sourceBus"), QStringLiteral("bus1"))
           .toString();
-  spec.sourceId = config.value(QStringLiteral("sourceId"),
-                                QStringLiteral("Slack")).toString();
-  spec.sourceKind = config.value(QStringLiteral("sourceKind"),
-                                  QStringLiteral("network-injection")).toString();
+  spec.sourceId =
+      config.value(QStringLiteral("sourceId"), QStringLiteral("Slack"))
+          .toString();
+  spec.sourceKind = config
+                        .value(QStringLiteral("sourceKind"),
+                               QStringLiteral("network-injection"))
+                        .toString();
   spec.sourceResistance =
       config.value(QStringLiteral("sourceResistanceOhm"), 0.1).toDouble();
   spec.plotBus = config.value(QStringLiteral("plotBus"), QString{}).toString();
@@ -425,7 +428,7 @@ CaseSpec parseCase(const QVariantMap &config) {
         "The slack source must be connected to an existing bus.");
   if (spec.plotBus.isEmpty() || !busIndex.count(spec.plotBus))
     spec.plotBus = spec.buses.back().id;
-  if (spec.plotLine.isEmpty())
+  if (spec.plotLine.isEmpty() && !spec.lines.empty())
     spec.plotLine = spec.lines.front().id;
   std::set<QString> componentIds;
   std::vector<std::vector<std::size_t>> graph(spec.buses.size());
@@ -604,10 +607,16 @@ CaseSpec parseCase(const QVariantMap &config) {
           "A switch cannot connect buses with different nominal voltage "
           "levels; use a transformer between them.");
   }
-  if (std::none_of(
-          spec.lines.begin(), spec.lines.end(),
-          [&](const LineSpec &line) { return line.id == spec.plotLine; }))
+  if (spec.lines.empty()) {
+    // Transformer-only and resistor-only cases are valid. They have no PiLine
+    // to use for the optional single-line current plot.
+    spec.plotLine.clear();
+  } else if (std::none_of(spec.lines.begin(), spec.lines.end(),
+                          [&](const LineSpec &line) {
+                            return line.id == spec.plotLine;
+                          })) {
     spec.plotLine = spec.lines.front().id;
+  }
   for (const auto &load : spec.loads) {
     if (load.id.isEmpty() || componentIds.count(load.id) ||
         !busIndex.count(load.bus) || !std::isfinite(load.activePower) ||
@@ -1367,12 +1376,23 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     for (const auto &component : components)
       logger->logAttribute("i_" + component->name(),
                            component->attribute("i_intf"));
-    const auto plotLineIndex = static_cast<std::size_t>(std::distance(
-        spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
-                                         [&](const LineSpec &line) {
-                                           return line.id == spec.plotLine;
-                                         })));
-    logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
+    if (!spec.plotLine.isEmpty()) {
+      const auto plotLineIndex = static_cast<std::size_t>(std::distance(
+          spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
+                                           [&](const LineSpec &line) {
+                                             return line.id == spec.plotLine;
+                                           })));
+      if (plotLineIndex < lines.size())
+        logger->logAttribute("current",
+                             lines[plotLineIndex]->attribute("i_intf"));
+    }
+    if (spec.lines.empty()) {
+      if (!transformers.empty())
+        logger->logAttribute("current",
+                             transformers.front()->attribute("i_intf"));
+      else if (!resistors.empty())
+        logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+    }
     for (std::size_t i = 0; i < spec.loads.size(); ++i) {
       const auto suffix = std::to_string(i + 1);
       logger->logAttribute("p_load" + suffix, pqLoads[i]
@@ -1439,8 +1459,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
               .real());
       idealVoltageSource->connect(
           {EMT::SimNode::GND, nodes[indexFor(spec, spec.sourceBus)]});
-    } else if (spec.sourceKind ==
-               QStringLiteral("controlled-voltage-source")) {
+    } else if (spec.sourceKind == QStringLiteral("controlled-voltage-source")) {
       controlledVoltageSource = EMT::Ph3::ControlledVoltageSource::make(
           spec.sourceId.toStdString(), Logger::Level::off);
       controlledVoltageSource->setParameters(
@@ -1568,9 +1587,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                                (event.type == QStringLiteral("load-step") ||
                                 event.type == QStringLiteral("setpoint"));
                       });
-      const bool usePqLoad =
-          ls.modelKind == QStringLiteral("pq-load") ||
-          (ls.modelKind.isEmpty() && hasSetpointEvent);
+      const bool usePqLoad = ls.modelKind == QStringLiteral("pq-load") ||
+                             (ls.modelKind.isEmpty() && hasSetpointEvent);
       if (usePqLoad) {
         auto load =
             EMT::Ph3::PQLoad::make(ls.id.toStdString(), Logger::Level::off);
@@ -1702,12 +1720,23 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       logger->logAttribute("q_" + gfm->name() + "_inst",
                            gfm->attribute("q_inst"));
     }
-    const auto plotLineIndex = static_cast<std::size_t>(std::distance(
-        spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
-                                         [&](const LineSpec &line) {
-                                           return line.id == spec.plotLine;
-                                         })));
-    logger->logAttribute("current", lines[plotLineIndex]->attribute("i_intf"));
+    if (!spec.plotLine.isEmpty()) {
+      const auto plotLineIndex = static_cast<std::size_t>(std::distance(
+          spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
+                                           [&](const LineSpec &line) {
+                                             return line.id == spec.plotLine;
+                                           })));
+      if (plotLineIndex < lines.size())
+        logger->logAttribute("current",
+                             lines[plotLineIndex]->attribute("i_intf"));
+    }
+    if (spec.lines.empty()) {
+      if (!transformers.empty())
+        logger->logAttribute("current",
+                             transformers.front()->attribute("i_intf"));
+      else if (!resistors.empty())
+        logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+    }
     for (std::size_t i = 0; i < spec.loads.size(); ++i) {
       const auto suffix = std::to_string(i + 1);
       if (pqLoads[i]) {
@@ -1783,7 +1812,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                 ? rxLoads[index]->mActivePower
                 : rxLoads[index]->mReactivePower;
         simulation.addEvent(DPsim::AttributeEvent<Matrix>::make(
-            event.time, attribute, Matrix::Identity(3, 3) * (event.value / 3.0)));
+            event.time, attribute,
+            Matrix::Identity(3, 3) * (event.value / 3.0)));
       }
     }
     simulation.start();
@@ -1831,8 +1861,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                       return event.target == spec.loads[i].id &&
                              event.type != QStringLiteral("switch");
                     });
-    const bool isPqLoad = spec.loads[i].modelKind == QStringLiteral("pq-load") ||
-                          eventMakesPq;
+    const bool isPqLoad =
+        spec.loads[i].modelKind == QStringLiteral("pq-load") || eventMakesPq;
     const bool matrixLoad = mode == QStringLiteral("EMT") && !isPqLoad;
     if (matrixLoad) {
       for (int phase = 0; phase < 3; ++phase) {

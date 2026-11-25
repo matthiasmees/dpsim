@@ -1073,6 +1073,43 @@ int main(int argc, char *argv[]) {
     }
   }
   if (app.arguments().contains(
+          QStringLiteral("--verify-ieee9-emt-controller"))) {
+    try {
+      GuiController controller;
+      controller.setTemplateId(QStringLiteral("ieee9-pf"));
+      controller.setMode(QStringLiteral("EMT"));
+      controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 5e-5);
+      controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
+                                       0.1);
+      QEventLoop loop;
+      QObject::connect(&controller, &GuiController::runningChanged, &loop,
+                       [&controller, &loop]() {
+                         if (!controller.running())
+                           loop.quit();
+                       });
+      QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+      controller.runSimulation();
+      if (controller.running())
+        loop.exec();
+      if (controller.running())
+        throw std::runtime_error("Timed out waiting for IEEE 9 EMT.");
+      if (!controller.errorTitle().isEmpty())
+        throw std::runtime_error(controller.errorDetails().toStdString());
+      const int samples =
+          controller.results().value(QStringLiteral("sampleCount")).toInt();
+      if (samples < 2)
+        throw std::runtime_error(
+            "IEEE 9 EMT completed without publishing finite samples.");
+      QTextStream(stdout) << "IEEE 9 GUI-controller EMT produced " << samples
+                          << " result samples\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      QTextStream(stderr) << "IEEE 9 GUI-controller EMT failed: "
+                          << error.what() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
+  if (app.arguments().contains(
           QStringLiteral("--verify-project-persistence"))) {
     try {
       QTemporaryDir temporary;
@@ -1711,6 +1748,9 @@ int main(int argc, char *argv[]) {
       const QString staleExtraLoad = staleEventController.createComponent(
           QStringLiteral("rx-load"), 0.4, 0.4);
       staleEventController.setTemplateId(QStringLiteral("ieee118"));
+      if (staleEventController.mode() != QStringLiteral("EMT"))
+        throw std::runtime_error(
+            "Selecting a benchmark changed the normal EMT mode.");
       const int ieee118LoadStep =
           staleEventController.addCanvasEvent(QStringLiteral("load-step"));
       const QVariantList ieee118Events = staleEventController.configuration()
@@ -5070,12 +5110,11 @@ int main(int argc, char *argv[]) {
                " is missing its explicit artwork kind.")
                   .c_str());
         QVariant symbolValue;
-        if (!QMetaObject::invokeMethod(
-                root, "componentArtworkName",
-                Q_RETURN_ARG(QVariant, symbolValue),
-                Q_ARG(QVariant, QVariant(kind)),
-                Q_ARG(QVariant, QVariant(title)),
-                Q_ARG(QVariant, QVariant(symbolKind))))
+        if (!QMetaObject::invokeMethod(root, "componentArtworkName",
+                                       Q_RETURN_ARG(QVariant, symbolValue),
+                                       Q_ARG(QVariant, QVariant(kind)),
+                                       Q_ARG(QVariant, QVariant(title)),
+                                       Q_ARG(QVariant, QVariant(symbolKind))))
           throw std::runtime_error(
               ("Could not resolve canvas symbol for " + kind.toStdString())
                   .c_str());
@@ -5087,12 +5126,12 @@ int main(int argc, char *argv[]) {
                " (" + title.toStdString() + ") has no matching artwork.")
                   .c_str());
         if (symbolValue.toString() != symbolKind)
-          throw std::runtime_error(
-              (benchmarkId.toStdString() + " component " + kind.toStdString() +
-               " must render as " + symbolKind.toStdString() +
-               " artwork, but resolves to " + symbolValue.toString().toStdString() +
-               ".")
-                  .c_str());
+          throw std::runtime_error((benchmarkId.toStdString() + " component " +
+                                    kind.toStdString() + " must render as " +
+                                    symbolKind.toStdString() +
+                                    " artwork, but resolves to " +
+                                    symbolValue.toString().toStdString() + ".")
+                                       .c_str());
       }
       if (resolvedSymbols.contains(QStringLiteral("line")) &&
           resolvedSymbols.size() == 1)
@@ -5220,10 +5259,9 @@ int main(int argc, char *argv[]) {
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-inprocess-emt-canvas"))) {
-    const auto runCase = [](const QString &sourceKind,
-                           const QString &loadKind, bool withLoadStep) {
-      QVariantMap sourceParameters{
-          {QStringLiteral("voltageV"), 400.0}};
+    const auto runCase = [](const QString &sourceKind, const QString &loadKind,
+                            bool withLoadStep) {
+      QVariantMap sourceParameters{{QStringLiteral("voltageV"), 400.0}};
       if (sourceKind == QStringLiteral("voltage-source-norton"))
         sourceParameters.insert(QStringLiteral("resistanceOhm"), 0.2);
       const QVariantMap source{
@@ -5278,43 +5316,35 @@ int main(int argc, char *argv[]) {
       const QVariantMap networkSourceResult =
           runCase(QStringLiteral("network-injection"),
                   QStringLiteral("pq-load"), false);
-      const QVariantMap idealVoltageResult =
-          runCase(QStringLiteral("voltage-source"), QStringLiteral("pq-load"),
-                  false);
+      const QVariantMap idealVoltageResult = runCase(
+          QStringLiteral("voltage-source"), QStringLiteral("pq-load"), false);
       const QVariantMap controlledVoltageResult =
           runCase(QStringLiteral("controlled-voltage-source"),
                   QStringLiteral("pq-load"), false);
       const QVariantMap nortonVoltageResult =
           runCase(QStringLiteral("voltage-source-norton"),
                   QStringLiteral("pq-load"), false);
-      const QVariantMap pqStepResult =
-          runCase(QStringLiteral("network-injection"),
-                  QStringLiteral("pq-load"), true);
-      const QVariantMap rxStepResult =
-          runCase(QStringLiteral("voltage-source"), QStringLiteral("rx-load"),
-                  true);
+      const QVariantMap pqStepResult = runCase(
+          QStringLiteral("network-injection"), QStringLiteral("pq-load"), true);
+      const QVariantMap rxStepResult = runCase(QStringLiteral("voltage-source"),
+                                               QStringLiteral("rx-load"), true);
       const auto samples = [](const QVariantMap &result) {
         return result.value(QStringLiteral("sampleCount")).toInt();
       };
       const auto hasLoggedSamples = [](const QVariantMap &result) {
         const QVariantList series =
             result.value(QStringLiteral("plotSeries")).toList();
-        return std::any_of(series.cbegin(), series.cend(),
-                           [](const QVariant &value) {
-                             const QVariantMap entry = value.toMap();
-                             return entry.value(QStringLiteral("times"))
-                                            .toList()
-                                            .size() > 10 &&
-                                    entry.value(QStringLiteral("values"))
-                                            .toList()
-                                            .size() > 10;
-                           });
+        return std::any_of(
+            series.cbegin(), series.cend(), [](const QVariant &value) {
+              const QVariantMap entry = value.toMap();
+              return entry.value(QStringLiteral("times")).toList().size() >
+                         10 &&
+                     entry.value(QStringLiteral("values")).toList().size() > 10;
+            });
       };
-      for (const QVariantMap *result : {&networkSourceResult,
-                                        &idealVoltageResult,
-                                        &controlledVoltageResult,
-                                        &nortonVoltageResult, &pqStepResult,
-                                        &rxStepResult})
+      for (const QVariantMap *result :
+           {&networkSourceResult, &idealVoltageResult, &controlledVoltageResult,
+            &nortonVoltageResult, &pqStepResult, &rxStepResult})
         if (samples(*result) < 300 || !hasLoggedSamples(*result))
           throw std::runtime_error(
               "An installed-runner EMT case did not produce time-series data.");
@@ -5391,8 +5421,9 @@ int main(int argc, char *argv[]) {
       QVariantMap unsupportedConfig;
       unsupportedConfig.insert(
           QStringLiteral("buses"),
-          QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("b1")}},
-                       QVariantMap{{QStringLiteral("id"), QStringLiteral("b2")}}});
+          QVariantList{
+              QVariantMap{{QStringLiteral("id"), QStringLiteral("b1")}},
+              QVariantMap{{QStringLiteral("id"), QStringLiteral("b2")}}});
       unsupportedConfig.insert(
           QStringLiteral("emt3Components"),
           QVariantList{QVariantMap{
@@ -5402,10 +5433,11 @@ int main(int argc, char *argv[]) {
           DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(unsupportedConfig)
               .value(QStringLiteral("errors"))
               .toStringList();
-      if (unsupportedErrors.join(QLatin1Char('\n')).contains(
-              QStringLiteral("approximation"), Qt::CaseInsensitive) == false ||
-          !unsupportedErrors.join(QLatin1Char('\n')).contains(
-              QStringLiteral("unsupported_gfl")))
+      if (unsupportedErrors.join(QLatin1Char('\n'))
+                  .contains(QStringLiteral("approximation"),
+                            Qt::CaseInsensitive) == false ||
+          !unsupportedErrors.join(QLatin1Char('\n'))
+               .contains(QStringLiteral("unsupported_gfl")))
         throw std::runtime_error(
             "Unsupported EMT models must identify the component and state that "
             "no approximation was substituted.");
@@ -5416,8 +5448,8 @@ int main(int argc, char *argv[]) {
                               .filePath(QStringLiteral("gui")));
       if (applicationDirectory != buildGuiDirectory) {
         QVariantMap runnableUnsupportedConfig = unsupportedConfig;
-        runnableUnsupportedConfig.insert(
-            QStringLiteral("nominalVoltageV"), 400.0);
+        runnableUnsupportedConfig.insert(QStringLiteral("nominalVoltageV"),
+                                         400.0);
         const QVariantMap installedSource{
             {QStringLiteral("id"), QStringLiteral("source_1")},
             {QStringLiteral("kind"), QStringLiteral("network-injection")},
@@ -5433,7 +5465,8 @@ int main(int argc, char *argv[]) {
         const QVariantMap installedUnsupported{
             {QStringLiteral("id"), QStringLiteral("unsupported_gfl")},
             {QStringLiteral("kind"), QStringLiteral("gfl")},
-            {QStringLiteral("connections"), QVariantList{QStringLiteral("b2")}}};
+            {QStringLiteral("connections"),
+             QVariantList{QStringLiteral("b2")}}};
         runnableUnsupportedConfig.insert(
             QStringLiteral("emt3Components"),
             QVariantList{installedSource, installedLine, installedUnsupported});
@@ -7466,6 +7499,237 @@ int main(int argc, char *argv[]) {
         << "; full error popup/log " << (errorDialogReady ? "passed" : "failed")
         << ")\n";
     return completePassed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-large-network-interactions"))) {
+    controller.setTemplateId(QStringLiteral("ieee39"));
+    const auto layoutDeadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (controller.layouting() &&
+           std::chrono::steady_clock::now() < layoutDeadline) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QQuickItem *canvas = window
+                             ? findVisualItem(window->contentItem(),
+                                              QStringLiteral("networkCanvas"))
+                             : nullptr;
+    QQuickItem *viewport =
+        window ? findVisualItem(window->contentItem(),
+                                QStringLiteral("canvasViewport"))
+               : nullptr;
+    QQuickItem *hitArea =
+        window ? findVisualItem(window->contentItem(),
+                                QStringLiteral("largeNetworkHitArea"))
+               : nullptr;
+    if (!window || !canvas || !viewport || !hitArea) {
+      QTextStream(stderr)
+          << "Large network interaction verification: canvas items missing\n";
+      return EXIT_FAILURE;
+    }
+    QVariant collapsedValue;
+    QMetaObject::invokeMethod(
+        window, "paletteGroupCollapsed", Q_RETURN_ARG(QVariant, collapsedValue),
+        Q_ARG(QVariant, QVariant(QStringLiteral("Sources"))));
+    if (collapsedValue.toBool())
+      QMetaObject::invokeMethod(
+          window, "togglePaletteGroup",
+          Q_ARG(QVariant, QVariant(QStringLiteral("Sources"))));
+    QCoreApplication::processEvents();
+    QTest::qWait(60);
+    QQuickItem *source = findVisualItem(
+        window->contentItem(),
+        QStringLiteral("componentPaletteBlock-controlled-current-source"));
+    if (!source) {
+      QTextStream(stderr) << "Large network interaction verification: source "
+                             "palette item missing\n";
+      return EXIT_FAILURE;
+    }
+    const qsizetype before = controller.configuration()
+                                 .value(QStringLiteral("emt3Components"))
+                                 .toList()
+                                 .size();
+    const QPoint target = viewport
+                              ->mapToScene(QPointF(viewport->width() * 0.62,
+                                                   viewport->height() * 0.58))
+                              .toPoint();
+    const QPoint start =
+        source->mapToScene(QPointF(source->width() / 2, source->height() / 2))
+            .toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    for (int step = 1; step <= 8; ++step) {
+      const QPoint point = start + (target - start) * step / 8;
+      QMouseEvent moveEvent(QEvent::MouseMove, QPointF(point),
+                            QPointF(window->mapToGlobal(point)), Qt::NoButton,
+                            Qt::LeftButton, Qt::NoModifier);
+      QCoreApplication::sendEvent(window, &moveEvent);
+      QTest::qWait(12);
+    }
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, target);
+    QTest::qWait(120);
+    QVariant blocksValue;
+    const bool blocksRead = QMetaObject::invokeMethod(
+        window, "componentBlocks", Q_RETURN_ARG(QVariant, blocksValue));
+    const QVariantList blocks = blocksValue.toList();
+    QVariantMap addedBlock;
+    for (const QVariant &value : blocks) {
+      const QVariantMap block = value.toMap();
+      if (block.value(QStringLiteral("kind")).toString() ==
+              QStringLiteral("controlled-current-source") &&
+          block.value(QStringLiteral("emt3")).toBool()) {
+        const QString id = block.value(QStringLiteral("id")).toString();
+        for (const QVariant &componentValue :
+             controller.configuration()
+                 .value(QStringLiteral("emt3Components"))
+                 .toList()) {
+          const QVariantMap component = componentValue.toMap();
+          if (component.value(QStringLiteral("id")).toString() == id)
+            addedBlock = block;
+        }
+      }
+    }
+    const bool paletteDropWorked =
+        blocksRead &&
+        before + 1 == controller.configuration()
+                          .value(QStringLiteral("emt3Components"))
+                          .toList()
+                          .size() &&
+        !addedBlock.isEmpty();
+    QObject *contextMenu =
+        window->findChild<QObject *>(QStringLiteral("componentContextMenu"));
+    QObject *removeAction = window->findChild<QObject *>(
+        QStringLiteral("contextDeleteComponentAction"));
+    bool contextMenuOpened = false;
+    bool contextMenuVisible = false;
+    QString selectedId;
+    if (!addedBlock.isEmpty() && contextMenu) {
+      const QPoint componentPosition =
+          hitArea
+              ->mapToScene(
+                  QPointF(addedBlock.value(QStringLiteral("x")).toDouble() *
+                              canvas->width(),
+                          addedBlock.value(QStringLiteral("y")).toDouble() *
+                              canvas->height()))
+              .toPoint();
+      QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                        componentPosition);
+      QCoreApplication::processEvents();
+      QTest::qWait(50);
+      selectedId = window->property("selectedComponentId").toString();
+      contextMenuVisible = contextMenu->property("visible").toBool();
+      contextMenuOpened =
+          contextMenuVisible &&
+          selectedId == addedBlock.value(QStringLiteral("id")).toString();
+    }
+    const bool removeActionAvailable =
+        removeAction && removeAction->property("enabled").toBool() &&
+        removeAction->property("text").toString() ==
+            QStringLiteral("Remove component");
+    auto *removeActionItem = qobject_cast<QQuickItem *>(removeAction);
+    const QString duplicateId = controller.duplicateComponent(
+        addedBlock.value(QStringLiteral("id")).toString(), 0.67, 0.62);
+    const QString deleteKeyId = controller.duplicateComponent(
+        addedBlock.value(QStringLiteral("id")).toString(), 0.72, 0.67);
+    bool menuRemovalWorked = false;
+    if (removeActionAvailable && removeActionItem && !duplicateId.isEmpty()) {
+      const QPoint removeActionPosition =
+          removeActionItem
+              ->mapToScene(QPointF(removeActionItem->width() / 2,
+                                   removeActionItem->height() / 2))
+              .toPoint();
+      QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                        removeActionPosition);
+      QCoreApplication::processEvents();
+      const QVariantList afterMenuRemoval =
+          controller.configuration()
+              .value(QStringLiteral("emt3Components"))
+              .toList();
+      menuRemovalWorked = std::none_of(
+          afterMenuRemoval.cbegin(), afterMenuRemoval.cend(),
+          [&addedBlock](const QVariant &value) {
+            return value.toMap().value(QStringLiteral("id")).toString() ==
+                   addedBlock.value(QStringLiteral("id")).toString();
+          });
+    } else if (contextMenu) {
+      QMetaObject::invokeMethod(contextMenu, "close");
+    }
+    QVariant updatedBlocksValue;
+    QMetaObject::invokeMethod(window, "componentBlocks",
+                              Q_RETURN_ARG(QVariant, updatedBlocksValue));
+    QVariantMap duplicateBlock;
+    for (const QVariant &value : updatedBlocksValue.toList())
+      if (value.toMap().value(QStringLiteral("id")).toString() == duplicateId)
+        duplicateBlock = value.toMap();
+    if (!duplicateBlock.isEmpty()) {
+      QMetaObject::invokeMethod(window, "selectComponent",
+                                Q_ARG(QVariant, QVariant(duplicateBlock)));
+      window->requestActivate();
+      QTest::keyClick(window, Qt::Key_Backspace);
+      QCoreApplication::processEvents();
+    }
+    QVariant latestBlocksValue;
+    QMetaObject::invokeMethod(window, "componentBlocks",
+                              Q_RETURN_ARG(QVariant, latestBlocksValue));
+    QVariantMap deleteKeyBlock;
+    for (const QVariant &value : latestBlocksValue.toList())
+      if (value.toMap().value(QStringLiteral("id")).toString() == deleteKeyId)
+        deleteKeyBlock = value.toMap();
+    if (!deleteKeyBlock.isEmpty()) {
+      QMetaObject::invokeMethod(window, "selectComponent",
+                                Q_ARG(QVariant, QVariant(deleteKeyBlock)));
+      window->requestActivate();
+      QTest::keyClick(window, Qt::Key_Delete);
+      QCoreApplication::processEvents();
+    }
+    const QVariantList remainingComponents =
+        controller.configuration()
+            .value(QStringLiteral("emt3Components"))
+            .toList();
+    const bool keyboardRemovalWorked =
+        !duplicateId.isEmpty() && !deleteKeyId.isEmpty() &&
+        std::none_of(remainingComponents.cbegin(), remainingComponents.cend(),
+                     [&duplicateId, &deleteKeyId](const QVariant &value) {
+                       const QString id =
+                           value.toMap().value(QStringLiteral("id")).toString();
+                       return id == duplicateId || id == deleteKeyId;
+                     });
+    QObject *canvasMenu =
+        window->findChild<QObject *>(QStringLiteral("canvasContextMenu"));
+    bool canvasMenuRemainsDistinct = false;
+    if (canvasMenu) {
+      const QPoint emptyCanvasPosition =
+          hitArea->mapToScene(QPointF(8, 8)).toPoint();
+      QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                        emptyCanvasPosition);
+      QCoreApplication::processEvents();
+      canvasMenuRemainsDistinct =
+          canvasMenu->property("visible").toBool() &&
+          (!contextMenu || !contextMenu->property("visible").toBool());
+      QMetaObject::invokeMethod(canvasMenu, "close");
+    }
+    const bool passed =
+        paletteDropWorked && contextMenuOpened &&
+        selectedId == addedBlock.value(QStringLiteral("id")).toString() &&
+        removeActionAvailable && menuRemovalWorked && keyboardRemovalWorked &&
+        canvasMenuRemainsDistinct;
+    QTextStream(stdout) << "IEEE 39 palette drop and component context menu: "
+                        << (passed ? "passed" : "failed") << " (model drop "
+                        << (paletteDropWorked ? "passed" : "failed")
+                        << ", context menu "
+                        << (contextMenuOpened ? "passed" : "failed")
+                        << ", remove menu "
+                        << (menuRemovalWorked ? "passed" : "failed")
+                        << ", Backspace "
+                        << (keyboardRemovalWorked ? "passed" : "failed")
+                        << ", empty-canvas menu "
+                        << (canvasMenuRemainsDistinct ? "passed" : "failed")
+                        << ", item "
+                        << addedBlock.value(QStringLiteral("id")).toString()
+                        << ", selected " << selectedId << ", menu visible "
+                        << contextMenuVisible << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-component-drop"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());

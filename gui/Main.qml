@@ -342,6 +342,17 @@ ApplicationWindow {
 		}
 		if (best) rootWindow.selectNode(best.id, best.name || best.id)
 	}
+	function nearestLargeComponent(x, y) {
+		var blocks = rootWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
+		for (var i = 0; i < blocks.length; i++) {
+			var block = blocks[i]
+			var dx = block.x * networkCanvas.width - x
+			var dy = block.y * networkCanvas.height - y
+			var distance = dx * dx + dy * dy
+			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
+		}
+		return nearest && nearestDistance <= 48 * 48 ? nearest : null
+	}
 
 	function selectTopologyLayout(mode) {
 		layoutMode = mode
@@ -658,6 +669,19 @@ ApplicationWindow {
 		onActivated: guiController.redo()
 	}
 
+	Shortcut {
+		sequence: "Backspace"
+		context: Qt.ApplicationShortcut
+		enabled: rootWindow.canDeleteSelectedComponent()
+		onActivated: rootWindow.deleteSelectedComponent()
+	}
+	Shortcut {
+		sequence: "Delete"
+		context: Qt.ApplicationShortcut
+		enabled: rootWindow.canDeleteSelectedComponent()
+		onActivated: rootWindow.deleteSelectedComponent()
+	}
+
 	function startBusWire(busId, busPort) {
 		pendingWire = {kind:"bus", id:busId, busPort:busPort}
 	}
@@ -790,11 +814,60 @@ ApplicationWindow {
 		selectedType = block.kind
 	}
 
+	function canDeleteSelectedComponent() {
+		if (!selectedComponentId) return false
+		var blocks = componentBlocks(), removable = false
+		for (var i = 0; i < blocks.length; ++i) {
+			if (blocks[i].id === selectedComponentId) {
+				removable = !!blocks[i].removable
+				break
+			}
+		}
+		if (!removable) return false
+		var focused = activeFocusItem
+		while (focused) {
+			if (focused instanceof TextField || focused instanceof TextArea ||
+				focused instanceof TextInput || focused instanceof SpinBox ||
+				focused instanceof ComboBox)
+				return false
+			focused = focused.parent
+		}
+		return true
+	}
+
+	function deleteSelectedComponent() {
+		if (!canDeleteSelectedComponent()) return false
+		guiController.deleteComponent(selectedComponentKind, selectedComponentId)
+		selectedComponentId = ""
+		selectedComponentKind = ""
+		selectedName = ""
+		selectedType = ""
+		contextComponent = null
+		return true
+	}
+
+	function removeContextComponent() {
+		if (!contextComponent || !contextComponent.removable) return false
+		var id = contextComponent.id
+		guiController.deleteComponent(contextComponent.kind, id)
+		if (selectedComponentId === id) {
+			selectedComponentId = ""
+			selectedComponentKind = ""
+			selectedName = ""
+			selectedType = ""
+		}
+		contextComponent = null
+		return true
+	}
+
 	function openComponentContextMenu(block, mouseArea, x, y) {
 		contextComponent = block
 		selectComponent(block)
-		var pointInWindow = mouseArea.mapToItem(rootWindow, x, y)
-		componentContextMenu.popup(pointInWindow.x, pointInWindow.y)
+		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
+		componentContextMenu.parent = rootWindow.contentItem
+		componentContextMenu.x = pointInContent.x
+		componentContextMenu.y = pointInContent.y
+		componentContextMenu.open()
 	}
 
 	function addEventForContextComponent(type) {
@@ -838,8 +911,11 @@ ApplicationWindow {
 
 	function openCanvasContextMenu(mouseArea, x, y) {
 		contextCanvasPosition = Qt.point(x / Math.max(1, networkCanvas.width), y / Math.max(1, networkCanvas.height))
-		var pointInWindow = mouseArea.mapToItem(rootWindow, x, y)
-		canvasContextMenu.popup(pointInWindow.x, pointInWindow.y)
+		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
+		canvasContextMenu.parent = rootWindow.contentItem
+		canvasContextMenu.x = pointInContent.x
+		canvasContextMenu.y = pointInContent.y
+		canvasContextMenu.open()
 	}
 
 	function fitCanvasView() {
@@ -2176,8 +2252,11 @@ ApplicationWindow {
 											if (mouse.button === Qt.RightButton) {
 												rootWindow.contextBusId = bus.id
 												rootWindow.selectNode(bus.id, bus.name)
-												var pointInWindow = busMouseArea.mapToItem(rootWindow, mouse.x, mouse.y)
-												busContextMenu.popup(pointInWindow.x, pointInWindow.y)
+								var pointInContent = busMouseArea.mapToItem(rootWindow.contentItem, mouse.x, mouse.y)
+								busContextMenu.parent = rootWindow.contentItem
+								busContextMenu.x = pointInContent.x
+								busContextMenu.y = pointInContent.y
+								busContextMenu.open()
 											} else rootWindow.selectNode(bus.id, bus.name)
 										}
 										ToolTip.text: rootWindow.pendingWire ? "Connect here" : bus.name + " · drag to rearrange · right-click to remove added buses"; ToolTip.visible: containsMouse
@@ -2310,7 +2389,16 @@ ApplicationWindow {
 								x: networkCanvas.x; y: networkCanvas.y
 								width: networkCanvas.width; height: networkCanvas.height
 								visible: rootWindow.largeNetworkView(); z: 4
-								onClicked: function(mouse) { rootWindow.selectNearestLargeBus(mouse.x, mouse.y) }
+								acceptedButtons: Qt.LeftButton | Qt.RightButton
+								onClicked: function(mouse) {
+									if (mouse.button === Qt.RightButton) {
+										var block = rootWindow.nearestLargeComponent(mouse.x, mouse.y)
+										if (block) rootWindow.openComponentContextMenu(block, this, mouse.x, mouse.y)
+										else rootWindow.openCanvasContextMenu(this, mouse.x, mouse.y)
+										return
+									}
+									rootWindow.selectNearestLargeBus(mouse.x, mouse.y)
+								}
 							}
 							Label { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.rightMargin: 12; anchors.bottomMargin: 8
 								text: rootWindow.pendingWire ? "Click a matching port to finish · Esc cancels" : "Connect either direction: component port ↔ bus port"; color: rootWindow.colorMuted; font.pixelSize: 9 }
@@ -3316,7 +3404,15 @@ ApplicationWindow {
 							onClicked: rootWindow.openPlotWorkspace()
 						}
 						Item { visible: rootWindow.resultsExpanded; Layout.fillWidth: true }
-						Label { visible: rootWindow.resultsExpanded && guiController.results.runSequence > 0; text: "Run " + guiController.results.runSequence; color: rootWindow.colorMuted; font.pixelSize: 10; ToolTip.text: guiController.results.runId; ToolTip.visible: hovered }
+						Label {
+							visible: rootWindow.resultsExpanded && guiController.results.runSequence > 0
+							text: "Run " + guiController.results.runSequence
+							color: rootWindow.colorMuted
+							font.pixelSize: 10
+							ToolTip.text: guiController.results.runId || ""
+							ToolTip.visible: runSequenceHover.hovered
+							HoverHandler { id: runSequenceHover }
+						}
 						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact; text: guiController.status; color: guiController.running ? rootWindow.colorWarning : rootWindow.colorMuted; font.pixelSize: 10 }
 					}
 					RowLayout {
@@ -3571,8 +3667,9 @@ ApplicationWindow {
 									id: overlaySignalPicker
 									Layout.fillWidth: true
 									model: rootWindow.tileOverlayOptions(index).map(function(option) {
-										var signal = workspaceTile.tileSignals[option.index]
-										return option.name + (signal.unit ? " (" + signal.unit + ")" : "")
+										var signals = workspaceTile.tileSignals || []
+										var signal = signals[option.index]
+										return option.name + (signal && signal.unit ? " (" + signal.unit + ")" : "")
 									})
 									enabled: model.length > 0
 									Accessible.name: "Choose another signal to overlay"
@@ -3885,9 +3982,10 @@ ApplicationWindow {
 		MenuItem { text: "Show results"; onTriggered: rootWindow.showContextComponentResults() }
 		MenuSeparator {}
 		MenuItem {
-			text: "Delete"
+			objectName: "contextDeleteComponentAction"
+			text: "Remove component"
 			enabled: rootWindow.contextComponent && rootWindow.contextComponent.removable
-			onTriggered: guiController.deleteComponent(rootWindow.contextComponent.kind, rootWindow.contextComponent.id)
+			onTriggered: rootWindow.removeContextComponent()
 		}
 	}
 	Menu {

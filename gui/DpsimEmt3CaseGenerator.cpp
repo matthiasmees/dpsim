@@ -614,11 +614,10 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
   network.insert(QStringLiteral("frequencyHz"),
                  configuration.value(QStringLiteral("frequencyHz"), 50.0));
   network.insert(QStringLiteral("timeStepSeconds"),
-                 configuration.value(QStringLiteral("timeStepSeconds"),
-                                      50e-6));
-  network.insert(QStringLiteral("simulationTimeSeconds"),
-                 configuration.value(QStringLiteral("simulationTimeSeconds"),
-                                      0.1));
+                 configuration.value(QStringLiteral("timeStepSeconds"), 50e-6));
+  network.insert(
+      QStringLiteral("simulationTimeSeconds"),
+      configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1));
 
   QVariantList lines;
   QVariantList transformers;
@@ -632,10 +631,11 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
   QString sourceBus;
   QString sourceId;
   QString sourceKind;
-  double sourceVoltage = configuration.value(QStringLiteral("nominalVoltageV"),
-                                               400.0).toDouble();
+  double sourceVoltage =
+      configuration.value(QStringLiteral("nominalVoltageV"), 400.0).toDouble();
 
-  const QVariantList buses = configuration.value(QStringLiteral("buses")).toList();
+  const QVariantList buses =
+      configuration.value(QStringLiteral("buses")).toList();
   QSet<QString> busIds;
   for (const QVariant &value : buses) {
     const QString id = value.toMap().value(QStringLiteral("id")).toString();
@@ -654,17 +654,16 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
   };
   const auto commonBranch = [](const QVariantMap &component,
                                const QStringList &connections) {
-    QVariantMap branch{{QStringLiteral("id"),
-                        component.value(QStringLiteral("id"))},
-                       {QStringLiteral("from"), connections.value(0)},
-                       {QStringLiteral("to"), connections.value(1)}};
+    QVariantMap branch{
+        {QStringLiteral("id"), component.value(QStringLiteral("id"))},
+        {QStringLiteral("from"), connections.value(0)},
+        {QStringLiteral("to"), connections.value(1)}};
     return branch;
   };
   const auto hasBusTerminal = [&busIds](const QStringList &connections) {
-    return std::any_of(connections.cbegin(), connections.cend(),
-                       [&busIds](const QString &id) {
-                         return busIds.contains(id);
-                       });
+    return std::any_of(
+        connections.cbegin(), connections.cend(),
+        [&busIds](const QString &id) { return busIds.contains(id); });
   };
 
   for (const QVariant &value :
@@ -695,8 +694,9 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
       sourceId = id;
       sourceKind = kind;
       sourceBus = firstBus;
-      sourceVoltage = parameters.value(QStringLiteral("voltageV"),
-                                       sourceVoltage).toDouble();
+      sourceVoltage =
+          parameters.value(QStringLiteral("voltageV"), sourceVoltage)
+              .toDouble();
       if (kind == QStringLiteral("voltage-source-norton")) {
         const double resistance =
             parameters.value(QStringLiteral("resistanceOhm"), 0.1).toDouble();
@@ -735,15 +735,13 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
         continue;
       }
       QVariantMap branch = commonBranch(component, connections);
-      for (const QString &key : {QStringLiteral("nominalVoltagePrimaryV"),
-                                 QStringLiteral("nominalVoltageSecondaryV"),
-                                 QStringLiteral("ratedPowerVA"),
-                                 QStringLiteral("ratioAbs"),
-                                 QStringLiteral("phaseShiftRad"),
-                                 QStringLiteral("resistanceOhm"),
-                                 QStringLiteral("inductanceH"),
-                                 QStringLiteral("noLoadCurrentPu"),
-                                 QStringLiteral("noLoadLossPu")})
+      for (const QString &key :
+           {QStringLiteral("nominalVoltagePrimaryV"),
+            QStringLiteral("nominalVoltageSecondaryV"),
+            QStringLiteral("ratedPowerVA"), QStringLiteral("ratioAbs"),
+            QStringLiteral("phaseShiftRad"), QStringLiteral("resistanceOhm"),
+            QStringLiteral("inductanceH"), QStringLiteral("noLoadCurrentPu"),
+            QStringLiteral("noLoadLossPu")})
         if (parameters.contains(key))
           branch.insert(key, parameters.value(key));
       transformers.push_back(branch);
@@ -784,13 +782,12 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
           {QStringLiteral("id"), id},
           {QStringLiteral("kind"), kind},
           {QStringLiteral("bus"), bus},
-          {QStringLiteral("value"), parameters.value(
-                                         kind == QStringLiteral("capacitor")
-                                             ? QStringLiteral("capacitanceF")
-                                             : QStringLiteral("inductanceH"),
-                                         kind == QStringLiteral("capacitor")
-                                             ? 1e-6
-                                             : 0.01)}});
+          {QStringLiteral("value"),
+           parameters.value(kind == QStringLiteral("capacitor")
+                                ? QStringLiteral("capacitanceF")
+                                : QStringLiteral("inductanceH"),
+                            kind == QStringLiteral("capacitor") ? 1e-6
+                                                                : 0.01)}});
       continue;
     }
     if (kind == QStringLiteral("shunt")) {
@@ -800,13 +797,13 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
                       .arg(id);
         continue;
       }
-      shunts.push_back(QVariantMap{
-          {QStringLiteral("id"), id},
-          {QStringLiteral("bus"), firstBus},
-          {QStringLiteral("conductanceS"),
-           parameters.value(QStringLiteral("conductanceS"), 0.0)},
-          {QStringLiteral("susceptanceS"),
-           parameters.value(QStringLiteral("susceptanceS"), 0.0)}});
+      shunts.push_back(
+          QVariantMap{{QStringLiteral("id"), id},
+                      {QStringLiteral("bus"), firstBus},
+                      {QStringLiteral("conductanceS"),
+                       parameters.value(QStringLiteral("conductanceS"), 0.0)},
+                      {QStringLiteral("susceptanceS"),
+                       parameters.value(QStringLiteral("susceptanceS"), 0.0)}});
       continue;
     }
     if (kind == QStringLiteral("switch")) {
@@ -829,7 +826,8 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
            parameters.value(QStringLiteral("closed"), true)}});
       continue;
     }
-    if (kind == QStringLiteral("pq-load") || kind == QStringLiteral("rx-load")) {
+    if (kind == QStringLiteral("pq-load") ||
+        kind == QStringLiteral("rx-load")) {
       if (connections.size() != 1 || !busIds.contains(firstBus)) {
         errors << QStringLiteral("%1 must connect to exactly one existing bus.")
                       .arg(id);
@@ -897,8 +895,9 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
   }
 
   if (sourceId.isEmpty())
-    errors << QStringLiteral("Add one network injection or voltage source "
-                             "connected to a bus to provide the EMT reference.");
+    errors << QStringLiteral(
+        "Add one network injection or voltage source "
+        "connected to a bus to provide the EMT reference.");
   if (buses.size() < 2)
     errors << QStringLiteral("The installed EMT runner needs at least two "
                              "buses connected by a branch.");
@@ -3446,8 +3445,9 @@ int main() {
                      safeId(generator.id));
   for (const Component &generator : pvGenerators) {
     if (generator.kind == QStringLiteral("ssn-gfm")) {
-      code += QStringLiteral("  logger->logAttribute(%1, %2EMT->mPInst);\n"
-                             "  logger->logAttribute(%3, %2EMT->mQInst);\n")
+      code += QStringLiteral(
+                  "  logger->logAttribute(%1, %2EMT->attribute(\"p_inst\"));\n"
+                  "  logger->logAttribute(%3, %2EMT->attribute(\"q_inst\"));\n")
                   .arg(cppString(QStringLiteral("p_") + generator.id),
                        safeId(generator.id),
                        cppString(QStringLiteral("q_") + generator.id));
