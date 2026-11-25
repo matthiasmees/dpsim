@@ -484,6 +484,54 @@ int main(int argc, char *argv[]) {
                                        .c_str());
         configuration.insert(QStringLiteral("timeStepSeconds"), 5e-5);
         configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.01);
+        if (templateId == QStringLiteral("ieee39")) {
+          const QString sourceBus =
+              configuration.value(QStringLiteral("sourceBus")).toString();
+          QString gfmBus;
+          for (const QVariant &busValue :
+               configuration.value(QStringLiteral("buses")).toList()) {
+            const QString busId =
+                busValue.toMap().value(QStringLiteral("id")).toString();
+            if (busId != sourceBus) {
+              gfmBus = busId;
+              break;
+            }
+          }
+          QVariantMap dpGfmEventConfiguration = configuration;
+          QVariantList generators =
+              dpGfmEventConfiguration.value(QStringLiteral("generators"))
+                  .toList();
+          generators.push_back(QVariantMap{
+              {QStringLiteral("id"), QStringLiteral("verify_gfm")},
+              {QStringLiteral("bus"), gfmBus},
+              {QStringLiteral("ratedPowerVA"), 1000000.0},
+              {QStringLiteral("activePowerW"), 100000.0},
+              {QStringLiteral("reactivePowerVar"), 0.0},
+              {QStringLiteral("voltageV"), 345000.0},
+              {QStringLiteral("modelKind"), QStringLiteral("ssn-gfm")}});
+          dpGfmEventConfiguration.insert(QStringLiteral("generators"),
+                                         generators);
+          dpGfmEventConfiguration.insert(
+              QStringLiteral("events"),
+              QVariantList{QVariantMap{
+                  {QStringLiteral("type"), QStringLiteral("setpoint")},
+                  {QStringLiteral("target"), QStringLiteral("verify_gfm")},
+                  {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+                  {QStringLiteral("value"), 200000.0},
+                  {QStringLiteral("timeSeconds"), 0.005}}});
+          bool rejectedGfmEventInDp = false;
+          try {
+            adapter.run(QStringLiteral("DP"), templateId,
+                        dpGfmEventConfiguration);
+          } catch (const std::exception &error) {
+            rejectedGfmEventInDp =
+                QString::fromUtf8(error.what())
+                    .contains(QStringLiteral("supported only in EMT mode"));
+          }
+          if (!rejectedGfmEventInDp)
+            throw std::runtime_error(
+                "The network backend accepted a GFM setpoint event in DP.");
+        }
         QVariantMap powerFlowBaseline;
         for (const QString &mode : {QStringLiteral("PF"), QStringLiteral("DP"),
                                     QStringLiteral("EMT")}) {
@@ -1809,6 +1857,39 @@ int main(int argc, char *argv[]) {
             .value(QStringLiteral("errors"))
             .toStringList()
             .isEmpty();
+    QVariantMap benchmarkGfmEventConfiguration = validConfiguration;
+    QVariantList benchmarkGenerators =
+        benchmarkGfmEventConfiguration.value(QStringLiteral("generators"))
+            .toList();
+    benchmarkGenerators.push_back(
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("benchmark_gfm")},
+                    {QStringLiteral("bus"), QStringLiteral("bus1")},
+                    {QStringLiteral("modelKind"), QStringLiteral("ssn-gfm")},
+                    {QStringLiteral("ratedPowerVA"), 100000.0}});
+    benchmarkGfmEventConfiguration.insert(QStringLiteral("generators"),
+                                          benchmarkGenerators);
+    benchmarkGfmEventConfiguration.insert(
+        QStringLiteral("events"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("setpoint")},
+            {QStringLiteral("target"), QStringLiteral("benchmark_gfm")},
+            {QStringLiteral("parameter"), QStringLiteral("reactivePowerVar")},
+            {QStringLiteral("value"), -250.0},
+            {QStringLiteral("timeSeconds"), 0.05}}});
+    const bool benchmarkGfmEventAccepted =
+        NetworkValidator::validate(QStringLiteral("EMT"),
+                                   QStringLiteral("ieee39"),
+                                   benchmarkGfmEventConfiguration)
+            .value(QStringLiteral("errors"))
+            .toStringList()
+            .isEmpty();
+    const bool benchmarkGfmEventRejectedInDp =
+        !NetworkValidator::validate(QStringLiteral("DP"),
+                                    QStringLiteral("ieee39"),
+                                    benchmarkGfmEventConfiguration)
+             .value(QStringLiteral("errors"))
+             .toStringList()
+             .isEmpty();
     const QStringList invalidErrors =
         invalid.value(QStringLiteral("errors")).toStringList();
     const QStringList invalidComponentIds =
@@ -1942,8 +2023,9 @@ int main(int argc, char *argv[]) {
     if (!validAccepted || !invalidRejected || !pfEventRejected ||
         !excessiveStepsRejected || !rejectedBeforeLaunch ||
         !inverterEventAccepted || !inverterEventRejectedInDp ||
-        !gfmEventAccepted || !danglingBusRejected || !oneBusGroundingAccepted ||
-        !danglingBenchmarkReferenceRejected ||
+        !gfmEventAccepted || !benchmarkGfmEventAccepted ||
+        !benchmarkGfmEventRejectedInDp || !danglingBusRejected ||
+        !oneBusGroundingAccepted || !danglingBenchmarkReferenceRejected ||
         !missingPowerFlowReferenceRejected || !gfmPowerFlowReferenceAccepted ||
         !benchmarkValidationErrors.isEmpty() || !unsupportedComponentRejected ||
         !disconnectedComponentHighlighted || !invalidParameterHighlighted) {
@@ -1955,6 +2037,9 @@ int main(int argc, char *argv[]) {
           << ", preflight launch guard=" << rejectedBeforeLaunch
           << ", EMT inverter event=" << inverterEventAccepted
           << ", EMT GFM event=" << gfmEventAccepted
+          << ", benchmark generator-list GFM event="
+          << benchmarkGfmEventAccepted
+          << ", benchmark DP GFM rejection=" << benchmarkGfmEventRejectedInDp
           << ", DP inverter rejection=" << inverterEventRejectedInDp
           << ", dangling bus=" << danglingBusRejected
           << ", one-bus grounded branch=" << oneBusGroundingAccepted
@@ -7205,6 +7290,62 @@ int main(int argc, char *argv[]) {
         generatedGfmEventWorks &&
         gfmStepped.value(QStringLiteral("sampleCount")).toInt() > 100 &&
         gfmPowerChange > 1.0;
+    GuiController benchmarkGfmController;
+    benchmarkGfmController.setTemplateId(QStringLiteral("ieee39"));
+    QVariantMap benchmarkGfmConfiguration =
+        benchmarkGfmController.configuration();
+    const QVariantList benchmarkBuses =
+        benchmarkGfmConfiguration.value(QStringLiteral("buses")).toList();
+    const QString benchmarkGfmBus =
+        benchmarkBuses.value(1).toMap().value(QStringLiteral("id")).toString();
+    benchmarkGfmConfiguration.insert(QStringLiteral("loads"), QVariantList{});
+    benchmarkGfmConfiguration.insert(QStringLiteral("events"), QVariantList{});
+    benchmarkGfmConfiguration.insert(
+        QStringLiteral("generators"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("benchmark_gfm")},
+            {QStringLiteral("bus"), benchmarkGfmBus},
+            {QStringLiteral("modelKind"), QStringLiteral("ssn-gfm")},
+            {QStringLiteral("ratedPowerVA"), 100000.0},
+            {QStringLiteral("activePowerW"), 30000.0},
+            {QStringLiteral("reactivePowerVar"), 0.0},
+            {QStringLiteral("voltageV"), 345000.0},
+            {QStringLiteral("modelParameters"), QVariantMap{}}}});
+    QTemporaryDir eventProjectDirectory;
+    const QString eventProjectPath =
+        eventProjectDirectory.filePath(QStringLiteral("benchmark-gfm.json"));
+    QJsonObject eventProject{
+        {QStringLiteral("schemaVersion"), 2},
+        {QStringLiteral("templateId"), QStringLiteral("ieee39")},
+        {QStringLiteral("mode"), QStringLiteral("EMT")},
+        {QStringLiteral("configuration"),
+         QJsonObject::fromVariantMap(benchmarkGfmConfiguration)},
+        {QStringLiteral("workspace"), QJsonObject{}},
+        {QStringLiteral("appearance"), QJsonObject{}}};
+    QFile eventProjectFile(eventProjectPath);
+    if (!eventProjectFile.open(QIODevice::WriteOnly) ||
+        eventProjectFile.write(QJsonDocument(eventProject).toJson()) < 0 ||
+        !eventProjectFile.flush())
+      throw std::runtime_error(
+          "Could not prepare a benchmark GFM event project for testing.");
+    eventProjectFile.close();
+    GuiController loadedBenchmarkGfmController;
+    const bool benchmarkProjectLoaded = loadedBenchmarkGfmController.loadCase(
+        QUrl::fromLocalFile(eventProjectPath));
+    const int benchmarkGfmEvent =
+        benchmarkProjectLoaded ? loadedBenchmarkGfmController.addCanvasEvent(
+                                     QStringLiteral("setpoint"))
+                               : -1;
+    const QVariantList benchmarkGfmEvents =
+        loadedBenchmarkGfmController.configuration()
+            .value(QStringLiteral("events"))
+            .toList();
+    const bool benchmarkGfmTargetOffered =
+        benchmarkGfmEvent >= 0 && !benchmarkGfmEvents.isEmpty() &&
+        benchmarkGfmEvents.first()
+                .toMap()
+                .value(QStringLiteral("target"))
+                .toString() == QStringLiteral("benchmark_gfm");
     if (!gfmSetpointWorks)
       QTextStream(stderr) << "GFM event diagnostics: expected=" << gfmPowerName
                           << ", series="
@@ -7213,7 +7354,8 @@ int main(int argc, char *argv[]) {
                           << baselineGfmPower.size() << "/"
                           << steppedGfmPower.size()
                           << ", event response=" << gfmPowerChange << " W\n";
-    const bool passed = generatedEvents && plottedSetpoints && gfmSetpointWorks;
+    const bool passed = generatedEvents && plottedSetpoints &&
+                        gfmSetpointWorks && benchmarkGfmTargetOffered;
     QTextStream(stdout)
         << "VSI and SSN GFM P/Q event generation and plotted response: "
         << (passed ? "passed" : "failed")
@@ -7222,13 +7364,15 @@ int main(int argc, char *argv[]) {
                 : QStringLiteral(
                       " (VSI generation=%1, sample count=%2, maximum current "
                       "change=%3 A, compared channels=%4, current channels=%5; "
-                      "GFM active-power change=%6 W; errors: %7)")
+                      "GFM active-power change=%6 W; benchmark GFM target=%7; "
+                      "errors: %8)")
                       .arg(generatedEvents)
                       .arg(stepped.value(QStringLiteral("sampleCount")).toInt())
                       .arg(maximumCurrentChange, 0, 'g', 8)
                       .arg(comparedCurrentSeries)
                       .arg(currentNames.join(QStringLiteral(", ")))
                       .arg(gfmPowerChange, 0, 'g', 8)
+                      .arg(benchmarkGfmTargetOffered)
                       .arg(generated.value(QStringLiteral("errors"))
                                .toStringList()
                                .join(QStringLiteral("; "))))
@@ -7379,11 +7523,10 @@ int main(int argc, char *argv[]) {
     const auto symbolTerminalReach = [window](const QString &kind) {
       const QVariantMap fixture{{QStringLiteral("kind"), kind}};
       QVariant result;
-      if (!window ||
-          !QMetaObject::invokeMethod(
-              window, "componentSymbolTerminalReach",
-              Q_RETURN_ARG(QVariant, result),
-              Q_ARG(QVariant, QVariant::fromValue(fixture))))
+      if (!window || !QMetaObject::invokeMethod(
+                         window, "componentSymbolTerminalReach",
+                         Q_RETURN_ARG(QVariant, result),
+                         Q_ARG(QVariant, QVariant::fromValue(fixture))))
         return -1.0;
       return result.toDouble();
     };
@@ -7398,8 +7541,8 @@ int main(int argc, char *argv[]) {
         symbolSide(QStringLiteral("transformer"), 0, 1) == 1 &&
         symbolSide(QStringLiteral("transformer"), 90, 0) == 2 &&
         symbolSide(QStringLiteral("transformer"), 90, 1) == 3 &&
-        std::abs(symbolTerminalReach(QStringLiteral("transformer")) -
-                 24.49) < 0.05 &&
+        std::abs(symbolTerminalReach(QStringLiteral("transformer")) - 24.49) <
+            0.05 &&
         symbolSide(QStringLiteral("generator"), 0, 0) == 2 &&
         symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&

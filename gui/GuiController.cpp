@@ -884,8 +884,9 @@ int GuiController::addCanvasEvent(const QString &type) {
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
-    const bool isSetpointInverter = kind == QStringLiteral("vsi-average-dq") ||
-                                    kind == QStringLiteral("ssn-gfm");
+    const bool isSetpointInverter = m_mode == QStringLiteral("EMT") &&
+                                    (kind == QStringLiteral("vsi-average-dq") ||
+                                     kind == QStringLiteral("ssn-gfm"));
     const bool isSetpointGenerator =
         m_templateId == QStringLiteral("emt3-canvas") &&
         m_mode == QStringLiteral("EMT") && supportsMechanicalPowerEvent(kind);
@@ -948,6 +949,33 @@ int GuiController::addCanvasEvent(const QString &type) {
     appendTarget(component.value(QStringLiteral("id")).toString(),
                  QStringLiteral("switch"),
                  component.value(QStringLiteral("from")).toString(), 0.0);
+  }
+  if (type == QStringLiteral("setpoint") && m_mode == QStringLiteral("EMT")) {
+    for (const QVariant &value :
+         m_configuration.value(QStringLiteral("generators")).toList()) {
+      const QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("modelKind")).toString() !=
+          QStringLiteral("ssn-gfm"))
+        continue;
+      const double activePowerW =
+          component
+              .value(QStringLiteral("activePowerW"),
+                     component.value(QStringLiteral("activePowerKw"), 0.0)
+                             .toDouble() *
+                         1000.0)
+              .toDouble();
+      const double ratedPowerVA =
+          component
+              .value(QStringLiteral("ratedPowerVA"),
+                     component.value(QStringLiteral("ratedPowerKVA"), 0.0)
+                             .toDouble() *
+                         1000.0)
+              .toDouble();
+      appendTarget(component.value(QStringLiteral("id")).toString(),
+                   QStringLiteral("ssn-gfm"),
+                   component.value(QStringLiteral("bus")).toString(),
+                   activePowerW, ratedPowerVA);
+    }
   }
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("emt3Components")).toList()) {

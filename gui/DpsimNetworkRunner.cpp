@@ -2075,6 +2075,23 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
                         const std::shared_ptr<std::atomic_bool> &stopRequested,
                         const std::function<void(double)> &progress) const {
   const CaseSpec spec = parseCase(configuration);
+  if (mode == QStringLiteral("PF") && !spec.events.empty())
+    throw std::invalid_argument(
+        "Scheduled events require DP or EMT because power flow has no time "
+        "axis.");
+  for (const auto &event : spec.events) {
+    if (event.type != QStringLiteral("setpoint"))
+      continue;
+    const auto generator =
+        std::find_if(spec.generators.cbegin(), spec.generators.cend(),
+                     [&event](const GeneratorSpec &entry) {
+                       return entry.id == event.target &&
+                              entry.modelKind == QStringLiteral("ssn-gfm");
+                     });
+    if (generator != spec.generators.cend() && mode != QStringLiteral("EMT"))
+      throw std::invalid_argument(
+          "SSN GFM P/Q setpoint events are supported only in EMT mode.");
+  }
   const QString logDir =
       QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
       QStringLiteral("/results");

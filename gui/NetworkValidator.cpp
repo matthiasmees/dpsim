@@ -338,6 +338,13 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         QStringLiteral("generators"), QStringLiteral("currentSources")})
     collectComponents(configuration.value(key).toList(), {}, allComponents,
                       loads, switches);
+  for (const QVariant &entry :
+       configuration.value(QStringLiteral("generators")).toList()) {
+    const QVariantMap generator = entry.toMap();
+    if (generator.value(QStringLiteral("modelKind")).toString() ==
+        QStringLiteral("ssn-gfm"))
+      setpointGfms.insert(generator.value(QStringLiteral("id")).toString());
+  }
 
   if (dynamic && std::isfinite(duration) && duration > 0.0) {
     for (const QVariant &entry : events) {

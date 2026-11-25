@@ -1644,6 +1644,13 @@ ApplicationWindow {
 		for (var l = 0; l < loads.length; l++) add(loads[l], "load")
 		var switches = config.switches || []
 		for (var s = 0; s < switches.length; s++) add(switches[s], "switch")
+		if (type === "setpoint" && guiController.mode === "EMT") {
+			var generators = config.generators || []
+			for (var g = 0; g < generators.length; g++) {
+				if (generators[g].modelKind === "ssn-gfm")
+					add(generators[g], "ssn-gfm")
+			}
+		}
 		var components = config.emt3Components || []
 		for (var i = 0; i < components.length; i++) add(components[i], components[i].kind)
 		return list
