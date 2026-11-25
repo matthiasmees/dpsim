@@ -2416,7 +2416,7 @@ ApplicationWindow {
 								{ key: "dampingCoefficient", label: "Damping coefficient", value: 25.0 },
 								{ key: "voltageDroopGain", label: "PCC voltage droop gain", value: 1.0 / 15.0 },
 								{ key: "reactiveIntegralGain", label: "Reactive power integral gain", value: 0.3 },
-								{ key: "reactivePowerDroopGain", label: "Reactive power droop · V/var", value: 1.0 / 15.0 },
+								{ key: "reactivePowerDroopGain", label: "Reactive power droop · pu/pu", value: 1.0 / 15.0 },
 								{ key: "reactiveDroopCutoffHz", label: "Reactive droop cutoff · Hz", value: 10.0 }
 							] : []
 							delegate: ColumnLayout {

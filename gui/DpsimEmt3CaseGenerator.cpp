@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "DpsimEmt3CaseGenerator.h"
+#include "GfmParameterScaling.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -482,12 +483,19 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                       .arg(id);
         continue;
       }
-      generators.push_back(
-          QVariantMap{{QStringLiteral("id"), id},
-                      {QStringLiteral("bus"), connections.front()},
-                      {QStringLiteral("ratedPowerVA"), rated},
-                      {QStringLiteral("activePowerW"), active},
-                      {QStringLiteral("voltageV"), voltage}});
+      QVariantMap generator{{QStringLiteral("id"), id},
+                            {QStringLiteral("bus"), connections.front()},
+                            {QStringLiteral("ratedPowerVA"), rated},
+                            {QStringLiteral("activePowerW"), active},
+                            {QStringLiteral("voltageV"), voltage}};
+      // PF/DP use the network runner's PV-generator equivalent. Keep the
+      // requested EMT model and its controller settings so EMT can instantiate
+      // a native GFM rather than silently replacing it with an ideal machine.
+      if (kind == QStringLiteral("ssn-gfm")) {
+        generator.insert(QStringLiteral("modelKind"), kind);
+        generator.insert(QStringLiteral("modelParameters"), parameters);
+      }
+      generators.push_back(generator);
       continue;
     }
     if (kind == QStringLiteral("pq-load") ||
@@ -788,6 +796,10 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
                         .arg(component.id);
       }
       if (component.kind == QStringLiteral("ssn-gfm")) {
+        const double ratedApparentPower =
+            component.parameters
+                .value(QStringLiteral("ratedApparentPowerVA"), 100000.0)
+                .toDouble();
         const double virtualInertia =
             component.parameters.value(QStringLiteral("virtualInertia"), 0.2)
                 .toDouble();
@@ -811,7 +823,8 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
             component.parameters
                 .value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
                 .toDouble();
-        if (!std::isfinite(virtualInertia) || virtualInertia <= 0.0 ||
+        if (!std::isfinite(ratedApparentPower) || ratedApparentPower <= 0.0 ||
+            !std::isfinite(virtualInertia) || virtualInertia <= 0.0 ||
             !std::isfinite(damping) || damping < 0.0 ||
             !std::isfinite(voltageDroop) || voltageDroop < 0.0 ||
             !std::isfinite(reactiveIntegralGain) ||
@@ -2000,12 +2013,13 @@ int main() {
                      busNominalVoltages.at(generator.connections.front()))
               .toDouble();
       const double nominalPeakPhaseVoltage = std::sqrt(2.0 / 3.0) * voltage;
-      const double virtualInertia =
-          generator.parameters.value(QStringLiteral("virtualInertia"), 0.2)
+      const double ratedApparentPower =
+          generator.parameters
+              .value(QStringLiteral("ratedApparentPowerVA"), 100000.0)
               .toDouble();
-      const double dampingCoefficient =
-          generator.parameters.value(QStringLiteral("dampingCoefficient"), 25.0)
-              .toDouble();
+      const double omega = 2.0 * 3.14159265358979323846 * frequency;
+      const GfmPhysicalParameters gfmParameters = scaleGfmParameters(
+          generator.parameters, voltage, ratedApparentPower, frequency);
       const double voltageDroopGain =
           generator.parameters
               .value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
@@ -2013,10 +2027,6 @@ int main() {
       const double reactiveIntegralGain =
           generator.parameters
               .value(QStringLiteral("reactiveIntegralGain"), 0.3)
-              .toDouble();
-      const double reactivePowerDroopGain =
-          generator.parameters
-              .value(QStringLiteral("reactivePowerDroopGain"), 1.0 / 15.0)
               .toDouble();
       const double reactiveDroopCutoffHz =
           generator.parameters
@@ -2027,12 +2037,11 @@ int main() {
               "  const Real %1ReactivePowerFromPF = "
               "%1PF->getApparentPower().imag();\n"
               "  auto %1EMT = EMT::Ph3::SSN_GFM::make(%2);\n"
-              "  const Real %1Lf = 3e-3;\n"
-              "  const Real %1Cf = 20e-6;\n"
-              "  const Real %1Rf = 0.05;\n"
-              "  const Real %1Rc = 0.05;\n"
-              "  const Real %1Omega = 2.0 * 3.14159265358979323846 * "
-              "frequency;\n"
+              "  const Real %1Lf = %13;\n"
+              "  const Real %1Cf = %14;\n"
+              "  const Real %1Rf = %15;\n"
+              "  const Real %1Rc = %16;\n"
+              "  const Real %1Omega = %12;\n"
               "  const Real %1VoltageBandwidth = 200.0;\n"
               "  const Real %1CurrentBandwidth = 1683.0;\n"
               "  const Real %1Damping = 1.0 / std::sqrt(2.0);\n"
@@ -2053,12 +2062,17 @@ int main() {
               .arg(number(nominalPeakPhaseVoltage))
               .arg(number(active))
               .arg(busVariables.at(generator.connections.front()))
-              .arg(number(virtualInertia))
-              .arg(number(dampingCoefficient))
+              .arg(number(gfmParameters.virtualInertiaKgM2))
+              .arg(number(gfmParameters.dampingCoefficient))
               .arg(number(voltageDroopGain))
               .arg(number(reactiveIntegralGain))
-              .arg(number(reactivePowerDroopGain))
-              .arg(number(reactiveDroopCutoffHz));
+              .arg(number(gfmParameters.reactivePowerDroopVoltsPerVar))
+              .arg(number(reactiveDroopCutoffHz))
+              .arg(number(omega))
+              .arg(number(gfmParameters.filterInductanceH))
+              .arg(number(gfmParameters.filterCapacitanceF))
+              .arg(number(gfmParameters.filterResistanceOhm))
+              .arg(number(gfmParameters.converterResistanceOhm));
     } else if (generator.kind == QStringLiteral("ssn-synchronous-generator")) {
       const double rated =
           generator.parameters

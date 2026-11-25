@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "DpsimNetworkRunner.h"
+#include "GfmParameterScaling.h"
 
 #include <DPsim.h>
 #include <dpsim-models/DP/DP_Ph1_Capacitor.h>
@@ -19,6 +20,7 @@
 #include <dpsim-models/EMT/EMT_Ph3_Inductor.h>
 #include <dpsim-models/EMT/EMT_Ph3_PQLoad.h>
 #include <dpsim-models/EMT/EMT_Ph3_Resistor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
 #include <dpsim-models/EMT/EMT_Ph3_Shunt.h>
 #include <dpsim-models/EMT/EMT_Ph3_Switch.h>
 #include <dpsim-models/EMT/EMT_Ph3_SynchronGeneratorIdeal.h>
@@ -85,6 +87,8 @@ struct GeneratorSpec {
   Real activePower = 30e3;
   Real reactivePower = 0.0;
   Real voltage = 400.0;
+  QString modelKind;
+  QVariantMap modelParameters;
 };
 struct TransformerSpec {
   QString id, from, to;
@@ -143,6 +147,9 @@ struct CaseSpec {
   Real timeStep = 0.0;
   Real duration = kDuration;
 };
+
+using PowerFlowGeneratorMap =
+    std::map<std::string, std::shared_ptr<SP::Ph1::SynchronGenerator>>;
 
 QString safeName(const QString &value) {
   QString result;
@@ -274,7 +281,11 @@ CaseSpec parseCase(const QVariantMap &config) {
                              .toDouble() *
                          1000.0)
                .toDouble(),
-           map.value(QStringLiteral("voltageV"), spec.voltage).toDouble()});
+           map.value(QStringLiteral("voltageV"), spec.voltage).toDouble(),
+           map.value(QStringLiteral("modelKind"),
+                     QStringLiteral("synchronous-generator-ideal"))
+               .toString(),
+           map.value(QStringLiteral("modelParameters")).toMap()});
     }
     for (const QVariant &value :
          config.value(QStringLiteral("transformers")).toList()) {
@@ -918,7 +929,8 @@ Real voltageForBus(const CaseSpec &spec, const QString &id) {
 }
 
 SystemTopology makePowerFlow(const CaseSpec &spec,
-                             std::vector<SP::SimNode::Ptr> &nodes) {
+                             std::vector<SP::SimNode::Ptr> &nodes,
+                             PowerFlowGeneratorMap *generatorModels = nullptr) {
   for (const auto &bus : spec.buses)
     nodes.push_back(SP::SimNode::make(bus.id.toStdString(), PhaseType::Single));
   auto source = SP::Ph1::NetworkInjection::make("Slack", Logger::Level::off);
@@ -1024,6 +1036,8 @@ SystemTopology makePowerFlow(const CaseSpec &spec,
     component->modifyPowerFlowBusType(PowerflowBusType::PV);
     component->connect({nodes[indexFor(spec, generator.bus)]});
     components.push_back(component);
+    if (generatorModels)
+      generatorModels->insert_or_assign(generator.id.toStdString(), component);
   }
   for (const auto &loadSpec : spec.loads) {
     auto load =
@@ -1110,7 +1124,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                        const std::shared_ptr<std::atomic_bool> &stopRequested,
                        const std::function<void(double)> &progress) {
   std::vector<SP::SimNode::Ptr> pfNodes;
-  SystemTopology pfSystem = makePowerFlow(spec, pfNodes);
+  PowerFlowGeneratorMap powerFlowGenerators;
+  SystemTopology pfSystem = makePowerFlow(spec, pfNodes, &powerFlowGenerators);
   Logger::setLogDir(logDir.toStdString());
   Simulation pf(name.toStdString() + "_PF", Logger::Level::off);
   pf.setSystem(pfSystem);
@@ -1372,6 +1387,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     std::vector<std::shared_ptr<EMT::Ph3::PiLine>> lines;
     std::vector<std::shared_ptr<EMT::Ph3::Transformer>> transformers;
     std::vector<std::shared_ptr<EMT::Ph3::Resistor>> resistors;
+    std::vector<std::shared_ptr<EMT::Ph3::SSN_GFM>> gridFormingConverters;
     std::vector<std::shared_ptr<EMT::Ph3::RXLoad>> rxLoads;
     std::vector<std::shared_ptr<EMT::Ph3::PQLoad>> pqLoads;
     std::vector<std::shared_ptr<EMT::Ph3::Switch>> switchComponents;
@@ -1505,10 +1521,72 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
       }
     }
     for (const auto &generator : spec.generators) {
-      auto component = EMT::Ph3::SynchronGeneratorIdeal::make(
-          generator.id.toStdString(), Logger::Level::off);
-      component->connect({nodes[indexFor(spec, generator.bus)]});
-      components.push_back(component);
+      const auto bus = nodes[indexFor(spec, generator.bus)];
+      if (generator.modelKind == QStringLiteral("ssn-gfm")) {
+        const auto pfGenerator =
+            powerFlowGenerators.find(generator.id.toStdString());
+        if (pfGenerator == powerFlowGenerators.end())
+          throw std::runtime_error(
+              "Power-flow initialization did not create a solved model for " +
+              generator.id.toStdString() + ".");
+        const QVariantMap &parameters = generator.modelParameters;
+        const Real nominalPeakPhaseVoltage =
+            std::sqrt(2.0 / 3.0) * generator.voltage;
+        const GfmPhysicalParameters gfmParameters =
+            scaleGfmParameters(parameters, generator.voltage,
+                               generator.ratedPower, spec.frequency);
+        const Real lf = gfmParameters.filterInductanceH;
+        const Real cf = gfmParameters.filterCapacitanceF;
+        const Real rf = gfmParameters.filterResistanceOhm;
+        const Real rc = gfmParameters.converterResistanceOhm;
+        const Real voltageBandwidth =
+            parameters.value(QStringLiteral("voltageBandwidthHz"), 200.0)
+                .toDouble();
+        const Real currentBandwidth =
+            parameters.value(QStringLiteral("currentBandwidthHz"), 1683.0)
+                .toDouble();
+        const Real damping = parameters
+                                 .value(QStringLiteral("controllerDamping"),
+                                        1.0 / std::sqrt(2.0))
+                                 .toDouble();
+        const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
+        const Real reactivePowerFromPowerFlow =
+            pfGenerator->second->getApparentPower().imag();
+        auto component = EMT::Ph3::SSN_GFM::make(generator.id.toStdString(),
+                                                 Logger::Level::off);
+        component->setNumericalLinearizationParameters(1e-6, 1e-8);
+        component->setParameters(
+            lf, cf, rf, rc, nominalPeakPhaseVoltage, omega,
+            generator.activePower, reactivePowerFromPowerFlow,
+            gfmParameters.virtualInertiaKgM2, gfmParameters.dampingCoefficient,
+            parameters.value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
+                .toDouble(),
+            parameters.value(QStringLiteral("reactiveIntegralGain"), 0.3)
+                .toDouble(),
+            2.0 * damping * voltageBandwidth * cf,
+            voltageBandwidth * voltageBandwidth * cf, currentBandwidth * lf,
+            currentBandwidth * rf, 15.0, 100.0,
+            2.0 * std::acos(-1.0) * 20e3 / 1.5);
+        component->setGridCurrentFeedforward(0.0);
+        component->setVirtualImpedance(
+            parameters.value(QStringLiteral("virtualResistanceOhm"), 0.0)
+                .toDouble(),
+            parameters.value(QStringLiteral("virtualReactanceOhm"), 0.0)
+                .toDouble());
+        component->setReactivePowerDroop(
+            gfmParameters.reactivePowerDroopVoltsPerVar,
+            2.0 * std::acos(-1.0) *
+                parameters.value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
+                    .toDouble());
+        component->connect({EMT::SimNode::GND, bus});
+        components.push_back(component);
+        gridFormingConverters.push_back(component);
+      } else {
+        auto component = EMT::Ph3::SynchronGeneratorIdeal::make(
+            generator.id.toStdString(), Logger::Level::off);
+        component->connect({bus});
+        components.push_back(component);
+      }
     }
     SystemTopology system(
         spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
@@ -1522,6 +1600,16 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     for (const auto &component : components)
       logger->logAttribute("i_" + component->name(),
                            component->attribute("i_intf"));
+    for (const auto &gfm : gridFormingConverters) {
+      logger->logAttribute("i_" + gfm->name() + "_grid_d",
+                           gfm->attribute("i_grid_d"));
+      logger->logAttribute("i_" + gfm->name() + "_grid_q",
+                           gfm->attribute("i_grid_q"));
+      logger->logAttribute("p_" + gfm->name() + "_inst",
+                           gfm->attribute("p_inst"));
+      logger->logAttribute("q_" + gfm->name() + "_inst",
+                           gfm->attribute("q_inst"));
+    }
     const auto plotLineIndex = static_cast<std::size_t>(std::distance(
         spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
                                          [&](const LineSpec &line) {

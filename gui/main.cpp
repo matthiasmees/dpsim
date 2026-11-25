@@ -563,9 +563,11 @@ int main(int argc, char *argv[]) {
                  QVariantList{addedGeneratorBus}},
                 {QStringLiteral("parameters"),
                  QVariantMap{
-                     {QStringLiteral("ratedApparentPowerVA"), 100e6},
+                     {QStringLiteral("ratedApparentPowerVA"), 500e6},
                      {QStringLiteral("activePowerW"), 25e6},
-                     {QStringLiteral("voltageV"), addedGeneratorVoltage}}}}});
+                     {QStringLiteral("voltageV"), addedGeneratorVoltage},
+                     {QStringLiteral("virtualResistanceOhm"), 5.0},
+                     {QStringLiteral("virtualReactanceOhm"), 25.0}}}}});
         const QVariantMap translated =
             DpsimEmt3CaseGenerator::toNetworkConfiguration(addedConfiguration);
         const QStringList translationErrors =
@@ -576,6 +578,29 @@ int main(int argc, char *argv[]) {
         addedConfiguration.insert(
             QStringLiteral("_canvasNetworkConfiguration"),
             translated.value(QStringLiteral("configuration")));
+        const QVariantList translatedGenerators =
+            translated.value(QStringLiteral("configuration"))
+                .toMap()
+                .value(QStringLiteral("generators"))
+                .toList();
+        const auto translatedGfm = std::find_if(
+            translatedGenerators.cbegin(), translatedGenerators.cend(),
+            [](const QVariant &entry) {
+              return entry.toMap().value(QStringLiteral("id")).toString() ==
+                     QStringLiteral("test_added_gfm");
+            });
+        if (translatedGfm == translatedGenerators.cend() ||
+            translatedGfm->toMap()
+                    .value(QStringLiteral("modelKind"))
+                    .toString() != QStringLiteral("ssn-gfm") ||
+            translatedGfm->toMap()
+                    .value(QStringLiteral("modelParameters"))
+                    .toMap()
+                    .value(QStringLiteral("activePowerW"))
+                    .toDouble() != 25e6)
+          throw std::runtime_error(
+              "Benchmark translation discarded the added GFM model or its "
+              "setpoints.");
         const QVariantMap addedResult =
             adapter.run(QStringLiteral("PF"), templateId, addedConfiguration);
         const QVariantList addedVoltages =
@@ -592,6 +617,183 @@ int main(int argc, char *argv[]) {
               (templateId + QStringLiteral(" did not include added GFM in "
                                            "the next PF run"))
                   .toStdString());
+        QVariantMap addedDynamicConfiguration = addedConfiguration;
+        addedDynamicConfiguration.insert(
+            QStringLiteral("simulationTimeSeconds"), 0.1);
+        for (const QString &mode :
+             {QStringLiteral("DP"), QStringLiteral("EMT")}) {
+          QVariantMap modeConfiguration = addedDynamicConfiguration;
+          if (mode == QStringLiteral("EMT")) {
+            // The GFM delay bandwidth is too high for the benchmark's usual
+            // 50 us timestep. Verify the native converter at a timestep that
+            // resolves its controller dynamics.
+            modeConfiguration.insert(QStringLiteral("timeStepSeconds"), 5e-6);
+            modeConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                     0.01);
+            const QVariantMap dynamicTranslation =
+                DpsimEmt3CaseGenerator::toNetworkConfiguration(
+                    modeConfiguration);
+            const QStringList dynamicErrors =
+                dynamicTranslation.value(QStringLiteral("errors"))
+                    .toStringList();
+            if (!dynamicErrors.isEmpty())
+              throw std::runtime_error(
+                  dynamicErrors.join(QLatin1Char('\n')).toStdString());
+            modeConfiguration.insert(
+                QStringLiteral("_canvasNetworkConfiguration"),
+                dynamicTranslation.value(QStringLiteral("configuration")));
+          }
+          const QVariantMap dynamicResult =
+              adapter.run(mode, templateId, modeConfiguration);
+          const QVariantList dynamicSeries =
+              dynamicResult.value(QStringLiteral("plotSeries")).toList();
+          if (mode == QStringLiteral("DP")) {
+            const QVariantList baselineSeries =
+                baselineDpResult.value(QStringLiteral("plotSeries")).toList();
+            double maximumVoltageDifference = 0.0;
+            for (const QVariant &entry : dynamicSeries) {
+              const QVariantMap series = entry.toMap();
+              const QString signalName =
+                  series.value(QStringLiteral("name")).toString();
+              if (!signalName.startsWith(QStringLiteral("v_")))
+                continue;
+              const auto baselineSignal =
+                  std::find_if(baselineSeries.cbegin(), baselineSeries.cend(),
+                               [&signalName](const QVariant &baselineEntry) {
+                                 return baselineEntry.toMap()
+                                            .value(QStringLiteral("name"))
+                                            .toString() == signalName;
+                               });
+              if (baselineSignal == baselineSeries.cend())
+                continue;
+              const QVariantList values =
+                  series.value(QStringLiteral("values")).toList();
+              const QVariantList baselineValues =
+                  baselineSignal->toMap()
+                      .value(QStringLiteral("values"))
+                      .toList();
+              for (qsizetype i = 0;
+                   i < qMin(values.size(), baselineValues.size()); ++i)
+                maximumVoltageDifference =
+                    std::max(maximumVoltageDifference,
+                             std::abs(values[i].toDouble() -
+                                      baselineValues[i].toDouble()));
+            }
+            if (maximumVoltageDifference < 1e-9)
+              throw std::runtime_error(
+                  (templateId + QStringLiteral(" DP did not apply the added "
+                                               "GFM power-flow initialization"))
+                      .toStdString());
+            std::cout << templateId.toStdString()
+                      << " DP added GFM changed bus-voltage results by up to "
+                      << maximumVoltageDifference << " V\n";
+          } else {
+            qsizetype currentSampleCount = 0;
+            double maximumGfmCurrent = 0.0;
+            for (const QVariant &entry : dynamicSeries) {
+              const QVariantMap signal = entry.toMap();
+              const QString signalName =
+                  signal.value(QStringLiteral("name")).toString();
+              if (signalName != QStringLiteral("i_test_added_gfm_grid_d") &&
+                  signalName != QStringLiteral("i_test_added_gfm_grid_q"))
+                continue;
+              const QVariantList values =
+                  signal.value(QStringLiteral("values")).toList();
+              currentSampleCount = qMax(currentSampleCount, values.size());
+              for (const QVariant &sample : values)
+                maximumGfmCurrent =
+                    std::max(maximumGfmCurrent, std::abs(sample.toDouble()));
+            }
+            if (currentSampleCount < 2 || !std::isfinite(maximumGfmCurrent) ||
+                maximumGfmCurrent < 0.01)
+              throw std::runtime_error(
+                  (templateId + QLatin1Char(' ') + mode +
+                   QStringLiteral(" did not produce finite, non-zero current "
+                                  "for the added GFM"))
+                      .toStdString());
+            QVariantMap changedGfmConfiguration = modeConfiguration;
+            QVariantList changedGfmComponents =
+                changedGfmConfiguration.value(QStringLiteral("emt3Components"))
+                    .toList();
+            QVariantMap changedGfm = changedGfmComponents.first().toMap();
+            QVariantMap changedGfmParameters =
+                changedGfm.value(QStringLiteral("parameters")).toMap();
+            changedGfmParameters.insert(QStringLiteral("activePowerW"), 15e6);
+            changedGfm.insert(QStringLiteral("parameters"),
+                              changedGfmParameters);
+            changedGfmComponents[0] = changedGfm;
+            changedGfmConfiguration.insert(QStringLiteral("emt3Components"),
+                                           changedGfmComponents);
+            const QVariantMap changedGfmTranslation =
+                DpsimEmt3CaseGenerator::toNetworkConfiguration(
+                    changedGfmConfiguration);
+            const QStringList changedGfmErrors =
+                changedGfmTranslation.value(QStringLiteral("errors"))
+                    .toStringList();
+            if (!changedGfmErrors.isEmpty())
+              throw std::runtime_error(
+                  changedGfmErrors.join(QLatin1Char('\n')).toStdString());
+            changedGfmConfiguration.insert(
+                QStringLiteral("_canvasNetworkConfiguration"),
+                changedGfmTranslation.value(QStringLiteral("configuration")));
+            const QVariantMap changedGfmResult =
+                adapter.run(mode, templateId, changedGfmConfiguration);
+            const QVariantList changedGfmSeries =
+                changedGfmResult.value(QStringLiteral("plotSeries")).toList();
+            const auto measuredActivePower =
+                [](const QVariantList &series) -> QVariantList {
+              const auto found = std::find_if(
+                  series.cbegin(), series.cend(), [](const QVariant &entry) {
+                    return entry.toMap()
+                               .value(QStringLiteral("name"))
+                               .toString() ==
+                           QStringLiteral("p_test_added_gfm_inst");
+                  });
+              return found == series.cend()
+                         ? QVariantList{}
+                         : found->toMap()
+                               .value(QStringLiteral("values"))
+                               .toList();
+            };
+            const QVariantList originalGfmPower =
+                measuredActivePower(dynamicSeries);
+            const QVariantList changedGfmPower =
+                measuredActivePower(changedGfmSeries);
+            const auto lateWindowMean = [](const QVariantList &values) {
+              const qsizetype windowSize =
+                  std::min<qsizetype>(10, values.size());
+              double sum = 0.0;
+              for (qsizetype i = values.size() - windowSize; i < values.size();
+                   ++i)
+                sum += values[i].toDouble();
+              return windowSize > 0 ? sum / windowSize : 0.0;
+            };
+            const double originalGfmPowerMean =
+                lateWindowMean(originalGfmPower);
+            const double changedGfmPowerMean = lateWindowMean(changedGfmPower);
+            const double measuredPowerDifference =
+                std::abs(originalGfmPowerMean - changedGfmPowerMean);
+            if (originalGfmPower.size() < 2 ||
+                originalGfmPower.size() != changedGfmPower.size() ||
+                std::abs(originalGfmPowerMean - 25e6) > 5e6 ||
+                std::abs(changedGfmPowerMean - 15e6) > 5e6 ||
+                measuredPowerDifference < 5e6)
+              throw std::runtime_error(
+                  QStringLiteral("%1 EMT did not apply the edited GFM "
+                                 "active-power setpoint (25 MW mean %2 MW, "
+                                 "edited 15 MW mean %3 MW)")
+                      .arg(templateId)
+                      .arg(originalGfmPowerMean / 1e6, 0, 'f', 3)
+                      .arg(changedGfmPowerMean / 1e6, 0, 'f', 3)
+                      .toStdString());
+            std::cout << templateId.toStdString() << ' ' << mode.toStdString()
+                      << " added GFM model produced " << currentSampleCount
+                      << " current samples (peak " << maximumGfmCurrent
+                      << " A); changing its active-power setpoint changed "
+                      << "late-window mean output by "
+                      << measuredPowerDifference << " W\n";
+          }
+        }
         std::cout << templateId.toStdString()
                   << " benchmark edit propagation: loads, generator "
                      "setpoints, and added GFM changed PF results\n";
