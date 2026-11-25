@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QHash>
+#include <QCache>
 #include <QImage>
 #include <QMutex>
 #include <QQuickImageProvider>
@@ -14,5 +14,5 @@ public:
 
 private:
   QMutex m_cacheMutex;
-  QHash<QString, QImage> m_cache;
+  QCache<QString, QImage> m_cache;
 };

@@ -8,8 +8,11 @@
 #include <QMutexLocker>
 #include <QUrlQuery>
 
+#include <limits>
+
 SvgSymbolImageProvider::SvgSymbolImageProvider()
-    : QQuickImageProvider(QQuickImageProvider::Image) {}
+    : QQuickImageProvider(QQuickImageProvider::Image),
+      m_cache(16 * 1024 * 1024) {}
 
 QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
                                             const QSize &requestedSize) {
@@ -31,8 +34,8 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
       QString::number(requestedSize.height());
   {
     QMutexLocker lock(&m_cacheMutex);
-    const auto cached = m_cache.constFind(cacheKey);
-    if (cached != m_cache.cend()) {
+    const QImage *cached = m_cache.object(cacheKey);
+    if (cached) {
       if (size)
         *size = cached->size();
       return *cached;
@@ -109,7 +112,10 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
 
   {
     QMutexLocker lock(&m_cacheMutex);
-    m_cache.insert(cacheKey, image);
+    const qsizetype imageCost =
+        qMin<qsizetype>(image.sizeInBytes(), std::numeric_limits<int>::max());
+    m_cache.insert(cacheKey, new QImage(image),
+                   qMax(1, static_cast<int>(imageCost)));
   }
   if (size)
     *size = image.size();
