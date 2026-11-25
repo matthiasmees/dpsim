@@ -217,6 +217,18 @@ Windows builds use the GUI subsystem, and macOS builds install a named `.app`
 bundle. Native Windows/macOS deployment and runtime checks have not yet been
 run, so platform-specific library bundling remains to be validated.
 
+After installing, a quick Linux smoke check can verify the packaged symbols,
+example executable lookup, and the three IEEE 9-bus simulation modes:
+
+```sh
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --verify-symbol-assets
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-case PF ieee9-pf
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-case DP ieee9-pf
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-case EMT ieee9-pf
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" \
+  --run-case PF cpp-PF_Slack_PiLine_PQLoad
+```
+
 The toolbar selects PF, DP, or EMT and a C++ case template. Changing modes keeps
 the selected case. The picker includes the C++ executable targets registered
 by the repository's CMake example build, generated from the actual target list;
@@ -433,5 +445,5 @@ mismatch.
   The IEEE 9-bus values come from the repository example.
 - DP and EMT can be stopped at the next completed simulation step; partial
   samples remain available to plot. PF is a short solve and completes directly.
-- Linux source build is prepared. Windows/macOS packaging and behavior remain
-  unverified.
+- Linux source and user-prefix installation smoke tests pass. Windows/macOS
+  native builds, packaging and runtime behavior remain unverified.
