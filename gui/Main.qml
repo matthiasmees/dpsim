@@ -2019,7 +2019,7 @@ ApplicationWindow {
 									width: 96 * glyphScale; height: 66 * glyphScale
 									x: networkCanvas.x + block.x * networkCanvas.width - width / 2
 									y: networkCanvas.y + block.y * networkCanvas.height - height / 2
-									SymbolImage { anchors.centerIn: parent; width: 88 * parent.glyphScale; height: 60 * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.symbolKind || block.kind, block.title); tint: rootWindow.componentSymbolTint(block.symbolKind || block.kind, block.title); symbolRotation: block.rotationDeg || 0 }
+											SymbolImage { anchors.centerIn: parent; width: 88 * parent.glyphScale; height: 60 * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.kind, block.title); tint: rootWindow.componentSymbolTint(block.kind, block.title); symbolRotation: block.rotationDeg || 0 }
 									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
 								}
 							}
@@ -2205,7 +2205,7 @@ ApplicationWindow {
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
 										Column {
 										anchors.centerIn: parent; spacing: 0
-										SymbolImage { anchors.horizontalCenter: parent.horizontalCenter; width: 25 * rootWindow.blockSizeScale; height: 16 * rootWindow.blockSizeScale; source: rootWindow.componentSymbolUrl(block.symbolKind || block.kind, block.title); tint: rootWindow.componentSymbolTint(block.symbolKind || block.kind, block.title) }
+										SymbolImage { anchors.horizontalCenter: parent.horizontalCenter; width: 25 * rootWindow.blockSizeScale; height: 16 * rootWindow.blockSizeScale; source: rootWindow.componentSymbolUrl(block.kind, block.title); tint: rootWindow.componentSymbolTint(block.kind, block.title) }
 										Label { anchors.horizontalCenter: parent.horizontalCenter; text: block.title; color: rootWindow.colorText; font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: 72 * rootWindow.blockSizeScale; horizontalAlignment: Text.AlignHCenter }
 										Label { width: 72 * rootWindow.blockSizeScale; anchors.horizontalCenter: parent.horizontalCenter; text: block.generic ? block.id : (rootWindow.isOneTerminalBlock(block) ? (block.bus || "connect") : (block.from && block.to ? block.from + " ↔ " + block.to : "connect ports")); color: rootWindow.colorMuted; font.pixelSize: 7 * rootWindow.canvasFontScale; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
 										}
@@ -2213,7 +2213,7 @@ ApplicationWindow {
 									SymbolImage {
 										visible: rootWindow.isIecSymbolStyle()
 										anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
-										source: rootWindow.componentSymbolUrl(block.symbolKind || block.kind, block.title); tint: rootWindow.componentSymbolTint(block.symbolKind || block.kind, block.title)
+										source: rootWindow.componentSymbolUrl(block.kind, block.title); tint: rootWindow.componentSymbolTint(block.kind, block.title)
 										symbolRotation: block.rotationDeg || 0
 									}
 									Label {
