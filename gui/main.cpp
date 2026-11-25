@@ -314,6 +314,42 @@ int main(int argc, char *argv[]) {
         std::cout << templateId.toStdString()
                   << " EMT load-step plot differs from the no-event run; RMS "
                      "voltage pu is selectable\n";
+        QVariantMap baselineDpConfiguration = baselineEmtConfiguration;
+        const QVariantMap baselineDpResult = adapter.run(
+            QStringLiteral("DP"), templateId, baselineDpConfiguration);
+        const QVariantMap dpEventResult =
+            adapter.run(QStringLiteral("DP"), templateId, eventConfiguration);
+        const QVariantList dpTimes =
+            dpEventResult.value(QStringLiteral("time")).toList();
+        const QVariantList dpEventPower =
+            dpEventResult.value(QStringLiteral("activePower")).toList();
+        const QVariantList baselineDpPower =
+            baselineDpResult.value(QStringLiteral("activePower")).toList();
+        if (dpTimes.size() != dpEventPower.size() ||
+            dpEventPower.size() != baselineDpPower.size() ||
+            dpEventPower.size() < 1500)
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" scheduled DP load step returned "
+                                           "too few samples"))
+                  .toStdString());
+        qsizetype dpBeforeEvent = 0;
+        qsizetype dpAfterEvent = dpEventPower.size() - 1;
+        for (qsizetype i = 0; i < dpTimes.size(); ++i) {
+          if (dpTimes[i].toDouble() < 0.045)
+            dpBeforeEvent = i;
+          if (dpTimes[i].toDouble() < 0.095)
+            dpAfterEvent = i;
+        }
+        if (std::abs(dpEventPower[dpAfterEvent].toDouble() -
+                     baselineDpPower[dpAfterEvent].toDouble()) < 0.01 ||
+            std::abs(dpEventPower[dpAfterEvent].toDouble() -
+                     dpEventPower[dpBeforeEvent].toDouble()) < 0.01)
+          throw std::runtime_error(
+              (templateId + QStringLiteral(" DP load-step event did not "
+                                           "change plotted load power"))
+                  .toStdString());
+        std::cout << templateId.toStdString()
+                  << " DP load-step plot differs from the no-event run\n";
         QVariantMap referenceConfiguration = eventConfiguration;
         QVariantList referenceEvents =
             referenceConfiguration.value(QStringLiteral("events")).toList();

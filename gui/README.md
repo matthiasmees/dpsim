@@ -136,8 +136,12 @@ data sets the per-bus voltage bases used by PF and its plots. For bus-to-bus
 resistors PF uses a PiLine with negligible L/C; DP and EMT use native resistors.
 PF represents a
 closed switch as a low-impedance line; DP and EMT use their native switch model.
-Timed events remain EMT-only. Other EMT library blocks currently receive a clear unsupported-model diagnostic in PF/DP
-until a matching domain component and initialization mapping is implemented.
+Scheduled load steps and load setpoint changes, plus switch open/close events,
+are supported in DP and EMT for editable networks and the IEEE/CIM network
+backend. Inverter P/Q reference events currently apply to EMT; power flow rejects
+events because it has no time axis. Other EMT library blocks receive a clear
+unsupported-model diagnostic in PF/DP until a matching domain component and
+initialization mapping is implemented.
 The IEEE9 and editable-network templates retain their existing domain-aware
 adapters.
 
