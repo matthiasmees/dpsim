@@ -16,6 +16,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -29,6 +30,7 @@
 #include <QMap>
 #include <QMouseEvent>
 #include <QPointF>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
@@ -38,7 +40,6 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextStream>
-#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
@@ -81,28 +82,53 @@ int main(int argc, char *argv[]) {
   QGuiApplication::setApplicationName(QStringLiteral("DPsim GUI"));
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
   QGuiApplication::setDesktopFileName(QStringLiteral("dpsim-gui"));
+  const int singleInstanceClientIndex = app.arguments().indexOf(
+      QStringLiteral("--verify-single-instance-client"));
+  if (singleInstanceClientIndex >= 0 &&
+      app.arguments().size() > singleInstanceClientIndex + 1) {
+    SingleInstanceGuard duplicate(
+        app.arguments().at(singleInstanceClientIndex + 1));
+    return duplicate.acquire() ==
+                   SingleInstanceGuard::Outcome::ExistingActivated
+               ? EXIT_SUCCESS
+               : EXIT_FAILURE;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-single-instance"))) {
     const QString instanceId =
         QStringLiteral("single-instance-test-%1")
             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
     SingleInstanceGuard primary(instanceId);
-    SingleInstanceGuard duplicate(instanceId);
     bool activationRequested = false;
     primary.setActivationHandler(
         [&activationRequested]() { activationRequested = true; });
     const auto primaryOutcome = primary.acquire();
-    const auto duplicateOutcome = duplicate.acquire();
-    for (int attempt = 0; attempt < 20 && !activationRequested; ++attempt) {
-      QCoreApplication::processEvents();
-      QThread::msleep(10);
+    QProcess duplicateProcess;
+    duplicateProcess.start(
+        QCoreApplication::applicationFilePath(),
+        {QStringLiteral("--verify-single-instance-client"), instanceId});
+    if (!duplicateProcess.waitForStarted(5000)) {
+      QTextStream(stderr) << "Single-instance client process did not start.\n";
+      return EXIT_FAILURE;
     }
+    QElapsedTimer timeout;
+    timeout.start();
+    while (duplicateProcess.state() != QProcess::NotRunning &&
+           timeout.elapsed() < 5000) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+      duplicateProcess.waitForFinished(10);
+    }
+    if (duplicateProcess.state() != QProcess::NotRunning) {
+      duplicateProcess.kill();
+      duplicateProcess.waitForFinished(1000);
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     const bool passed =
         primaryOutcome == SingleInstanceGuard::Outcome::Primary &&
-        duplicateOutcome == SingleInstanceGuard::Outcome::ExistingActivated &&
-        activationRequested;
+        duplicateProcess.exitStatus() == QProcess::NormalExit &&
+        duplicateProcess.exitCode() == EXIT_SUCCESS && activationRequested;
     QTextStream(stdout)
         << "Single-instance guard " << (passed ? "passed" : "failed")
-        << " (second launch was forwarded to the active instance)\n";
+        << " (second process activated the existing instance)\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   const QStringList automatedPrefixes{
