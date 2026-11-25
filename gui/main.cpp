@@ -4565,6 +4565,17 @@ int main(int argc, char *argv[]) {
   }
   if (app.arguments().contains(QStringLiteral("--verify-symbol-assets"))) {
     QObject *root = engine.rootObjects().first();
+    controller.setTemplateId(QStringLiteral("ieee39"));
+    QCoreApplication::processEvents();
+    QVariant largeGlyphScale;
+    QVariant largeView;
+    if (!QMetaObject::invokeMethod(root, "canvasGlyphScale",
+                                   Q_RETURN_ARG(QVariant, largeGlyphScale)) ||
+        !QMetaObject::invokeMethod(root, "largeNetworkView",
+                                   Q_RETURN_ARG(QVariant, largeView)) ||
+        !largeView.toBool() || largeGlyphScale.toDouble() < 1.5)
+      throw std::runtime_error("Large-network IEC symbols must retain readable "
+                               "screen size at the overview zoom.");
     const QVariantMap expectedSymbols{
         {QStringLiteral("PiLine"), QStringLiteral("line")},
         {QStringLiteral("emt-ph3-pi-line"), QStringLiteral("line")},

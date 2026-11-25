@@ -311,6 +311,12 @@ ApplicationWindow {
 		return !rootWindow.isGenericCxxExample() &&
 			((guiController.configuration.buses || []).length > 40 || id === "ieee39" || id === "ieee118")
 	}
+	function canvasGlyphScale() {
+		// Large benchmark layouts are zoomed out to fit their bus rows. Keep
+		// symbols and labels at a useful screen size so IEC artwork does not
+		// collapse into tiny, line-like marks at the overview zoom.
+		return largeNetworkView() ? Math.max(1, 1 / Math.max(networkCanvas.scaleFactor, 0.25)) : 1
+	}
 	function selectNearestLargeBus(x, y) {
 		var blocks = rootWindow.componentBlocks(), nearestBlock = null, nearestBlockDistance = Infinity
 		for (var ci = 0; ci < blocks.length; ci++) {
@@ -1994,11 +2000,12 @@ ApplicationWindow {
 								z: 3.2
 								delegate: Item {
 									property var bus: modelData
-									width: 88; height: 54
+									property real glyphScale: rootWindow.canvasGlyphScale()
+									width: 88 * glyphScale; height: 54 * glyphScale
 									x: networkCanvas.x + bus.x * networkCanvas.width - width / 2
 									y: networkCanvas.y + bus.y * networkCanvas.height - height / 2
-								SymbolImage { anchors.centerIn: parent; width: 88; height: 54; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
-									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; text: bus.name || bus.id; color: rootWindow.colorText; font.pixelSize: 12 * rootWindow.canvasFontScale; font.weight: Font.DemiBold }
+									SymbolImage { anchors.centerIn: parent; width: 88 * parent.glyphScale; height: 54 * parent.glyphScale; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
+									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; text: bus.name || bus.id; color: rootWindow.colorText; font.pixelSize: 12 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold }
 								}
 							}
 							Repeater {
@@ -2006,11 +2013,12 @@ ApplicationWindow {
 								z: 3.3
 								delegate: Item {
 									property var block: modelData
-									width: 96; height: 66
+									property real glyphScale: rootWindow.canvasGlyphScale()
+									width: 96 * glyphScale; height: 66 * glyphScale
 									x: networkCanvas.x + block.x * networkCanvas.width - width / 2
 									y: networkCanvas.y + block.y * networkCanvas.height - height / 2
-								SymbolImage { anchors.centerIn: parent; width: 88; height: 60; source: rootWindow.componentSymbolUrl(block.kind, block.title); tint: rootWindow.componentSymbolTint(block.kind, block.title); symbolRotation: block.rotationDeg || 0 }
-									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
+									SymbolImage { anchors.centerIn: parent; width: 88 * parent.glyphScale; height: 60 * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.kind, block.title); tint: rootWindow.componentSymbolTint(block.kind, block.title); symbolRotation: block.rotationDeg || 0 }
+									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter }
 								}
 							}
 							Rectangle {
