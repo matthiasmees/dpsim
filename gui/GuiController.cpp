@@ -3377,6 +3377,47 @@ QString GuiController::saveResultsCsv() {
     return {};
   }
 
+  // Network-run plot samples are display-decimated. Export the original
+  // solver CSV when available so this action always preserves full resolution.
+  if (m_mode != QStringLiteral("PF")) {
+    const QVariantList sources =
+        m_results.value(QStringLiteral("rawDataSources")).toList();
+    if (!sources.isEmpty()) {
+      const QString sourcePath =
+          sources.first().toMap().value(QStringLiteral("path")).toString();
+      QFile source(sourcePath);
+      if (!sourcePath.isEmpty() && source.open(QIODevice::ReadOnly)) {
+        while (!source.atEnd()) {
+          const QByteArray chunk = source.read(1024 * 1024);
+          if (chunk.isEmpty() && source.error() != QFileDevice::NoError) {
+            output.cancelWriting();
+            appendLog(QStringLiteral("Could not read the full-resolution run "
+                                     "CSV: %1")
+                          .arg(source.errorString()));
+            return {};
+          }
+          if (output.write(chunk) != chunk.size()) {
+            output.cancelWriting();
+            appendLog(QStringLiteral("Could not write the full-resolution run "
+                                     "CSV: %1")
+                          .arg(output.errorString()));
+            return {};
+          }
+        }
+        if (!output.commit()) {
+          appendLog(QStringLiteral("Could not finish results CSV: %1")
+                        .arg(output.errorString()));
+          return {};
+        }
+        m_status = QStringLiteral("Full-resolution run CSV saved to Downloads");
+        appendLog(QStringLiteral("Saved full-resolution run CSV to %1")
+                      .arg(path));
+        emit statusChanged();
+        return path;
+      }
+    }
+  }
+
   QTextStream stream(&output);
   const auto csvField = [](QString value) {
     value.replace(QLatin1Char('"'), QStringLiteral("\"\""));

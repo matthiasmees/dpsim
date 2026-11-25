@@ -2,6 +2,7 @@
 
 #include "DpsimNetworkRunner.h"
 #include "GfmParameterScaling.h"
+#include "SimulationAdapter.h"
 
 #include <DPsim.h>
 #include <dpsim-models/DP/DP_Ph1_Capacitor.h>
@@ -835,7 +836,7 @@ QVariantList readColumns(const CsvRows &rows,
 
 QVariantList loggedPlotSeries(const CsvRows &rows,
                               const std::vector<std::string> &headers) {
-  QVariantList times;
+  QVector<double> times;
   times.reserve(static_cast<qsizetype>(rows.size()));
   for (const auto &row : rows)
     times.push_back(row.front());
@@ -875,7 +876,7 @@ QVariantList loggedPlotSeries(const CsvRows &rows,
       unit = QStringLiteral("W");
     else if (name.startsWith(QStringLiteral("q_")))
       unit = QStringLiteral("var");
-    QVariantList values;
+    QVector<double> values;
     values.reserve(static_cast<qsizetype>(rows.size()));
     const auto other =
         magnitude
@@ -888,15 +889,20 @@ QVariantList loggedPlotSeries(const CsvRows &rows,
           magnitude ? std::hypot(row[column], row[other]) : row[column];
       values.push_back(value);
     }
-    if (std::any_of(values.cbegin(), values.cend(), [](const QVariant &value) {
-          return !std::isfinite(value.toDouble());
-        }))
+    if (std::any_of(values.cbegin(), values.cend(),
+                    [](double value) { return !std::isfinite(value); }))
       continue;
     consumed.insert(name);
+    const QVariantMap display =
+        DpsimSimulationAdapter::decimateSeriesForDisplay(times, values, 2000);
     series.push_back(QVariantMap{{QStringLiteral("name"), label},
                                  {QStringLiteral("unit"), unit},
-                                 {QStringLiteral("times"), times},
-                                 {QStringLiteral("values"), values}});
+                                 {QStringLiteral("times"),
+                                  display.value(QStringLiteral("times"))},
+                                 {QStringLiteral("values"),
+                                  display.value(QStringLiteral("values"))},
+                                 {QStringLiteral("rawSampleCount"),
+                                  static_cast<qsizetype>(rows.size())}});
   }
   return series;
 }
@@ -924,7 +930,7 @@ void appendVoltageRmsPerUnit(QVariantList &series, const CsvRows &rows,
       std::llround(1.0 / (static_cast<double>(spec.frequency) * step)));
   if (windowSize < 2 || rows.size() < windowSize)
     return;
-  QVariantList times;
+  QVector<double> times;
   times.reserve(static_cast<qsizetype>(rows.size() - windowSize + 1));
   for (std::size_t i = windowSize - 1; i < rows.size(); ++i)
     times.push_back(rows[i].front());
@@ -942,7 +948,7 @@ void appendVoltageRmsPerUnit(QVariantList &series, const CsvRows &rows,
                     }))
       continue;
 
-    QVariantList values;
+    QVector<double> values;
     values.reserve(static_cast<qsizetype>(rows.size() - windowSize + 1));
     double rollingSquaredSum = 0.0;
     for (std::size_t sample = 0; sample < rows.size(); ++sample) {
@@ -964,12 +970,17 @@ void appendVoltageRmsPerUnit(QVariantList &series, const CsvRows &rows,
                     (3.0 * static_cast<double>(windowSize)));
       values.push_back(phaseRms / (bus.nominalVoltage / std::sqrt(3.0)));
     }
+    const QVariantMap display =
+        DpsimSimulationAdapter::decimateSeriesForDisplay(times, values, 2000);
     series.push_back(
         QVariantMap{{QStringLiteral("name"),
                      QStringLiteral("Voltage RMS · pu · %1").arg(bus.name)},
                     {QStringLiteral("unit"), QStringLiteral("pu")},
-                    {QStringLiteral("times"), times},
-                    {QStringLiteral("values"), values}});
+                    {QStringLiteral("times"),
+                     display.value(QStringLiteral("times"))},
+                    {QStringLiteral("values"),
+                     display.value(QStringLiteral("values"))},
+                    {QStringLiteral("rawSampleCount"), values.size()}});
   }
 }
 

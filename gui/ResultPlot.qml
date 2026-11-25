@@ -87,6 +87,7 @@ Rectangle {
 				envelope.push({
 					column: bucketCount <= 1 ? Math.floor(columns / 2)
 						: Math.round(bucket * (columns - 1) / (bucketCount - 1)),
+					minIndex: minIndex, maxIndex: maxIndex,
 					minValue: minValue, maxValue: maxValue
 				})
 		}
@@ -291,16 +292,25 @@ Rectangle {
 					c.fillStyle = "#d95656"; c.fillText("− Consumption", right, 13)
 				}
 			} else if (series.length > (right - left) * 2) {
-				// Cached per-pixel extrema avoid rescanning a long run on each
-				// pointer-move repaint and retain narrow peaks between samples.
+				// Connect each pixel bucket's extrema in sample order. Isolated
+				// vertical extrema look like dotted traces when zoomed in.
 				var envelope = card.primaryEnvelope || []
 				c.beginPath()
+				var envelopeStarted = false
 				for (var column = 0; column < envelope.length; column++) {
-					var px = left + envelope[column].column + 0.5
-					c.moveTo(px, yFor(displayValue(envelope[column].maxValue)))
-					c.lineTo(px, yFor(displayValue(envelope[column].minValue)))
+					var bucket = envelope[column]
+					var firstIndex = bucket.minIndex <= bucket.maxIndex ? bucket.minIndex : bucket.maxIndex
+					var secondIndex = bucket.minIndex <= bucket.maxIndex ? bucket.maxIndex : bucket.minIndex
+					var firstValue = bucket.minIndex <= bucket.maxIndex ? bucket.minValue : bucket.maxValue
+					var secondValue = bucket.minIndex <= bucket.maxIndex ? bucket.maxValue : bucket.minValue
+					if (!envelopeStarted) {
+						c.moveTo(xFor(firstIndex), yFor(displayValue(firstValue)))
+						envelopeStarted = true
+					} else c.lineTo(xFor(firstIndex), yFor(displayValue(firstValue)))
+					c.lineTo(xFor(secondIndex), yFor(displayValue(secondValue)))
 				}
-				c.strokeStyle = card.plotColor; c.lineWidth = 1; c.stroke()
+				c.strokeStyle = card.plotColor; c.lineWidth = 1.6
+				c.lineJoin = "round"; c.lineCap = "round"; c.stroke()
 			} else {
 				c.beginPath(); c.strokeStyle = card.plotColor; c.lineWidth = 1.8
 				var started = false
@@ -320,10 +330,18 @@ Rectangle {
 					c.beginPath(); c.strokeStyle = overlay.color || "#d98b32"; c.lineWidth = 1.8
 					if (overlayLineValues.length > (right - left) * 2) {
 						var cachedEnvelope = card.overlayEnvelopes[overlayLineIndex] || []
+						var overlayEnvelopeStarted = false
 						for (var envelopeIndex = 0; envelopeIndex < cachedEnvelope.length; envelopeIndex++) {
-							var envelopeX = left + cachedEnvelope[envelopeIndex].column + 0.5
-							c.moveTo(envelopeX, yFor(displayValue(cachedEnvelope[envelopeIndex].maxValue)))
-							c.lineTo(envelopeX, yFor(displayValue(cachedEnvelope[envelopeIndex].minValue)))
+							var envelopeBucket = cachedEnvelope[envelopeIndex]
+							var envelopeFirstIndex = envelopeBucket.minIndex <= envelopeBucket.maxIndex ? envelopeBucket.minIndex : envelopeBucket.maxIndex
+							var envelopeSecondIndex = envelopeBucket.minIndex <= envelopeBucket.maxIndex ? envelopeBucket.maxIndex : envelopeBucket.minIndex
+							var envelopeFirstValue = envelopeBucket.minIndex <= envelopeBucket.maxIndex ? envelopeBucket.minValue : envelopeBucket.maxValue
+							var envelopeSecondValue = envelopeBucket.minIndex <= envelopeBucket.maxIndex ? envelopeBucket.maxValue : envelopeBucket.minValue
+							if (!overlayEnvelopeStarted) {
+								c.moveTo(xForSeries(envelopeFirstIndex, overlayLineValues.length, overlayLineTimes), yFor(displayValue(envelopeFirstValue)))
+								overlayEnvelopeStarted = true
+							} else c.lineTo(xForSeries(envelopeFirstIndex, overlayLineValues.length, overlayLineTimes), yFor(displayValue(envelopeFirstValue)))
+							c.lineTo(xForSeries(envelopeSecondIndex, overlayLineValues.length, overlayLineTimes), yFor(displayValue(envelopeSecondValue)))
 						}
 					} else {
 						var overlayStarted = false
