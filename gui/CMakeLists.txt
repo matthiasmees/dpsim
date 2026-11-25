@@ -129,6 +129,19 @@ endif()
 
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set(DPSIM_GUI_VERIFIERS
+		activity-severity
+		benchmark-switching
+		canvas-settings
+		case-file-roundtrip
+		cim-import
+		component-drop
+		csv-result-sampling
+		emt3-canvas-ui
+		ieee118-open
+		inverter-setpoint-events
+		layout-menus
+		network-benchmarks
+		plot-render-cache
 		project-persistence
 		network-validator
 		engineering-units
@@ -138,6 +151,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		emt-simulation-matrix
 		large-network-interactions
 		plot-workspace
+		symbol-assets
 		theme-consistency
 	)
 	foreach(verifier IN LISTS DPSIM_GUI_VERIFIERS)
