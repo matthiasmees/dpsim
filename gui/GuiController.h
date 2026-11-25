@@ -151,6 +151,7 @@ public:
   Q_INVOKABLE bool exportPlotWorkspaceImage(const QString &pngPath,
                                             const QString &path);
   Q_INVOKABLE QString temporaryPlotWorkspaceImagePath() const;
+  Q_INVOKABLE void removeTemporaryPlotWorkspaceImage(const QString &path);
   Q_INVOKABLE QStringList plotWorkspaceLayoutNames() const;
   Q_INVOKABLE QVariantMap plotWorkspaceLayout(const QString &name) const;
   Q_INVOKABLE void savePlotWorkspaceLayout(const QString &name,

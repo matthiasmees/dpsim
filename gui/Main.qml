@@ -1433,10 +1433,12 @@ ApplicationWindow {
 		var imagePath = guiController.temporaryPlotWorkspaceImagePath()
 		plotWorkspaceContent.grabToImage(function(result) {
 			if (!result.saveToFile(imagePath)) {
+				guiController.removeTemporaryPlotWorkspaceImage(imagePath)
 				guiController.appendLog("Could not render the Plot Workspace export image.")
 				return
 			}
 			guiController.exportPlotWorkspaceImage(imagePath, path)
+			guiController.removeTemporaryPlotWorkspaceImage(imagePath)
 		})
 		return true
 	}

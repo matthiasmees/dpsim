@@ -99,6 +99,7 @@ QString validateProjectCollections(const QJsonObject &configuration,
     if (!value.isArray())
       return QStringLiteral("configuration.%1 must be an array.").arg(key);
     const QJsonArray entries = value.toArray();
+    QSet<QString> identifiers;
     for (qsizetype index = 0; index < entries.size(); ++index) {
       const QJsonValue entry = entries.at(index);
       if (!entry.isObject())
@@ -106,13 +107,22 @@ QString validateProjectCollections(const QJsonObject &configuration,
             .arg(key)
             .arg(index);
       const QJsonObject object = entry.toObject();
-      if (object.contains(QStringLiteral("id")) &&
-          (!object.value(QStringLiteral("id")).isString() ||
-           object.value(QStringLiteral("id")).toString().trimmed().isEmpty()))
+      const QJsonValue idValue = object.value(QStringLiteral("id"));
+      if (key != QStringLiteral("events") &&
+          (!idValue.isString() || idValue.toString().trimmed().isEmpty()))
         return QStringLiteral("configuration.%1[%2].id must be a non-empty "
                               "string.")
             .arg(key)
             .arg(index);
+      if (idValue.isString()) {
+        const QString id = idValue.toString().trimmed();
+        if (!id.isEmpty() && identifiers.contains(id))
+          return QStringLiteral("configuration.%1 contains duplicate id "
+                                "'%2'.")
+              .arg(key, id);
+        if (!id.isEmpty())
+          identifiers.insert(id);
+      }
     }
   }
 
@@ -3598,6 +3608,17 @@ QString GuiController::temporaryPlotWorkspaceImagePath() const {
   return QDir(QDir::tempPath())
       .filePath(QStringLiteral("dpsim-plot-%1.png")
                     .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+}
+
+void GuiController::removeTemporaryPlotWorkspaceImage(const QString &path) {
+  const QFileInfo image(path);
+  static const QRegularExpression temporaryImageName(
+      QStringLiteral("^dpsim-plot-[0-9a-fA-F-]{36}\\.png$"));
+  if (QDir::cleanPath(image.absolutePath()) !=
+          QDir::cleanPath(QDir::tempPath()) ||
+      !temporaryImageName.match(image.fileName()).hasMatch())
+    return;
+  QFile::remove(image.absoluteFilePath());
 }
 
 QStringList GuiController::plotWorkspaceLayoutNames() const {

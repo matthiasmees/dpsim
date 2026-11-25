@@ -24,6 +24,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QUuid>
 
@@ -738,9 +739,13 @@ QVariantMap DpsimSimulationAdapter::run(
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     const QString symbolDir = resolveSymbolDirectory();
     environment.insert(QStringLiteral("DPSIM_GUI_SYMBOL_DIR"), symbolDir);
-    const QString svgPath = QDir::temp().filePath(
-        QStringLiteral("dpsim-gui-%1-%2.svg")
-            .arg(target, QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    QTemporaryDir topologyTemporaryDirectory(QDir::temp().filePath(
+        QStringLiteral("dpsim-gui-%1-XXXXXX").arg(target)));
+    if (!topologyTemporaryDirectory.isValid())
+      throw std::runtime_error(
+          "Could not create a temporary topology output directory.");
+    const QString svgPath =
+        topologyTemporaryDirectory.filePath(QStringLiteral("topology.svg"));
     environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"), svgPath);
     const QString readyPath = svgPath + QStringLiteral(".ready");
     if (previewOnly) {
@@ -805,7 +810,6 @@ QVariantMap DpsimSimulationAdapter::run(
         preview.insert(QStringLiteral("topology"),
                        DpsimTopologyLayout{}.parseRenderedTopology(
                            svgPath, 1600.0, 900.0));
-        preview.insert(QStringLiteral("topologySvgPath"), svgPath);
         QVariantMap layouts{
             {layoutName, DpsimTopologyLayout{}.parseRenderedTopology(
                              svgPath, 1600.0, 900.0)}};
@@ -826,8 +830,6 @@ QVariantMap DpsimSimulationAdapter::run(
         }
         preview.insert(QStringLiteral("topologyLayouts"), layouts);
       }
-      QFile::remove(svgPath);
-      QFile::remove(readyPath);
       QDir(runDirectory).removeRecursively();
       return preview;
     }
@@ -852,7 +854,6 @@ QVariantMap DpsimSimulationAdapter::run(
           stopped.insert(QStringLiteral("topology"),
                          DpsimTopologyLayout{}.parseRenderedTopology(
                              svgPath, 1600.0, 900.0));
-          stopped.insert(QStringLiteral("topologySvgPath"), svgPath);
         }
         return stopped;
       }
@@ -881,7 +882,6 @@ QVariantMap DpsimSimulationAdapter::run(
       completed.insert(
           QStringLiteral("topology"),
           DpsimTopologyLayout{}.parseRenderedTopology(svgPath, 1600.0, 900.0));
-      completed.insert(QStringLiteral("topologySvgPath"), svgPath);
     }
     return completed;
   }

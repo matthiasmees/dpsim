@@ -21,6 +21,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
@@ -1278,6 +1279,41 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "A project with malformed component data was accepted or "
             "partially replaced the open project.");
+      QJsonObject duplicateConfiguration =
+          savedProjectDocument.object()
+              .value(QStringLiteral("configuration"))
+              .toObject();
+      QJsonArray duplicateBuses =
+          duplicateConfiguration.value(QStringLiteral("buses")).toArray();
+      if (duplicateBuses.size() < 2)
+        throw std::runtime_error(
+            "The project fixture needs two buses for duplicate-ID validation.");
+      QJsonObject duplicateSecondBus = duplicateBuses.at(1).toObject();
+      duplicateSecondBus.insert(
+          QStringLiteral("id"),
+          duplicateBuses.first().toObject().value(QStringLiteral("id")));
+      duplicateBuses.replace(1, duplicateSecondBus);
+      duplicateConfiguration.insert(QStringLiteral("buses"), duplicateBuses);
+      QJsonObject duplicateProject = savedProjectDocument.object();
+      duplicateProject.insert(QStringLiteral("configuration"),
+                              duplicateConfiguration);
+      const QUrl duplicateUrl = QUrl::fromLocalFile(
+          temporary.filePath(QStringLiteral("duplicate-ids.dpsim.json")));
+      QFile duplicateFile(duplicateUrl.toLocalFile());
+      const QByteArray duplicateBytes =
+          QJsonDocument(duplicateProject).toJson();
+      if (!duplicateFile.open(QIODevice::WriteOnly) ||
+          duplicateFile.write(duplicateBytes) != duplicateBytes.size() ||
+          !duplicateFile.flush())
+        throw std::runtime_error("Could not create a duplicate-ID project.");
+      duplicateFile.close();
+      if (controller.loadCase(duplicateUrl) ||
+          controller.configuration() != beforeInvalidLoad ||
+          controller.projectPath() != pathBeforeInvalidLoad ||
+          !controller.errorDetails().contains(QStringLiteral("duplicate id")))
+        throw std::runtime_error(
+            "A project with duplicate bus IDs was accepted or replaced the "
+            "current model.");
       QFile::remove(resultReference);
       std::cout << "Version 2 project save/load and version 1 migration "
                    "preserved network parameters, layout, events, workspace, "
@@ -5846,6 +5882,10 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error("The Plot Workspace did not create the "
                                  "transient time-range controls.");
       QTemporaryDir exportFolder;
+      const int temporaryImagesBefore =
+          QDir::temp()
+              .entryList({QStringLiteral("dpsim-plot-*.png")}, QDir::Files)
+              .size();
       const QString pngPath =
           exportFolder.filePath(QStringLiteral("workspace.png"));
       QVariant exportStarted;
@@ -5880,6 +5920,14 @@ int main(int argc, char *argv[]) {
       if (!pngBytes.startsWith(QByteArray::fromHex("89504e470d0a1a0a")))
         throw std::runtime_error(
             "The plot workspace did not produce a valid PNG.");
+      const int temporaryImagesAfter =
+          QDir::temp()
+              .entryList({QStringLiteral("dpsim-plot-*.png")}, QDir::Files)
+              .size();
+      if (temporaryImagesAfter != temporaryImagesBefore)
+        throw std::runtime_error(
+            "Plot Workspace export left its temporary PNG in the system "
+            "temporary folder.");
       const auto writePngFixture = [&pngBytes](const QString &path) {
         QFile fixture(path);
         if (!fixture.open(QIODevice::WriteOnly) ||
