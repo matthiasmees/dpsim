@@ -93,6 +93,7 @@ ApplicationWindow {
 	property bool plotWorkspaceSyncingX: false
 	property var plotWorkspaceCharts: []
 	property var plotRuns: []
+	property var loadingPlotRunIds: ({})
 	property int maximumArchivedPlotRuns: 10
 	property var plotTileConfigurations: []
 	property url plotWorkspaceExportPath
@@ -180,6 +181,9 @@ ApplicationWindow {
 				rootWindow.chooseDefaultGenericPlots()
 				if (!guiController.running) rootWindow.resultsExpanded = true
 			}
+		}
+		function onPlotRunSnapshotLoaded(runId, result, error) {
+			rootWindow.acceptPlotRunSnapshot(runId, result, error)
 		}
 	}
 	Connections {
@@ -1132,9 +1136,17 @@ ApplicationWindow {
 		var resultReference = guiController.archivePlotRunSnapshot(runId, result)
 		var updated = [{runId: runId, sequence: result.runSequence || 0,
 			mode: guiController.mode, templateId: guiController.templateId,
-			resultReference: resultReference, available: true, result: result}]
-		for (var i = 0; i < previousRuns.length && updated.length < maximumArchivedPlotRuns; i++)
-			if (previousRuns[i].runId !== runId) updated.push(previousRuns[i])
+			resultReference: resultReference, available: true, loaded: true, result: result}]
+		for (var i = 0; i < previousRuns.length && updated.length < maximumArchivedPlotRuns; i++) {
+			if (previousRuns[i].runId === runId) continue
+			var previous = previousRuns[i]
+			if (previous.resultReference) {
+				updated.push({runId: previous.runId, sequence: previous.sequence,
+					mode: previous.mode, templateId: previous.templateId,
+					resultReference: previous.resultReference, available: previous.available,
+					loaded: false, result: {}})
+			} else updated.push(previous)
+		}
 		var remappedConfigurations = plotTileConfigurations.slice(0)
 		for (var ci = 0; ci < remappedConfigurations.length; ci++) {
 			if (!remappedConfigurations[ci]) continue
@@ -1153,6 +1165,7 @@ ApplicationWindow {
 			remappedConfigurations[ci] = remapped
 		}
 		plotRuns = updated
+		loadingPlotRunIds = ({})
 		plotTileConfigurations = remappedConfigurations
 		persistProjectWorkspaceState()
 	}
@@ -1178,21 +1191,30 @@ ApplicationWindow {
 	function restoreProjectWorkspaceState() {
 		var state = guiController.workspaceState || {}
 		applyingWorkspaceState = true
-		plotRuns = []
+		var existingRuns = plotRuns, restoredRuns = [], restoredLoadingIds = ({})
 		if (state.plotRuns instanceof Array) {
 			for (var i = 0; i < state.plotRuns.length && i < maximumArchivedPlotRuns; i++) {
 				var savedRun = state.plotRuns[i]
-				var restoredResult = savedRun.resultReference
-					? guiController.loadPlotRunSnapshot(savedRun.resultReference) : ({})
-				var resultAvailable = restoredResult.runId === savedRun.runId
-				if (!resultAvailable)
-					guiController.appendLog("Archived plot results for run " + (savedRun.sequence || savedRun.runId) + " are unavailable. Run the simulation again to refresh these plots.")
-				plotRuns.push({runId: savedRun.runId || "", sequence: savedRun.sequence || 0,
+				var runId = savedRun.runId || "", reference = savedRun.resultReference || ""
+				var existing = null
+				for (var existingIndex = 0; existingIndex < existingRuns.length; existingIndex++) {
+					if (existingRuns[existingIndex].runId === runId &&
+						existingRuns[existingIndex].resultReference === reference) {
+						existing = existingRuns[existingIndex]
+						break
+					}
+				}
+				if (existing) {
+					restoredRuns.push(existing)
+					if (loadingPlotRunIds[runId]) restoredLoadingIds[runId] = true
+				} else restoredRuns.push({runId: runId, sequence: savedRun.sequence || 0,
 					mode: savedRun.mode || "", templateId: savedRun.templateId || "",
-					resultReference: savedRun.resultReference || "", available: resultAvailable,
-					result: restoredResult})
+					resultReference: reference,
+					available: !!savedRun.resultReference, loaded: false, result: {}})
 			}
 		}
+		plotRuns = restoredRuns
+		loadingPlotRunIds = restoredLoadingIds
 		var rows = Number(state.rows), columns = Number(state.columns)
 		if (state.rows !== undefined && isFinite(rows)) plotWorkspaceRows = Math.max(1, Math.min(6, rows))
 		if (state.columns !== undefined && isFinite(columns)) plotWorkspaceColumns = Math.max(1, Math.min(6, columns))
@@ -1218,8 +1240,43 @@ ApplicationWindow {
 		return labels
 	}
 	function workspaceRunResult(index) {
-		if (index >= 0 && index < plotRuns.length) return plotRuns[index].result
+		if (index >= 0 && index < plotRuns.length) {
+			var run = plotRuns[index]
+			if (run.loaded) return run.result || {}
+			if (plotWorkspaceVisible && run.available && run.resultReference &&
+				!loadingPlotRunIds[run.runId]) {
+				var loading = {}
+				for (var runId in loadingPlotRunIds) loading[runId] = loadingPlotRunIds[runId]
+				loading[run.runId] = true
+				loadingPlotRunIds = loading
+				guiController.loadPlotRunSnapshotAsync(run.runId, run.resultReference)
+			}
+			return {}
+		}
 		return guiController.results || {}
+	}
+	function acceptPlotRunSnapshot(runId, result, error) {
+		var updated = plotRuns.slice(0), found = false
+		var loading = {}
+		for (var id in loadingPlotRunIds) loading[id] = loadingPlotRunIds[id]
+		delete loading[runId]
+		loadingPlotRunIds = loading
+		for (var i = 0; i < updated.length; i++) {
+			if (updated[i].runId !== runId) continue
+			var restored = updated[i]
+			var valid = result && result.runId === runId
+			updated[i] = {runId: restored.runId, sequence: restored.sequence,
+				mode: restored.mode, templateId: restored.templateId,
+				resultReference: restored.resultReference, available: valid,
+				loaded: true, result: valid ? result : ({})}
+			found = true
+			break
+		}
+		if (!found) return
+		plotRuns = updated
+		if (error) guiController.appendLog(error)
+		if (!updated[i].available)
+			guiController.appendLog("Archived plot data for run " + runId + " did not match its saved run ID.")
 	}
 	function workspaceRunMode(index) {
 		return index >= 0 && index < plotRuns.length ? plotRuns[index].mode : guiController.mode
@@ -1362,6 +1419,8 @@ ApplicationWindow {
 		var runIndex = tileConfiguration(index).run
 		if (runIndex >= 0 && runIndex < plotRuns.length && !plotRuns[runIndex].available)
 			return "Archived results are unavailable. Run the simulation again."
+		if (runIndex >= 0 && runIndex < plotRuns.length && !plotRuns[runIndex].loaded)
+			return "Loading saved run…"
 		return "No data for this signal"
 	}
 	function plotColorValue(name) {

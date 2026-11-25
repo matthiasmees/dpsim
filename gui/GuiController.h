@@ -145,6 +145,8 @@ public:
   Q_INVOKABLE QString archivePlotRunSnapshot(const QString &runId,
                                              const QVariantMap &result);
   Q_INVOKABLE QVariantMap loadPlotRunSnapshot(const QString &filePath);
+  Q_INVOKABLE void loadPlotRunSnapshotAsync(const QString &runId,
+                                            const QString &filePath);
   Q_INVOKABLE QString saveResultsCsv();
   Q_INVOKABLE bool exportPlotWorkspaceCsv(const QString &path,
                                           const QVariantList &columns);
@@ -188,6 +190,8 @@ signals:
   void validationChanged();
   void progressChanged();
   void undoStateChanged();
+  void plotRunSnapshotLoaded(const QString &runId, const QVariantMap &result,
+                             const QString &error);
 
 private:
   void invalidateResults();

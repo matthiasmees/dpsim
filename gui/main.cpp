@@ -1390,6 +1390,37 @@ int main(int argc, char *argv[]) {
       const QVariantMap restoredWorkspace = controller.workspaceState();
       const QVariantList events =
           restoredConfiguration.value(QStringLiteral("events")).toList();
+      QVariantMap asynchronouslyLoadedSnapshot;
+      QString asynchronousSnapshotNotice;
+      bool asynchronousSnapshotReceived = false;
+      QEventLoop snapshotLoadLoop;
+      QTimer snapshotLoadTimeout;
+      snapshotLoadTimeout.setSingleShot(true);
+      QObject::connect(
+          &controller, &GuiController::plotRunSnapshotLoaded, &snapshotLoadLoop,
+          [&snapshotLoadLoop, &archivedRunId, &asynchronouslyLoadedSnapshot,
+           &asynchronousSnapshotNotice, &asynchronousSnapshotReceived](
+              const QString &runId, const QVariantMap &result,
+              const QString &notice) {
+            if (runId != archivedRunId)
+              return;
+            asynchronouslyLoadedSnapshot = result;
+            asynchronousSnapshotNotice = notice;
+            asynchronousSnapshotReceived = true;
+            snapshotLoadLoop.quit();
+          });
+      QObject::connect(&snapshotLoadTimeout, &QTimer::timeout,
+                       &snapshotLoadLoop, &QEventLoop::quit);
+      controller.loadPlotRunSnapshotAsync(archivedRunId, resultReference);
+      snapshotLoadTimeout.start(5000);
+      snapshotLoadLoop.exec();
+      if (!asynchronousSnapshotReceived ||
+          asynchronouslyLoadedSnapshot != expectedRunResult ||
+          !asynchronousSnapshotNotice.contains(
+              QStringLiteral("archived plot samples are still available")))
+        throw std::runtime_error(
+            "Archived plot data did not load asynchronously with its missing-"
+            "raw-data notice.");
       if (controller.projectPath() != projectUrl.toLocalFile() ||
           controller.templateId() != QStringLiteral("slack-piline-load") ||
           controller.mode() != QStringLiteral("EMT") ||
@@ -6129,6 +6160,15 @@ int main(int argc, char *argv[]) {
           firstTileConfiguration.value(QStringLiteral("run")).toInt() != 2 ||
           firstTileConfiguration.value(QStringLiteral("compareRun")).toInt() !=
               1 ||
+          threeRecordedRuns[1]
+              .toMap()
+              .value(QStringLiteral("loaded"))
+              .toBool() ||
+          !threeRecordedRuns[1]
+               .toMap()
+               .value(QStringLiteral("result"))
+               .toMap()
+               .isEmpty() ||
           threeRecordedRuns[2].toMap().value(QStringLiteral("runId")) !=
               first.value(QStringLiteral("runId")) ||
           threeRecordedRuns[1].toMap().value(QStringLiteral("runId")) !=
@@ -6139,6 +6179,60 @@ int main(int argc, char *argv[]) {
       if (!QMetaObject::invokeMethod(root, "openPlotWorkspace"))
         throw std::runtime_error("Could not open the plot workspace.");
       QCoreApplication::processEvents();
+      QEventLoop archivedRunLoadLoop;
+      QTimer archivedRunLoadPoll, archivedRunLoadTimeout;
+      archivedRunLoadPoll.setInterval(20);
+      archivedRunLoadTimeout.setSingleShot(true);
+      const auto selectedTileRunsLoaded = [&root]() {
+        const QVariantList runs = root->property("plotRuns").toList();
+        const QVariantList configurations =
+            root->property("plotTileConfigurations").toList();
+        if (runs.size() < 3 || configurations.isEmpty())
+          return false;
+        const QVariantMap configuration = configurations.first().toMap();
+        const int runIndex = configuration.value(QStringLiteral("run")).toInt();
+        const int compareRunIndex =
+            configuration.value(QStringLiteral("compareRun")).toInt();
+        return runIndex >= 0 && runIndex < runs.size() &&
+               compareRunIndex >= 0 && compareRunIndex < runs.size() &&
+               runs[runIndex]
+                   .toMap()
+                   .value(QStringLiteral("loaded"))
+                   .toBool() &&
+               runs[runIndex]
+                       .toMap()
+                       .value(QStringLiteral("result"))
+                       .toMap()
+                       .value(QStringLiteral("runId")) ==
+                   runs[runIndex].toMap().value(QStringLiteral("runId")) &&
+               runs[compareRunIndex]
+                   .toMap()
+                   .value(QStringLiteral("loaded"))
+                   .toBool() &&
+               runs[compareRunIndex]
+                       .toMap()
+                       .value(QStringLiteral("result"))
+                       .toMap()
+                       .value(QStringLiteral("runId")) ==
+                   runs[compareRunIndex].toMap().value(QStringLiteral("runId"));
+      };
+      QObject::connect(&archivedRunLoadPoll, &QTimer::timeout,
+                       &archivedRunLoadLoop, [&]() {
+                         if (selectedTileRunsLoaded())
+                           archivedRunLoadLoop.quit();
+                       });
+      QObject::connect(&archivedRunLoadTimeout, &QTimer::timeout,
+                       &archivedRunLoadLoop, &QEventLoop::quit);
+      if (!selectedTileRunsLoaded()) {
+        archivedRunLoadPoll.start();
+        archivedRunLoadTimeout.start(10000);
+        archivedRunLoadLoop.exec();
+        archivedRunLoadPoll.stop();
+      }
+      if (!selectedTileRunsLoaded())
+        throw std::runtime_error(
+            "The Plot Workspace did not asynchronously load all selected "
+            "archived runs.");
       QObject *workspace =
           root->findChild<QObject *>(QStringLiteral("plotWorkspaceWindow"));
       if (!workspace) {
@@ -6333,7 +6427,38 @@ int main(int argc, char *argv[]) {
           signalListValue.toList().isEmpty() ||
           overlayListValue.toList().isEmpty())
         throw std::runtime_error(
-            "The workspace could not assign and compare plotted signals.");
+            QStringLiteral("The workspace could not assign and compare plotted "
+                           "signals (invoked=%1/%2, signals=%3, overlays=%4, "
+                           "run=%5, compare=%6, loaded=%7/%8).")
+                .arg(signalsInvoked)
+                .arg(overlaysInvoked)
+                .arg(signalListValue.toList().size())
+                .arg(overlayListValue.toList().size())
+                .arg(root->property("plotTileConfigurations")
+                         .toList()
+                         .first()
+                         .toMap()
+                         .value(QStringLiteral("run"))
+                         .toInt())
+                .arg(root->property("plotTileConfigurations")
+                         .toList()
+                         .first()
+                         .toMap()
+                         .value(QStringLiteral("compareRun"))
+                         .toInt())
+                .arg(root->property("plotRuns")
+                         .toList()
+                         .at(1)
+                         .toMap()
+                         .value(QStringLiteral("loaded"))
+                         .toBool())
+                .arg(root->property("plotRuns")
+                         .toList()
+                         .at(2)
+                         .toMap()
+                         .value(QStringLiteral("loaded"))
+                         .toBool())
+                .toStdString());
       QVariant primarySignalValue;
       if (!QMetaObject::invokeMethod(root, "tileSignal",
                                      Q_RETURN_ARG(QVariant, primarySignalValue),
@@ -6497,16 +6622,51 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(
             "Could not reload archived plot result references.");
       QCoreApplication::processEvents();
+      const QVariantList restoredRunMetadata =
+          root->property("plotRuns").toList();
+      const int restoredRunIndex =
+          qBound(0, firstTileConfiguration.value(QStringLiteral("run")).toInt(),
+                 restoredRunMetadata.size() - 1);
+      const auto restoredSelectedRunLoaded = [&root, restoredRunIndex]() {
+        const QVariantList runs = root->property("plotRuns").toList();
+        return restoredRunIndex >= 0 && restoredRunIndex < runs.size() &&
+               runs[restoredRunIndex]
+                   .toMap()
+                   .value(QStringLiteral("loaded"))
+                   .toBool() &&
+               !runs[restoredRunIndex]
+                    .toMap()
+                    .value(QStringLiteral("result"))
+                    .toMap()
+                    .value(QStringLiteral("plotSeries"))
+                    .toList()
+                    .isEmpty();
+      };
+      QEventLoop restoredRunLoadLoop;
+      QTimer restoredRunLoadPoll, restoredRunLoadTimeout;
+      restoredRunLoadPoll.setInterval(20);
+      restoredRunLoadTimeout.setSingleShot(true);
+      QObject::connect(
+          &restoredRunLoadPoll, &QTimer::timeout, &restoredRunLoadLoop, [&]() {
+            QVariant ignored;
+            QMetaObject::invokeMethod(root, "workspaceRunResult",
+                                      Q_RETURN_ARG(QVariant, ignored),
+                                      Q_ARG(QVariant, restoredRunIndex));
+            if (restoredSelectedRunLoaded())
+              restoredRunLoadLoop.quit();
+          });
+      QObject::connect(&restoredRunLoadTimeout, &QTimer::timeout,
+                       &restoredRunLoadLoop, &QEventLoop::quit);
+      if (!restoredSelectedRunLoaded()) {
+        restoredRunLoadPoll.start();
+        restoredRunLoadTimeout.start(10000);
+        restoredRunLoadLoop.exec();
+        restoredRunLoadPoll.stop();
+      }
       const QVariantList restoredRuns = root->property("plotRuns").toList();
-      if (restoredRuns.size() < 2 || restoredRuns.first()
-                                         .toMap()
-                                         .value(QStringLiteral("result"))
-                                         .toMap()
-                                         .value(QStringLiteral("plotSeries"))
-                                         .toList()
-                                         .isEmpty())
-        throw std::runtime_error(
-            "The plot workspace did not restore archived run result data.");
+      if (!restoredSelectedRunLoaded())
+        throw std::runtime_error("The plot workspace did not asynchronously "
+                                 "restore the selected archived run data.");
       QVariantMap missingResultState = workspaceStateValue.toMap();
       QVariantList missingResultRuns =
           missingResultState.value(QStringLiteral("plotRuns")).toList();

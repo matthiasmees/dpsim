@@ -3294,6 +3294,54 @@ QVariantMap GuiController::loadPlotRunSnapshot(const QString &filePath) {
   return snapshot;
 }
 
+void GuiController::loadPlotRunSnapshotAsync(const QString &runId,
+                                             const QString &filePath) {
+  if (runId.trimmed().isEmpty() || filePath.trimmed().isEmpty()) {
+    emit plotRunSnapshotLoaded(
+        runId, {}, QStringLiteral("The saved plot reference is empty."));
+    return;
+  }
+  auto *watcher = new QFutureWatcher<QVariantMap>(this);
+  connect(watcher, &QFutureWatcher<QVariantMap>::finished, this,
+          [this, watcher, runId]() {
+            const QVariantMap response = watcher->result();
+            emit plotRunSnapshotLoaded(
+                runId, response.value(QStringLiteral("result")).toMap(),
+                response.value(QStringLiteral("error")).toString());
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([filePath]() {
+    QFile input(filePath);
+    if (!input.open(QIODevice::ReadOnly))
+      return QVariantMap{
+          {QStringLiteral("error"),
+           QStringLiteral("Saved plot data is unavailable at %1.")
+               .arg(filePath)}};
+    QJsonParseError parseError{};
+    const QJsonDocument document =
+        QJsonDocument::fromJson(input.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+      return QVariantMap{{QStringLiteral("error"),
+                          QStringLiteral("Saved plot data at %1 is invalid: %2")
+                              .arg(filePath, parseError.errorString())}};
+    const QVariantMap snapshot = document.object().toVariantMap();
+    for (const QVariant &sourceValue :
+         snapshot.value(QStringLiteral("rawDataSources")).toList()) {
+      const QString sourcePath =
+          sourceValue.toMap().value(QStringLiteral("path")).toString();
+      if (!sourcePath.isEmpty() && !QFileInfo::exists(sourcePath)) {
+        return QVariantMap{
+            {QStringLiteral("result"), snapshot},
+            {QStringLiteral("error"),
+             QStringLiteral("Full-resolution CSV data is unavailable at %1; "
+                            "the archived plot samples are still available.")
+                 .arg(sourcePath)}};
+      }
+    }
+    return QVariantMap{{QStringLiteral("result"), snapshot}};
+  }));
+}
+
 QString GuiController::saveResultsCsv() {
   if (m_running || m_results.isEmpty()) {
     appendLog(
