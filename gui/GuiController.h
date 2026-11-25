@@ -162,6 +162,8 @@ public:
   Q_INVOKABLE bool loadCase(const QUrl &fileUrl);
   Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void importCimFiles(const QVariantList &fileUrls);
+  Q_INVOKABLE void loadCimDemo(const QString &demoId);
+  Q_INVOKABLE void exportCim(const QUrl &fileUrl);
   Q_INVOKABLE void stopPreview();
   Q_INVOKABLE void appendLog(const QString &message);
   Q_INVOKABLE void reportError(const QString &title, const QString &details,
@@ -208,7 +210,10 @@ private:
   DpsimTopologyLayout m_topologyLayout;
   QVariantMap m_ieee9BaseConfiguration;
   QString m_mode = QStringLiteral("EMT");
-  QString m_templateId = QStringLiteral("ieee9-pf");
+  // Set by the constructor after the built-in template has been loaded. An
+  // empty initial id prevents the startup selection from being mistaken for
+  // an already active template and skipped by setTemplateId().
+  QString m_templateId;
   QString m_theme = QStringLiteral("System");
   double m_canvasFontScale = 1.0;
   double m_blockSizeScale = 1.0;

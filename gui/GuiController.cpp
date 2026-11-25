@@ -1,12 +1,14 @@
 #include "GuiController.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
+#include "GuiPaths.h"
 #include "NetworkValidator.h"
 #include "SimulationErrorDetails.h"
 
 #include <QBuffer>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -18,15 +20,18 @@
 #include <QMap>
 #include <QPageSize>
 #include <QPainter>
+#include <QPair>
 #include <QPdfWriter>
 #include <QPointF>
 #include <QPointer>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QSettings>
 #include <QSizeF>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
 #include <QUndoCommand>
@@ -39,6 +44,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -381,6 +387,11 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
           QVariantMap{
               {"id", "BUS9"}, {"name", "Bus 9"}, {"x", 0.82}, {"y", 0.76}}});
   m_ieee9BaseConfiguration = m_configuration;
+  // Load the default example through the same path used when the user picks
+  // it from the case selector. Previously m_templateId already contained
+  // "ieee9-pf", so the first selection was treated as a no-op and the UI
+  // kept this constructor's placeholder two-bus configuration.
+  setTemplateId(QStringLiteral("ieee9-pf"));
   m_initializing = false;
   m_savedProjectFingerprint = projectFingerprint();
   m_lastUndoSnapshot = editorSnapshot();
@@ -3438,8 +3449,8 @@ QString GuiController::saveResultsCsv() {
           return {};
         }
         m_status = QStringLiteral("Full-resolution run CSV saved to Downloads");
-        appendLog(QStringLiteral("Saved full-resolution run CSV to %1")
-                      .arg(path));
+        appendLog(
+            QStringLiteral("Saved full-resolution run CSV to %1").arg(path));
         emit statusChanged();
         return path;
       }
@@ -3880,6 +3891,414 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   return true;
 }
 
+void GuiController::loadCimDemo(const QString &demoId) {
+  static const QMap<QString, QPair<QString, QString>> demos{
+      {QStringLiteral("ieee9"),
+       {QStringLiteral("IEEE 9-bus CIM demo"),
+        QStringLiteral("demo-ieee9.xml")}},
+      {QStringLiteral("ieee39"),
+       {QStringLiteral("IEEE 39-bus CIM demo"),
+        QStringLiteral("demo-ieee39.xml")}},
+      {QStringLiteral("ieee118"),
+       {QStringLiteral("IEEE 118-bus CIM demo"),
+        QStringLiteral("demo-ieee118.xml")}}};
+  const auto demo = demos.constFind(demoId);
+  if (demo == demos.cend()) {
+    reportError(QStringLiteral("Unknown CIM demo"),
+                QStringLiteral("No built-in CIM demo is named %1.").arg(demoId),
+                QStringLiteral("Choose IEEE 9, IEEE 39, or IEEE 118."));
+    return;
+  }
+  importCim(QUrl::fromLocalFile(GuiPaths::dataFile(demo->second)));
+  if (!errorTitle().isEmpty())
+    return;
+  m_configuration.insert(QStringLiteral("demoName"), demo->first);
+  emit configurationChanged();
+  setMode(QStringLiteral("EMT"));
+  setProjectSaved(QString{});
+  appendLog(
+      QStringLiteral(
+          "Loaded %1. Changes are temporary until saved as a separate model.")
+          .arg(demo->first));
+}
+
+void GuiController::exportCim(const QUrl &fileUrl) {
+  QString path = fileUrl.toLocalFile();
+  if (path.isEmpty())
+    path = fileUrl.toString();
+  if (path.isEmpty()) {
+    reportError(
+        QStringLiteral("Could not export CIM network"),
+        QStringLiteral("No output file was selected."),
+        QStringLiteral("Choose a destination for the CIM RDF/XML file."));
+    return;
+  }
+
+  QVariantMap network = m_configuration;
+  QVariantList buses, lines, transformers, loads, generators;
+  QString sourceBus = network.value(QStringLiteral("sourceBus")).toString();
+  double sourceVoltageV =
+      network.value(QStringLiteral("sourceVoltageKv"), 20.0).toDouble() *
+      1000.0;
+  if (m_templateId == QStringLiteral("ieee9-pf")) {
+    network.insert(QStringLiteral("frequencyHz"), 60.0);
+    buses = network.value(QStringLiteral("layoutBuses")).toList();
+    QVariantMap nominalVoltageByBus;
+    for (const QVariant &entry :
+         network.value(QStringLiteral("baseComponents")).toList()) {
+      const QVariantMap component = entry.toMap();
+      const QString kind = component.value(QStringLiteral("kind")).toString();
+      if (kind == QStringLiteral("source")) {
+        const QString bus = component.value(QStringLiteral("bus")).toString();
+        if (component.value(QStringLiteral("busType")).toString() ==
+            QStringLiteral("Slack")) {
+          sourceBus = bus;
+          sourceVoltageV =
+              component.value(QStringLiteral("voltageV")).toDouble();
+        }
+        nominalVoltageByBus.insert(bus,
+                                   component.value(QStringLiteral("voltageV")));
+        generators.push_back(QVariantMap{
+            {QStringLiteral("id"), component.value(QStringLiteral("id"))},
+            {QStringLiteral("name"), component.value(QStringLiteral("id"))},
+            {QStringLiteral("bus"), bus},
+            {QStringLiteral("activePowerKw"),
+             component.value(QStringLiteral("activePowerKw"))},
+            {QStringLiteral("reactivePowerKvar"),
+             component.value(QStringLiteral("reactivePowerKvar"))},
+            {QStringLiteral("ratedPowerKVA"),
+             component.value(QStringLiteral("ratedPowerKVA"))},
+            {QStringLiteral("voltageV"),
+             component.value(QStringLiteral("voltageV"))}});
+      } else if (kind == QStringLiteral("load")) {
+        loads.push_back(QVariantMap{
+            {QStringLiteral("id"), component.value(QStringLiteral("id"))},
+            {QStringLiteral("bus"), component.value(QStringLiteral("bus"))},
+            {QStringLiteral("activePowerKw"),
+             component.value(QStringLiteral("activePowerMw")).toDouble() *
+                 1000.0},
+            {QStringLiteral("reactivePowerKvar"),
+             component.value(QStringLiteral("reactivePowerMvar")).toDouble() *
+                 1000.0}});
+      } else if (kind == QStringLiteral("line")) {
+        lines.push_back(component);
+      } else if (kind == QStringLiteral("transformer")) {
+        transformers.push_back(component);
+        nominalVoltageByBus.insert(
+            component.value(QStringLiteral("from")).toString(),
+            component.value(QStringLiteral("nominalVoltagePrimaryV")));
+        nominalVoltageByBus.insert(
+            component.value(QStringLiteral("to")).toString(),
+            component.value(QStringLiteral("nominalVoltageSecondaryV")));
+      }
+    }
+    for (QVariant &entry : buses) {
+      QVariantMap bus = entry.toMap();
+      bus.insert(QStringLiteral("nominalVoltageV"),
+                 nominalVoltageByBus.value(
+                     bus.value(QStringLiteral("id")).toString(), 230000.0));
+      entry = bus;
+    }
+    lines.append(network.value(QStringLiteral("extraLines")).toList());
+    transformers.append(
+        network.value(QStringLiteral("extraTransformers")).toList());
+    for (const QVariant &entry :
+         network.value(QStringLiteral("extraLoads")).toList()) {
+      QVariantMap load = entry.toMap();
+      load.insert(QStringLiteral("activePowerKw"),
+                  load.value(QStringLiteral("activePowerMw"), 10.0).toDouble() *
+                      1000.0);
+      load.insert(
+          QStringLiteral("reactivePowerKvar"),
+          load.value(QStringLiteral("reactivePowerMvar"), 5.0).toDouble() *
+              1000.0);
+      loads.push_back(load);
+    }
+  } else {
+    buses = network.value(QStringLiteral("buses")).toList();
+    lines = network.value(QStringLiteral("lines")).toList();
+    transformers = network.value(QStringLiteral("transformers")).toList();
+    loads = network.value(QStringLiteral("loads")).toList();
+    generators = network.value(QStringLiteral("generators")).toList();
+    if (buses.isEmpty() &&
+        !network.value(QStringLiteral("emt3Components")).toList().isEmpty()) {
+      const QVariantMap translated =
+          DpsimEmt3CaseGenerator::toNetworkConfiguration(network);
+      const QStringList errors =
+          translated.value(QStringLiteral("errors")).toStringList();
+      if (!errors.isEmpty()) {
+        reportError(
+            QStringLiteral("Could not export CIM network"),
+            errors.join(QLatin1Char('\n')),
+            QStringLiteral(
+                "Fix the highlighted component connections and try again."));
+        return;
+      }
+      network = translated.value(QStringLiteral("configuration")).toMap();
+      buses = network.value(QStringLiteral("buses")).toList();
+      lines = network.value(QStringLiteral("lines")).toList();
+      transformers = network.value(QStringLiteral("transformers")).toList();
+      loads = network.value(QStringLiteral("loads")).toList();
+      generators = network.value(QStringLiteral("generators")).toList();
+    }
+  }
+  if (buses.size() < 2) {
+    reportError(
+        QStringLiteral("Could not export CIM network"),
+        QStringLiteral("The current case has fewer than two buses."),
+        QStringLiteral("Add or import a connected network before exporting."));
+    return;
+  }
+  if (sourceBus.isEmpty() && !generators.isEmpty())
+    sourceBus =
+        generators.first().toMap().value(QStringLiteral("bus")).toString();
+  if (sourceVoltageV <= 0.0) {
+    for (const QVariant &entry : generators) {
+      const QVariantMap generator = entry.toMap();
+      if (generator.value(QStringLiteral("bus")).toString() == sourceBus) {
+        sourceVoltageV = generator.value(QStringLiteral("voltageV")).toDouble();
+        break;
+      }
+    }
+  }
+  if (sourceVoltageV <= 0.0)
+    sourceVoltageV = buses.first()
+                         .toMap()
+                         .value(QStringLiteral("nominalVoltageV"), 20000.0)
+                         .toDouble();
+  const double frequency =
+      network.value(QStringLiteral("frequencyHz"), 50.0).toDouble();
+
+  auto cimId = [](QString id) {
+    id.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_]")),
+               QStringLiteral("_"));
+    if (id.isEmpty() || id.front().isDigit())
+      id.prepend(QStringLiteral("id_"));
+    return id;
+  };
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    reportError(QStringLiteral("Could not export CIM network"),
+                output.errorString(),
+                QStringLiteral("Choose a writable destination and try again."));
+    return;
+  }
+  QXmlStreamWriter xml(&output);
+  xml.setAutoFormatting(true);
+  xml.writeStartDocument();
+  xml.writeStartElement(QStringLiteral("rdf:RDF"));
+  xml.writeNamespace(
+      QStringLiteral("http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+      QStringLiteral("rdf"));
+  xml.writeNamespace(
+      QStringLiteral("http://iec.ch/TC57/2012/CIM-schema-cim16#"),
+      QStringLiteral("cim"));
+  xml.writeNamespace(
+      QStringLiteral("http://iec.ch/TC57/61970-552/ModelDescription/1#"),
+      QStringLiteral("md"));
+  auto beginObject = [&xml, &cimId](const QString &type, const QString &id) {
+    xml.writeStartElement(QStringLiteral("cim:") + type);
+    xml.writeAttribute(QStringLiteral("rdf:ID"), cimId(id));
+  };
+  auto value = [&xml](const QString &property, const QVariant &v) {
+    xml.writeTextElement(QStringLiteral("cim:") + property, v.toString());
+  };
+  auto reference = [&xml](const QString &property, const QString &id) {
+    xml.writeStartElement(QStringLiteral("cim:") + property);
+    xml.writeAttribute(QStringLiteral("rdf:resource"),
+                       QStringLiteral("#") + id);
+    xml.writeEndElement();
+  };
+  auto terminal = [&](const QString &equipment, const QString &bus, int index) {
+    const QString terminalId =
+        cimId(equipment) + QStringLiteral("_terminal%1").arg(index);
+    beginObject(QStringLiteral("Terminal"), terminalId);
+    value(QStringLiteral("IdentifiedObject.name"), terminalId);
+    reference(QStringLiteral("Terminal.ConductingEquipment"), cimId(equipment));
+    reference(QStringLiteral("Terminal.TopologicalNode"), cimId(bus));
+    value(QStringLiteral("ACDCTerminal.connected"), QStringLiteral("true"));
+    value(QStringLiteral("ACDCTerminal.sequenceNumber"), index);
+    xml.writeEndElement();
+    return terminalId;
+  };
+
+  QMap<qint64, QString> baseVoltages;
+  for (const QVariant &entry : buses) {
+    const QVariantMap bus = entry.toMap();
+    const qint64 voltage = qRound64(
+        bus.value(QStringLiteral("nominalVoltageV"), 20000.0).toDouble());
+    baseVoltages.insert(voltage, QStringLiteral("baseVoltage_%1").arg(voltage));
+  }
+  for (auto it = baseVoltages.cbegin(); it != baseVoltages.cend(); ++it) {
+    beginObject(QStringLiteral("BaseVoltage"), it.value());
+    value(QStringLiteral("IdentifiedObject.name"),
+          QStringLiteral("%1 kV").arg(it.key() / 1000.0));
+    value(QStringLiteral("BaseVoltage.nominalVoltage"), it.key() / 1000.0);
+    xml.writeEndElement();
+  }
+  for (const QVariant &entry : buses) {
+    const QVariantMap bus = entry.toMap();
+    const QString id = bus.value(QStringLiteral("id")).toString();
+    const qint64 voltage = qRound64(
+        bus.value(QStringLiteral("nominalVoltageV"), 20000.0).toDouble());
+    beginObject(QStringLiteral("TopologicalNode"), id);
+    value(QStringLiteral("IdentifiedObject.name"),
+          bus.value(QStringLiteral("name"), id));
+    reference(QStringLiteral("TopologicalNode.BaseVoltage"),
+              baseVoltages.value(voltage));
+    xml.writeEndElement();
+  }
+  auto writeBranch = [&](const QVariant &entry, bool transformer) {
+    const QVariantMap branch = entry.toMap();
+    const QString id = branch.value(QStringLiteral("id")).toString();
+    const QString from = branch.value(QStringLiteral("from")).toString();
+    const QString to = branch.value(QStringLiteral("to")).toString();
+    if (id.isEmpty() || from.isEmpty() || to.isEmpty())
+      return false;
+    beginObject(transformer ? QStringLiteral("PowerTransformer")
+                            : QStringLiteral("ACLineSegment"),
+                id);
+    value(QStringLiteral("IdentifiedObject.name"),
+          branch.value(QStringLiteral("name"), id));
+    xml.writeEndElement();
+    const QString terminal1 = terminal(id, from, 1);
+    const QString terminal2 = terminal(id, to, 2);
+    if (transformer) {
+      const double rated =
+          branch.value(QStringLiteral("ratedPowerVA"), 100e6).toDouble() / 1e6;
+      const double r =
+          branch.value(QStringLiteral("resistanceOhm"), 0.01).toDouble() / 2.0;
+      const double x =
+          2.0 * 3.14159265358979323846 * frequency *
+          branch.value(QStringLiteral("inductanceH"), 1e-3).toDouble() / 2.0;
+      const double fromV =
+          branch.value(QStringLiteral("nominalVoltagePrimaryV"), 20000.0)
+              .toDouble();
+      const double toV =
+          branch.value(QStringLiteral("nominalVoltageSecondaryV"), 20000.0)
+              .toDouble();
+      for (int i = 1; i <= 2; ++i) {
+        const QString endId = cimId(id) + QStringLiteral("_end%1").arg(i);
+        beginObject(QStringLiteral("PowerTransformerEnd"), endId);
+        reference(QStringLiteral("PowerTransformerEnd.PowerTransformer"),
+                  cimId(id));
+        reference(QStringLiteral("PowerTransformerEnd.Terminal"),
+                  i == 1 ? terminal1 : terminal2);
+        value(QStringLiteral("PowerTransformerEnd.endNumber"), i);
+        const double tapRatio =
+            branch.value(QStringLiteral("ratioAbs"), 1.0).toDouble();
+        value(QStringLiteral("PowerTransformerEnd.ratedU"),
+              (i == 1 ? fromV * tapRatio : toV) / 1000.0);
+        value(QStringLiteral("PowerTransformerEnd.ratedS"), rated);
+        value(QStringLiteral("PowerTransformerEnd.r"), r);
+        value(QStringLiteral("PowerTransformerEnd.x"), x);
+        xml.writeEndElement();
+      }
+    } else {
+      value(QStringLiteral("Conductor.length"), 1.0);
+      value(QStringLiteral("ACLineSegment.r"),
+            std::max(1e-6, branch.value(QStringLiteral("resistanceOhm"), 0.01)
+                               .toDouble()));
+      value(QStringLiteral("ACLineSegment.x"),
+            2.0 * 3.14159265358979323846 * frequency *
+                branch.value(QStringLiteral("inductanceH"), 1e-3).toDouble());
+      value(QStringLiteral("ACLineSegment.bch"),
+            2.0 * 3.14159265358979323846 * frequency *
+                branch.value(QStringLiteral("capacitanceF"), 0.0).toDouble());
+    }
+    return true;
+  };
+  for (const QVariant &entry : lines)
+    writeBranch(entry, false);
+  for (const QVariant &entry : transformers)
+    writeBranch(entry, true);
+
+  for (const QVariant &entry : loads) {
+    const QVariantMap load = entry.toMap();
+    const QString id = load.value(QStringLiteral("id")).toString();
+    const QString bus = load.value(QStringLiteral("bus")).toString();
+    if (id.isEmpty() || bus.isEmpty())
+      continue;
+    beginObject(QStringLiteral("EnergyConsumer"), id);
+    value(QStringLiteral("IdentifiedObject.name"),
+          load.value(QStringLiteral("name"), id));
+    const double pMW =
+        load.contains(QStringLiteral("activePowerW"))
+            ? load.value(QStringLiteral("activePowerW")).toDouble() / 1e6
+            : load.value(QStringLiteral("activePowerKw"), 0.0).toDouble() /
+                  1000.0;
+    const double qMvar =
+        load.contains(QStringLiteral("reactivePowerVar"))
+            ? load.value(QStringLiteral("reactivePowerVar")).toDouble() / 1e6
+            : load.value(QStringLiteral("reactivePowerKvar"), 0.0).toDouble() /
+                  1000.0;
+    value(QStringLiteral("EnergyConsumer.pfixed"), pMW);
+    value(QStringLiteral("EnergyConsumer.qfixed"), qMvar);
+    xml.writeEndElement();
+    terminal(id, bus, 1);
+  }
+  for (const QVariant &entry : generators) {
+    const QVariantMap generator = entry.toMap();
+    const QString id = generator.value(QStringLiteral("id")).toString();
+    const QString bus = generator.value(QStringLiteral("bus")).toString();
+    if (id.isEmpty() || bus.isEmpty())
+      continue;
+    beginObject(QStringLiteral("SynchronousMachine"), id);
+    value(QStringLiteral("IdentifiedObject.name"),
+          generator.value(QStringLiteral("name"), id));
+    const double pMW =
+        generator.contains(QStringLiteral("activePowerW"))
+            ? generator.value(QStringLiteral("activePowerW")).toDouble() / 1e6
+            : generator.value(QStringLiteral("activePowerKw"), 0.0).toDouble() /
+                  1000.0;
+    const double qMvar =
+        generator.contains(QStringLiteral("reactivePowerVar"))
+            ? generator.value(QStringLiteral("reactivePowerVar")).toDouble() /
+                  1e6
+            : generator.value(QStringLiteral("reactivePowerKvar"), 0.0)
+                      .toDouble() /
+                  1000.0;
+    const double ratedMVA =
+        generator.contains(QStringLiteral("ratedPowerVA"))
+            ? generator.value(QStringLiteral("ratedPowerVA")).toDouble() / 1e6
+            : generator.value(QStringLiteral("ratedPowerKVA"), 100000.0)
+                      .toDouble() /
+                  1000.0;
+    value(QStringLiteral("SynchronousMachine.p"), -pMW);
+    value(QStringLiteral("SynchronousMachine.q"), -qMvar);
+    value(QStringLiteral("RotatingMachine.ratedS"), ratedMVA);
+    value(QStringLiteral("RotatingMachine.ratedU"),
+          generator.value(QStringLiteral("voltageV"), 20000.0).toDouble() /
+              1000.0);
+    xml.writeEndElement();
+    terminal(id, bus, 1);
+  }
+  if (!sourceBus.isEmpty()) {
+    const QString id = QStringLiteral("DPsimReferenceGrid");
+    beginObject(QStringLiteral("ExternalNetworkInjection"), id);
+    value(QStringLiteral("IdentifiedObject.name"),
+          QStringLiteral("Reference grid"));
+    value(QStringLiteral("ExternalNetworkInjection.p"), 0.0);
+    value(QStringLiteral("ExternalNetworkInjection.q"), 0.0);
+    value(QStringLiteral("RotatingMachine.ratedS"), 1000.0);
+    value(QStringLiteral("RotatingMachine.ratedU"), sourceVoltageV / 1000.0);
+    xml.writeEndElement();
+    terminal(id, sourceBus, 1);
+  }
+  xml.writeEndElement();
+  xml.writeEndDocument();
+  if (!output.commit()) {
+    reportError(QStringLiteral("Could not export CIM network"),
+                output.errorString(),
+                QStringLiteral(
+                    "Check the destination folder and available disk space."));
+    return;
+  }
+  appendLog(QStringLiteral("Exported CIM RDF/XML network to %1").arg(path));
+  m_status = QStringLiteral("CIM network exported");
+  emit statusChanged();
+}
+
 void GuiController::importCim(const QUrl &fileUrl) {
   importCimFiles(QVariantList{QVariant::fromValue(fileUrl)});
 }
@@ -3887,6 +4306,63 @@ void GuiController::importCim(const QUrl &fileUrl) {
 void GuiController::importCimFiles(const QVariantList &fileUrls) {
   if (fileUrls.isEmpty()) {
     appendLog(QStringLiteral("CIM import cancelled."));
+    return;
+  }
+  // Demo networks are distributed as a single ZIP so users can keep each
+  // example together. Expand profiles into a temporary directory and feed
+  // them through the exact same importer used for individual XML files.
+  QVariantList expandedUrls;
+  std::vector<std::unique_ptr<QTemporaryDir>> extractedArchives;
+  bool hasArchive = false;
+  for (const QVariant &fileValue : fileUrls) {
+    const QUrl fileUrl = fileValue.toUrl();
+    QString path = fileUrl.toLocalFile();
+    if (path.isEmpty())
+      path = fileValue.toString();
+    if (QFileInfo(path).suffix().compare(QStringLiteral("zip"),
+                                         Qt::CaseInsensitive) != 0) {
+      expandedUrls.push_back(fileValue);
+      continue;
+    }
+    hasArchive = true;
+    auto extracted = std::make_unique<QTemporaryDir>();
+    if (!extracted->isValid()) {
+      reportError(QStringLiteral("Could not open CIM demo archive"),
+                  QStringLiteral("A temporary folder could not be created."),
+                  QStringLiteral("Check available disk space and try again."));
+      return;
+    }
+    QProcess unzip;
+    unzip.start(QStringLiteral("unzip"),
+                {QStringLiteral("-qq"), QStringLiteral("-o"), path,
+                 QStringLiteral("-d"), extracted->path()});
+    if (!unzip.waitForStarted() || !unzip.waitForFinished(30000) ||
+        unzip.exitStatus() != QProcess::NormalExit || unzip.exitCode() != 0) {
+      reportError(QStringLiteral("Could not open CIM demo archive"),
+                  QStringLiteral("%1").arg(unzip.errorString()),
+                  QStringLiteral("Choose a valid CIM ZIP package."));
+      return;
+    }
+    const qsizetype profileCountBefore = expandedUrls.size();
+    QDirIterator iterator(extracted->path(),
+                          {QStringLiteral("*.xml"), QStringLiteral("*.rdf")},
+                          QDir::Files, QDirIterator::Subdirectories);
+    while (iterator.hasNext())
+      expandedUrls.push_back(
+          QVariant::fromValue(QUrl::fromLocalFile(iterator.next())));
+    if (expandedUrls.size() == profileCountBefore) {
+      reportError(QStringLiteral("CIM demo archive is empty"),
+                  QStringLiteral("No .xml or .rdf profile was found in %1.")
+                      .arg(QFileInfo(path).fileName()),
+                  QStringLiteral(
+                      "Choose a CIM ZIP package containing RDF/XML profiles."));
+      return;
+    }
+    extractedArchives.push_back(std::move(extracted));
+  }
+  if (hasArchive) {
+    importCimFiles(expandedUrls);
+    setMode(QStringLiteral("EMT"));
     return;
   }
   struct CimObject {
@@ -3966,7 +4442,16 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
             value = xml.readElementText(QXmlStreamReader::IncludeChildElements);
             --depth;
           }
-          fields.insert(key, cleanReference(value));
+          value = cleanReference(value);
+          if (!fields.contains(key)) {
+            fields.insert(key, value);
+          } else {
+            QVariantList values = fields.value(key).toList();
+            if (values.isEmpty())
+              values.push_back(fields.value(key));
+            values.push_back(value);
+            fields.insert(key, values);
+          }
         }
       } else if (xml.isEndElement()) {
         if (objectDepth == depth) {
@@ -4092,6 +4577,22 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
   QMap<QString, QStringList> equipmentBuses;
   QMap<QString, QString> terminalBuses;
   QMap<QString, QVariantList> transformerEnds;
+  // CIM commonly writes the terminal-to-node relation only from the
+  // TopologicalNode side (TopologicalNode.Terminal). Preserve and resolve
+  // those repeated inverse links as well as the direct Terminal.TopologicalNode
+  // property emitted by some CGMES exporters.
+  auto referenceList = [](const QVariant &value) {
+    const QVariantList values = value.toList();
+    return values.isEmpty() && value.isValid() ? QVariantList{value} : values;
+  };
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("TopologicalNode") &&
+        it->type != QStringLiteral("ConnectivityNode"))
+      continue;
+    for (const QVariant &terminal :
+         referenceList(it->fields.value(QStringLiteral("Terminal"))))
+      terminalBuses.insert(terminal.toString(), it.key());
+  }
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
     if (it->type == QStringLiteral("PowerTransformerEnd")) {
       const QString transformer =
@@ -4112,6 +4613,8 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
         it->fields.value(QStringLiteral("TopologicalNode")).toString();
     if (node.isEmpty())
       node = it->fields.value(QStringLiteral("ConnectivityNode")).toString();
+    if (node.isEmpty())
+      node = terminalBuses.value(it.key());
     if (connectivityToTopology.contains(node))
       node = connectivityToTopology.value(node);
     if (!nodeIds.contains(node))
@@ -4210,6 +4713,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       double secondary = nominalVoltageForNode(connected[1]);
       QString fromBus = connected[0], toBus = connected[1];
       double resistance = 0.01, reactance = 1e-3, ratedPower = 100e6;
+      double transformerRatioAbs = 1.0;
       QVariantList ends = transformerEnds.value(it.key());
       std::sort(
           ends.begin(), ends.end(),
@@ -4238,6 +4742,13 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                      numeric(second, {QStringLiteral("r")});
         reactance = numeric(first, {QStringLiteral("x")}, reactance) +
                     numeric(second, {QStringLiteral("x")});
+        const double primaryBase = nominalVoltageForNode(fromBus);
+        const double secondaryBase = nominalVoltageForNode(toBus);
+        const double primaryTap =
+            primaryBase > 0.0 ? primary / primaryBase : 1.0;
+        const double secondaryTap =
+            secondaryBase > 0.0 ? secondary / secondaryBase : 1.0;
+        transformerRatioAbs = primaryTap / secondaryTap;
         ratedPower = cimApparentPowerVA(
             std::max(numeric(first, {QStringLiteral("ratedS")}),
                      numeric(second, {QStringLiteral("ratedS")})));
@@ -4251,7 +4762,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                       {QStringLiteral("to"), toBus},
                       {QStringLiteral("nominalVoltagePrimaryV"), primary},
                       {QStringLiteral("nominalVoltageSecondaryV"), secondary},
-                      {QStringLiteral("ratioAbs"), 1.0},
+                      {QStringLiteral("ratioAbs"), transformerRatioAbs},
                       {QStringLiteral("ratedPowerVA"), ratedPower},
                       {QStringLiteral("resistanceOhm"), resistance},
                       {QStringLiteral("inductanceH"),
@@ -4356,17 +4867,39 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
   }
   if (buses.size() < 2 || (lines.isEmpty() && transformers.isEmpty()) ||
       sourceBus.isEmpty()) {
+    qsizetype topologicalNodeCount = 0;
+    qsizetype terminalCount = 0;
+    QStringList equipmentConnections;
+    for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+      if (it->type == QStringLiteral("TopologicalNode"))
+        ++topologicalNodeCount;
+      if (it->type == QStringLiteral("Terminal"))
+        ++terminalCount;
+    }
+    for (auto it = equipmentBuses.cbegin(); it != equipmentBuses.cend(); ++it)
+      equipmentConnections.push_back(QStringLiteral("%1:%2")
+                                         .arg(objects.value(it.key()).type)
+                                         .arg(it.value().size()));
     reportError(
         QStringLiteral("CIM network is incomplete"),
         QStringLiteral(
             "Found %1 buses, %2 lines, %3 transformers, %4 loads, and %5 "
-            "generators. A reference machine, two connected buses, and at "
-            "least one line or transformer are required.")
+            "generators from %6 parsed objects (%7 topological nodes, %8 "
+            "terminals, %9 linked equipment across %10 terminal-to-node "
+            "links [%11]). A reference machine, two "
+            "connected buses, and at least one line or transformer are "
+            "required.")
             .arg(buses.size())
             .arg(lines.size())
             .arg(transformers.size())
             .arg(loadIndex)
-            .arg(generatorIndex),
+            .arg(generatorIndex)
+            .arg(objects.size())
+            .arg(topologicalNodeCount)
+            .arg(terminalCount)
+            .arg(equipmentBuses.size())
+            .arg(terminalBuses.size())
+            .arg(equipmentConnections.join(QStringLiteral(", "))),
         QStringLiteral(
             "Check terminal to connectivity-node links, branch equipment, and "
             "the synchronous machine reference/slack designation."));

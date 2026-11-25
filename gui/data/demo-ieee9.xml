@@ -1,0 +1,396 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rdf:RDF xmlns:cim="http://iec.ch/TC57/2012/CIM-schema-cim16#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<cim:TopologicalNode rdf:ID="882f8bff-21bf-11ea-8bff-0242ac110002">
+		<cim:IdentifiedObject.name>TN1</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fd0db-21bf-11ea-90db-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fd365-21bf-11ea-9365-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe2e9-21bf-11ea-a2e9-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff903-21bf-11ea-b903-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fd0db-21bf-11ea-90db-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882fe45f-21bf-11ea-a45f-0242ac110002" />
+</cim:BaseVoltage>
+<cim:RegulatingControl rdf:ID="882fd293-21bf-11ea-9293-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T1ENIregulatingControl</cim:IdentifiedObject.name>
+		<cim:RegulatingControl.targetValue>1.040000000000</cim:RegulatingControl.targetValue>
+</cim:RegulatingControl>
+<cim:Terminal rdf:ID="882fd365-21bf-11ea-9365-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fd420-21bf-11ea-9420-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f8bff-21bf-11ea-8bff-0242ac110002" /></cim:Terminal>
+<cim:ExternalNetworkInjection rdf:ID="882fd420-21bf-11ea-9420-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T1ExternalNetworkInjection</cim:IdentifiedObject.name>
+		<cim:RegulatingCondEq.RegulatingControl rdf:resource="#882fd293-21bf-11ea-9293-0242ac110002" />
+</cim:ExternalNetworkInjection>
+<cim:TopologicalNode rdf:ID="882f9473-21bf-11ea-9473-0242ac110002">
+		<cim:IdentifiedObject.name>TN2</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fd4da-21bf-11ea-94da-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff13b-21bf-11ea-b13b-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ffbeb-21bf-11ea-bbeb-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fd4da-21bf-11ea-94da-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+</cim:BaseVoltage>
+<cim:TopologicalNode rdf:ID="882f9931-21bf-11ea-9931-0242ac110002">
+		<cim:IdentifiedObject.name>TN3</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fd5d3-21bf-11ea-95d3-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe9e8-21bf-11ea-a9e8-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ffed2-21bf-11ea-bed2-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fd5d3-21bf-11ea-95d3-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882feb5b-21bf-11ea-ab5b-0242ac110002" />
+</cim:BaseVoltage>
+<cim:TopologicalNode rdf:ID="882f9cb1-21bf-11ea-9cb1-0242ac110002">
+		<cim:IdentifiedObject.name>TN4</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fd6ae-21bf-11ea-96ae-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe3a4-21bf-11ea-a3a4-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe584-21bf-11ea-a584-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff5d2-21bf-11ea-b5d2-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fd6ae-21bf-11ea-96ae-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882fe6fa-21bf-11ea-a6fa-0242ac110002" />
+</cim:BaseVoltage>
+<cim:TopologicalNode rdf:ID="882f9efc-21bf-11ea-9efc-0242ac110002">
+		<cim:IdentifiedObject.name>TN5</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fd766-21bf-11ea-9766-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fd933-21bf-11ea-9933-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe640-21bf-11ea-a640-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe7b3-21bf-11ea-a7b3-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fd766-21bf-11ea-9766-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882fe92d-21bf-11ea-a92d-0242ac110002" />
+</cim:BaseVoltage>
+<cim:SvPowerFlow rdf:ID="882fd81f-21bf-11ea-981f-0242ac110002">
+		<cim:SvPowerFlow.p>90.000000000000</cim:SvPowerFlow.p>
+		<cim:SvPowerFlow.q>30.000000000000</cim:SvPowerFlow.q>
+		<cim:SvPowerFlow.Terminal rdf:resource="#882fd933-21bf-11ea-9933-0242ac110002" />
+</cim:SvPowerFlow>
+<cim:Terminal rdf:ID="882fd933-21bf-11ea-9933-0242ac110002">
+		<cim:IdentifiedObject.name>TN5_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fda19-21bf-11ea-9a19-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9efc-21bf-11ea-9efc-0242ac110002" /></cim:Terminal>
+<cim:EnergyConsumer rdf:ID="882fda19-21bf-11ea-9a19-0242ac110002">
+		<cim:IdentifiedObject.name>TN5_T1EnergyConsumer</cim:IdentifiedObject.name>
+<cim:EnergyConsumer.pfixed>90.0</cim:EnergyConsumer.pfixed><cim:EnergyConsumer.qfixed>30.0</cim:EnergyConsumer.qfixed></cim:EnergyConsumer>
+<cim:TopologicalNode rdf:ID="882fa192-21bf-11ea-a192-0242ac110002">
+		<cim:IdentifiedObject.name>TN6</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fdad2-21bf-11ea-9ad2-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe873-21bf-11ea-a873-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882feaa0-21bf-11ea-aaa0-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fec14-21bf-11ea-ac14-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fdad2-21bf-11ea-9ad2-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882fed95-21bf-11ea-ad95-0242ac110002" />
+</cim:BaseVoltage>
+<cim:TopologicalNode rdf:ID="882fa3ba-21bf-11ea-a3ba-0242ac110002">
+		<cim:IdentifiedObject.name>TN7</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fdb8c-21bf-11ea-9b8c-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fdd5b-21bf-11ea-9d5b-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fecd7-21bf-11ea-acd7-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fee4f-21bf-11ea-ae4f-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fdb8c-21bf-11ea-9b8c-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882fefc6-21bf-11ea-afc6-0242ac110002" />
+</cim:BaseVoltage>
+<cim:SvPowerFlow rdf:ID="882fdc61-21bf-11ea-9c61-0242ac110002">
+		<cim:SvPowerFlow.p>100.000000000000</cim:SvPowerFlow.p>
+		<cim:SvPowerFlow.q>35.000000000000</cim:SvPowerFlow.q>
+		<cim:SvPowerFlow.Terminal rdf:resource="#882fdd5b-21bf-11ea-9d5b-0242ac110002" />
+</cim:SvPowerFlow>
+<cim:Terminal rdf:ID="882fdd5b-21bf-11ea-9d5b-0242ac110002">
+		<cim:IdentifiedObject.name>TN7_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fde1c-21bf-11ea-9e1c-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa3ba-21bf-11ea-a3ba-0242ac110002" /></cim:Terminal>
+<cim:EnergyConsumer rdf:ID="882fde1c-21bf-11ea-9e1c-0242ac110002">
+		<cim:IdentifiedObject.name>TN7_T1EnergyConsumer</cim:IdentifiedObject.name>
+<cim:EnergyConsumer.pfixed>100.0</cim:EnergyConsumer.pfixed><cim:EnergyConsumer.qfixed>35.0</cim:EnergyConsumer.qfixed></cim:EnergyConsumer>
+<cim:TopologicalNode rdf:ID="882fa631-21bf-11ea-a631-0242ac110002">
+		<cim:IdentifiedObject.name>TN8</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fded8-21bf-11ea-9ed8-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fef0a-21bf-11ea-af0a-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff080-21bf-11ea-b080-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff2af-21bf-11ea-b2af-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fded8-21bf-11ea-9ed8-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882ff1f6-21bf-11ea-b1f6-0242ac110002" />
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882ff426-21bf-11ea-b426-0242ac110002" />
+</cim:BaseVoltage>
+<cim:TopologicalNode rdf:ID="882fa855-21bf-11ea-a855-0242ac110002">
+		<cim:IdentifiedObject.name>TN9</cim:IdentifiedObject.name>
+		<cim:TopologicalNode.BaseVoltage rdf:resource="#882fdf99-21bf-11ea-9f99-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882fe174-21bf-11ea-a174-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff36b-21bf-11ea-b36b-0242ac110002" />
+		<cim:TopologicalNode.Terminal rdf:resource="#882ff4e6-21bf-11ea-b4e6-0242ac110002" />
+</cim:TopologicalNode>
+<cim:BaseVoltage rdf:ID="882fdf99-21bf-11ea-9f99-0242ac110002">
+		<cim:BaseVoltage.nominalVoltage>230.000000000000</cim:BaseVoltage.nominalVoltage>
+		<cim:BaseVoltage.ConductingEquipment rdf:resource="#882ff6c3-21bf-11ea-b6c3-0242ac110002" />
+</cim:BaseVoltage>
+<cim:SvPowerFlow rdf:ID="882fe09b-21bf-11ea-a09b-0242ac110002">
+		<cim:SvPowerFlow.p>125.000000000000</cim:SvPowerFlow.p>
+		<cim:SvPowerFlow.q>50.000000000000</cim:SvPowerFlow.q>
+		<cim:SvPowerFlow.Terminal rdf:resource="#882fe174-21bf-11ea-a174-0242ac110002" />
+</cim:SvPowerFlow>
+<cim:Terminal rdf:ID="882fe174-21bf-11ea-a174-0242ac110002">
+		<cim:IdentifiedObject.name>TN9_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe230-21bf-11ea-a230-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa855-21bf-11ea-a855-0242ac110002" /></cim:Terminal>
+<cim:EnergyConsumer rdf:ID="882fe230-21bf-11ea-a230-0242ac110002">
+		<cim:IdentifiedObject.name>TN9_T1EnergyConsumer</cim:IdentifiedObject.name>
+<cim:EnergyConsumer.pfixed>125.0</cim:EnergyConsumer.pfixed><cim:EnergyConsumer.qfixed>50.0</cim:EnergyConsumer.qfixed></cim:EnergyConsumer>
+<cim:Terminal rdf:ID="882fe2e9-21bf-11ea-a2e9-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe45f-21bf-11ea-a45f-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f8bff-21bf-11ea-8bff-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882fe3a4-21bf-11ea-a3a4-0242ac110002">
+		<cim:IdentifiedObject.name>TN4_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe45f-21bf-11ea-a45f-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9cb1-21bf-11ea-9cb1-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882fe45f-21bf-11ea-a45f-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T2PiLine_1-4</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000000000000</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>0.000000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>30.470400000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882fe584-21bf-11ea-a584-0242ac110002">
+		<cim:IdentifiedObject.name>TN4_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe6fa-21bf-11ea-a6fa-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9cb1-21bf-11ea-9cb1-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882fe640-21bf-11ea-a640-0242ac110002">
+		<cim:IdentifiedObject.name>TN5_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe6fa-21bf-11ea-a6fa-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9efc-21bf-11ea-9efc-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882fe6fa-21bf-11ea-a6fa-0242ac110002">
+		<cim:IdentifiedObject.name>TN4_T2PiLine_4-5</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000298676749</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>8.993000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>48.668000000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882fe7b3-21bf-11ea-a7b3-0242ac110002">
+		<cim:IdentifiedObject.name>TN5_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe92d-21bf-11ea-a92d-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9efc-21bf-11ea-9efc-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882fe873-21bf-11ea-a873-0242ac110002">
+		<cim:IdentifiedObject.name>TN6_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fe92d-21bf-11ea-a92d-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa192-21bf-11ea-a192-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882fe92d-21bf-11ea-a92d-0242ac110002">
+		<cim:IdentifiedObject.name>TN5_T3PiLine_5-6</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000676748582</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>20.631000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>89.930000000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882fe9e8-21bf-11ea-a9e8-0242ac110002">
+		<cim:IdentifiedObject.name>TN3_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882feb5b-21bf-11ea-ab5b-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9931-21bf-11ea-9931-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882feaa0-21bf-11ea-aaa0-0242ac110002">
+		<cim:IdentifiedObject.name>TN6_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882feb5b-21bf-11ea-ab5b-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa192-21bf-11ea-a192-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882feb5b-21bf-11ea-ab5b-0242ac110002">
+		<cim:IdentifiedObject.name>TN3_T1PiLine_3-6</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000000000000</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>0.000000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>30.999400000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882fec14-21bf-11ea-ac14-0242ac110002">
+		<cim:IdentifiedObject.name>TN6_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fed95-21bf-11ea-ad95-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa192-21bf-11ea-a192-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882fecd7-21bf-11ea-acd7-0242ac110002">
+		<cim:IdentifiedObject.name>TN7_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fed95-21bf-11ea-ad95-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa3ba-21bf-11ea-a3ba-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882fed95-21bf-11ea-ad95-0242ac110002">
+		<cim:IdentifiedObject.name>TN6_T3PiLine_6-7</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000395085066</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>6.295100000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>53.323200000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882fee4f-21bf-11ea-ae4f-0242ac110002">
+		<cim:IdentifiedObject.name>TN7_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fefc6-21bf-11ea-afc6-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa3ba-21bf-11ea-a3ba-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882fef0a-21bf-11ea-af0a-0242ac110002">
+		<cim:IdentifiedObject.name>TN8_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882fefc6-21bf-11ea-afc6-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa631-21bf-11ea-a631-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882fefc6-21bf-11ea-afc6-0242ac110002">
+		<cim:IdentifiedObject.name>TN7_T3PiLine_7-8</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000281663516</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>4.496500000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>38.088000000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882ff080-21bf-11ea-b080-0242ac110002">
+		<cim:IdentifiedObject.name>TN8_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff1f6-21bf-11ea-b1f6-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa631-21bf-11ea-a631-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882ff13b-21bf-11ea-b13b-0242ac110002">
+		<cim:IdentifiedObject.name>TN2_T1</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff1f6-21bf-11ea-b1f6-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9473-21bf-11ea-9473-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882ff1f6-21bf-11ea-b1f6-0242ac110002">
+		<cim:IdentifiedObject.name>TN8_T2PiLine_8-2</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000000000000</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>0.000000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>33.062500000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882ff2af-21bf-11ea-b2af-0242ac110002">
+		<cim:IdentifiedObject.name>TN8_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff426-21bf-11ea-b426-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa631-21bf-11ea-a631-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882ff36b-21bf-11ea-b36b-0242ac110002">
+		<cim:IdentifiedObject.name>TN9_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff426-21bf-11ea-b426-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa855-21bf-11ea-a855-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882ff426-21bf-11ea-b426-0242ac110002">
+		<cim:IdentifiedObject.name>TN8_T3PiLine_8-9</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000578449905</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>16.928000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>85.169000000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:Terminal rdf:ID="882ff4e6-21bf-11ea-b4e6-0242ac110002">
+		<cim:IdentifiedObject.name>TN9_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff6c3-21bf-11ea-b6c3-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882fa855-21bf-11ea-a855-0242ac110002" /></cim:Terminal>
+<cim:Terminal rdf:ID="882ff5d2-21bf-11ea-b5d2-0242ac110002">
+		<cim:IdentifiedObject.name>TN4_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff6c3-21bf-11ea-b6c3-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9cb1-21bf-11ea-9cb1-0242ac110002" /></cim:Terminal>
+<cim:ACLineSegment rdf:ID="882ff6c3-21bf-11ea-b6c3-0242ac110002">
+		<cim:IdentifiedObject.name>TN9_T3PiLine_9-4</cim:IdentifiedObject.name>
+		<cim:Conductor.length>1.000000000000</cim:Conductor.length>
+		<cim:ACLineSegment.bch>0.000332703214</cim:ACLineSegment.bch>
+		<cim:ACLineSegment.gch>0.000000000000</cim:ACLineSegment.gch>
+		<cim:ACLineSegment.r>5.290000000000</cim:ACLineSegment.r>
+		<cim:ACLineSegment.x>44.965000000000</cim:ACLineSegment.x>
+</cim:ACLineSegment>
+<cim:GeneratingUnit rdf:ID="882ff78d-21bf-11ea-b78d-0242ac110002">
+		<cim:GeneratingUnit.initialP>72.300000000000</cim:GeneratingUnit.initialP>
+		<cim:GeneratingUnit.RotatingMachine rdf:resource="#882ff84b-21bf-11ea-b84b-0242ac110002" />
+</cim:GeneratingUnit>
+<cim:SynchronousMachine rdf:ID="882ff84b-21bf-11ea-b84b-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T3synchronousMachine</cim:IdentifiedObject.name>
+		<cim:RegulatingCondEq.RegulatingControl rdf:resource="#882ff9be-21bf-11ea-b9be-0242ac110002" />
+		<cim:RotatingMachine.ratedS>1.000000000000</cim:RotatingMachine.ratedS>
+		<cim:RotatingMachine.ratedU>230.000000000000</cim:RotatingMachine.ratedU>
+<cim:RotatingMachine.p>-71.64</cim:RotatingMachine.p><cim:RotatingMachine.q>-27.05</cim:RotatingMachine.q></cim:SynchronousMachine>
+<cim:Terminal rdf:ID="882ff903-21bf-11ea-b903-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T3</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ff84b-21bf-11ea-b84b-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f8bff-21bf-11ea-8bff-0242ac110002" /></cim:Terminal>
+<cim:RegulatingControl rdf:ID="882ff9be-21bf-11ea-b9be-0242ac110002">
+		<cim:IdentifiedObject.name>TN1_T3synchronousMachineregulatingControl</cim:IdentifiedObject.name>
+		<cim:RegulatingControl.targetValue>239.200000000000</cim:RegulatingControl.targetValue>
+</cim:RegulatingControl>
+<cim:GeneratingUnit rdf:ID="882ffa78-21bf-11ea-ba78-0242ac110002">
+		<cim:GeneratingUnit.initialP>163.000000000000</cim:GeneratingUnit.initialP>
+		<cim:GeneratingUnit.RotatingMachine rdf:resource="#882ffb33-21bf-11ea-bb33-0242ac110002" />
+</cim:GeneratingUnit>
+<cim:SynchronousMachine rdf:ID="882ffb33-21bf-11ea-bb33-0242ac110002">
+		<cim:IdentifiedObject.name>TN2_T2synchronousMachine</cim:IdentifiedObject.name>
+		<cim:RegulatingCondEq.RegulatingControl rdf:resource="#882ffca2-21bf-11ea-bca2-0242ac110002" />
+		<cim:RotatingMachine.ratedS>1.000000000000</cim:RotatingMachine.ratedS>
+		<cim:RotatingMachine.ratedU>230.000000000000</cim:RotatingMachine.ratedU>
+<cim:RotatingMachine.p>-163.0</cim:RotatingMachine.p><cim:RotatingMachine.q>-6.7</cim:RotatingMachine.q></cim:SynchronousMachine>
+<cim:Terminal rdf:ID="882ffbeb-21bf-11ea-bbeb-0242ac110002">
+		<cim:IdentifiedObject.name>TN2_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ffb33-21bf-11ea-bb33-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9473-21bf-11ea-9473-0242ac110002" /></cim:Terminal>
+<cim:RegulatingControl rdf:ID="882ffca2-21bf-11ea-bca2-0242ac110002">
+		<cim:IdentifiedObject.name>TN2_T2synchronousMachineregulatingControl</cim:IdentifiedObject.name>
+		<cim:RegulatingControl.targetValue>235.750000000000</cim:RegulatingControl.targetValue>
+</cim:RegulatingControl>
+<cim:GeneratingUnit rdf:ID="882ffd5b-21bf-11ea-bd5b-0242ac110002">
+		<cim:GeneratingUnit.initialP>85.000000000000</cim:GeneratingUnit.initialP>
+		<cim:GeneratingUnit.RotatingMachine rdf:resource="#882ffe17-21bf-11ea-be17-0242ac110002" />
+</cim:GeneratingUnit>
+<cim:SynchronousMachine rdf:ID="882ffe17-21bf-11ea-be17-0242ac110002">
+		<cim:IdentifiedObject.name>TN3_T2synchronousMachine</cim:IdentifiedObject.name>
+		<cim:RegulatingCondEq.RegulatingControl rdf:resource="#882fff8b-21bf-11ea-bf8b-0242ac110002" />
+		<cim:RotatingMachine.ratedS>1.000000000000</cim:RotatingMachine.ratedS>
+		<cim:RotatingMachine.ratedU>230.000000000000</cim:RotatingMachine.ratedU>
+<cim:RotatingMachine.p>-85.0</cim:RotatingMachine.p><cim:RotatingMachine.q>10.9</cim:RotatingMachine.q></cim:SynchronousMachine>
+<cim:Terminal rdf:ID="882ffed2-21bf-11ea-bed2-0242ac110002">
+		<cim:IdentifiedObject.name>TN3_T2</cim:IdentifiedObject.name>
+		<cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+		<cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+		<cim:Terminal.ConductingEquipment rdf:resource="#882ffe17-21bf-11ea-be17-0242ac110002" />
+<cim:Terminal.TopologicalNode rdf:resource="#882f9931-21bf-11ea-9931-0242ac110002" /></cim:Terminal>
+<cim:RegulatingControl rdf:ID="882fff8b-21bf-11ea-bf8b-0242ac110002">
+		<cim:IdentifiedObject.name>TN3_T2synchronousMachineregulatingControl</cim:IdentifiedObject.name>
+		<cim:RegulatingControl.targetValue>235.750000000000</cim:RegulatingControl.targetValue>
+</cim:RegulatingControl>
+</rdf:RDF>

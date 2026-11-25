@@ -104,6 +104,7 @@ ApplicationWindow {
 	property bool applyingWorkspaceState: false
 	property string pendingDocumentAction: ""
 	property url pendingDocumentUrl
+	property var pendingCimFiles: []
 	property string pendingTemplateId: ""
 	property bool allowCloseWithoutSave: false
 	property var contextComponent: null
@@ -615,6 +616,16 @@ ApplicationWindow {
 		} else if (action === "template") {
 			guiController.templateId = rootWindow.pendingTemplateId
 			rootWindow.pendingTemplateId = ""
+		} else if (action === "cim-demo") {
+			guiController.loadCimDemo(rootWindow.pendingTemplateId)
+			rootWindow.pendingTemplateId = ""
+			rootWindow.selectedComponentId = ""
+			rootWindow.selectedBusId = ""
+		} else if (action === "cim-import") {
+			guiController.importCimFiles(rootWindow.pendingCimFiles)
+			rootWindow.pendingCimFiles = []
+			rootWindow.selectedComponentId = ""
+			rootWindow.selectedBusId = ""
 		} else if (action === "close") {
 			rootWindow.allowCloseWithoutSave = true
 			rootWindow.close()
@@ -639,6 +650,20 @@ ApplicationWindow {
 		if (templateId === guiController.templateId) return
 		rootWindow.pendingDocumentAction = "template"
 		rootWindow.pendingTemplateId = templateId
+		if (guiController.modified) unsavedChangesDialog.open()
+		else rootWindow.continuePendingDocumentAction()
+	}
+
+	function requestCimDemoLoad(demoId) {
+		rootWindow.pendingDocumentAction = "cim-demo"
+		rootWindow.pendingTemplateId = demoId
+		if (guiController.modified) unsavedChangesDialog.open()
+		else rootWindow.continuePendingDocumentAction()
+	}
+
+	function requestCimImport(files) {
+		rootWindow.pendingDocumentAction = "cim-import"
+		rootWindow.pendingCimFiles = files
 		if (guiController.modified) unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
@@ -1755,7 +1780,15 @@ ApplicationWindow {
 					Menu {
 						id: simulationMenuPopup
 						objectName: "simulationMenu"
+						Menu {
+							title: "Load built-in CIM demo"
+							MenuItem { text: "IEEE 9-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee9") }
+							MenuItem { text: "IEEE 39-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee39") }
+							MenuItem { text: "IEEE 118-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee118") }
+						}
+						MenuSeparator {}
 						MenuItem { text: "Import CIM network…"; onTriggered: importCimDialog.open() }
+						MenuItem { text: "Export current network as CIM…"; onTriggered: exportCimDialog.open() }
 					}
 				}
 				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); eventsPopup.open() } } }
@@ -1987,8 +2020,14 @@ ApplicationWindow {
 								onClicked: rootWindow.leftPanelExpanded = true
 							}
 							ColumnLayout { spacing: 2
-							Label { text: rootWindow.isEmtCanvas() ? "Blank 3-phase EMT network" : (rootWindow.isGenericCxxExample() ? rootWindow.currentTemplate().name : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus network" : "Editable network")); color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold }
-								Label { visible: !rootWindow.compact; text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : "DPsim C++ case"; color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideMiddle }
+							Label { text: rootWindow.isEmtCanvas() ? "Blank 3-phase EMT network" : (rootWindow.isGenericCxxExample() ? rootWindow.currentTemplate().name : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus network" : (guiController.templateId === "cim-import" ? (guiController.configuration.demoName || "Imported CIM demo network") : "Editable network"))); color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold }
+								Label {
+									visible: !rootWindow.compact
+									text: ["ieee9-pf", "ieee39", "ieee118", "cim-import"].indexOf(guiController.templateId) >= 0
+										? "Demo case · changes reset when reopened; Save As keeps a copy"
+										: (rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : "DPsim C++ case")
+									color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideRight
+								}
 							}
 							Item { Layout.fillWidth: true }
 							ToolButton {
@@ -4063,8 +4102,16 @@ ApplicationWindow {
 		id: importCimDialog
 		title: "Import CIM / CGMES network profiles"
 		fileMode: FileDialog.OpenFiles
-		nameFilters: ["CIM RDF/XML (*.xml *.rdf)", "XML files (*.xml)", "All files (*)"]
-		onAccepted: guiController.importCimFiles(selectedFiles)
+		nameFilters: ["CIM demo packages (*.zip)", "CIM RDF/XML (*.xml *.rdf)", "XML files (*.xml)", "All files (*)"]
+		onAccepted: rootWindow.requestCimImport(selectedFiles)
+	}
+	FileDialog {
+		id: exportCimDialog
+		title: "Export current network as CIM RDF/XML"
+		fileMode: FileDialog.SaveFile
+		defaultSuffix: "xml"
+		nameFilters: ["CIM RDF/XML (*.xml)"]
+		onAccepted: guiController.exportCim(selectedFile)
 	}
 	FileDialog {
 		id: saveCaseDialog
@@ -4080,6 +4127,7 @@ ApplicationWindow {
 			rootWindow.pendingDocumentAction = ""
 			rootWindow.pendingDocumentUrl = ""
 			rootWindow.pendingTemplateId = ""
+			rootWindow.pendingCimFiles = []
 		}
 	}
 	Menu {

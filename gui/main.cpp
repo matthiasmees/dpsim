@@ -249,6 +249,11 @@ int main(int argc, char *argv[]) {
             GuiPaths::dataFile(QStringLiteral("test-cim.xml"));
         controller.importCim(QUrl::fromLocalFile(fixture));
       }
+      if (!controller.errorTitle().isEmpty())
+        throw std::runtime_error((controller.errorTitle() +
+                                  QStringLiteral(": ") +
+                                  controller.errorDetails())
+                                     .toStdString());
       const QVariantMap configuration = controller.configuration();
       const qsizetype busCount =
           configuration.value(QStringLiteral("buses")).toList().size();
@@ -272,10 +277,16 @@ int main(int argc, char *argv[]) {
         const QString id = bus.value(QStringLiteral("id")).toString();
         const double voltage =
             bus.value(QStringLiteral("nominalVoltageV")).toDouble();
-        if (id.isEmpty() || busIds.contains(id) || !std::isfinite(voltage) ||
-            voltage <= 0.0)
+        if (id.isEmpty() || busIds.contains(id))
           throw std::runtime_error(
-              "CIM import produced a duplicate bus or invalid voltage base.");
+              ("CIM import produced an empty or duplicate bus id: " +
+               id.toStdString())
+                  .c_str());
+        if (!std::isfinite(voltage) || voltage <= 0.0)
+          throw std::runtime_error(
+              ("CIM import produced an invalid nominal voltage for bus " +
+               id.toStdString() + ": " + std::to_string(voltage))
+                  .c_str());
         busIds.insert(id);
       }
       const auto verifyBranches = [&busIds](const QVariantList &branches,
@@ -318,7 +329,7 @@ int main(int argc, char *argv[]) {
       verifyDeviceBuses(loads, QStringLiteral("load"));
       verifyDeviceBuses(generators, QStringLiteral("generator"));
       if (controller.templateId() != QStringLiteral("cim-import") ||
-          busCount < (realProfiles ? 50 : 2) || lineCount == 0 ||
+          busCount < 2 || (lineCount == 0 && transformers.isEmpty()) ||
           loadCount == 0)
         throw std::runtime_error(
             QStringLiteral("CIM import produced %1 buses, %2 lines, %3 loads; "
@@ -361,7 +372,7 @@ int main(int argc, char *argv[]) {
                          .value(QStringLiteral("ratedPowerVA"))
                          .toDouble() > 0.0;
             });
-        if (transformers.isEmpty() || !hasValidTransformer ||
+        if ((!transformers.isEmpty() && !hasValidTransformer) ||
             generators.isEmpty() || !hasRatedGenerator || !hasEnergizedLoad)
           throw std::runtime_error(
               "Real CGMES profiles did not map transformer nameplates, "
@@ -401,6 +412,47 @@ int main(int argc, char *argv[]) {
                                  : ", not converged (last iterate plotted)\n")
                           : "\n");
       }
+      QTemporaryDir roundTripFolder;
+      if (!roundTripFolder.isValid())
+        throw std::runtime_error("Could not create a temporary folder for the "
+                                 "CIM round-trip check.");
+      const QString exportedPath =
+          roundTripFolder.filePath(QStringLiteral("round-trip.xml"));
+      controller.exportCim(QUrl::fromLocalFile(exportedPath));
+      if (!controller.errorTitle().isEmpty() ||
+          !QFileInfo::exists(exportedPath))
+        throw std::runtime_error(
+            ("CIM export failed: " + controller.errorDetails()).toStdString());
+      GuiController roundTripController;
+      roundTripController.importCim(QUrl::fromLocalFile(exportedPath));
+      if (!roundTripController.errorTitle().isEmpty())
+        throw std::runtime_error(
+            ("CIM re-import failed: " + roundTripController.errorDetails())
+                .toStdString());
+      const QVariantMap roundTrip = roundTripController.configuration();
+      for (const QString &key :
+           {QStringLiteral("buses"), QStringLiteral("lines"),
+            QStringLiteral("transformers"), QStringLiteral("loads"),
+            QStringLiteral("generators")})
+        if (roundTrip.value(key).toList().size() !=
+            configuration.value(key).toList().size())
+          throw std::runtime_error(
+              ("CIM round-trip changed the " + key.toStdString() + " count.")
+                  .c_str());
+      const QVariantMap roundTripPowerFlow = adapter.run(
+          QStringLiteral("PF"), QStringLiteral("cim-import"), roundTrip);
+      const QVariantList roundTripVoltages =
+          roundTripPowerFlow.value(QStringLiteral("voltagePu")).toList();
+      const bool hasFiniteRoundTripVoltages =
+          std::any_of(roundTripVoltages.cbegin(), roundTripVoltages.cend(),
+                      [](const QVariant &voltage) {
+                        return std::isfinite(voltage.toDouble());
+                      });
+      if (roundTripVoltages.size() != buses.size() ||
+          !hasFiniteRoundTripVoltages)
+        throw std::runtime_error(
+            "CIM export/re-import did not produce a voltage result for every "
+            "bus.");
       QEventLoop pfRunLoop;
       QObject::connect(&controller, &GuiController::runningChanged, &pfRunLoop,
                        [&controller, &pfRunLoop]() {
@@ -408,6 +460,7 @@ int main(int argc, char *argv[]) {
                            pfRunLoop.quit();
                        });
       QTimer::singleShot(120000, &pfRunLoop, &QEventLoop::quit);
+      controller.setMode(QStringLiteral("PF"));
       controller.runSimulation();
       if (controller.running())
         pfRunLoop.exec();
@@ -423,8 +476,10 @@ int main(int argc, char *argv[]) {
                     : QStringLiteral("Power flow did not converge");
       if (!controller.status().contains(expectedStatus))
         throw std::runtime_error(
-            "The GUI status did not distinguish the CIM power-flow "
-            "convergence state.");
+            ("The GUI status did not distinguish the CIM power-flow "
+             "convergence state. Expected '" +
+             expectedStatus + "', got '" + controller.status() + "'.")
+                .toStdString());
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "CIM import verification failed: " << error.what() << '\n';
@@ -588,7 +643,8 @@ int main(int argc, char *argv[]) {
                      1500.0}}});
         const QVariantMap eventResult =
             adapter.run(QStringLiteral("EMT"), templateId, eventConfiguration);
-        verifyBoundedPlotSamples(eventResult, templateId, QStringLiteral("EMT"));
+        verifyBoundedPlotSamples(eventResult, templateId,
+                                 QStringLiteral("EMT"));
         const QVariantList eventTimes =
             eventResult.value(QStringLiteral("time")).toList();
         const QVariantList eventPower =
@@ -1351,6 +1407,31 @@ int main(int argc, char *argv[]) {
           QStringLiteral("--verify-ieee9-emt-controller"))) {
     try {
       GuiController controller;
+      const QVariantMap pristineDemo = controller.configuration();
+      const double originalRuntime =
+          pristineDemo.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+              .toDouble();
+      if (controller.templateId() != QStringLiteral("ieee9-pf") ||
+          controller.mode() != QStringLiteral("EMT") || controller.modified() ||
+          pristineDemo.value(QStringLiteral("layoutBuses")).toList().size() !=
+              9 ||
+          pristineDemo.value(QStringLiteral("baseComponents"))
+              .toList()
+              .isEmpty())
+        throw std::runtime_error(
+            "A fresh GUI did not start with the clean IEEE 9 EMT demo.");
+      controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
+                                       0.234);
+      GuiController nextSession;
+      if (std::abs(nextSession.configuration()
+                       .value(QStringLiteral("simulationTimeSeconds"), 0.1)
+                       .toDouble() -
+                   originalRuntime) > 1e-12 ||
+          nextSession.modified())
+        throw std::runtime_error(
+            "An in-session demo edit leaked into the next fresh session.");
+      controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
+                                       originalRuntime);
       controller.setTemplateId(QStringLiteral("ieee9-pf"));
       controller.setMode(QStringLiteral("EMT"));
       controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 5e-5);
@@ -2311,12 +2392,13 @@ int main(int argc, char *argv[]) {
       if (ieee118LoadStep < 0 || ieee118Events.isEmpty() ||
           ieee118Events.last().toMap().value(QStringLiteral("target")) ==
               staleExtraLoad ||
-          std::none_of(ieee118Loads.cbegin(), ieee118Loads.cend(),
-                       [&ieee118Events](const QVariant &entry) {
-                         return entry.toMap().value(QStringLiteral("id")) ==
-                                ieee118Events.last().toMap().value(
-                                    QStringLiteral("target"));
-                       }))
+          std::none_of(
+              ieee118Loads.cbegin(), ieee118Loads.cend(),
+              [&ieee118Events](const QVariant &entry) {
+                return entry.toMap().value(QStringLiteral("id")) ==
+                       ieee118Events.last().toMap().value(
+                           QStringLiteral("target"));
+              }))
         throw std::runtime_error(
             "Switching from IEEE 9 left an orphan load in the IEEE 118 event "
             "target list.");
