@@ -10,6 +10,8 @@ qt_add_executable(dpsim-gui
 	main.cpp
 	GuiController.cpp
 	GuiController.h
+	GuiOutputRetention.cpp
+	GuiOutputRetention.h
 	SimulationErrorDetails.h
 	SingleInstanceGuard.cpp
 	SingleInstanceGuard.h
@@ -174,6 +176,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		undo-redo
 		sequential-runs
 		single-instance
+		output-retention
 		ieee9-emt-controller
 		emt-simulation-matrix
 		large-network-interactions

@@ -3,6 +3,7 @@
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
 #include "GuiController.h"
+#include "GuiOutputRetention.h"
 #include "GuiPaths.h"
 #include "NetworkValidator.h"
 #include "SimulationAdapter.h"
@@ -15,6 +16,7 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -37,6 +39,7 @@
 #include <QQuickWindow>
 #include <QRectF>
 #include <QSet>
+#include <QStandardPaths>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -131,10 +134,76 @@ int main(int argc, char *argv[]) {
         << " (second process activated the existing instance)\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
+  if (app.arguments().contains(QStringLiteral("--verify-output-retention"))) {
+    QTemporaryDir temporaryDirectory;
+    if (!temporaryDirectory.isValid())
+      return EXIT_FAILURE;
+    const QDir root(temporaryDirectory.path());
+    const QString resultsPath = root.filePath(QStringLiteral("results"));
+    const QString emtPath = root.filePath(QStringLiteral("emt3-canvas"));
+    const QString cxxPath = root.filePath(QStringLiteral("cxx-runs"));
+    const QString archivesPath = root.filePath(QStringLiteral("plot-results"));
+    if (!QDir().mkpath(resultsPath) || !QDir().mkpath(emtPath) ||
+        !QDir().mkpath(cxxPath) || !QDir().mkpath(archivesPath))
+      return EXIT_FAILURE;
+    for (int i = 0; i < 12; ++i) {
+      QFile file(
+          QDir(resultsPath)
+              .filePath(QStringLiteral("DPsimGUI_Editable_EMT_%1.csv").arg(i)));
+      if (!file.open(QIODevice::WriteOnly) || file.write("data") != 4)
+        return EXIT_FAILURE;
+      file.close();
+      file.setFileTime(QDateTime::fromSecsSinceEpoch(1000 + i),
+                       QFileDevice::FileModificationTime);
+    }
+    for (int i = 0; i < 10; ++i) {
+      for (const QString &parent : {emtPath, cxxPath}) {
+        const QString path = QDir(parent).filePath(QString::number(i));
+        if (!QDir().mkpath(path))
+          return EXIT_FAILURE;
+        QFile payload(QDir(path).filePath(QStringLiteral("run.csv")));
+        if (!payload.open(QIODevice::WriteOnly) || payload.write("data") != 4)
+          return EXIT_FAILURE;
+      }
+    }
+    QFile archivedSnapshot(
+        QDir(archivesPath).filePath(QStringLiteral("kept.json")));
+    if (!archivedSnapshot.open(QIODevice::WriteOnly) ||
+        archivedSnapshot.write("snapshot") != 8)
+      return EXIT_FAILURE;
+    const GuiOutputRetentionResult cleanup =
+        GuiOutputRetention::prune(temporaryDirectory.path());
+    const bool passed =
+        cleanup.removedFiles == 2 && cleanup.removedDirectories == 4 &&
+        QDir(resultsPath)
+                .entryList({QStringLiteral("DPsimGUI_Editable_*.csv")},
+                           QDir::Files)
+                .size() == 10 &&
+        QDir(emtPath).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() ==
+            8 &&
+        QDir(cxxPath).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() ==
+            8 &&
+        QFileInfo::exists(archivedSnapshot.fileName());
+    QTextStream(stdout)
+        << "Output retention " << (passed ? "passed" : "failed")
+        << " (old generated files pruned; plot archive preserved)\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(QStringLiteral("--prune-generated-output"))) {
+    const GuiOutputRetentionResult result = GuiOutputRetention::prune(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    QTextStream(stdout) << "Removed " << result.removedFiles
+                        << " old result CSVs and " << result.removedDirectories
+                        << " old run folders; freed "
+                        << static_cast<double>(result.removedBytes) /
+                               (1024.0 * 1024.0)
+                        << " MiB. Saved plot snapshots were preserved.\n";
+    return EXIT_SUCCESS;
+  }
   const QStringList automatedPrefixes{
-      QStringLiteral("--verify-"), QStringLiteral("--run-"),
-      QStringLiteral("--solve-"), QStringLiteral("--list-"),
-      QStringLiteral("--preview-")};
+      QStringLiteral("--verify-"),  QStringLiteral("--run-"),
+      QStringLiteral("--solve-"),   QStringLiteral("--list-"),
+      QStringLiteral("--preview-"), QStringLiteral("--prune-")};
   const QStringList arguments = app.arguments();
   const bool automatedLaunch = std::any_of(
       arguments.cbegin() + 1, arguments.cend(),
@@ -4866,7 +4935,22 @@ int main(int argc, char *argv[]) {
     }
   }
 
+  GuiOutputRetentionResult retainedOutput;
+  if (!automatedLaunch) {
+    retainedOutput = GuiOutputRetention::prune(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+  }
   GuiController controller;
+  if (retainedOutput.removedFiles > 0 ||
+      retainedOutput.removedDirectories > 0) {
+    controller.appendLog(
+        QStringLiteral(
+            "Freed %1 MiB by removing old generated simulation files; "
+            "the latest runs and saved plot history were kept.")
+            .arg(static_cast<double>(retainedOutput.removedBytes) /
+                     (1024.0 * 1024.0),
+                 0, 'f', 1));
+  }
   if (app.arguments().contains(QStringLiteral("--verify-canvas-settings"))) {
     const double originalFontScale = controller.canvasFontScale();
     const double originalBlockScale = controller.blockSizeScale();
@@ -8622,6 +8706,12 @@ int main(int argc, char *argv[]) {
         window->requestActivate();
       }
     });
+  if (!automatedLaunch) {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, []() {
+      GuiOutputRetention::prune(
+          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    });
+  }
   if (openExampleIndex < 0)
     controller.runSimulation();
   return app.exec();
