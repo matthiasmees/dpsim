@@ -1,4 +1,4 @@
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Qml Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Qml Network Svg)
 find_package(ZLIB REQUIRED)
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
@@ -115,7 +115,7 @@ target_compile_definitions(dpsim-gui PRIVATE
 )
 target_link_libraries(dpsim-gui PRIVATE
 	Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Network
-	ZLIB::ZLIB dpsim ${DPSIM_GUI_GRAPHVIZ_LIBRARIES})
+	Qt6::Svg ZLIB::ZLIB dpsim ${DPSIM_GUI_GRAPHVIZ_LIBRARIES})
 if(WIN32)
 	# Build this as a desktop GUI application so launching it does not open a
 	# second console window alongside the Qt window.
@@ -171,11 +171,64 @@ install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
 	DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/dpsim
 	COMPONENT DPsimGUI)
-if(WIN32 OR APPLE)
+if(WIN32)
 	qt_generate_deploy_qml_app_script(
 		TARGET dpsim-gui
 		OUTPUT_SCRIPT DPSIM_GUI_DEPLOY_SCRIPT)
 	install(SCRIPT ${DPSIM_GUI_DEPLOY_SCRIPT} COMPONENT DPsimGUI)
+elseif(APPLE)
+	find_program(DPSIM_GUI_MACDEPLOYQT macdeployqt REQUIRED)
+	find_program(DPSIM_GUI_QTPATHS qtpaths6 REQUIRED)
+	foreach(qt_query QT_INSTALL_LIBS QT_INSTALL_QML)
+	execute_process(
+		COMMAND "${DPSIM_GUI_QTPATHS}" --query "${qt_query}"
+		OUTPUT_VARIABLE "DPSIM_GUI_${qt_query}"
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+		RESULT_VARIABLE "DPSIM_GUI_${qt_query}_RESULT")
+		if(NOT DPSIM_GUI_${qt_query}_RESULT EQUAL 0)
+			message(FATAL_ERROR "Could not query Qt path ${qt_query}")
+		endif()
+	endforeach()
+	set(DPSIM_GUI_MACOS_DEPLOY_LIBPATHS)
+	get_filename_component(DPSIM_GUI_QT_BIN_DIR
+		"${DPSIM_GUI_MACDEPLOYQT}" DIRECTORY)
+	get_filename_component(DPSIM_GUI_QT_PREFIX
+		"${DPSIM_GUI_QT_BIN_DIR}" DIRECTORY)
+	list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
+		"-libpath=${DPSIM_GUI_QT_PREFIX}/lib"
+		"-libpath=${DPSIM_GUI_QT_INSTALL_LIBS}")
+	foreach(library IN LISTS GRAPHVIZ_LIBRARIES)
+		get_filename_component(library_directory "${library}" DIRECTORY)
+		list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
+			"-libpath=${library_directory}")
+	endforeach()
+	if(WITH_GRAPHVIZ AND GRAPHVIZ_LIBRARIES)
+		list(GET GRAPHVIZ_LIBRARIES 0 DPSIM_GUI_GRAPHVIZ_LIBRARY)
+		get_filename_component(DPSIM_GUI_GRAPHVIZ_LIBRARY_DIR
+			"${DPSIM_GUI_GRAPHVIZ_LIBRARY}" DIRECTORY)
+		set(DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR
+			"${DPSIM_GUI_GRAPHVIZ_LIBRARY_DIR}/graphviz")
+		list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
+			"-libpath=${DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR}")
+	endif()
+	foreach(target spdlog::spdlog fmt::fmt)
+		foreach(configuration RELEASE RELWITHDEBINFO DEBUG NOCONFIG)
+			get_target_property(library "${target}"
+				"IMPORTED_LOCATION_${configuration}")
+			if(library)
+				get_filename_component(library_directory "${library}" DIRECTORY)
+				list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
+					"-libpath=${library_directory}")
+				break()
+			endif()
+		endforeach()
+	endforeach()
+	list(REMOVE_DUPLICATES DPSIM_GUI_MACOS_DEPLOY_LIBPATHS)
+	set(DPSIM_GUI_MACOS_DEPLOY_SCRIPT
+		"${CMAKE_CURRENT_BINARY_DIR}/DeployMacOSBundle.cmake")
+	configure_file(DeployMacOSBundle.cmake.in
+		"${DPSIM_GUI_MACOS_DEPLOY_SCRIPT}" @ONLY)
+	install(SCRIPT "${DPSIM_GUI_MACOS_DEPLOY_SCRIPT}" COMPONENT DPsimGUI)
 endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
 	install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals

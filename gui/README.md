@@ -267,8 +267,19 @@ application so the prefix can be moved as a unit.
 On Linux, the install also registers a desktop launcher and application icon;
 the launcher starts the installed `dpsim-gui` executable without a terminal.
 Windows builds use the GUI subsystem, and macOS builds install a named `.app`
-bundle. Native Windows/macOS deployment and runtime checks have not yet been
-run, so platform-specific library bundling remains to be validated.
+bundle with Qt, QML imports, and linked third-party libraries.
+
+To build a macOS disk image from a clone, install Xcode Command Line Tools and
+Homebrew, then run:
+
+```sh
+./scripts/package-macos-gui.sh
+```
+
+The script installs the Homebrew build dependencies, builds the GUI, deploys its
+runtime libraries into the app bundle, and creates
+`dist/DPsim-Power-System-Studio-macOS.dmg`. Open the disk image and drag the app
+to Applications. The image contains a link to the Applications folder.
 
 After installing, a quick Linux smoke check can verify the packaged symbols,
 example executable lookup, IEEE 9-bus PF, and the DP/EMT SSN canvas path:

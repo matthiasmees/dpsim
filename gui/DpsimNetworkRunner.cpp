@@ -70,12 +70,12 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <locale>
 #include <map>
 #include <set>
 #include <sstream>
@@ -1340,12 +1340,11 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
     return cells;
   };
   const auto number = [](const std::string &cell) {
+    std::istringstream input(cell);
+    input.imbue(std::locale::classic());
     double value = std::numeric_limits<double>::quiet_NaN();
-    const char *const first = cell.data();
-    const char *const last = first + cell.size();
-    const auto parsed =
-        std::from_chars(first, last, value, std::chars_format::general);
-    if (parsed.ec != std::errc{} || parsed.ptr != last)
+    input >> value;
+    if (!input || input.peek() != std::char_traits<char>::eof())
       return std::numeric_limits<double>::quiet_NaN();
     return value;
   };
@@ -3572,6 +3571,9 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
       QStringLiteral("/results");
   if (!QDir().mkpath(logDir))
     throw std::runtime_error("Could not create the DPsim results folder.");
+  // DPsim creates component loggers while the model is being assembled, so
+  // choose a writable destination before constructing any components.
+  Logger::setLogDir(logDir.toStdString());
   const QString name =
       QStringLiteral("DPsimGUI_Editable_%1_%2")
           .arg(safeName(mode),

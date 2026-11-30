@@ -1,0 +1,96 @@
+set(deploy_app "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/dpsim-gui.app")
+include("@CMAKE_BINARY_DIR@/.qt/QtDeploySupport.cmake")
+
+set(deploy_libpaths)
+foreach(deploy_libpath IN ITEMS @DPSIM_GUI_MACOS_DEPLOY_LIBPATHS@)
+	list(APPEND deploy_libpaths "${deploy_libpath}")
+endforeach()
+
+execute_process(
+	COMMAND "@DPSIM_GUI_MACDEPLOYQT@" "${deploy_app}"
+		-no-plugins ${deploy_libpaths}
+		-always-overwrite
+	RESULT_VARIABLE deploy_result)
+if(NOT deploy_result EQUAL 0)
+	message(FATAL_ERROR "Could not bundle the DPsim macOS runtime dependencies")
+endif()
+
+if(@WITH_GRAPHVIZ@)
+	set(deploy_graphviz_plugin_dir
+		"${deploy_app}/Contents/PlugIns/graphviz")
+	file(MAKE_DIRECTORY "${deploy_graphviz_plugin_dir}")
+	file(GLOB deploy_graphviz_plugins
+		"@DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR@/libgvplugin_*.dylib")
+	foreach(deploy_graphviz_plugin IN LISTS deploy_graphviz_plugins)
+		file(COPY "${deploy_graphviz_plugin}" DESTINATION "${deploy_graphviz_plugin_dir}")
+	endforeach()
+endif()
+
+qt6_deploy_qml_imports(TARGET dpsim-gui)
+file(GLOB deploy_qml_plugin_links
+	"${deploy_app}/Contents/PlugIns/*.dylib")
+file(GLOB_RECURSE deploy_qml_plugin_sources LIST_DIRECTORIES false
+	"@DPSIM_GUI_QT_INSTALL_QML@/*.dylib")
+foreach(deploy_qml_plugin_source IN LISTS deploy_qml_plugin_sources)
+	get_filename_component(deploy_qml_plugin_filename
+		"${deploy_qml_plugin_source}" NAME)
+	foreach(deploy_qml_plugin_link IN LISTS deploy_qml_plugin_links)
+		get_filename_component(deploy_qml_plugin_link_filename
+			"${deploy_qml_plugin_link}" NAME)
+		if(deploy_qml_plugin_link_filename STREQUAL deploy_qml_plugin_filename AND
+			IS_SYMLINK "${deploy_qml_plugin_link}")
+			file(REMOVE "${deploy_qml_plugin_link}")
+			file(COPY_FILE "${deploy_qml_plugin_source}"
+				"${deploy_qml_plugin_link}")
+		endif()
+	endforeach()
+endforeach()
+
+execute_process(
+	COMMAND "@DPSIM_GUI_MACDEPLOYQT@" "${deploy_app}"
+		"-qmldir=@PROJECT_SOURCE_DIR@/gui" ${deploy_libpaths}
+		-always-overwrite
+	RESULT_VARIABLE deploy_result)
+if(NOT deploy_result EQUAL 0)
+	message(FATAL_ERROR "Could not bundle the DPsim macOS QML runtime dependencies")
+endif()
+
+# Resolve QML resource symlinks into the bundle so it runs without Homebrew.
+set(deploy_qml_root "${deploy_app}/Contents/Resources/qml")
+file(GLOB_RECURSE deploy_qml_entries LIST_DIRECTORIES false
+	"${deploy_qml_root}/*")
+foreach(deploy_qml_entry IN LISTS deploy_qml_entries)
+	if(IS_SYMLINK "${deploy_qml_entry}")
+		file(RELATIVE_PATH deploy_qml_relative
+			"${deploy_qml_root}" "${deploy_qml_entry}")
+		set(deploy_qml_source "@DPSIM_GUI_QT_INSTALL_QML@/${deploy_qml_relative}")
+		if(EXISTS "${deploy_qml_source}")
+			file(REMOVE "${deploy_qml_entry}")
+			file(COPY_FILE "${deploy_qml_source}" "${deploy_qml_entry}")
+		endif()
+	endif()
+endforeach()
+
+if(@WITH_GRAPHVIZ@)
+	file(GLOB deploy_graphviz_configs
+		"@DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR@/config[0-9]*")
+	foreach(deploy_graphviz_config IN LISTS deploy_graphviz_configs)
+		get_filename_component(deploy_graphviz_config_name
+			"${deploy_graphviz_config}" NAME)
+		set(deploy_graphviz_config_destination
+			"${deploy_app}/Contents/PlugIns/graphviz/${deploy_graphviz_config_name}")
+		file(COPY "${deploy_graphviz_config}"
+			DESTINATION "${deploy_app}/Contents/PlugIns/graphviz")
+		file(CHMOD "${deploy_graphviz_config_destination}"
+			PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+	endforeach()
+	# macdeployqt signs before this runtime config is added. Re-sign the finished
+	# app with an ad-hoc signature so the bundle remains internally consistent.
+	execute_process(
+		COMMAND /usr/bin/codesign --force --deep --sign - --timestamp=none
+			"${deploy_app}"
+		RESULT_VARIABLE deploy_result)
+	if(NOT deploy_result EQUAL 0)
+		message(FATAL_ERROR "Could not sign the completed DPsim macOS app bundle")
+	endif()
+endif()

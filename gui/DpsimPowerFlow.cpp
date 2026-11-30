@@ -5,6 +5,8 @@
 #include "Examples.h"
 #include <DPsim.h>
 
+#include <QDir>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QUuid>
 #include <array>
@@ -220,6 +222,13 @@ void applyBaseComponentValues(ScenarioConfig &data,
 QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
   using namespace DPsim;
   using namespace CPS;
+
+  const QString logDirectory =
+      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+      QStringLiteral("/results");
+  if (!QDir().mkpath(logDirectory))
+    throw std::runtime_error("Could not create the DPsim results folder.");
+  Logger::setLogDir(logDirectory.toStdString());
 
   CPS::CIM::Examples::Grids::IEEE9::ScenarioConfig data(60.0);
   applyBaseComponentValues(data, configuration);

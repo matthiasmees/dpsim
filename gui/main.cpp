@@ -172,6 +172,13 @@ int main(int argc, char *argv[]) {
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
   QGuiApplication::setDesktopFileName(QStringLiteral("dpsim-gui"));
   QGuiApplication app(argc, argv);
+#if defined(__APPLE__) && defined(WITH_GRAPHVIZ)
+  const QString graphvizPluginDirectory = QDir::cleanPath(
+      QDir(QCoreApplication::applicationDirPath())
+          .filePath(QStringLiteral("../PlugIns/graphviz")));
+  if (QFileInfo(graphvizPluginDirectory).isDir())
+    qputenv("GVBINDIR", graphvizPluginDirectory.toUtf8());
+#endif
   TextInputEscapeCancelFilter textInputEscapeCancelFilter;
   app.installEventFilter(&textInputEscapeCancelFilter);
   CanvasZoomShortcutFilter canvasZoomShortcutFilter;
@@ -5285,7 +5292,7 @@ int main(int argc, char *argv[]) {
         const auto meanSignal = [&plots, &domain](const QString &prefix) {
           const auto signal = std::find_if(
               plots.cbegin(), plots.cend(),
-              [&prefix, &domain](const QVariant &entry) {
+              [&prefix](const QVariant &entry) {
                 const QVariantMap series = entry.toMap();
                 return series.value(QStringLiteral("name"))
                            .toString()
@@ -7118,7 +7125,7 @@ int main(int argc, char *argv[]) {
       bool vbr6bInitialized = false;
       bool pcm4Initialized = false;
       bool dqTrapezoidalGeneratorInitialized = false;
-      bool dqOdeGeneratorInitialized = false;
+      [[maybe_unused]] bool dqOdeGeneratorInitialized = false;
       bool genericVbrGeneratorInitialized = false;
       bool ssnTransformerInitialized = false;
       bool ssnInductionMotorInitialized = false;
@@ -8341,7 +8348,7 @@ int main(int argc, char *argv[]) {
                                            &controller);
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreated, &app,
-      [&app](QObject *object, const QUrl &) {
+      [](QObject *object, const QUrl &) {
         if (!object)
           QCoreApplication::exit(EXIT_FAILURE);
       },
