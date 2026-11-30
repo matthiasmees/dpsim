@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <DPsim.h>
+#include <dpsim-models/DP/DP_Ph3_SSN_GridFormingInverter.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_ImpedanceLoad.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
@@ -361,7 +362,141 @@ static void reorderGfmCsvColumns(const String &path) {
         "Could not replace measurement CSV with sorted columns.");
 }
 
+static void validateGfmLoadStep(const String &path) {
+  std::ifstream input(path);
+  String line;
+  if (!std::getline(input, line))
+    throw std::runtime_error("Could not read GFM load-step CSV header.");
+  const auto headers = splitCsvLine(line);
+  const auto column = [&headers](const String &name) {
+    const auto found =
+        std::find_if(headers.cbegin(), headers.cend(), [&name](const auto &h) {
+          return trimCsvField(h) == name;
+        });
+    if (found == headers.cend())
+      throw std::runtime_error("GFM load-step CSV is missing " + name + ".");
+    return static_cast<std::size_t>(found - headers.cbegin());
+  };
+  const std::size_t timeColumn = column("time");
+  const std::size_t activeColumn = column("GFM_ActivePower_W");
+  const std::size_t reactiveColumn = column("GFM_ReactivePower_var");
+  const std::size_t frequencyColumn =
+      column("GFM_ElectricalFrequency_rad_per_s");
+  struct Window {
+    Real start, end, active = 0.0, reactive = 0.0, frequency = 0.0;
+    std::size_t count = 0;
+  };
+  std::vector<Window> windows{{0.8, 0.99}, {1.1, 1.2}, {2.5, 2.99}};
+  Real maximumActive = 0.0, maximumReactive = 0.0, maximumFrequency = 0.0;
+  Real minimumFrequency = std::numeric_limits<Real>::infinity();
+  std::size_t samples = 0;
+  while (std::getline(input, line)) {
+    const auto fields = splitCsvLine(line);
+    if (fields.size() != headers.size())
+      throw std::runtime_error("GFM load-step CSV row has an invalid width.");
+    const Real time = std::stod(trimCsvField(fields[timeColumn]));
+    const Real active = std::stod(trimCsvField(fields[activeColumn]));
+    const Real reactive = std::stod(trimCsvField(fields[reactiveColumn]));
+    const Real frequency =
+        std::stod(trimCsvField(fields[frequencyColumn])) / (2.0 * PI);
+    if (!std::isfinite(time) || !std::isfinite(active) ||
+        !std::isfinite(reactive) || !std::isfinite(frequency))
+      throw std::runtime_error("GFM load-step produced a non-finite result.");
+    maximumActive = std::max(maximumActive, std::abs(active));
+    maximumReactive = std::max(maximumReactive, std::abs(reactive));
+    maximumFrequency = std::max(maximumFrequency, std::abs(frequency));
+    minimumFrequency = std::min(minimumFrequency, frequency);
+    for (auto &window : windows) {
+      if (time < window.start || time > window.end)
+        continue;
+      window.active += active;
+      window.reactive += reactive;
+      window.frequency += frequency;
+      ++window.count;
+    }
+    ++samples;
+  }
+  if (samples < 50000 ||
+      std::any_of(windows.cbegin(), windows.cend(),
+                  [](const Window &window) { return window.count < 100; }))
+    throw std::runtime_error("GFM load-step CSV is incomplete.");
+  for (auto &window : windows) {
+    const Real count = static_cast<Real>(window.count);
+    window.active /= count;
+    window.reactive /= count;
+    window.frequency /= count;
+  }
+  const Real preStepPower = windows[0].active;
+  const Real loadedPower = windows[1].active;
+  const Real recoveredPower = windows[2].active;
+  if (std::abs(preStepPower - 12000.0) > 1000.0 ||
+      loadedPower < preStepPower + 1500.0 || loadedPower > 16000.0 ||
+      std::abs(recoveredPower - 12000.0) > 1000.0 ||
+      std::abs(windows[0].reactive) > 100.0 ||
+      std::abs(windows[1].reactive) > 500.0 ||
+      std::abs(windows[2].reactive) > 100.0 ||
+      windows[1].frequency > windows[0].frequency - 0.02 ||
+      std::abs(windows[2].frequency - 50.0) > 0.05 ||
+      maximumActive > 20000.0 || maximumReactive > 1000.0 ||
+      maximumFrequency > 51.0 || minimumFrequency < 49.0)
+    throw std::runtime_error("SSN GFM failed the bounded load-step response.");
+  std::cout << "SSN GFM load-step response passed: Ppre/Pload/Precovered="
+            << preStepPower << "/" << loadedPower << "/" << recoveredPower
+            << " W; bounded peak |P/Q|=" << maximumActive << "/"
+            << maximumReactive << " W/var; frequency="
+            << windows[0].frequency << "/" << windows[1].frequency << "/"
+            << windows[2].frequency << " Hz, max |f|=" << maximumFrequency
+            << " Hz\n";
+}
+
+void verifyGfmParameterValidation() {
+  const Real nan = std::numeric_limits<Real>::quiet_NaN();
+  auto gfm = EMT::Ph3::SSN_GFM::make("ValidationProbe", Logger::Level::off);
+  auto dpGfm = DP::Ph3::SSN::GridFormingInverter::make(
+      "DPValidationProbe", Logger::Level::off);
+  const auto rejects = [](auto &&operation) {
+    try {
+      operation();
+    } catch (const std::invalid_argument &) {
+      return true;
+    }
+    return false;
+  };
+  const bool feedforward =
+      rejects([&] { gfm->setGridCurrentFeedforward(nan); });
+  const bool virtualImpedance =
+      rejects([&] { gfm->setVirtualImpedance(0.0, nan); });
+  const bool reactiveDroop =
+      rejects([&] { gfm->setReactivePowerDroop(0.1, nan); });
+  const bool linearization =
+      rejects([&] { gfm->setNumericalLinearizationParameters(nan, 1e-8); });
+  const bool controller = rejects([&] {
+    gfm->setParameters(3e-3, 20e-6, 0.05, 0.05, 311.0, 2.0 * PI * 50.0,
+                       nan, 0.0, 0.2, 25.0, 1.0 / 15.0, 0.3, 0.1, 200.0,
+                       0.2, 100.0, 15.0, 100.0, 2.0 * PI * 20e3 / 1.5);
+  });
+  const bool dpFeedforward =
+      rejects([&] { dpGfm->setGridCurrentFeedforward(nan); });
+  const bool dpController = rejects([&] {
+    dpGfm->setParameters(3e-3, 20e-6, 0.05, 0.05, 311.0, 50.0, nan, 0.0,
+                         0.2, 25.0, 1.0 / 15.0, 0.3, 0.1, 200.0, 0.2, 100.0,
+                         15.0, 100.0, 2.0 * PI * 20e3 / 1.5);
+  });
+  if (!feedforward || !virtualImpedance || !reactiveDroop || !linearization ||
+      !controller || !dpFeedforward || !dpController)
+    throw std::runtime_error(
+        "EMT SSN GFM non-finite parameter guard failed: feedforward=" +
+        std::to_string(feedforward) + ", virtual impedance=" +
+        std::to_string(virtualImpedance) + ", reactive droop=" +
+        std::to_string(reactiveDroop) + ", linearization=" +
+        std::to_string(linearization) + ", controller=" +
+        std::to_string(controller) + ", DP feedforward=" +
+        std::to_string(dpFeedforward) + ", DP controller=" +
+        std::to_string(dpController));
+}
+
 int main(int argc, char *argv[]) {
+  verifyGfmParameterValidation();
   Bool useCsvLogger = false;
   Bool useNewtonIterations = false;
   for (int arg = 1; arg < argc; ++arg) {
@@ -731,9 +866,9 @@ int main(int argc, char *argv[]) {
   sim.run();
   const auto wallEnd = std::chrono::steady_clock::now();
   const String measurementCsvPath =
-      useRealtimeLogger ? "logs/" + simNameEMT + "/" + simNameEMT + ".csv"
-                        : "logs/" + simNameEMT + ".csv";
+      "logs/" + simNameEMT + "/" + simNameEMT + ".csv";
   reorderGfmCsvColumns(measurementCsvPath);
+  validateGfmLoadStep(measurementCsvPath);
   // DPsim reports cumulative/average/max LU re-factorization and linear-solve
   // timings here. The per-step CSV above separately records every pre-step,
   // complete solver/integration, and post-step task.

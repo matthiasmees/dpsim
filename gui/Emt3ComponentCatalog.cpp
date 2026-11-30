@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "Emt3ComponentCatalog.h"
+#include "ComponentModelRegistry.h"
 
 #include <QVariantMap>
 #include <dpsim-models/Config.h>
@@ -113,17 +114,29 @@ QVariantList emt3ComponentCatalog() {
       {"voltage-source-norton", "Norton voltage source", "Sources",
        "EMT::Ph3::VoltageSourceNorton", 1, true},
   };
-
   QVariantList result;
   result.reserve(static_cast<qsizetype>(std::size(entries)));
   for (const Entry &entry : entries) {
-    result.push_back(QVariantMap{
-        {QStringLiteral("kind"), QString::fromLatin1(entry.id)},
+    const QString kind = QString::fromLatin1(entry.id);
+    const QVariantMap mapping = componentModelMapping(kind);
+    const bool primaryPalette = mapping.value(QStringLiteral("primaryPalette"))
+                                    .toBool();
+    QString group = QString::fromLatin1(entry.group);
+    const QString mappedGroup =
+        mapping.value(QStringLiteral("paletteGroup")).toString();
+    if (!mappedGroup.isEmpty())
+      group = mappedGroup;
+    QVariantMap item{
+        {QStringLiteral("kind"), kind},
         {QStringLiteral("title"), QString::fromLatin1(entry.title)},
-        {QStringLiteral("group"), QString::fromLatin1(entry.group)},
+        {QStringLiteral("group"), group},
+        {QStringLiteral("primaryPalette"), primaryPalette},
         {QStringLiteral("model"), QString::fromLatin1(entry.model)},
         {QStringLiteral("terminalCount"), entry.terminals},
-        {QStringLiteral("initiallyRunnable"), entry.startsSupported}});
+        {QStringLiteral("initiallyRunnable"), entry.startsSupported}};
+    for (auto it = mapping.cbegin(); it != mapping.cend(); ++it)
+      item.insert(it.key(), it.value());
+    result.push_back(item);
   }
   const QStringList groupOrder{
       QStringLiteral("Sources"),      QStringLiteral("Generators"),

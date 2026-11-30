@@ -16,15 +16,17 @@ DP::Ph3::TwoTerminalITypeSSNComp::TwoTerminalITypeSSNComp(
 }
 
 MatrixComp DP::Ph3::TwoTerminalITypeSSNComp::buildInitialInputFromNodes(Real) {
-  // Use terminal 1's own line-line RMS voltage and three-phase power.
-  // Dividing a difference of terminal powers by the port voltage drop gives
-  // the wrong current when both buses have nonzero voltage.
-  const Complex voltage = initialSingleVoltage(1);
+  // The I-type port voltage is terminal 1 minus terminal 0, while the port
+  // input current is positive from terminal 1 to terminal 0. Derive the
+  // operating current from the live terminal's power-flow point and reverse
+  // the injection sign to match that port orientation. Using terminal 1
+  // loses the operating current whenever it is grounded.
+  const Complex voltage = initialSingleVoltage(0);
   if (std::abs(voltage) <= std::numeric_limits<Real>::epsilon())
     return MatrixComp::Zero(3, 1);
 
-  const Complex power = terminal(1)->singlePower();
-  const Complex rmsCurrent = std::conj(power / voltage / std::sqrt(3.));
+  const Complex power = terminal(0)->singlePower();
+  const Complex rmsCurrent = -std::conj(power / voltage / std::sqrt(3.));
   MatrixComp current = MatrixComp::Zero(3, 1);
   current(0, 0) = RMS_TO_PEAK * rmsCurrent;
   current(1, 0) = current(0, 0) * SHIFT_TO_PHASE_B;

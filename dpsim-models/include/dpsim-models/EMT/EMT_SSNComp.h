@@ -120,7 +120,7 @@ public:
                      const Matrix &D);
 
   void mnaCompInitialize(Real omega, Real timeStep,
-                         Attribute<Matrix>::Ptr leftVector) override final;
+                         Attribute<Matrix>::Ptr leftVector) override;
 
   void mnaCompAddPreStepDependencies(
       AttributeBase::List &prevStepDependencies,

@@ -14,8 +14,12 @@ constexpr Real kSqrtTwoThirds = 0.8164965809277260327;
 
 EMT::Ph3::SSN::SynchronGenerator4Order::SynchronGenerator4Order(
     String uid, String name, Logger::Level level)
-    : TwoTerminalVTypeVariableSSNComp(uid, name, level) {
+    : TwoTerminalVTypeVariableSSNComp(uid, name, level),
+      mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
+      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
   **mX = Matrix::Zero(4, 1);
+  **mRotorSpeedPu = 1.0;
+  **mRotorFrequencyHz = 0.0;
   setParameters(Matrix::Zero(4, 4), Matrix::Zero(4, 3), Matrix::Zero(3, 4),
                 Matrix::Zero(3, 3));
 }
@@ -55,6 +59,15 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::setPowerflowInitialValues(
   mVpu = voltageMagnitudePu;
   mVangle = voltageAngleRad;
   mInitialValuesConfigured = true;
+}
+
+void EMT::Ph3::SSN::SynchronGenerator4Order::setMechanicalPowerReferenceW(
+    Real activePowerW) {
+  if (!mConfigured || !std::isfinite(activePowerW))
+    throw std::invalid_argument(
+        "The SSN synchronous-generator mechanical-power reference must be "
+        "finite and the model must be configured.");
+  mPm = activePowerW / mNominalPower;
 }
 
 void EMT::Ph3::SSN::SynchronGenerator4Order::evaluate(
@@ -227,6 +240,7 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::initializeFromNodesAndTerminals(
   updateComponentParameters();
   evaluate(**mX, **mIntfVoltage, mEvaluationF, mEvaluationY);
   **mIntfCurrent = mEvaluationY;
+  updateLogAttributes(**mIntfVoltage);
 }
 
 std::vector<String>
@@ -234,5 +248,9 @@ EMT::Ph3::SSN::SynchronGenerator4Order::getLocalStateNames() const {
   return {"EdTransient", "EqTransient", "speedPu", "rotorAngle"};
 }
 void EMT::Ph3::SSN::SynchronGenerator4Order::updateLogAttributes(
-    const Matrix &) const {}
+    const Matrix &) const {
+  const Real speedPu = (**mX)(kOmega, 0);
+  **mRotorSpeedPu = speedPu;
+  **mRotorFrequencyHz = mFrequency * speedPu;
+}
 Matrix EMT::Ph3::SSN::SynchronGenerator4Order::getState() const { return **mX; }

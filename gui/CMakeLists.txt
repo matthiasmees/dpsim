@@ -1,4 +1,5 @@
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Qml Network)
+find_package(ZLIB REQUIRED)
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
 endif()
@@ -16,6 +17,8 @@ qt_add_executable(dpsim-gui
 	SingleInstanceGuard.cpp
 	SingleInstanceGuard.h
 	GuiPaths.h
+	GuiZipArchive.cpp
+	GuiZipArchive.h
 	NetworkValidator.cpp
 	NetworkValidator.h
 	SimulationAdapter.cpp
@@ -32,9 +35,10 @@ qt_add_executable(dpsim-gui
 	SvgSymbolImageProvider.h
 	Emt3ComponentCatalog.cpp
 	Emt3ComponentCatalog.h
+	ComponentModelRegistry.cpp
+	ComponentModelRegistry.h
 	SimulationAdapter.h
 )
-
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui
 	VERSION 1.0
@@ -44,6 +48,28 @@ qt_add_qml_module(dpsim-gui
 		SymbolImage.qml
 		ResultPlot.qml
 	RESOURCES
+		assets/README.md
+		assets/symbols.json
+		assets/ac_source_horizontal.svg
+		assets/ac_source_vertical.svg
+		assets/busbar_horizontal.svg
+		assets/busbar_vertical.svg
+		assets/capacitor_horizontal.svg
+		assets/capacitor_vertical.svg
+		assets/converter_horizontal.svg
+		assets/converter_vertical.svg
+		assets/generator_horizontal.svg
+		assets/generator_vertical.svg
+		assets/inductor_horizontal.svg
+		assets/inductor_vertical.svg
+		assets/load_horizontal.svg
+		assets/load_vertical.svg
+		assets/resistor_horizontal.svg
+		assets/resistor_vertical.svg
+		assets/transformer_horizontal.svg
+		assets/transformer_vertical.svg
+		assets/pi_line_horizontal.svg
+		assets/pi_line_vertical.svg
 		data/symbols/bus.svg
 		data/symbols/source.svg
 		data/symbols/generator.svg
@@ -60,6 +86,10 @@ qt_add_qml_module(dpsim-gui
 )
 
 target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
+if(WITH_GRAPHVIZ)
+	target_include_directories(dpsim-gui PRIVATE ${GRAPHVIZ_INCLUDE_DIRS})
+	list(APPEND DPSIM_GUI_GRAPHVIZ_LIBRARIES ${GRAPHVIZ_LIBRARIES})
+endif()
 if(APPLE)
 	# A bundled executable lives in Contents/MacOS rather than <prefix>/bin.
 	set(DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR "../../../")
@@ -84,7 +114,8 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_BUILD_CONFIG="$<CONFIG>"
 )
 target_link_libraries(dpsim-gui PRIVATE
-	Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Network dpsim)
+	Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Network
+	ZLIB::ZLIB dpsim ${DPSIM_GUI_GRAPHVIZ_LIBRARIES})
 if(WIN32)
 	# Build this as a desktop GUI application so launching it does not open a
 	# second console window alongside the Qt window.
@@ -98,6 +129,16 @@ elseif(APPLE)
 	)
 endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
+	add_executable(dpsim-gui-zip-archive-tests
+		GuiZipArchiveTests.cpp
+		GuiZipArchive.cpp
+		GuiZipArchive.h)
+	target_link_libraries(dpsim-gui-zip-archive-tests PRIVATE
+		Qt6::Core Qt6::Test ZLIB::ZLIB)
+	target_compile_features(dpsim-gui-zip-archive-tests PRIVATE cxx_std_17)
+	add_test(NAME dpsim-gui-zip-archive
+		COMMAND $<TARGET_FILE:dpsim-gui-zip-archive-tests>)
+	set_tests_properties(dpsim-gui-zip-archive PROPERTIES TIMEOUT 30)
 	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
 	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
 endif()
@@ -124,6 +165,12 @@ target_compile_definitions(dpsim-gui PRIVATE
 install(TARGETS dpsim-gui
 	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DPsimGUI
 	BUNDLE DESTINATION . COMPONENT DPsimGUI)
+install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
+	DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/dpsim
+	COMPONENT DPsimGUI)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
+	DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/dpsim
+	COMPONENT DPsimGUI)
 if(WIN32 OR APPLE)
 	qt_generate_deploy_qml_app_script(
 		TARGET dpsim-gui
@@ -166,6 +213,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		emt3-canvas-ui
 		ieee118-open
 		inverter-setpoint-events
+		layout-persistence
 		layout-menus
 		network-benchmarks
 		plot-render-cache
@@ -183,6 +231,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		plot-workspace
 		symbol-assets
 		theme-consistency
+		ssn-rlc-pf
+		cpp-import-export
 	)
 	foreach(verifier IN LISTS DPSIM_GUI_VERIFIERS)
 		add_test(NAME "dpsim-gui-${verifier}"
@@ -191,4 +241,48 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 			TIMEOUT 240)
 	endforeach()
+	add_test(NAME dpsim-gui-dp-ph3-ssn-smoke
+		COMMAND $<TARGET_FILE:dpsim-gui> "--run-dp-ph3-ssn-smoke")
+	set_tests_properties(dpsim-gui-dp-ph3-ssn-smoke PROPERTIES
+		ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+		TIMEOUT 240)
+	add_test(NAME dpsim-gui-canvas-multidomain-smoke
+		COMMAND $<TARGET_FILE:dpsim-gui> "--run-canvas-multidomain-smoke")
+	set_tests_properties(dpsim-gui-canvas-multidomain-smoke PROPERTIES
+		ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+		TIMEOUT 300)
+	foreach(case_number IN ITEMS 9 39 118)
+		add_test(NAME "dpsim-gui-cim-canvas-ieee${case_number}"
+			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cim-canvas"
+				"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml")
+		set_tests_properties("dpsim-gui-cim-canvas-ieee${case_number}"
+			PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+		add_test(NAME "dpsim-gui-cim-import-ieee${case_number}"
+			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cim-import"
+				"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml")
+		set_tests_properties("dpsim-gui-cim-import-ieee${case_number}"
+			PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
+		foreach(domain IN ITEMS DP EMT)
+			string(TOLOWER "${domain}" domain_lower)
+			add_test(NAME "dpsim-gui-cim-${domain_lower}-pf-initialization-ieee${case_number}"
+				COMMAND $<TARGET_FILE:dpsim-gui>
+					"--verify-cim-run" "${domain}"
+					"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml"
+					"--check-pf-initialized-dynamic")
+			set_tests_properties("dpsim-gui-cim-${domain_lower}-pf-initialization-ieee${case_number}"
+				PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+		endforeach()
+		add_test(NAME "dpsim-gui-cim-pf-reference-ieee${case_number}"
+			COMMAND $<TARGET_FILE:dpsim-gui>
+				"--verify-cim-run" PF
+				"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml"
+				"--expect-pf-reference" "${case_number}")
+		set_tests_properties("dpsim-gui-cim-pf-reference-ieee${case_number}"
+			PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
+	endforeach()
+	add_test(NAME dpsim-gui-cim-parameter-overview-ieee118
+		COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cim-canvas"
+			"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee118.xml")
+	set_tests_properties(dpsim-gui-cim-parameter-overview-ieee118 PROPERTIES
+		ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
 endif()

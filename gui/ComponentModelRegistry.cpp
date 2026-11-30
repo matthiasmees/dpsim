@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "ComponentModelRegistry.h"
+
+#include <QStringList>
+
+namespace {
+struct Mapping {
+  const char *physicalType;
+  const char *pf;
+  const char *dpSsn;
+  const char *emtSsn;
+  const char *paletteGroup = "";
+  bool primaryPalette = false;
+};
+
+Mapping mappingFor(const QString &kind) {
+  if (kind == QStringLiteral("network-injection"))
+    return {"Grid source",
+            "SP::Ph1::NetworkInjection",
+            "DP::Ph3::SSN::TheveninSource",
+            "EMT::Ph3::SSN::TheveninSource",
+            "Sources",
+            true};
+  if (kind == QStringLiteral("voltage-source") ||
+      kind == QStringLiteral("controlled-voltage-source") ||
+      kind == QStringLiteral("voltage-source-norton"))
+    return {"Grid source", "SP::Ph1::NetworkInjection", "", "", "Sources",
+            false};
+  if (kind == QStringLiteral("resistive-branch"))
+    return {"Resistor", "SP::Ph1::PiLine", "DP::Ph3::SSN::Resistor",
+            "EMT::Ph3::SSN::Resistor"};
+  if (kind == QStringLiteral("ssn-induction-motor"))
+    return {"Induction motor",
+            "SP::Ph1::Load",
+            "DP::Ph3::SSN::InductionMotor",
+            "EMT::Ph3::SSN_InductionMotor",
+            "Loads",
+            true};
+  if (kind == QStringLiteral("piecewise-linear-inductor"))
+    return {"Saturable inductor",
+            "SP::Ph1::Shunt",
+            "DP::Ph3::SSN::PiecewiseLinearInductor",
+            "EMT::Ph3::PiecewiseLinearInductor",
+            "Passives",
+            true};
+  if (kind == QStringLiteral("ssn-impedance-load"))
+    return {"Load",
+            "SP::Ph1::Load",
+            "DP::Ph3::SSN::ImpedanceLoad",
+            "EMT::Ph3::SSN::ImpedanceLoad",
+            "Loads",
+            true};
+  if (kind == QStringLiteral("ssn-pi-line"))
+    return {"AC line",
+            "SP::Ph1::PiLine",
+            "DP::Ph3::SSN::PiLine",
+            "EMT::Ph3::SSN::PiLine",
+            "Lines",
+            true};
+  if (kind.contains(QStringLiteral("capacitor"), Qt::CaseInsensitive))
+    return {"Capacitor",
+            "SP::Ph1::Shunt",
+            "DP::Ph3::SSN::Capacitor",
+            "EMT::Ph3::SSN::Capacitor",
+            kind == QStringLiteral("capacitor") ? "Passives" : "",
+            kind == QStringLiteral("capacitor")};
+  if (kind.contains(QStringLiteral("inductor"), Qt::CaseInsensitive))
+    return {"Inductor",
+            "SP::Ph1::Shunt",
+            "DP::Ph3::SSN::Inductor",
+            "EMT::Ph3::SSN::Inductor",
+            kind == QStringLiteral("inductor") ||
+                    kind == QStringLiteral("piecewise-linear-inductor")
+                ? "Passives"
+                : "",
+            kind == QStringLiteral("inductor")};
+  if (kind == QStringLiteral("ssn-rlc"))
+    return {"Series RLC",
+            "SP::Ph1::PiLine",
+            "DP::Ph3::SSN::Full_Serial_RLC",
+            "EMT::Ph3::SSN::Full_Serial_RLC",
+            "Passives",
+            true};
+  if (kind.contains(QStringLiteral("transformer"), Qt::CaseInsensitive))
+    return {"Transformer",
+            "SP::Ph1::Transformer",
+            "DP::Ph3::SSN::Transformer",
+            "EMT::Ph3::SSN::Transformer",
+            kind == QStringLiteral("ssn-transformer") ? "Transformers" : "",
+            kind == QStringLiteral("ssn-transformer")};
+  if (kind == QStringLiteral("pi-line") || kind == QStringLiteral("rx-line"))
+    return {"AC line", "SP::Ph1::PiLine", "DP::Ph3::SSN::PiLine",
+            "EMT::Ph3::SSN::PiLine"};
+  if (kind == QStringLiteral("half-decoupling-line"))
+    return {"AC line", "SP::Ph1::PiLine", "", ""};
+  if (kind.contains(QStringLiteral("line"), Qt::CaseInsensitive))
+    return {"AC line", "SP::Ph1::PiLine", "", "EMT::Ph3::SSN::PiLine"};
+  if (kind == QStringLiteral("rx-load"))
+    return {"Load", "SP::Ph1::Load", "DP::Ph3::SSN::ImpedanceLoad",
+            "EMT::Ph3::SSN::ImpedanceLoad"};
+  if (kind == QStringLiteral("pq-load"))
+    return {"Load", "SP::Ph1::Load", "DP::Ph3::SSN::ImpedanceLoad",
+            "EMT::Ph3::SSN::ImpedanceLoad"};
+  if (kind.contains(QStringLiteral("load"), Qt::CaseInsensitive))
+    return {"Load", "SP::Ph1::Load", "", ""};
+  if (kind.contains(QStringLiteral("synchronous-generator"),
+                    Qt::CaseInsensitive) ||
+      kind == QStringLiteral("ssn-synchronous-generator"))
+    return {"Synchronous generator",
+            "SP::Ph1::SynchronGenerator",
+            "DP::Ph3::SSN::SynchronGenerator4Order",
+            "EMT::Ph3::SSN::SynchronGenerator4Order",
+            "Generators",
+            kind == QStringLiteral("ssn-synchronous-generator")};
+  if (kind == QStringLiteral("ssn-gfm"))
+    return {"Grid-forming converter",
+            "SP::Ph1::SynchronGenerator",
+            "DP::Ph3::SSN::GridFormingInverter",
+            "EMT::Ph3::SSN_GFM",
+            "Converters",
+            true};
+  if (kind.startsWith(QStringLiteral("ssn-gfl")))
+    return {"Grid-following converter",
+            "SP::Ph1::SynchronGenerator",
+            "DP::Ph3::SSN::GridFollowingInverter",
+            kind == QStringLiteral("ssn-gfl-split") ? "EMT::Ph3::SSN_GFL_Split"
+                                                    : "EMT::Ph3::SSN_GFL",
+            "Converters",
+            kind == QStringLiteral("ssn-gfl")};
+  if (kind == QStringLiteral("vsi-state-space"))
+    return {"Grid-following converter",
+            "SP::Ph1::SynchronGenerator",
+            "DP::Ph3::AvVoltSourceInverterStateSpace",
+            "EMT::Ph3::AvVoltSourceInverterStateSpace",
+            "Converters",
+            false};
+  if (kind.contains(QStringLiteral("switch"), Qt::CaseInsensitive))
+    return {"Switch",
+            "SP::Ph1::PiLine",
+            "DP::Ph3::SSN::Switch",
+            "EMT::Ph3::SSN::Switch",
+            kind == QStringLiteral("switch") ? "Switches" : "",
+            kind == QStringLiteral("switch")};
+  if (kind.contains(QStringLiteral("resistor"), Qt::CaseInsensitive) ||
+      kind == QStringLiteral("shunt"))
+    return {"Resistor",
+            "SP::Ph1::Shunt",
+            "DP::Ph3::SSN::Resistor",
+            "EMT::Ph3::SSN::Resistor",
+            kind == QStringLiteral("resistor") ? "Passives" : "",
+            kind == QStringLiteral("resistor")};
+  return {"", "", "", ""};
+}
+} // namespace
+
+QVariantMap componentModelMapping(const QString &kind) {
+  const Mapping mapping = mappingFor(kind);
+  const QString pf = QString::fromLatin1(mapping.pf);
+  const QString dp = QString::fromLatin1(mapping.dpSsn);
+  const QString emt = QString::fromLatin1(mapping.emtSsn);
+  QStringList domains;
+  if (!pf.isEmpty())
+    domains << QStringLiteral("PF");
+  if (!dp.isEmpty())
+    domains << QStringLiteral("DP");
+  if (!emt.isEmpty())
+    domains << QStringLiteral("EMT");
+  return {{QStringLiteral("physicalType"),
+           QString::fromLatin1(mapping.physicalType)},
+          {QStringLiteral("pfModel"), pf},
+          {QStringLiteral("dpSsnModel"), dp},
+          {QStringLiteral("emtSsnModel"), emt},
+          {QStringLiteral("paletteGroup"),
+           QString::fromLatin1(mapping.paletteGroup)},
+          {QStringLiteral("primaryPalette"), mapping.primaryPalette},
+          {QStringLiteral("mappedDomains"), domains}};
+}
+
+QString componentModelForDomain(const QString &kind, const QString &domain) {
+  const QVariantMap mapping = componentModelMapping(kind);
+  if (domain == QStringLiteral("PF"))
+    return mapping.value(QStringLiteral("pfModel")).toString();
+  if (domain == QStringLiteral("DP"))
+    return mapping.value(QStringLiteral("dpSsnModel")).toString();
+  if (domain == QStringLiteral("EMT"))
+    return mapping.value(QStringLiteral("emtSsnModel")).toString();
+  return {};
+}

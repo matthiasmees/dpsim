@@ -96,6 +96,7 @@ private:
   const Attribute<Real>::Ptr mPInst;
   const Attribute<Real>::Ptr mQInst;
   const Attribute<Real>::Ptr mOmegaPLL;
+  const Attribute<Real>::Ptr mFrequencyHz;
 
   MatrixFixedSize<2, 3> getParkTransformMatrix(Real theta) const;
   MatrixFixedSize<3, 2> getInverseParkTransformMatrix(Real theta) const;
@@ -142,6 +143,9 @@ public:
                      Real kpPLL, Real kiPLL, Real omegaCutoff, Real pRef,
                      Real qRef, Real kpPowerCtrl, Real kiPowerCtrl,
                      Real kpCurrCtrl, Real kiCurrCtrl);
+
+  void setActivePowerReference(Real reference);
+  void setReactivePowerReference(Real reference);
 
   void initializeFromNodesAndTerminals(Real frequency) override final;
 

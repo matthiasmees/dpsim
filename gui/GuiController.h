@@ -49,6 +49,7 @@ class GuiController final : public QObject {
   Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
   Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
   Q_PROPERTY(QString projectPath READ projectPath NOTIFY projectPathChanged)
+  Q_PROPERTY(bool recoveryAvailable READ recoveryAvailable NOTIFY recoveryChanged)
   Q_PROPERTY(QStringList validationComponentIds READ validationComponentIds
                  NOTIFY validationChanged)
   Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
@@ -65,6 +66,7 @@ public:
   QString templateId() const { return m_templateId; }
   void setTemplateId(const QString &templateId);
   QVariantList templates() const { return m_adapter.templates(); }
+  Q_INVOKABLE QVariantList networkLibraryEntries() const;
   QVariantList emt3Components() const { return emt3ComponentCatalog(); }
   QVariantMap configuration() const { return m_configuration; }
   QVariantMap workspaceState() const { return m_workspaceState; }
@@ -85,6 +87,7 @@ public:
   QVariantMap results() const { return m_results; }
   bool modified() const { return m_modified; }
   QString projectPath() const { return m_projectPath; }
+  bool recoveryAvailable() const { return m_recoveryAvailable; }
   QStringList validationComponentIds() const {
     return m_validationComponentIds;
   }
@@ -99,7 +102,7 @@ public:
   Q_INVOKABLE void createNewModel();
   Q_INVOKABLE void createStarterModel();
   Q_INVOKABLE void previewTopology();
-  Q_INVOKABLE void setGenericTopologyLayout(const QString &layoutName);
+  Q_INVOKABLE void setGenericTopologyLayout();
   Q_INVOKABLE void setConfigurationValue(const QString &key, double value);
   Q_INVOKABLE void setCanvasFontScale(double value);
   Q_INVOKABLE void setBlockSizeScale(double value);
@@ -109,6 +112,7 @@ public:
   Q_INVOKABLE void setComponentValue(const QString &kind,
                                      const QString &componentId,
                                      const QString &key, double value);
+  Q_INVOKABLE bool setComponentValues(const QVariantList &edits);
   Q_INVOKABLE void setComponentName(const QString &componentId,
                                     const QString &name);
   Q_INVOKABLE void addBus();
@@ -141,6 +145,9 @@ public:
   Q_INVOKABLE void rotateComponent(const QString &componentId);
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
+  Q_INVOKABLE bool autosaveRecoverySnapshot();
+  Q_INVOKABLE bool restoreRecoverySnapshot();
+  Q_INVOKABLE void discardRecoverySnapshot();
   Q_INVOKABLE void setWorkspaceState(const QVariantMap &state);
   Q_INVOKABLE QString archivePlotRunSnapshot(const QString &runId,
                                              const QVariantMap &result);
@@ -162,8 +169,10 @@ public:
   Q_INVOKABLE bool loadCase(const QUrl &fileUrl);
   Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void importCimFiles(const QVariantList &fileUrls);
+  Q_INVOKABLE void importDpsimCpp(const QUrl &fileUrl);
   Q_INVOKABLE void loadCimDemo(const QString &demoId);
   Q_INVOKABLE void exportCim(const QUrl &fileUrl);
+  Q_INVOKABLE bool exportCpp(const QUrl &fileUrl);
   Q_INVOKABLE void stopPreview();
   Q_INVOKABLE void appendLog(const QString &message);
   Q_INVOKABLE void reportError(const QString &title, const QString &details,
@@ -189,6 +198,7 @@ signals:
   void errorRaised();
   void modifiedChanged();
   void projectPathChanged();
+  void recoveryChanged();
   void validationChanged();
   void progressChanged();
   void undoStateChanged();
@@ -229,6 +239,8 @@ private:
        QStringLiteral("Choose a C++ case template and run PF, DP, or EMT.")},
       {QStringLiteral("severity"), QStringLiteral("activity")}}};
   QString m_topologyLayoutName = QStringLiteral("Quadratic");
+  QString m_lastAutoLayoutTemplateId;
+  QVariantMap m_lastAutoLayoutConfiguration;
   QString m_pendingLayoutName;
   QString m_pendingLayoutTemplateId;
   QVariantMap m_pendingLayoutConfiguration;
@@ -239,8 +251,13 @@ private:
   QString m_activeRunId;
   quint64 m_runSequence = 0;
   QString m_projectPath;
+  QString m_recoverySnapshotPath;
   QByteArray m_savedProjectFingerprint;
   bool m_modified = false;
+  bool m_recoveryAvailable = false;
+  bool m_recoveryDecisionMade = true;
+  bool m_writingRecoverySnapshot = false;
+  bool m_restoringRecoverySnapshot = false;
   QStringList m_validationComponentIds;
   double m_progress = 0.0;
   bool m_progressIndeterminate = false;
@@ -248,6 +265,7 @@ private:
   quint64 m_undoEpoch = 0;
   QVariantMap m_lastUndoSnapshot;
   bool m_restoringEdit = false;
+  bool m_batchEditing = false;
   std::shared_ptr<std::atomic_bool> m_stopRequested;
   quint64 m_caseRevision = 0;
   QVariantMap m_configuration{

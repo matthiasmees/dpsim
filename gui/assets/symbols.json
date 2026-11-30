@@ -1,0 +1,414 @@
+{
+  "schema_version": "2.1",
+  "style": "IEC-inspired",
+  "naming": "orientation describes connection direction",
+  "canvas": {
+    "width": 100,
+    "height": 100,
+    "viewBox": "0 0 100 100"
+  },
+  "color": "#000000 (recolor through the GUI)",
+  "symbols": {
+    "pi_line": {
+      "horizontal": {
+        "file": "pi_line_horizontal.svg",
+        "viewBox": "0 0 100 20",
+        "ports": [
+          { "id": "terminal_1", "x": 0, "y": 10 },
+          { "id": "terminal_2", "x": 100, "y": 10 }
+        ]
+      },
+      "vertical": {
+        "file": "pi_line_vertical.svg",
+        "viewBox": "0 0 20 100",
+        "ports": [
+          { "id": "terminal_1", "x": 10, "y": 0 },
+          { "id": "terminal_2", "x": 10, "y": 100 }
+        ]
+      },
+      "note": "Preserve each non-square aspect ratio. Both terminal points are centered on the corresponding long dimension's end."
+    },
+    "resistor": {
+      "horizontal": {
+        "file": "resistor_horizontal.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 100,
+            "y": 50
+          },
+          {
+            "id": "terminal_2",
+            "x": 0,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "resistor_vertical.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "terminal_2",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      }
+    },
+    "inductor": {
+      "horizontal": {
+        "file": "inductor_horizontal.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 100,
+            "y": 50
+          },
+          {
+            "id": "terminal_2",
+            "x": 0,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "inductor_vertical.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "terminal_2",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      }
+    },
+    "capacitor": {
+      "horizontal": {
+        "file": "capacitor_horizontal.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 100,
+            "y": 50
+          },
+          {
+            "id": "terminal_2",
+            "x": 0,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "capacitor_vertical.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "terminal_2",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      }
+    },
+    "load": {
+      "horizontal": {
+        "file": "load_horizontal.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 100,
+            "y": 50
+          },
+          {
+            "id": "terminal_2",
+            "x": 0,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "load_vertical.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "terminal_2",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      }
+    },
+    "generator": {
+      "horizontal": {
+        "file": "generator_horizontal.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 100,
+            "y": 50
+          },
+          {
+            "id": "terminal_2",
+            "x": 0,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "generator_vertical.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "terminal_2",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      }
+    },
+    "transformer": {
+      "horizontal": {
+        "file": "transformer_horizontal.svg",
+        "ports": [
+          {
+            "id": "primary",
+            "x": 0,
+            "y": 50
+          },
+          {
+            "id": "secondary",
+            "x": 100,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "transformer_vertical.svg",
+        "ports": [
+          {
+            "id": "primary",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "secondary",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      }
+    },
+    "ac_source": {
+      "horizontal": {
+        "file": "ac_source_horizontal.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 100,
+            "y": 50
+          },
+          {
+            "id": "terminal_2",
+            "x": 0,
+            "y": 50
+          }
+        ]
+      },
+      "vertical": {
+        "file": "ac_source_vertical.svg",
+        "ports": [
+          {
+            "id": "terminal_1",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "terminal_2",
+            "x": 50,
+            "y": 100
+          }
+        ]
+      },
+      "visual_note": "AC waveform remains upright for both connection variants."
+    },
+    "converter": {
+      "horizontal": {
+        "file": "converter_horizontal.svg",
+        "ports": [
+          {
+            "id": "ac",
+            "x": 0,
+            "y": 50
+          },
+          {
+            "id": "dc",
+            "x": 100,
+            "y": 50
+          }
+        ],
+        "port_roles": {
+          "ac": "AC side",
+          "dc": "DC side"
+        }
+      },
+      "vertical": {
+        "file": "converter_vertical.svg",
+        "ports": [
+          {
+            "id": "ac",
+            "x": 50,
+            "y": 0
+          },
+          {
+            "id": "dc",
+            "x": 50,
+            "y": 100
+          }
+        ],
+        "port_roles": {
+          "ac": "AC side",
+          "dc": "DC side"
+        }
+      },
+      "visual_note": "AC sine wave remains horizontally oriented for both connection variants. Converter DC marking uses solid bar over segmented bar."
+    },
+    "busbar": {
+      "horizontal": {
+        "file": "busbar_horizontal.svg",
+        "connection_model": "distributed_equipotential",
+        "ports": [],
+        "attach_regions": [
+          {
+            "id": "left",
+            "start": [
+              46,
+              8
+            ],
+            "end": [
+              46,
+              92
+            ],
+            "normal": [
+              -1,
+              0
+            ],
+            "initial_anchor": [
+              46.0,
+              50.0
+            ]
+          },
+          {
+            "id": "right",
+            "start": [
+              54,
+              8
+            ],
+            "end": [
+              54,
+              92
+            ],
+            "normal": [
+              1,
+              0
+            ],
+            "initial_anchor": [
+              54.0,
+              50.0
+            ]
+          }
+        ],
+        "multiple_connections": true,
+        "end_connections": false,
+        "note": "First connection snaps to midpoint of the selected long broad edge. Additional connections can be distributed anywhere along either long edge; no connections on narrow ends.",
+        "initial_connection_mode": "midpoint_of_selected_long_edge",
+        "default_anchor": [
+          46,
+          50
+        ],
+        "initial_anchor_opposite": [
+          54,
+          50
+        ]
+      },
+      "vertical": {
+        "file": "busbar_vertical.svg",
+        "connection_model": "distributed_equipotential",
+        "ports": [],
+        "attach_regions": [
+          {
+            "id": "upper",
+            "start": [
+              8,
+              46
+            ],
+            "end": [
+              92,
+              46
+            ],
+            "normal": [
+              0,
+              -1
+            ],
+            "initial_anchor": [
+              50.0,
+              46.0
+            ]
+          },
+          {
+            "id": "lower",
+            "start": [
+              8,
+              54
+            ],
+            "end": [
+              92,
+              54
+            ],
+            "normal": [
+              0,
+              1
+            ],
+            "initial_anchor": [
+              50.0,
+              54.0
+            ]
+          }
+        ],
+        "multiple_connections": true,
+        "end_connections": false,
+        "note": "First connection snaps to midpoint of the selected long broad edge. Additional connections can be distributed anywhere along either long edge; no connections on narrow ends.",
+        "initial_connection_mode": "midpoint_of_selected_long_edge",
+        "default_anchor": [
+          50,
+          46
+        ],
+        "initial_anchor_opposite": [
+          50,
+          54
+        ]
+      }
+    }
+  }
+}

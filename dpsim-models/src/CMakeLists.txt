@@ -74,7 +74,16 @@ list(APPEND MODELS_SOURCES
 	DP/DP_Ph3_NetworkInjection.cpp
 	DP/DP_Ph3_PiLine.cpp
 	DP/DP_Ph3_SSN_PiLine.cpp
+	DP/DP_Ph3_SSN_Resistor.cpp
+	DP/DP_Ph3_SSN_Switch.cpp
+  DP/DP_Ph3_SSN_TheveninSource.cpp
 	DP/DP_Ph3_SSN_ImpedanceLoad.cpp
+	DP/DP_Ph3_SSN_InductionMotor.cpp
+	DP/DP_Ph3_SSN_GridFormingInverter.cpp
+	DP/DP_Ph3_SSN_GridFollowingInverter.cpp
+	DP/DP_Ph3_SSN_Capacitor.cpp
+	DP/DP_Ph3_SSN_Inductor.cpp
+	DP/DP_Ph3_SSN_PiecewiseLinearInductor.cpp
 	DP/DP_Ph3_SSN_Transformer.cpp
 	DP/DP_Ph3_Transformer.cpp
 	DP/DP_Ph3_SeriesResistor.cpp
@@ -165,6 +174,9 @@ list(APPEND MODELS_SOURCES
 	EMT/EMT_Ph3_SynchronGeneratorTrStab.cpp
 	EMT/EMT_Ph3_SSN_Capacitor.cpp
 	EMT/EMT_Ph3_SSN_Inductor.cpp
+	EMT/EMT_Ph3_SSN_Resistor.cpp
+	EMT/EMT_Ph3_SSN_Switch.cpp
+  EMT/EMT_Ph3_SSN_TheveninSource.cpp
 	EMT/EMT_Ph3_SSN_Full_Serial_RLC.cpp
 	EMT/EMT_Ph3_SSN_GFM.cpp
 	EMT/EMT_Ph3_SSN_GFL.cpp

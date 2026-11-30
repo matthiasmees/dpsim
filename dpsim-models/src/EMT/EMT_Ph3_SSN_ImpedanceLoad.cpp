@@ -21,6 +21,8 @@ constexpr Int kLoadCapacitorCurrent = 9;
 EMT::Ph3::SSN::ImpedanceLoad::ImpedanceLoad(String uid, String name,
                                             Logger::Level logLevel)
     : VTypeSSNComp(uid, name, 3, 3, logLevel), mStateValue(&mX->get()),
+      mActivePowerAttribute(mAttributes->create<Real>("P", 0.)),
+      mReactivePowerAttribute(mAttributes->create<Real>("Q", 0.)),
       mNodalAdmittance(Matrix::Zero(3, 3)),
       mInductorAdmittance(Matrix::Zero(3, 3)),
       mCapacitorAdmittance(Matrix::Zero(3, 3)),
@@ -51,28 +53,20 @@ void EMT::Ph3::SSN::ImpedanceLoad::setParameters(Real activePower,
   mNominalVoltage = nominalVoltage;
   mShuntConductance = shuntConductance;
   mShuntSusceptance = shuntSusceptance;
-  mLoadConductance = nominalVoltage > 0.
-                         ? activePower / (nominalVoltage * nominalVoltage)
-                         : 0.;
-  mTotalConductance = mLoadConductance + shuntConductance;
+  updateEquivalentParameters();
+  **mActivePowerAttribute = activePower;
+  **mReactivePowerAttribute = reactivePower;
   EMT::SSNComp::setParameters(Matrix::Zero(12, 12), Matrix::Zero(12, 3),
                               Matrix::Zero(3, 12), Matrix::Zero(3, 3));
 }
 
 void EMT::Ph3::SSN::ImpedanceLoad::initializeFromNodesAndTerminals(
     Real frequency) {
+  if (!std::isfinite(frequency) || frequency <= 0.)
+    throw std::invalid_argument("Impedance-load frequency must be positive.");
+  mFrequency = frequency;
   const Real omega = 2. * PI * frequency;
-  const Real loadSusceptance =
-      mNominalVoltage > 0.
-          ? mReactivePower / (mNominalVoltage * mNominalVoltage)
-          : 0.;
-  const Real inductiveSusceptance =
-      std::max(loadSusceptance, 0.) + std::max(-mShuntSusceptance, 0.);
-  const Real capacitiveSusceptance =
-      std::max(-loadSusceptance, 0.) + std::max(mShuntSusceptance, 0.);
-  mLoadInductance =
-      inductiveSusceptance > 0. ? 1. / (omega * inductiveSusceptance) : 0.;
-  mLoadCapacitance = capacitiveSusceptance / omega;
+  updateEquivalentParameters();
 
   MatrixComp voltagePhasor = MatrixComp::Zero(3, 1);
   voltagePhasor(0, 0) = RMS3PH_TO_PEAK1PH * initialSingleVoltage(0);
@@ -102,6 +96,30 @@ void EMT::Ph3::SSN::ImpedanceLoad::initializeFromNodesAndTerminals(
   }
   *mIntfCurrentValue =
       mTotalConductance * voltage + inductorCurrent + capacitorCurrent;
+}
+
+void EMT::Ph3::SSN::ImpedanceLoad::updateEquivalentParameters() {
+  const Real omega = 2. * PI * mFrequency;
+  mLoadConductance = mNominalVoltage > 0.
+                         ? mActivePower / (mNominalVoltage * mNominalVoltage)
+                         : 0.;
+  mTotalConductance = mLoadConductance + mShuntConductance;
+  if (omega <= 0.) {
+    mLoadInductance = 0.;
+    mLoadCapacitance = 0.;
+    return;
+  }
+  const Real loadSusceptance =
+      mNominalVoltage > 0.
+          ? mReactivePower / (mNominalVoltage * mNominalVoltage)
+          : 0.;
+  const Real inductiveSusceptance =
+      std::max(loadSusceptance, 0.) + std::max(-mShuntSusceptance, 0.);
+  const Real capacitiveSusceptance =
+      std::max(-loadSusceptance, 0.) + std::max(mShuntSusceptance, 0.);
+  mLoadInductance =
+      inductiveSusceptance > 0. ? 1. / (omega * inductiveSusceptance) : 0.;
+  mLoadCapacitance = capacitiveSusceptance / omega;
 }
 
 MatrixComp EMT::Ph3::SSN::ImpedanceLoad::buildInitialInputFromNodes(Real) {
@@ -134,6 +152,36 @@ void EMT::Ph3::SSN::ImpedanceLoad::recomputeDiscreteModel() {
   mW = mNodalAdmittance;
   mdA.setZero(12, 12);
   mdB.setZero(12, 3);
+}
+
+void EMT::Ph3::SSN::ImpedanceLoad::updateStateSpaceModel() {
+  mParameterChanged = false;
+  const Real activePower = **mActivePowerAttribute;
+  const Real reactivePower = **mReactivePowerAttribute;
+  if (activePower == mActivePower && reactivePower == mReactivePower)
+    return;
+
+  if (!std::isfinite(activePower) || !std::isfinite(reactivePower))
+    throw std::invalid_argument("SSN impedance-load power must remain finite.");
+  mActivePower = activePower;
+  mReactivePower = reactivePower;
+  updateEquivalentParameters();
+  recomputeDiscreteModel();
+  mParameterChanged = true;
+}
+
+Bool EMT::Ph3::SSN::ImpedanceLoad::hasParameterChanged() {
+  return mParameterChanged;
+}
+
+void EMT::Ph3::SSN::ImpedanceLoad::mnaCompInitialize(
+    Real omega, Real timeStep, Attribute<Matrix>::Ptr leftVector) {
+  VTypeSSNComp::mnaCompInitialize(omega, timeStep, leftVector);
+  mVariableSystemMatrixEntries.clear();
+  for (UInt phase = 0; phase < 3; ++phase) {
+    const UInt node = matrixNodeIndex(0, phase);
+    mVariableSystemMatrixEntries.emplace_back(node, node);
+  }
 }
 
 void EMT::Ph3::SSN::ImpedanceLoad::mnaCompApplySystemMatrixStamp(

@@ -5,6 +5,8 @@
 #pragma once
 
 #include <dpsim-models/EMT/EMT_VTypeSSNComp.h>
+#include <dpsim-models/PowerProfile.h>
+#include <dpsim-models/Solver/MNAVariableCompInterface.h>
 
 namespace CPS {
 namespace EMT {
@@ -13,9 +15,13 @@ namespace SSN {
 
 /// Balanced fixed-impedance load and bus shunt as one SSN MNA component.
 class ImpedanceLoad final : public VTypeSSNComp,
+                            public MNAVariableCompInterface,
                             public SharedFactory<ImpedanceLoad> {
 public:
   using SharedFactory<ImpedanceLoad>::make;
+
+  const Attribute<Real>::Ptr mActivePowerAttribute;
+  const Attribute<Real>::Ptr mReactivePowerAttribute;
 
   ImpedanceLoad(String uid, String name,
                 Logger::Level logLevel = Logger::Level::off);
@@ -33,6 +39,9 @@ public:
   void mnaCompApplySystemMatrixStamp(SparseMatrixRow &systemMatrix) override;
   void mnaCompApplyRightSideVectorStamp(Matrix &rightVector) override;
   void mnaCompUpdateVoltage(const Matrix &leftVector) override;
+  void mnaCompInitialize(Real omega, Real timeStep,
+                         Attribute<Matrix>::Ptr leftVector) override;
+  Bool hasParameterChanged() override;
 
 private:
   using PhaseVector = Eigen::Matrix<Real, 3, 1>;
@@ -41,6 +50,7 @@ private:
   Real mActivePower = 0.;
   Real mReactivePower = 0.;
   Real mNominalVoltage = 0.;
+  Real mFrequency = 0.;
   Real mShuntConductance = 0.;
   Real mShuntSusceptance = 0.;
   Real mLoadInductance = 0.;
@@ -49,6 +59,7 @@ private:
   Real mTotalConductance = 0.;
   Real mInductorAdmittanceScalar = 0.;
   Real mCapacitorAdmittanceScalar = 0.;
+  Bool mParameterChanged = false;
   Matrix mNodalAdmittance;
   Matrix mInductorAdmittance;
   Matrix mCapacitorAdmittance;
@@ -58,6 +69,8 @@ private:
 protected:
   MatrixComp buildInitialInputFromNodes(Real frequency) override;
   void recomputeDiscreteModel() override;
+  void updateStateSpaceModel() override;
+  void updateEquivalentParameters();
   void calculateHistoryVector(Matrix &history) const override;
   void updateState(const Matrix &uOld, const Matrix &uNew) override;
 };

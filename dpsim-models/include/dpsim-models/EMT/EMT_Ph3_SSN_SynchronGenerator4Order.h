@@ -33,6 +33,8 @@ public:
   /// Initial terminal P/Q and voltage magnitude are per unit; angle is radians.
   void setPowerflowInitialValues(Real activePower, Real reactivePower,
                                  Real voltageMagnitudePu, Real voltageAngleRad);
+  /// Set the mechanical input power in watts for dynamic simulations.
+  void setMechanicalPowerReferenceW(Real activePowerW);
   void initializeFromNodesAndTerminals(Real frequency) override;
   Matrix getState() const;
 
@@ -55,6 +57,8 @@ private:
   Real mPm = 0., mQm = 0., mVpu = 1., mVangle = 0.;
   Real mEd0 = 0., mEq0 = 1., mId0 = 0., mIq0 = 0.;
   bool mConfigured = false, mInitialValuesConfigured = false;
+  const Attribute<Real>::Ptr mRotorSpeedPu;
+  const Attribute<Real>::Ptr mRotorFrequencyHz;
   MatrixFixedSize<4, 1> mEvaluationF = MatrixFixedSize<4, 1>::Zero();
   MatrixFixedSize<3, 1> mEvaluationY = MatrixFixedSize<3, 1>::Zero();
   Matrix mStateOffset = Matrix::Zero(4, 1);

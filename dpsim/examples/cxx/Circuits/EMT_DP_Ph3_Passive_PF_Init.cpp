@@ -2,30 +2,54 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include <DPsim.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace DPsim;
 using namespace CPS;
 
 namespace {
-constexpr Real frequency = 50.;
+Real frequency = 50.;
 constexpr Real voltageLL = 400.;
-constexpr Real timeStep = 1e-5;
+Real timeStep = 1e-5;
 constexpr Real finalTime = 0.04;
 constexpr Real pqAnchorPower = 1.;
 const Real pqAnchorResistance = voltageLL * voltageLL / pqAnchorPower;
+const String testRunId = [] {
+  const auto timestamp =
+      std::chrono::high_resolution_clock::now().time_since_epoch().count();
+#ifdef _WIN32
+  const auto processId = _getpid();
+#else
+  const auto processId = getpid();
+#endif
+  return std::to_string(timestamp) + "_" + std::to_string(processId);
+}();
 
 enum class Kind {
   Resistor,
   SeriesResistor,
   Capacitor,
   Inductor,
+  SSNCapacitor,
+  SSNMutualCapacitor,
+  SSNAsymmetricCapacitor,
+  SSNInductor,
+  SSNMutualInductor,
+  SSNAsymmetricInductor,
   SeriesSwitch,
   Switch,
   GenericVType,
@@ -38,6 +62,7 @@ enum class Kind {
 };
 Matrix eye3();
 Matrix inductanceMatrix(Kind kind);
+Matrix capacitanceMatrix(Kind kind);
 Matrix resistanceMatrix(Kind kind);
 
 struct Case {
@@ -91,8 +116,20 @@ SimPowerComp<Complex>::Ptr makeDPBranch(Kind kind) {
     c->setParameters(15e-6 * eye3());
     return c;
   }
+  if (kind == Kind::SSNCapacitor || kind == Kind::SSNMutualCapacitor ||
+      kind == Kind::SSNAsymmetricCapacitor) {
+    auto c = DP::Ph3::SSN::Capacitor::make("Branch");
+    c->setParameters(capacitanceMatrix(kind));
+    return c;
+  }
   if (kind == Kind::Inductor) {
     auto c = DP::Ph3::Inductor::make("Branch");
+    c->setParameters(inductanceMatrix(kind));
+    return c;
+  }
+  if (kind == Kind::SSNInductor || kind == Kind::SSNMutualInductor ||
+      kind == Kind::SSNAsymmetricInductor) {
+    auto c = DP::Ph3::SSN::Inductor::make("Branch");
     c->setParameters(inductanceMatrix(kind));
     return c;
   }
@@ -153,8 +190,20 @@ SimPowerComp<Real>::Ptr makeEMTBranch(Kind kind) {
     c->setParameters(15e-6 * eye3());
     return c;
   }
+  if (kind == Kind::SSNCapacitor || kind == Kind::SSNMutualCapacitor ||
+      kind == Kind::SSNAsymmetricCapacitor) {
+    auto c = EMT::Ph3::SSN::Capacitor::make("Branch");
+    c->setParameters(capacitanceMatrix(kind));
+    return c;
+  }
   if (kind == Kind::Inductor) {
     auto c = EMT::Ph3::Inductor::make("Branch");
+    c->setParameters(inductanceMatrix(kind));
+    return c;
+  }
+  if (kind == Kind::SSNInductor || kind == Kind::SSNMutualInductor ||
+      kind == Kind::SSNAsymmetricInductor) {
+    auto c = EMT::Ph3::SSN::Inductor::make("Branch");
     c->setParameters(inductanceMatrix(kind));
     return c;
   }
@@ -243,12 +292,38 @@ Matrix eye3() { return Matrix::Identity(3, 3); }
 
 Matrix inductanceMatrix(Kind kind) {
   Matrix inductance = 0.05 * eye3();
-  if (kind == Kind::MutualInductor) {
+  if (kind == Kind::SSNAsymmetricInductor) {
+    inductance(1, 1) = 0.06;
+    inductance(2, 2) = 0.07;
+    inductance(0, 1) = inductance(1, 0) = 0.010;
+    inductance(0, 2) = inductance(2, 0) = 0.004;
+    inductance(1, 2) = inductance(2, 1) = 0.008;
+    return inductance;
+  }
+  if (kind == Kind::MutualInductor || kind == Kind::SSNMutualInductor) {
     inductance(0, 1) = inductance(1, 0) = 0.01;
     inductance(0, 2) = inductance(2, 0) = 0.01;
     inductance(1, 2) = inductance(2, 1) = 0.01;
   }
   return inductance;
+}
+
+Matrix capacitanceMatrix(Kind kind) {
+  Matrix capacitance = 15e-6 * eye3();
+  if (kind == Kind::SSNAsymmetricCapacitor) {
+    capacitance(1, 1) = 17e-6;
+    capacitance(2, 2) = 19e-6;
+    capacitance(0, 1) = capacitance(1, 0) = 1e-6;
+    capacitance(0, 2) = capacitance(2, 0) = 2e-6;
+    capacitance(1, 2) = capacitance(2, 1) = 3e-6;
+    return capacitance;
+  }
+  if (kind == Kind::SSNMutualCapacitor) {
+    capacitance(0, 1) = capacitance(1, 0) = 2e-6;
+    capacitance(0, 2) = capacitance(2, 0) = 2e-6;
+    capacitance(1, 2) = capacitance(2, 1) = 2e-6;
+  }
+  return capacitance;
 }
 
 Matrix resistanceMatrix(Kind kind) {
@@ -263,7 +338,7 @@ Matrix resistanceMatrix(Kind kind) {
 
 void runCase(const Case &test, Bool checkNetworkParity = true,
              Real simulationFinalTime = finalTime) {
-  const String suffix = test.label;
+  const String suffix = test.label + "_" + testRunId;
   const String pfName = "Ph3_Passive_PF_" + suffix;
   auto pfSourceNode = SimNode<Complex>::make("source_bus", PhaseType::Single);
   auto pfLoadNode = SimNode<Complex>::make("load_bus", PhaseType::Single);
@@ -386,14 +461,16 @@ void runCase(const Case &test, Bool checkNetworkParity = true,
       emt.columns.count("i_branch_0") ? "i_branch_0" : "i_branch";
   const Complex dpCurrent(dp.at(dp.rows.size() - 1, dpCurrentRealColumn),
                           dp.at(dp.rows.size() - 1, dpCurrentImagColumn));
-  const Complex emtCurrent =
-      fundamental(emt, emtCurrentColumn, 0.02, simulationFinalTime);
+  const Real steadyStateWindowStart =
+      std::max(0., simulationFinalTime - 1. / frequency);
+  const Complex emtCurrent = fundamental(
+      emt, emtCurrentColumn, steadyStateWindowStart, simulationFinalTime);
   const Real currentError =
       std::abs(dpCurrent - emtCurrent) / std::max(1e-12, std::abs(dpCurrent));
   const Complex dpLinkCurrent(dp.at(dp.rows.size() - 1, "i_link_0.re"),
                               dp.at(dp.rows.size() - 1, "i_link_0.im"));
   const Complex emtLinkCurrent =
-      fundamental(emt, "i_link_0", 0.02, simulationFinalTime);
+      fundamental(emt, "i_link_0", steadyStateWindowStart, simulationFinalTime);
   const Real linkCurrentError = std::abs(dpLinkCurrent - emtLinkCurrent) /
                                 std::max(1e-12, std::abs(dpLinkCurrent));
   const Complex dpVoltage(dp.at(0, "v_bus_0.re"), dp.at(0, "v_bus_0.im"));
@@ -404,13 +481,13 @@ void runCase(const Case &test, Bool checkNetworkParity = true,
   const Complex dpLoadVoltage(dp.at(dp.rows.size() - 1, "v_load_0.re"),
                               dp.at(dp.rows.size() - 1, "v_load_0.im"));
   const Complex emtLoadVoltage =
-      fundamental(emt, "v_load_0", 0.02, simulationFinalTime);
+      fundamental(emt, "v_load_0", steadyStateWindowStart, simulationFinalTime);
   const Real loadVoltageError = std::abs(dpLoadVoltage - emtLoadVoltage) /
                                 std::max(1e-12, std::abs(dpLoadVoltage));
   Real firstCyclePeakError = 0.;
   for (size_t i = 0; i < emt.rows.size(); ++i) {
     const Real time = emt.at(i, "time");
-    if (time >= 0.02)
+    if (time >= 1. / frequency)
       continue;
     const Real expected = std::real(
         emtCurrent * std::polar<Real>(1., 2. * PI * frequency * time));
@@ -420,7 +497,7 @@ void runCase(const Case &test, Bool checkNetworkParity = true,
   Real firstCycleLinkPeakError = 0.;
   for (size_t i = 0; i < emt.rows.size(); ++i) {
     const Real time = emt.at(i, "time");
-    if (time >= 0.02)
+    if (time >= 1. / frequency)
       continue;
     const Real expected = std::real(
         emtLinkCurrent * std::polar<Real>(1., 2. * PI * frequency * time));
@@ -428,6 +505,54 @@ void runCase(const Case &test, Bool checkNetworkParity = true,
         firstCycleLinkPeakError, std::abs(emt.at(i, "i_link_0") - expected));
   }
   const Real errorLimit = std::max(2e-5, 1e-3 * std::abs(dpCurrent));
+  const Bool asymmetricMatrix =
+      test.kind == Kind::SSNAsymmetricCapacitor ||
+      test.kind == Kind::SSNAsymmetricInductor;
+  Real maxPhaseCurrentError = 0.;
+  Real minPhaseMagnitude = std::numeric_limits<Real>::max();
+  Real maxPhaseMagnitude = 0.;
+  if (asymmetricMatrix) {
+    for (int phase = 0; phase < 3; ++phase) {
+      const String phaseName = std::to_string(phase);
+      const String dpReal = "i_branch_" + phaseName + ".re";
+      const String dpImag = "i_branch_" + phaseName + ".im";
+      const String emtName = "i_branch_" + phaseName;
+      const Complex dpPhase(dp.at(dp.rows.size() - 1, dpReal),
+                            dp.at(dp.rows.size() - 1, dpImag));
+      const Complex emtPhase =
+          fundamental(emt, emtName, steadyStateWindowStart, simulationFinalTime);
+      const Real phaseError = std::abs(dpPhase - emtPhase) /
+                              std::max(1e-12, std::abs(dpPhase));
+      maxPhaseCurrentError = std::max(maxPhaseCurrentError, phaseError);
+      minPhaseMagnitude = std::min(minPhaseMagnitude, std::abs(dpPhase));
+      maxPhaseMagnitude = std::max(maxPhaseMagnitude, std::abs(dpPhase));
+
+      Real phaseWaveformError = 0.;
+      for (size_t i = 0; i < emt.rows.size(); ++i) {
+        const Real time = emt.at(i, "time");
+        if (time >= 1. / frequency)
+          continue;
+        const Real expected = std::real(
+            emtPhase * std::polar<Real>(1., 2. * PI * frequency * time));
+        phaseWaveformError = std::max(
+            phaseWaveformError,
+            std::abs(emt.at(i, emtName) - expected));
+      }
+      if (phaseWaveformError >
+          std::max(2e-5, 1e-3 * std::abs(dpPhase)))
+        throw std::runtime_error("Asymmetric SSN first-cycle waveform failed " +
+                                 test.label + " phase " + phaseName);
+    }
+    const Real phaseSpread =
+        (maxPhaseMagnitude - minPhaseMagnitude) /
+        std::max(1e-12, maxPhaseMagnitude);
+    std::cout << suffix << ": max all-phase DP/EMT current error="
+              << maxPhaseCurrentError << ", phase-magnitude spread="
+              << phaseSpread << std::endl;
+    if (maxPhaseCurrentError > 1e-3 || phaseSpread < 0.05)
+      throw std::runtime_error("Asymmetric SSN matrix parity failed for " +
+                               test.label);
+  }
   std::cout << suffix << ": DP/EMT current error=" << currentError
             << ", DP/EMT PiLine current error=" << linkCurrentError
             << ", DP/EMT load voltage error=" << loadVoltageError
@@ -443,18 +568,62 @@ void runCase(const Case &test, Bool checkNetworkParity = true,
             std::max(2e-5, 0.02 * std::abs(emtLinkCurrent)))))
     throw std::runtime_error("Ph3 passive PF parity failed for " + suffix);
 }
+
+
 } // namespace
 
 int main(int argc, char *argv[]) {
   const Real omega = 2. * PI * frequency;
   const Real capacitor = 15e-6;
   const Real inductor = 0.05;
+  if (argc == 2 && String(argv[1]) == "--ssn-coupled") {
+    // Equal mutual coupling preserves a balanced positive-sequence mode with
+    // effective C = Cself - Cmutual and L = Lself - M.
+    const Real coupledCapacitance = 15e-6 - 2e-6;
+    const Real coupledInductance = 0.05 - 0.01;
+    runCase({Kind::SSNMutualCapacitor, "SSNMutualCapacitor", 0.,
+             omega * coupledCapacitance});
+    runCase({Kind::SSNMutualInductor, "SSNMutualInductor", 0.,
+             -1. / (omega * coupledInductance)});
+    return 0;
+  }
+  if (argc == 2 &&
+      (String(argv[1]) == "--ssn-asymmetric" ||
+       String(argv[1]) == "--ssn-asymmetric-capacitor" ||
+       String(argv[1]) == "--ssn-asymmetric-inductor")) {
+    // Distinct mutual terms break phase symmetry and expose phase-matrix
+    // ordering, cross-coupling, and waveform errors that balanced matrices can
+    // conceal. Compare each DP phase current and first-cycle EMT waveform.
+    const String mode(argv[1]);
+    if (mode != "--ssn-asymmetric-inductor")
+      runCase({Kind::SSNAsymmetricCapacitor, "SSNAsymmetricCapacitor", 0.,
+               omega * 17e-6},
+              false);
+    if (mode != "--ssn-asymmetric-capacitor")
+      runCase({Kind::SSNAsymmetricInductor, "SSNAsymmetricInductor", 0.,
+               -1. / (omega * 0.06)},
+              false);
+    return 0;
+  }
   if (argc == 2 && String(argv[1]) == "--series-only") {
     // Focused component checks retain branch-current and waveform assertions;
     // the unrelated cross-domain PiLine/load parity checks remain in the full
     // suite and currently fail before these cases are reached.
     runCase({Kind::SeriesResistor, "SeriesResistor", 1. / 10., 0.}, false, 0.2);
     runCase({Kind::SeriesSwitch, "SeriesSwitch", 1. / 0.5, 0.}, false, 0.2);
+    return 0;
+  }
+  if (argc == 2 && String(argv[1]) == "--ssn-60hz")
+    frequency = 60.;
+  if (argc == 2 && String(argv[1]) == "--ssn-half-step")
+    timeStep = 5e-6;
+  if (argc == 2 &&
+      (String(argv[1]) == "--ssn-only" || String(argv[1]) == "--ssn-60hz" ||
+       String(argv[1]) == "--ssn-half-step")) {
+    const Real ssnOmega = 2. * PI * frequency;
+    runCase({Kind::SSNCapacitor, "SSNCapacitor", 0., ssnOmega * capacitor});
+    runCase(
+        {Kind::SSNInductor, "SSNInductor", 0., -1. / (ssnOmega * inductor)});
     return 0;
   }
   runCase({Kind::Resistor, "Resistor", 1. / 10., 0.});

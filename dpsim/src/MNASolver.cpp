@@ -359,6 +359,10 @@ void MnaSolver<VarType>::initializeSystemWithVariableMatrix() {
   for (auto indexPair : mListVariableSystemMatrixEntries)
     SPDLOG_LOGGER_INFO(mSLog, "({}, {})", indexPair.first, indexPair.second);
 
+  // The recomputation path does not use the precomputed switch-state matrix
+  // bank, so it must seed its single matrix with the currently commanded
+  // switch positions before the first solve.
+  updateSwitchStatus();
   stampVariableSystemMatrix();
 
   // Initialize source vector for debugging

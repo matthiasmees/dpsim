@@ -408,7 +408,7 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
   simulation.run();
 
   const std::vector<Real> baseVoltages = busBaseVoltage;
-  QVariantList voltagePu, activePowerMw, reactivePowerMvar;
+  QVariantList voltagePu, voltageAngleDeg, activePowerMw, reactivePowerMvar;
   QVariantList loadConsumptionMw;
   std::vector<Real> loadConsumptionByBus(nodes.size(), 0.0);
   loadConsumptionByBus[4] += data.load5.RealPower;
@@ -430,20 +430,27 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
   for (std::size_t i = 0; i < nodes.size(); ++i) {
     const Real magnitudePu =
         std::abs(nodes[i]->singleVoltage()) / baseVoltages[i];
+    const Real angleDeg = std::arg(nodes[i]->singleVoltage()) * 180.0 /
+                          std::acos(-1.0);
     if (!std::isfinite(magnitudePu) || magnitudePu <= 0.0)
       throw std::runtime_error(
           "The IEEE 9-bus power flow returned an invalid bus voltage.");
+    if (!std::isfinite(angleDeg))
+      throw std::runtime_error(
+          "The IEEE 9-bus power flow returned an invalid bus voltage angle.");
     const Complex apparentPower = (**nodes[i]->mApparentPower)(0, 0);
     if (!std::isfinite(apparentPower.real()) ||
         !std::isfinite(apparentPower.imag()))
       throw std::runtime_error(
           "The IEEE 9-bus power flow returned invalid bus power.");
     voltagePu.push_back(magnitudePu);
+    voltageAngleDeg.push_back(angleDeg);
     activePowerMw.push_back(apparentPower.real() / 1e6);
     reactivePowerMvar.push_back(apparentPower.imag() / 1e6);
     loadConsumptionMw.push_back(-loadConsumptionByBus[i] / 1e6);
   }
   return {{QStringLiteral("voltagePu"), voltagePu},
+          {QStringLiteral("voltageAngleDeg"), voltageAngleDeg},
           {QStringLiteral("activePowerMw"), activePowerMw},
           {QStringLiteral("reactivePowerMvar"), reactivePowerMvar},
           {QStringLiteral("loadConsumptionMw"), loadConsumptionMw}};
@@ -714,9 +721,10 @@ QVariantList column(const CsvData &data, const QString &name) {
     result.push_back(row[index]);
   return result;
 }
-QVariantMap runDynamic(const QString &mode, const QVariantMap &configuration,
-                       const std::shared_ptr<std::atomic_bool> &stop,
-                       const std::function<void(double)> &progress) {
+[[maybe_unused]] QVariantMap
+runDynamic(const QString &mode, const QVariantMap &configuration,
+           const std::shared_ptr<std::atomic_bool> &stop,
+           const std::function<void(double)> &progress) {
   const bool dp = mode == QStringLiteral("DP");
   const Real duration =
       configuration
@@ -1235,12 +1243,13 @@ QVariantMap
 DpsimIeee9Runner::run(const QString &mode, const QVariantMap &configuration,
                       const std::shared_ptr<std::atomic_bool> &stopRequested,
                       const std::function<void(double)> &progress) const {
-  if (mode != QStringLiteral("DP") && mode != QStringLiteral("EMT"))
-    throw std::invalid_argument("Unknown IEEE 9-bus dynamic mode.");
-  const QString dir =
-      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
-      QStringLiteral("/results");
-  if (!QDir().mkpath(dir))
-    throw std::runtime_error("Could not create the DPsim results folder.");
-  return runDynamic(mode, configuration, stopRequested, progress);
+  Q_UNUSED(configuration);
+  Q_UNUSED(stopRequested);
+  Q_UNUSED(progress);
+  if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
+    throw std::invalid_argument(
+        "The built-in IEEE 9-bus dynamic model still uses conventional "
+        "components. Dynamic simulation is unavailable until it is migrated "
+        "to registered three-phase SSN models.");
+  throw std::invalid_argument("Unknown IEEE 9-bus dynamic mode.");
 }

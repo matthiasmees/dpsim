@@ -4,7 +4,6 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimTopologyLayout.h"
 
-#include "DpsimIeee9Runner.h"
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
 #include "GuiPaths.h"
@@ -417,13 +416,13 @@ QVariantList DpsimSimulationAdapter::templates() const {
         QVariantMap{{"id", "emt3-canvas"},
                     {"name", "New 3-phase EMT case"},
                     {"source", "Generated C++ from the blank EMT canvas"},
-                    {"modes", QStringList{"EMT"}},
+                    {"modes", QStringList{"PF", "DP", "EMT"}},
                     {"executionKind", "generated-emt3"}},
         QVariantMap{
             {"id", "ieee9-pf"},
             {"name", "IEEE 9-bus system"},
             {"source", "dpsim/examples/cxx/Examples.h · IEEE9::ScenarioConfig"},
-            {"modes", QStringList{"PF", "DP", "EMT"}}},
+            {"modes", QStringList{"PF"}}},
         QVariantMap{{"id", "slack-piline-load"},
                     {"name", "Editable slack + PiLine + PQ network"},
                     {"source", "dpsim/examples/cxx/Circuits/"
@@ -499,8 +498,18 @@ QVariantMap DpsimSimulationAdapter::run(
       return DpsimNetworkRunner{}.run(mode, networkConfiguration, stopRequested,
                                       progress);
     }
-    const QVariantMap inProcessTranslation =
-        DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
+    QVariantMap inProcessNetwork =
+        configuration
+            .value(QStringLiteral("_inProcessEmtNetworkConfiguration"))
+            .toMap();
+    QVariantMap inProcessTranslation;
+    if (inProcessNetwork.isEmpty()) {
+      inProcessTranslation =
+          DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
+      inProcessNetwork = inProcessTranslation
+                             .value(QStringLiteral("configuration"))
+                             .toMap();
+    }
     const QStringList inProcessErrors =
         inProcessTranslation.value(QStringLiteral("errors")).toStringList();
     bool forceGeneratedForVerification = false;
@@ -512,9 +521,10 @@ QVariantMap DpsimSimulationAdapter::run(
 #endif
     if (inProcessErrors.isEmpty() && !forceGeneratedForVerification)
       return DpsimNetworkRunner{}.run(
-          mode,
-          inProcessTranslation.value(QStringLiteral("configuration")).toMap(),
-          stopRequested, progress);
+          mode, inProcessNetwork, stopRequested, progress);
+    if (!forceGeneratedForVerification)
+      throw std::invalid_argument(
+          inProcessErrors.join(QLatin1Char('\n')).toStdString());
     if (!runningFromBuildTree())
       throw std::invalid_argument(
           forceGeneratedForVerification
@@ -682,7 +692,11 @@ QVariantMap DpsimSimulationAdapter::run(
           "C++ example catalog entry has no executable or build target.");
     const bool canBuildInDevelopmentTree =
         runningFromBuildTree() && !target.isEmpty();
-    if (canBuildInDevelopmentTree) {
+    // The build tree already carries one executable per catalog entry. Avoid
+    // invoking `cmake --build` for every import: even an up-to-date build
+    // performs substantial CMake work, which makes large catalogs feel frozen.
+    // Build on demand only when this target has not been built yet.
+    if (canBuildInDevelopmentTree && !QFileInfo::exists(executable)) {
       if (!QFileInfo::exists(QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
                                  .filePath(QStringLiteral("CMakeCache.txt"))))
         throw std::runtime_error(
@@ -748,23 +762,8 @@ QVariantMap DpsimSimulationAdapter::run(
         topologyTemporaryDirectory.filePath(QStringLiteral("topology.svg"));
     environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"), svgPath);
     const QString readyPath = svgPath + QStringLiteral(".ready");
-    if (previewOnly) {
-      environment.insert(QStringLiteral("DPSIM_GUI_PREVIEW_ALL_LAYOUTS"),
-                         QStringLiteral("1"));
+    if (previewOnly)
       environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_READY"), readyPath);
-    }
-    const QString layoutName = configuration
-                                   .value(QStringLiteral("_guiTopologyLayout"),
-                                          QStringLiteral("Quadratic"))
-                                   .toString();
-    const QString rendererLayout =
-        layoutName == QStringLiteral("Top to bottom")
-            ? QStringLiteral("top-to-bottom")
-            : (layoutName == QStringLiteral("Left to right")
-                   ? QStringLiteral("left-to-right")
-                   : QStringLiteral("quadratic"));
-    environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_LAYOUT"),
-                       rendererLayout);
     const QString runRoot = previewOnly ? QStringLiteral("cxx-previews")
                                         : QStringLiteral("cxx-runs");
     const QString runDirectory =
@@ -777,9 +776,37 @@ QVariantMap DpsimSimulationAdapter::run(
       throw std::runtime_error(
           "Could not create an isolated run directory for the C++ example.");
 
+    if (previewOnly) {
+      // Run previews from an isolated writable directory, while preserving
+      // the repository-relative input paths used by some bundled examples.
+      QDir previewDirectory(runDirectory);
+      previewDirectory.mkpath(QStringLiteral("logs"));
+      const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                                .absoluteFilePath(QStringLiteral("../..")));
+      for (const QString &relativePath :
+           {QStringLiteral("configs"), QStringLiteral("dpsim")}) {
+        const QString linkPath = previewDirectory.filePath(relativePath);
+        if (!QFileInfo::exists(linkPath))
+          QFile::link(sourceRoot.filePath(relativePath), linkPath);
+      }
+    }
+
     QProcess child;
     child.setProcessEnvironment(environment);
     child.setProgram(executable);
+    if (previewOnly) {
+      // These examples require explicit runtime choices; their library
+      // defaults are intentionally unset, which makes standalone execution
+      // fail before the topology is rendered.
+      if (target == QStringLiteral("DP_Multimachine_DQ_Parallel"))
+        child.setArguments({QStringLiteral("-o"), QStringLiteral("gen=2"),
+                            QStringLiteral("-o"), QStringLiteral("threads=0"),
+                            QStringLiteral("-o"), QStringLiteral("seq=0")});
+      else if (target == QStringLiteral("DP_Inverter_Grid_Parallel_FreqSplit") ||
+               target == QStringLiteral("DP_Inverter_Grid_Sequential_FreqSplit"))
+        child.setArguments({QStringLiteral("-o"), QStringLiteral("threads=0"),
+                            QStringLiteral("-o"), QStringLiteral("seq=0")});
+    }
     child.setWorkingDirectory(runDirectory);
     child.setProcessChannelMode(QProcess::MergedChannels);
     child.start();
@@ -788,6 +815,23 @@ QVariantMap DpsimSimulationAdapter::run(
           QStringLiteral("Could not launch C++ example %1: %2")
               .arg(target, child.errorString())
               .toStdString());
+    QByteArray usableSvgSnapshot;
+    auto snapshotUsableTopology = [&]() {
+      QFile candidateFile(svgPath);
+      if (!candidateFile.open(QIODevice::ReadOnly))
+        return false;
+      const QByteArray candidate = candidateFile.readAll();
+      if (!candidate.contains("<svg") ||
+          !candidate.trimmed().endsWith("</svg>"))
+        return false;
+      const QVariantMap topology =
+          DpsimTopologyLayout{}.parseRenderedTopology(svgPath, 1600.0, 900.0);
+      if (topology.value(QStringLiteral("buses")).toList().isEmpty() ||
+          topology.value(QStringLiteral("components")).toList().isEmpty())
+        return false;
+      usableSvgSnapshot = candidate;
+      return true;
+    };
     if (previewOnly) {
       QElapsedTimer previewTimer;
       previewTimer.start();
@@ -795,11 +839,35 @@ QVariantMap DpsimSimulationAdapter::run(
              !QFileInfo::exists(readyPath) && previewTimer.elapsed() < 30000) {
         child.waitForFinished(50);
       }
+      // C++ examples can call setSystem repeatedly while sweeping parameters.
+      // Import the first complete, usable topology rather than waiting for
+      // the whole simulation sweep; the process may rewrite the same SVG for
+      // each subsequent run.
+      if (child.state() != QProcess::NotRunning &&
+          QFileInfo::exists(readyPath)) {
+        QElapsedTimer settleTimer;
+        settleTimer.start();
+        while (child.state() != QProcess::NotRunning &&
+               settleTimer.elapsed() < 10000) {
+          if (snapshotUsableTopology())
+            break;
+          child.waitForFinished(25);
+        }
+      }
       if (child.state() != QProcess::NotRunning) {
         child.terminate();
         if (!child.waitForFinished(1000))
           child.kill();
         child.waitForFinished(1000);
+      }
+      if (usableSvgSnapshot.isEmpty())
+        snapshotUsableTopology();
+      if (!usableSvgSnapshot.isEmpty()) {
+        QFile snapshotFile(svgPath);
+        if (snapshotFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+          snapshotFile.write(usableSvgSnapshot);
+          snapshotFile.close();
+        }
       }
       QVariantMap preview{
           {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
@@ -810,25 +878,6 @@ QVariantMap DpsimSimulationAdapter::run(
         preview.insert(QStringLiteral("topology"),
                        DpsimTopologyLayout{}.parseRenderedTopology(
                            svgPath, 1600.0, 900.0));
-        QVariantMap layouts{
-            {layoutName, DpsimTopologyLayout{}.parseRenderedTopology(
-                             svgPath, 1600.0, 900.0)}};
-        const QMap<QString, QString> layoutFiles{
-            {QStringLiteral("Quadratic"), QStringLiteral("quadratic")},
-            {QStringLiteral("Left to right"), QStringLiteral("left-to-right")},
-            {QStringLiteral("Top to bottom"), QStringLiteral("top-to-bottom")}};
-        for (auto it = layoutFiles.cbegin(); it != layoutFiles.cend(); ++it) {
-          if (it.key() == layoutName)
-            continue;
-          const QString alternatePath =
-              svgPath + QLatin1Char('.') + it.value() + QStringLiteral(".svg");
-          if (QFileInfo::exists(alternatePath))
-            layouts.insert(it.key(),
-                           DpsimTopologyLayout{}.parseRenderedTopology(
-                               alternatePath, 1600.0, 900.0));
-          QFile::remove(alternatePath);
-        }
-        preview.insert(QStringLiteral("topologyLayouts"), layouts);
       }
       QDir(runDirectory).removeRecursively();
       return preview;
@@ -893,8 +942,10 @@ QVariantMap DpsimSimulationAdapter::run(
       return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
                                       progress);
     if (mode != QStringLiteral("PF"))
-      return DpsimIeee9Runner{}.run(mode, configuration, stopRequested,
-                                    progress);
+      throw std::runtime_error(
+          "The built-in IEEE 9-bus dynamic model has not been migrated to "
+          "three-phase SSN components. Dynamic simulation is unavailable for "
+          "this template until an SSN canvas model is provided.");
     QVariantMap results = DpsimPowerFlow{}.solveIeee9(configuration);
     results.insert(QStringLiteral("mode"), mode);
     results.insert(QStringLiteral("caseName"),

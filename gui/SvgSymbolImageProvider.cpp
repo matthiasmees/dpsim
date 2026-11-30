@@ -22,7 +22,7 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
   const QUrlQuery query(queryPosition < 0 ? QString{}
                                           : id.mid(queryPosition + 1));
   const QColor tint(query.queryItemValue(QStringLiteral("tint")));
-  static const QRegularExpression validName(QStringLiteral("^[a-z-]+$"));
+  static const QRegularExpression validName(QStringLiteral("^[a-z_-]+$"));
   if (!validName.match(symbolName).hasMatch() || !tint.isValid())
     return {};
 
@@ -43,10 +43,14 @@ QImage SvgSymbolImageProvider::requestImage(const QString &id, QSize *size,
     }
   }
 
-  const QString resourcePath =
-      QStringLiteral(":/qt/qml/DPsim/Gui/data/symbols/%1.svg").arg(symbolName);
+  const bool iecAsset = symbolName.startsWith(QStringLiteral("iec_"));
+  const QString resourcePath = iecAsset
+      ? QStringLiteral(":/qt/qml/DPsim/Gui/assets/%1.svg")
+            .arg(symbolName.mid(4))
+      : QStringLiteral(":/qt/qml/DPsim/Gui/data/symbols/%1.svg")
+            .arg(symbolName);
   QFile svgFile(resourcePath);
-  if (!svgFile.open(QIODevice::ReadOnly)) {
+  if (!svgFile.open(QIODevice::ReadOnly) && !iecAsset) {
     svgFile.setFileName(
         GuiPaths::dataFile(QStringLiteral("symbols/%1.svg").arg(symbolName)));
     if (!svgFile.open(QIODevice::ReadOnly))

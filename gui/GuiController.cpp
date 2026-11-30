@@ -2,13 +2,14 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
 #include "GuiPaths.h"
+#include "GuiZipArchive.h"
 #include "NetworkValidator.h"
 #include "SimulationErrorDetails.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
-#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -24,7 +25,6 @@
 #include <QPdfWriter>
 #include <QPointF>
 #include <QPointer>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -48,11 +48,79 @@
 #include <utility>
 
 namespace {
-constexpr int CurrentProjectSchemaVersion = 2;
+constexpr int CurrentProjectSchemaVersion = 4;
 constexpr int FirstProjectSchemaVersion = 1;
+constexpr quint32 MaximumEmbeddedArtifactBytes = 128u * 1024u * 1024u;
+constexpr quint64 MaximumEmbeddedProjectBytes = 256ull * 1024ull * 1024ull;
+constexpr qint64 MaximumProjectFileBytes = 512ll * 1024ll * 1024ll;
+const QString ProjectFormatId = QStringLiteral("org.dpsim.gui.project");
+
+QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
+  QVariantMap signature = configuration;
+  for (const QString &key : {QStringLiteral("diagramPositions"),
+                              QStringLiteral("diagramRoutes"),
+                              QStringLiteral("diagramCanvasWidth"),
+                              QStringLiteral("diagramCanvasHeight")})
+    signature.remove(key);
+  for (const QString &key : {QStringLiteral("buses"),
+                              QStringLiteral("layoutBuses")}) {
+    QVariantList buses = signature.value(key).toList();
+    for (QVariant &value : buses) {
+      QVariantMap bus = value.toMap();
+      bus.remove(QStringLiteral("x"));
+      bus.remove(QStringLiteral("y"));
+      bus.remove(QStringLiteral("rotationDeg"));
+      value = bus;
+    }
+    if (!buses.isEmpty())
+      signature.insert(key, buses);
+  }
+  return signature;
+}
+
+QString layoutBusListKey(const QVariantMap &configuration) {
+  return configuration.value(QStringLiteral("buses")).toList().isEmpty() &&
+                 !configuration.value(QStringLiteral("layoutBuses"))
+                      .toList().isEmpty()
+             ? QStringLiteral("layoutBuses")
+             : QStringLiteral("buses");
+}
+
+QString compressedBase64(const QByteArray &bytes) {
+  return QString::fromLatin1(qCompress(bytes, 6).toBase64());
+}
+
+bool decompressBase64(const QString &encoded, QByteArray *bytes,
+                      QString *error) {
+  const QByteArray base64 = encoded.toLatin1();
+  const QByteArray compressed = QByteArray::fromBase64(base64);
+  if (compressed.size() < 4 || compressed.toBase64() != base64) {
+    *error = QStringLiteral("An embedded result attachment is not valid base64.");
+    return false;
+  }
+  const auto byte = [&compressed](qsizetype index) {
+    return static_cast<quint32>(
+        static_cast<unsigned char>(compressed.at(index)));
+  };
+  const quint32 expectedSize = (byte(0) << 24) | (byte(1) << 16) |
+                               (byte(2) << 8) | byte(3);
+  if (expectedSize > MaximumEmbeddedArtifactBytes) {
+    *error = QStringLiteral("An embedded result attachment exceeds the "
+                            "128 MiB project limit.");
+    return false;
+  }
+  *bytes = qUncompress(compressed);
+  if (bytes->size() != static_cast<qsizetype>(expectedSize)) {
+    *error = QStringLiteral("An embedded result attachment is truncated or "
+                            "corrupt.");
+    return false;
+  }
+  return true;
+}
 
 bool supportsMechanicalPowerEvent(const QString &kind) {
   static const QSet<QString> supported{
+      QStringLiteral("synchronous-generator-ideal"),
       QStringLiteral("synchronous-generator-transient-stability"),
       QStringLiteral("synchronous-generator-3vbr"),
       QStringLiteral("synchronous-generator-4vbr"),
@@ -62,7 +130,8 @@ bool supportsMechanicalPowerEvent(const QString &kind) {
       QStringLiteral("synchronous-generator-vbr"),
       QStringLiteral("synchronous-generator-dq-ode"),
       QStringLiteral("synchronous-generator-dq-trapezoidal"),
-      QStringLiteral("synchronous-generator-4pcm")};
+      QStringLiteral("synchronous-generator-4pcm"),
+      QStringLiteral("ssn-synchronous-generator")};
   return supported.contains(kind);
 }
 
@@ -126,6 +195,26 @@ QString validateProjectCollections(const QJsonObject &configuration,
     for (qsizetype index = 0; index < runs.size(); ++index) {
       if (!runs.at(index).isObject())
         return QStringLiteral("workspace.plotRuns[%1] must be an object.")
+            .arg(index);
+      const QJsonObject run = runs.at(index).toObject();
+      if (run.contains(QStringLiteral("embeddedSnapshotZ")) &&
+          (!run.value(QStringLiteral("embeddedSnapshotZ")).isString() ||
+           run.value(QStringLiteral("embeddedSnapshotZ")).toString().isEmpty()))
+        return QStringLiteral(
+                   "workspace.plotRuns[%1].embeddedSnapshotZ must be a "
+                   "non-empty string.")
+            .arg(index);
+      if (run.contains(QStringLiteral("embeddedRawFiles")) &&
+          !run.value(QStringLiteral("embeddedRawFiles")).isArray())
+        return QStringLiteral(
+                   "workspace.plotRuns[%1].embeddedRawFiles must be an "
+                   "array.")
+            .arg(index);
+      if (run.contains(QStringLiteral("embeddedRawFiles")) &&
+          !run.contains(QStringLiteral("embeddedSnapshotZ")))
+        return QStringLiteral(
+                   "workspace.plotRuns[%1] has raw result files without an "
+                   "embedded plot snapshot.")
             .arg(index);
     }
   }
@@ -240,12 +329,358 @@ QStringList changedSnapshotPaths(const QVariant &before, const QVariant &after,
   return {path};
 }
 
+void annotateRenderedOrientations(QVariantMap &positions,
+                                  const QVariantMap &configuration,
+                                  double canvasWidth, double canvasHeight) {
+  QMap<QString, QVariantMap> components;
+  const auto collect = [&components](const QVariantList &items,
+                                     const QString &kind = QString()) {
+    for (const QVariant &value : items) {
+      QVariantMap item = value.toMap();
+      if (!item.contains(QStringLiteral("kind")) && !kind.isEmpty())
+        item.insert(QStringLiteral("kind"), kind);
+      const QVariantList connections =
+          item.value(QStringLiteral("connections")).toList();
+      if (item.value(QStringLiteral("from")).toString().isEmpty() &&
+          connections.size() > 1)
+        item.insert(QStringLiteral("from"), connections[0].toString());
+      if (item.value(QStringLiteral("to")).toString().isEmpty() &&
+          connections.size() > 1)
+        item.insert(QStringLiteral("to"), connections[1].toString());
+      if (item.value(QStringLiteral("bus")).toString().isEmpty() &&
+          connections.size() == 1)
+        item.insert(QStringLiteral("bus"), connections.front().toString());
+      const QString id = item.value(QStringLiteral("id")).toString();
+      if (!id.isEmpty())
+        components.insert(id, item);
+    }
+  };
+  collect(configuration.value(QStringLiteral("baseComponents")).toList());
+  collect(configuration.value(QStringLiteral("emt3Components")).toList(),
+          QStringLiteral("component"));
+  collect(configuration.value(QStringLiteral("lines")).toList(),
+          QStringLiteral("line"));
+  collect(configuration.value(QStringLiteral("transformers")).toList(),
+          QStringLiteral("transformer"));
+  collect(configuration.value(QStringLiteral("generators")).toList(),
+          QStringLiteral("generator"));
+  collect(configuration.value(QStringLiteral("loads")).toList(),
+          QStringLiteral("load"));
+  collect(configuration.value(QStringLiteral("extraLines")).toList(),
+          QStringLiteral("line"));
+  collect(configuration.value(QStringLiteral("extraTransformers")).toList(),
+          QStringLiteral("transformer"));
+  collect(configuration.value(QStringLiteral("extraLoads")).toList(),
+          QStringLiteral("load"));
+
+  QMap<QString, QPointF> busCenters;
+  for (auto it = positions.cbegin(); it != positions.cend(); ++it) {
+    if (!it.key().startsWith(QStringLiteral("bus:")))
+      continue;
+    const QVariantMap point = it.value().toMap();
+    busCenters.insert(it.key().mid(4),
+                      QPointF(point.value(QStringLiteral("x")).toDouble(),
+                              point.value(QStringLiteral("y")).toDouble()));
+  }
+  struct BusAxisEvidence {
+    double xx = 0.0;
+    double xy = 0.0;
+    double yy = 0.0;
+  };
+  QMap<QString, BusAxisEvidence> busAxes;
+  const auto busPoint = [&busCenters](const QString &id) {
+    const auto found = busCenters.constFind(id);
+    return found == busCenters.cend() ? QPointF(0.5, 0.5) : found.value();
+  };
+  for (auto it = components.cbegin(); it != components.cend(); ++it) {
+    const QVariantMap component = it.value();
+    const QString fromId = component.value(QStringLiteral("from")).toString();
+    const QString toId = component.value(QStringLiteral("to")).toString();
+    const QString busId = component.value(QStringLiteral("bus")).toString();
+    const QString kind = component.value(QStringLiteral("kind")).toString();
+    const bool oneTerminal = !busId.isEmpty() ||
+                             kind == QStringLiteral("load") ||
+                             kind == QStringLiteral("generator") ||
+                             kind == QStringLiteral("source");
+    if (!oneTerminal && !fromId.isEmpty() && !toId.isEmpty()) {
+      const QPointF from = busPoint(fromId);
+      const QPointF to = busPoint(toId);
+      const double dx = (to.x() - from.x()) * canvasWidth;
+      const double dy = (to.y() - from.y()) * canvasHeight;
+      busAxes[fromId].xx += dx * dx;
+      busAxes[fromId].xy += dx * dy;
+      busAxes[fromId].yy += dy * dy;
+      busAxes[toId].xx += dx * dx;
+      busAxes[toId].xy += dx * dy;
+      busAxes[toId].yy += dy * dy;
+    }
+
+    QVariantMap point = positions.value(QStringLiteral("component:") + it.key())
+                            .toMap();
+    if (point.isEmpty())
+      continue;
+    bool verticalBranch = false;
+    if (oneTerminal) {
+      QString attachedBus = busId;
+      if (attachedBus.isEmpty())
+        attachedBus = configuration.value(QStringLiteral("sourceBus"))
+                          .toString();
+      const QPointF center(point.value(QStringLiteral("x")).toDouble(),
+                           point.value(QStringLiteral("y")).toDouble());
+      const QPointF bus = busPoint(attachedBus);
+      verticalBranch =
+          std::abs((bus.y() - center.y()) * canvasHeight) >
+          std::abs((bus.x() - center.x()) * canvasWidth);
+    } else {
+      const QPointF from = busPoint(fromId);
+      const QPointF to = busPoint(toId);
+      verticalBranch =
+          std::abs((to.y() - from.y()) * canvasHeight) >
+          std::abs((to.x() - from.x()) * canvasWidth);
+    }
+    const bool symbolVertical = kind == QStringLiteral("source") ||
+                                kind == QStringLiteral("generator");
+    point.insert(QStringLiteral("rotationDeg"),
+                 verticalBranch == symbolVertical ? 0 : 90);
+    positions.insert(QStringLiteral("component:") + it.key(), point);
+  }
+
+  for (auto it = busAxes.cbegin(); it != busAxes.cend(); ++it) {
+    const double angle = 0.5 * std::atan2(2.0 * it->xy, it->xx - it->yy);
+    const bool branchHorizontal = std::abs(std::cos(angle)) >=
+                                  std::abs(std::sin(angle));
+    QVariantMap point = positions.value(QStringLiteral("bus:") + it.key())
+                            .toMap();
+    if (!point.isEmpty()) {
+      // Orient the busbar across the dominant branch flow so the wires
+      // pass through the bar and attach at the midpoint of its long edges.
+      point.insert(QStringLiteral("rotationDeg"), branchHorizontal ? 90 : 0);
+      positions.insert(QStringLiteral("bus:") + it.key(), point);
+    }
+  }
+}
+
 QString undoMergeKey(const QVariantMap &before, const QVariantMap &after) {
   const QStringList paths = changedSnapshotPaths(before, after);
   if (paths.size() != 1 ||
       paths.first().contains(QStringLiteral("[structure]")))
     return {};
   return paths.first();
+}
+
+QString networkLibraryCategory(const QString &templateId) {
+  return templateId == QStringLiteral("cim-import")
+             ? QStringLiteral("Imported Networks")
+             : QStringLiteral("My Networks");
+}
+
+void rememberNetworkLibraryProject(const QString &path,
+                                   const QString &templateId,
+                                   const QVariantMap &configuration) {
+  if (path.isEmpty() || templateId.isEmpty())
+    return;
+  QSettings settings;
+  QVariantList projects =
+      settings.value(QStringLiteral("networkLibrary/projects")).toList();
+  QVariantMap record;
+  for (const QVariant &value : std::as_const(projects)) {
+    const QVariantMap existing = value.toMap();
+    if (existing.value(QStringLiteral("path")).toString() == path) {
+      record = existing;
+      break;
+    }
+  }
+  record.insert(QStringLiteral("path"), path);
+  record.insert(QStringLiteral("templateId"), templateId);
+  record.insert(QStringLiteral("category"), networkLibraryCategory(templateId));
+  record.insert(QStringLiteral("name"),
+                QFileInfo(path).completeBaseName());
+  QVariantList buses = configuration.value(QStringLiteral("buses")).toList();
+  if (buses.isEmpty())
+    buses = configuration.value(QStringLiteral("layoutBuses")).toList();
+  int componentCount = 0;
+  for (const QString &key :
+       {QStringLiteral("lines"), QStringLiteral("transformers"),
+        QStringLiteral("loads"), QStringLiteral("generators"),
+        QStringLiteral("currentSources"), QStringLiteral("resistors"),
+        QStringLiteral("shunts"), QStringLiteral("switches"),
+        QStringLiteral("passives"), QStringLiteral("emt3Components")})
+    componentCount += configuration.value(key).toList().size();
+  if (componentCount == 0)
+    componentCount = configuration.value(QStringLiteral("baseComponents"))
+                         .toList()
+                         .size();
+  record.insert(QStringLiteral("busCount"), buses.size());
+  record.insert(QStringLiteral("componentCount"), componentCount);
+  record.insert(QStringLiteral("previewBuses"), buses);
+  record.insert(QStringLiteral("previewLines"),
+                configuration.value(QStringLiteral("lines")));
+  record.insert(QStringLiteral("previewTransformers"),
+                configuration.value(QStringLiteral("transformers")));
+  record.remove(QStringLiteral("configuration"));
+  if (!record.contains(QStringLiteral("validatedModes")))
+    record.insert(QStringLiteral("validatedModes"), QStringList{});
+  if (!record.contains(QStringLiteral("validationStatus")))
+    record.insert(QStringLiteral("validationStatus"),
+                  QStringLiteral("Not run"));
+  projects.erase(
+      std::remove_if(projects.begin(), projects.end(),
+                     [&path](const QVariant &value) {
+                       return value.toMap().value(QStringLiteral("path"))
+                                  .toString() == path;
+                     }),
+      projects.end());
+  projects.prepend(record);
+  while (projects.size() > 50)
+    projects.removeLast();
+  settings.setValue(QStringLiteral("networkLibrary/projects"), projects);
+}
+
+void rememberNetworkLibraryValidation(const QString &path,
+                                     const QString &templateId,
+                                     const QString &mode,
+                                     const QString &status) {
+  QSettings settings;
+  const QString key = path.isEmpty() ? templateId : path;
+  if (key.isEmpty())
+    return;
+  QVariantMap validation =
+      settings.value(QStringLiteral("networkLibrary/validation/" ) + key)
+          .toMap();
+  QStringList modes =
+      validation.value(QStringLiteral("validatedModes")).toStringList();
+  if (!mode.isEmpty() && status == QStringLiteral("Validated") &&
+      !modes.contains(mode))
+    modes.push_back(mode);
+  validation.insert(QStringLiteral("validatedModes"), modes);
+  validation.insert(QStringLiteral("lastMode"), mode);
+  validation.insert(QStringLiteral("lastStatus"), status);
+  validation.insert(QStringLiteral("checkedAt"),
+                    QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+  settings.setValue(QStringLiteral("networkLibrary/validation/") + key,
+                    validation);
+  if (path.isEmpty())
+    return;
+  QVariantList projects =
+      settings.value(QStringLiteral("networkLibrary/projects")).toList();
+  for (QVariant &value : projects) {
+    QVariantMap record = value.toMap();
+    if (record.value(QStringLiteral("path")).toString() != path)
+      continue;
+    record.insert(QStringLiteral("validatedModes"), modes);
+    record.insert(QStringLiteral("validationStatus"), status);
+    record.insert(QStringLiteral("lastValidatedMode"), mode);
+    value = record;
+    break;
+  }
+  settings.setValue(QStringLiteral("networkLibrary/projects"), projects);
+}
+
+QVariantMap graphvizInputForTemplate(const QString &templateId,
+                                    const QVariantMap &configuration) {
+  if (!templateId.startsWith(QStringLiteral("cpp-")))
+    return configuration;
+  QVariantMap input = configuration;
+  const QVariantMap topology =
+      configuration.value(QStringLiteral("genericTopology")).toMap();
+  input.insert(QStringLiteral("buses"),
+               topology.value(QStringLiteral("buses")));
+  input.insert(QStringLiteral("baseComponents"),
+               topology.value(QStringLiteral("components")));
+  return input;
+}
+
+void applyRenderedCppLayout(QVariantMap &configuration,
+                            const QVariantMap &rendered) {
+  QVariantMap topology =
+      configuration.value(QStringLiteral("genericTopology")).toMap();
+  QVariantMap positions = rendered.value(QStringLiteral("positions")).toMap();
+  QVariantList buses = topology.value(QStringLiteral("buses")).toList();
+  for (QVariant &value : buses) {
+    QVariantMap bus = value.toMap();
+    const QString key = QStringLiteral("bus:") +
+                        bus.value(QStringLiteral("id")).toString();
+    if (!positions.contains(key))
+      continue;
+    const QVariantMap point = positions.take(key).toMap();
+    for (const QString &field :
+         {QStringLiteral("x"), QStringLiteral("y"),
+          QStringLiteral("rotationDeg"), QStringLiteral("busbarLength")})
+      if (point.contains(field))
+        bus.insert(field, point.value(field));
+    value = bus;
+  }
+  QVariantList components = topology.value(QStringLiteral("components")).toList();
+  const QVariantMap connectionPorts =
+      rendered.value(QStringLiteral("connectionPorts")).toMap();
+  for (QVariant &value : components) {
+    QVariantMap component = value.toMap();
+    const QString key = QStringLiteral("component:") +
+                        component.value(QStringLiteral("id")).toString();
+    if (!positions.contains(key))
+      continue;
+    const QVariantMap point = positions.value(key).toMap();
+    for (const QString &field :
+         {QStringLiteral("x"), QStringLiteral("y"),
+          QStringLiteral("rotationDeg")})
+      if (point.contains(field))
+        component.insert(field, point.value(field));
+    const QString id = component.value(QStringLiteral("id")).toString();
+    const QString from = component.value(QStringLiteral("from")).toString();
+    const QString to = component.value(QStringLiteral("to")).toString();
+    const QString bus = component.value(QStringLiteral("bus")).toString();
+    const auto applyPort = [&](const QString &busId,
+                               const QString &busPortField,
+                               const QString &componentPortField) {
+      const QVariantMap ports =
+          connectionPorts.value(id + QLatin1Char('|') + busId).toMap();
+      if (ports.isEmpty())
+        return;
+      component.insert(busPortField, ports.value(QStringLiteral("busPort")));
+      component.insert(componentPortField,
+                       ports.value(QStringLiteral("componentPort")));
+    };
+    if (!from.isEmpty() && !to.isEmpty()) {
+      applyPort(from, QStringLiteral("fromBusPort"),
+                QStringLiteral("fromComponentPortSide"));
+      applyPort(to, QStringLiteral("toBusPort"),
+                QStringLiteral("toComponentPortSide"));
+    } else if (!bus.isEmpty()) {
+      applyPort(bus, QStringLiteral("busPort"),
+                QStringLiteral("componentPortSide"));
+    }
+    value = component;
+  }
+  topology.insert(QStringLiteral("buses"), buses);
+  topology.insert(QStringLiteral("components"), components);
+  // Store the shortest chosen terminal/side assignments, then let the canvas
+  // draw those ports live. Reusing the precomputed polylines here makes the
+  // first post-layout frame disagree with the correct live redraw after drag.
+  topology.insert(QStringLiteral("routes"),
+                  rendered.value(QStringLiteral("routes")));
+  topology.insert(QStringLiteral("connectionPorts"), connectionPorts);
+  topology.insert(QStringLiteral("routesUseIecPorts"), false);
+  topology.insert(QStringLiteral("canvasWidth"),
+                  rendered.value(QStringLiteral("canvasWidth")));
+  topology.insert(QStringLiteral("canvasHeight"),
+                  rendered.value(QStringLiteral("canvasHeight")));
+  configuration.insert(QStringLiteral("genericTopology"), topology);
+}
+
+void clearCppLayoutConnectionPorts(QVariantMap &topology) {
+  topology.insert(QStringLiteral("connectionPorts"), QVariantMap{});
+  QVariantList components = topology.value(QStringLiteral("components")).toList();
+  for (QVariant &value : components) {
+    QVariantMap component = value.toMap();
+    for (const QString &field :
+         {QStringLiteral("busPort"), QStringLiteral("fromBusPort"),
+          QStringLiteral("toBusPort"), QStringLiteral("componentPortSide"),
+          QStringLiteral("fromComponentPortSide"),
+          QStringLiteral("toComponentPortSide")})
+      component.remove(field);
+    value = component;
+  }
+  topology.insert(QStringLiteral("components"), components);
 }
 } // namespace
 
@@ -301,6 +736,16 @@ private:
 };
 
 GuiController::GuiController(QObject *parent) : QObject(parent) {
+  QString appDataDirectory =
+      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  if (appDataDirectory.isEmpty())
+    appDataDirectory =
+        QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
+  m_recoverySnapshotPath =
+      QDir(appDataDirectory)
+          .filePath(QStringLiteral("recovery/unsaved-project.sim"));
+  m_recoveryAvailable = QFileInfo::exists(m_recoverySnapshotPath);
+  m_recoveryDecisionMade = !m_recoveryAvailable;
   QSettings settings;
   const double storedFontScale =
       settings.value(QStringLiteral("canvas/fontScale"), 1.0).toDouble();
@@ -387,11 +832,10 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
           QVariantMap{
               {"id", "BUS9"}, {"name", "Bus 9"}, {"x", 0.82}, {"y", 0.76}}});
   m_ieee9BaseConfiguration = m_configuration;
-  // Load the default example through the same path used when the user picks
-  // it from the case selector. Previously m_templateId already contained
-  // "ieee9-pf", so the first selection was treated as a no-op and the UI
-  // kept this constructor's placeholder two-bus configuration.
-  setTemplateId(QStringLiteral("ieee9-pf"));
+  // Start with an empty editable canvas. Built-in grids are loaded explicitly
+  // from Simulation → Load built-in, so opening the application never builds
+  // or lays out a benchmark network before the user asks for one.
+  setTemplateId(QStringLiteral("emt3-canvas"));
   m_initializing = false;
   m_savedProjectFingerprint = projectFingerprint();
   m_lastUndoSnapshot = editorSnapshot();
@@ -406,6 +850,7 @@ QByteArray GuiController::projectFingerprint() const {
   configuration.remove(QStringLiteral("_canvasNetworkConfiguration"));
   configuration.remove(QStringLiteral("_guiTopologyLayout"));
   QJsonObject state{
+      {QStringLiteral("formatId"), ProjectFormatId},
       {QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion},
       {QStringLiteral("templateId"), m_templateId},
       {QStringLiteral("mode"), m_mode},
@@ -439,6 +884,162 @@ void GuiController::setProjectSaved(const QString &path) {
     emit projectPathChanged();
 }
 
+QVariantList GuiController::networkLibraryEntries() const {
+  const auto countsFor = [](const QVariantMap &configuration) {
+    QVariantList buses = configuration.value(QStringLiteral("buses")).toList();
+    if (buses.isEmpty())
+      buses = configuration.value(QStringLiteral("layoutBuses")).toList();
+    int components = 0;
+    for (const QString &key :
+         {QStringLiteral("lines"), QStringLiteral("transformers"),
+          QStringLiteral("loads"), QStringLiteral("generators"),
+          QStringLiteral("currentSources"), QStringLiteral("resistors"),
+          QStringLiteral("shunts"), QStringLiteral("switches"),
+          QStringLiteral("passives"), QStringLiteral("emt3Components")})
+      components += configuration.value(key).toList().size();
+    if (components == 0)
+      components = configuration.value(QStringLiteral("baseComponents"))
+                       .toList()
+                       .size();
+    return qMakePair(buses, components);
+  };
+  QVariantList entries;
+  QSettings settings;
+  const QVariantList availableTemplates = m_adapter.templates();
+  for (const QVariant &templateValue : availableTemplates) {
+    const QVariantMap item = templateValue.toMap();
+    const QString id = item.value(QStringLiteral("id")).toString();
+    if (id.startsWith(QStringLiteral("cpp-")) ||
+        id == QStringLiteral("cim-import"))
+      continue;
+    QVariantMap configuration =
+        item.value(QStringLiteral("initialConfiguration")).toMap();
+    const bool current = id == m_templateId;
+    if (current)
+      configuration = m_configuration;
+    const auto [buses, components] = countsFor(configuration);
+    const QVariantMap validation =
+        settings
+            .value(QStringLiteral("networkLibrary/validation/") + id)
+            .toMap();
+    entries.push_back(
+        QVariantMap{{QStringLiteral("id"), id},
+                    {QStringLiteral("templateId"), id},
+                    {QStringLiteral("name"),
+                     item.value(QStringLiteral("name"))},
+                    {QStringLiteral("category"), QStringLiteral("Examples")},
+                    {QStringLiteral("description"),
+                     item.value(QStringLiteral("source"))},
+                    {QStringLiteral("path"), QString{}},
+                    {QStringLiteral("current"), current},
+                    {QStringLiteral("busCount"), buses.size()},
+                    {QStringLiteral("componentCount"), components},
+                    {QStringLiteral("availableModes"),
+                     item.value(QStringLiteral("modes"))},
+                    {QStringLiteral("validatedModes"),
+                     validation.value(QStringLiteral("validatedModes"))},
+                    {QStringLiteral("validationStatus"),
+                     validation.value(QStringLiteral("lastStatus"),
+                                       QStringLiteral("Not run"))},
+                    {QStringLiteral("previewBuses"), buses},
+                    {QStringLiteral("previewLines"),
+                     configuration.value(QStringLiteral("lines"))},
+                    {QStringLiteral("previewTransformers"),
+                     configuration.value(QStringLiteral("transformers"))}});
+  }
+  QVariantList projects =
+      settings.value(QStringLiteral("networkLibrary/projects")).toList();
+  for (const QVariant &value : std::as_const(projects)) {
+    const QVariantMap record = value.toMap();
+    const QString path = record.value(QStringLiteral("path")).toString();
+    if (path.isEmpty() || !QFileInfo::exists(path))
+      continue;
+    QVariantList buses = record.value(QStringLiteral("previewBuses")).toList();
+    if (buses.isEmpty())
+      buses = record.value(QStringLiteral("configuration"))
+                  .toMap()
+                  .value(QStringLiteral("buses"))
+                  .toList();
+    const int components =
+        record.value(QStringLiteral("componentCount")).toInt();
+    const QString templateId =
+        record.value(QStringLiteral("templateId")).toString();
+    QStringList availableModes;
+    for (const QVariant &templateValue : availableTemplates) {
+      const QVariantMap templateEntry = templateValue.toMap();
+      if (templateEntry.value(QStringLiteral("id")).toString() == templateId) {
+        availableModes =
+            templateEntry.value(QStringLiteral("modes")).toStringList();
+        break;
+      }
+    }
+    if (availableModes.isEmpty())
+      availableModes = {QStringLiteral("PF"), QStringLiteral("DP"),
+                        QStringLiteral("EMT")};
+    QVariantMap entry = record;
+    entry.insert(QStringLiteral("id"), path);
+    entry.insert(QStringLiteral("fileUrl"), QUrl::fromLocalFile(path));
+    entry.insert(QStringLiteral("category"),
+                 networkLibraryCategory(templateId));
+    entry.insert(QStringLiteral("description"), path);
+    entry.insert(QStringLiteral("current"), path == m_projectPath);
+    entry.insert(QStringLiteral("busCount"),
+                 record.value(QStringLiteral("busCount"), buses.size()));
+    entry.insert(QStringLiteral("componentCount"), components);
+    entry.insert(QStringLiteral("availableModes"), availableModes);
+    entry.insert(QStringLiteral("previewBuses"), buses);
+    entry.insert(QStringLiteral("previewLines"),
+                 record.value(QStringLiteral("previewLines")));
+    entry.insert(QStringLiteral("previewTransformers"),
+                 record.value(QStringLiteral("previewTransformers")));
+    entries.push_back(entry);
+  }
+  if (m_templateId == QStringLiteral("cim-import") && m_projectPath.isEmpty()) {
+    const auto [buses, components] = countsFor(m_configuration);
+    const bool currentImportValidated =
+        m_status.contains(QStringLiteral("run complete"),
+                          Qt::CaseInsensitive) ||
+        m_status.startsWith(QStringLiteral("Power flow converged"));
+    const bool currentImportFailed =
+        m_status.contains(QStringLiteral("failed"), Qt::CaseInsensitive) ||
+        m_status.contains(QStringLiteral("did not converge"),
+                          Qt::CaseInsensitive);
+    QStringList validatedModes;
+    if (currentImportValidated && !m_results.isEmpty())
+      validatedModes.push_back(
+          m_results.value(QStringLiteral("mode")).toString());
+    entries.push_back(
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("current-import")},
+                    {QStringLiteral("templateId"), m_templateId},
+                    {QStringLiteral("name"),
+                     m_configuration.value(QStringLiteral("demoName"),
+                                            QStringLiteral("Current imported network"))},
+                    {QStringLiteral("category"),
+                     QStringLiteral("Imported Networks")},
+                    {QStringLiteral("description"),
+                     QStringLiteral("Current unsaved CGMES import")},
+                    {QStringLiteral("path"), QString{}},
+                    {QStringLiteral("current"), true},
+                    {QStringLiteral("busCount"), buses.size()},
+                    {QStringLiteral("componentCount"), components},
+                    {QStringLiteral("availableModes"),
+                     QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                                 QStringLiteral("EMT")}},
+                    {QStringLiteral("validatedModes"), validatedModes},
+                    {QStringLiteral("validationStatus"),
+                     currentImportValidated
+                         ? QStringLiteral("Validated")
+                         : (currentImportFailed ? QStringLiteral("Failed")
+                                                : QStringLiteral("Not run"))},
+                    {QStringLiteral("previewBuses"), buses},
+                    {QStringLiteral("previewLines"),
+                     m_configuration.value(QStringLiteral("lines"))},
+                    {QStringLiteral("previewTransformers"),
+                     m_configuration.value(QStringLiteral("transformers"))}});
+  }
+  return entries;
+}
+
 void GuiController::setProgress(double progress) {
   const double bounded = std::clamp(progress, 0.0, 1.0);
   if (bounded <= m_progress + 1e-6)
@@ -454,7 +1055,7 @@ QVariantMap GuiController::editorSnapshot() const {
 }
 
 void GuiController::recordUndoSnapshot() {
-  if (m_initializing || m_restoringEdit)
+  if (m_initializing || m_restoringEdit || m_batchEditing)
     return;
   const QVariantMap current = editorSnapshot();
   if (current == m_lastUndoSnapshot)
@@ -560,10 +1161,13 @@ void GuiController::setTemplateId(const QString &templateId) {
     m_topologyToRestore.clear();
   }
   m_templateId = templateId;
+  if (templateId == QStringLiteral("ieee9-pf"))
+    setMode(QStringLiteral("PF"));
   if (templateId == QStringLiteral("emt3-canvas")) {
     m_configuration.clear();
     m_configuration.insert(QStringLiteral("buses"), QVariantList{});
     m_configuration.insert(QStringLiteral("emt3Components"), QVariantList{});
+    m_configuration.insert(QStringLiteral("events"), QVariantList{});
     m_configuration.insert(QStringLiteral("frequencyHz"), 50.0);
     m_configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
     m_configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
@@ -583,14 +1187,6 @@ void GuiController::setTemplateId(const QString &templateId) {
     if (!initial.isEmpty()) {
       m_configuration = initial;
       m_configuration.insert(QStringLiteral("diagramPositions"), QVariantMap{});
-      if (m_configuration.value(QStringLiteral("buses")).toList().size() >=
-          39) {
-        // Benchmark data ships with a broad circular overview. Give the canvas
-        // a readable grid on the very first paint, then refine it with the
-        // asynchronous topology-aware layout once the view has settled.
-        m_skipRendererForNextLayout = true;
-        autoLayout(m_topologyLayoutName, 0.0, 0.0);
-      }
       const QVariantList buses =
           m_configuration.value(QStringLiteral("buses")).toList();
       if (!buses.isEmpty()) {
@@ -613,6 +1209,9 @@ void GuiController::setTemplateId(const QString &templateId) {
   }
   if (templateId.startsWith(QStringLiteral("cpp-"))) {
     m_configuration.remove(QStringLiteral("genericTopology"));
+    // Clear the old example's canvas immediately while the new native
+    // topology preview is being prepared asynchronously.
+    emit configurationChanged();
     const QVariantMap cachedLayouts =
         m_genericTopologyLayouts.value(templateId);
     if (cachedLayouts.contains(m_topologyLayoutName))
@@ -688,7 +1287,7 @@ void GuiController::createStarterModel() {
   QVariantList components{
       QVariantMap{
           {QStringLiteral("id"), QStringLiteral("voltage-source_1")},
-          {QStringLiteral("kind"), QStringLiteral("voltage-source")},
+          {QStringLiteral("kind"), QStringLiteral("network-injection")},
           {QStringLiteral("title"), QStringLiteral("Grid source")},
           {QStringLiteral("terminalCount"), 1},
           {QStringLiteral("connections"), QVariantList{QStringLiteral("bus1")}},
@@ -758,6 +1357,32 @@ void GuiController::setComponentName(const QString &componentId,
     appendLog(QStringLiteral("Renamed %1 to %2.").arg(componentId, cleanName));
     return;
   }
+  for (const QString &listKey :
+       {QStringLiteral("buses"), QStringLiteral("extraBuses"),
+        QStringLiteral("layoutBuses"), QStringLiteral("baseComponents"),
+        QStringLiteral("lines"), QStringLiteral("extraLines"),
+        QStringLiteral("loads"), QStringLiteral("extraLoads"),
+        QStringLiteral("generators"), QStringLiteral("transformers"),
+        QStringLiteral("extraTransformers"), QStringLiteral("switches")}) {
+    QVariantList items = m_configuration.value(listKey).toList();
+    for (QVariant &value : items) {
+      QVariantMap item = value.toMap();
+      if (item.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      const QString nameKey = item.contains(QStringLiteral("title"))
+                                  ? QStringLiteral("title")
+                                  : QStringLiteral("name");
+      if (item.value(nameKey).toString() == cleanName)
+        return;
+      item.insert(nameKey, cleanName);
+      value = item;
+      m_configuration.insert(listKey, items);
+      emit configurationChanged();
+      appendLog(QStringLiteral("Renamed %1 to %2.").arg(componentId,
+                                                        cleanName));
+      return;
+    }
+  }
 }
 
 void GuiController::previewTopology() {
@@ -796,6 +1421,9 @@ void GuiController::previewTopology() {
                 topology = preview.value(QStringLiteral("topology")).toMap();
             }
             if (!topology.value(QStringLiteral("buses")).toList().isEmpty()) {
+              m_genericTopologyLayouts.insert(
+                  templateId,
+                  QVariantMap{{QStringLiteral("Quadratic"), topology}});
               m_configuration.insert(QStringLiteral("genericTopology"),
                                      topology);
               emit configurationChanged();
@@ -836,22 +1464,16 @@ void GuiController::previewTopology() {
   }));
 }
 
-void GuiController::setGenericTopologyLayout(const QString &layoutName) {
-  if (layoutName != QStringLiteral("Quadratic") &&
-      layoutName != QStringLiteral("Left to right") &&
-      layoutName != QStringLiteral("Top to bottom"))
-    return;
-  m_topologyLayoutName = layoutName;
+void GuiController::setGenericTopologyLayout() {
+  m_topologyLayoutName = QStringLiteral("Quadratic");
   if (!m_templateId.startsWith(QStringLiteral("cpp-")))
     return;
   const QVariantMap layouts = m_genericTopologyLayouts.value(m_templateId);
-  const QVariantMap topology = layouts.value(layoutName).toMap();
+  const QVariantMap topology = layouts.value(m_topologyLayoutName).toMap();
   if (!topology.value(QStringLiteral("buses")).toList().isEmpty()) {
     m_configuration.insert(QStringLiteral("genericTopology"), topology);
     emit configurationChanged();
-    appendLog(
-        QStringLiteral("Switched the canvas to the cached %1 topology layout.")
-            .arg(layoutName));
+    appendLog(QStringLiteral("Applied the cached auto layout."));
     return;
   }
   if (!m_previewing && !m_running)
@@ -883,10 +1505,15 @@ int GuiController::addCanvasEvent(const QString &type) {
   QVariantList targets;
   QSet<QString> seen;
   QSet<QString> buses;
+  const bool generatorEventWorkflow =
+      m_templateId == QStringLiteral("emt3-canvas") ||
+      m_templateId == QStringLiteral("ieee39") ||
+      m_templateId == QStringLiteral("ieee118") ||
+      m_templateId == QStringLiteral("cim-import");
   for (const QVariant &value :
        m_configuration.value(QStringLiteral("buses")).toList())
     buses.insert(value.toMap().value(QStringLiteral("id")).toString());
-  auto appendTarget = [&targets, &seen, &buses, type,
+  auto appendTarget = [&targets, &seen, &buses, type, generatorEventWorkflow,
                        this](const QString &id, const QString &kind,
                              const QString &bus, double activePowerW,
                              double ratedPowerVA = 0.0) {
@@ -899,13 +1526,14 @@ int GuiController::addCanvasEvent(const QString &type) {
                                     (kind == QStringLiteral("vsi-average-dq") ||
                                      kind == QStringLiteral("ssn-gfm"));
     const bool isSetpointGenerator =
-        m_templateId == QStringLiteral("emt3-canvas") &&
-        m_mode == QStringLiteral("EMT") && supportsMechanicalPowerEvent(kind);
+        (m_mode == QStringLiteral("DP") || m_mode == QStringLiteral("EMT")) &&
+        supportsMechanicalPowerEvent(kind);
     const bool typeAllows =
         (type == QStringLiteral("switch") && isSwitch) ||
         (type == QStringLiteral("load-step") && isLoad) ||
         (type == QStringLiteral("setpoint") &&
-         (isLoad || isSetpointInverter || isSetpointGenerator));
+         (isLoad || isSetpointInverter ||
+          (generatorEventWorkflow && isSetpointGenerator)));
     if (id.isEmpty() || seen.contains(id) || !typeAllows ||
         (!buses.isEmpty() &&
          ((isLoad || isSwitch || isSetpointInverter || isSetpointGenerator) &&
@@ -961,12 +1589,18 @@ int GuiController::addCanvasEvent(const QString &type) {
                  QStringLiteral("switch"),
                  component.value(QStringLiteral("from")).toString(), 0.0);
   }
-  if (type == QStringLiteral("setpoint") && m_mode == QStringLiteral("EMT")) {
+  if (type == QStringLiteral("setpoint") &&
+      (m_mode == QStringLiteral("DP") || m_mode == QStringLiteral("EMT")) &&
+      generatorEventWorkflow) {
     for (const QVariant &value :
          m_configuration.value(QStringLiteral("generators")).toList()) {
       const QVariantMap component = value.toMap();
-      if (component.value(QStringLiteral("modelKind")).toString() !=
-          QStringLiteral("ssn-gfm"))
+      QString kind = component.value(QStringLiteral("modelKind")).toString();
+      if (kind.isEmpty())
+        kind = QStringLiteral("synchronous-generator-ideal");
+      const bool isGridFormingInverter = kind == QStringLiteral("ssn-gfm");
+      if ((isGridFormingInverter && m_mode != QStringLiteral("EMT")) ||
+          (!isGridFormingInverter && !supportsMechanicalPowerEvent(kind)))
         continue;
       const double activePowerW =
           component
@@ -983,7 +1617,7 @@ int GuiController::addCanvasEvent(const QString &type) {
                          1000.0)
               .toDouble();
       appendTarget(component.value(QStringLiteral("id")).toString(),
-                   QStringLiteral("ssn-gfm"),
+                   kind,
                    component.value(QStringLiteral("bus")).toString(),
                    activePowerW, ratedPowerVA);
     }
@@ -1017,9 +1651,9 @@ int GuiController::addCanvasEvent(const QString &type) {
                   "switch event.")
             : (type == QStringLiteral("setpoint")
                    ? QStringLiteral(
-                         "Connect a load or supported inverter; EMT canvas "
-                         "also supports mechanical-power steps on dynamic "
-                         "synchronous generators.")
+                         "Connect a load or supported inverter; DP and EMT "
+                         "also support mechanical-power steps on three-phase "
+                         "SSN synchronous generators.")
                    : QStringLiteral("Add a load with an existing bus "
                                     "connection before scheduling a load "
                                     "step.")));
@@ -1074,7 +1708,11 @@ void GuiController::updateCanvasEvent(int index, const QString &key,
   const QVariant previousValue = event.value(key);
   if (key == QStringLiteral("timeSeconds")) {
     const double time = value.toDouble();
-    if (!std::isfinite(time) || time < 0.0)
+    const double duration =
+        m_configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+            .toDouble();
+    if (!std::isfinite(time) || !std::isfinite(duration) || time <= 0.0 ||
+        duration <= 0.0 || time >= duration)
       return;
     event.insert(key, time);
   } else if (key == QStringLiteral("value") &&
@@ -1252,6 +1890,21 @@ void GuiController::setComponentValue(const QString &kind,
                             QStringLiteral("filterCapacitanceF"),
                             QStringLiteral("filterResistanceOhm"),
                             QStringLiteral("couplingResistanceOhm")}
+        : kind == QStringLiteral("ssn-gfl") ||
+                kind == QStringLiteral("ssn-gfl-split")
+            ? QSet<QString>{QStringLiteral("activePowerW"),
+                            QStringLiteral("reactivePowerVar"),
+                            QStringLiteral("filterInductanceH"),
+                            QStringLiteral("filterCapacitanceF"),
+                            QStringLiteral("filterResistanceOhm"),
+                            QStringLiteral("couplingResistanceOhm"),
+                            QStringLiteral("pllKp"),
+                            QStringLiteral("pllKi"),
+                            QStringLiteral("powerFilterCutoffHz"),
+                            QStringLiteral("powerKp"),
+                            QStringLiteral("powerKi"),
+                            QStringLiteral("currentKp"),
+                            QStringLiteral("currentKi")}
         : kind == QStringLiteral("ssn-induction-motor")
             ? QSet<QString>{QStringLiteral("activePowerW"),
                             QStringLiteral("reactivePowerVar"),
@@ -1361,13 +2014,52 @@ void GuiController::setComponentValue(const QString &kind,
     }
     return;
   }
+  if (kind == QStringLiteral("load")) {
+    const QSet<QString> supportedKeys = {
+        QStringLiteral("activePowerW"), QStringLiteral("activePowerKw"),
+        QStringLiteral("activePowerMw"), QStringLiteral("reactivePowerVar"),
+        QStringLiteral("reactivePowerKvar"),
+        QStringLiteral("reactivePowerMvar"), QStringLiteral("resistanceOhm"),
+        QStringLiteral("reactanceOhm")};
+    if (!supportedKeys.contains(key) || value < 0.0 || value > 1e12)
+      return;
+    QVariantList loads = m_configuration.value(QStringLiteral("loads")).toList();
+    for (QVariant &entry : loads) {
+      QVariantMap load = entry.toMap();
+      if (load.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      if (load.contains(key) && load.value(key).toDouble() == value)
+        return;
+      load.insert(key, value);
+      entry = load;
+      m_configuration.insert(QStringLiteral("loads"), loads);
+      emit configurationChanged();
+      appendLog(QStringLiteral("Updated %1 on load %2; run the case to refresh results.")
+                    .arg(key, componentId));
+      return;
+    }
+    return;
+  }
   if (kind == QStringLiteral("source") &&
       m_templateId != QStringLiteral("ieee9-pf")) {
-    const QSet<QString> supportedKeys = {QStringLiteral("activePowerKw"),
-                                         QStringLiteral("voltageV"),
-                                         QStringLiteral("ratedPowerKVA")};
+    const QSet<QString> supportedKeys = {
+        QStringLiteral("activePowerW"), QStringLiteral("activePowerKw"),
+        QStringLiteral("activePowerMw"), QStringLiteral("reactivePowerVar"),
+        QStringLiteral("reactivePowerKvar"),
+        QStringLiteral("reactivePowerMvar"),
+        QStringLiteral("activePowerSetpointW"),
+        QStringLiteral("activePowerSetpointKw"),
+        QStringLiteral("activePowerSetpointMw"),
+        QStringLiteral("reactivePowerSetpointVar"),
+        QStringLiteral("reactivePowerSetpointKvar"),
+        QStringLiteral("reactivePowerSetpointMvar"),
+        QStringLiteral("voltageV"), QStringLiteral("voltageSetpointV"),
+        QStringLiteral("ratedPowerVA"), QStringLiteral("ratedPowerKVA"),
+        QStringLiteral("ratedPowerMVA"), QStringLiteral("resistanceOhm"),
+        QStringLiteral("reactanceOhm"), QStringLiteral("reactancePu")};
     if (!supportedKeys.contains(key) || value < 0.0 || value > 1e12 ||
-        (key != QStringLiteral("activePowerKw") && value <= 0.0))
+        ((key.contains(QStringLiteral("voltage"), Qt::CaseInsensitive) ||
+          key.startsWith(QStringLiteral("ratedPower"))) && value <= 0.0))
       return;
     QVariantList generators =
         m_configuration.value(QStringLiteral("generators")).toList();
@@ -1501,6 +2193,83 @@ void GuiController::setComponentValue(const QString &kind,
     appendLog(QStringLiteral("Updated %1 on %2.").arg(key, componentId));
     return;
   }
+}
+
+bool GuiController::setComponentValues(const QVariantList &edits) {
+  if (edits.isEmpty() || m_running || m_previewing)
+    return false;
+
+  const QVariantMap before = editorSnapshot();
+  const QVariantMap beforeConfiguration = m_configuration;
+  const auto findValue = [](const QVariantMap &configuration,
+                            const QString &componentId,
+                            const QString &key) -> QVariant {
+    for (const QString &listKey :
+         {QStringLiteral("emt3Components"), QStringLiteral("baseComponents"),
+          QStringLiteral("generators"), QStringLiteral("loads"),
+          QStringLiteral("extraLoads"), QStringLiteral("lines"),
+          QStringLiteral("extraLines"), QStringLiteral("transformers"),
+          QStringLiteral("extraTransformers")}) {
+      for (const QVariant &entry : configuration.value(listKey).toList()) {
+        const QVariantMap item = entry.toMap();
+        if (item.value(QStringLiteral("id")).toString() != componentId)
+          continue;
+        const QVariantMap parameters =
+            item.value(QStringLiteral("parameters")).toMap();
+        if (parameters.contains(key))
+          return parameters.value(key);
+        return item.value(key);
+      }
+    }
+    return {};
+  };
+
+  for (const QVariant &entry : edits) {
+    const QVariantMap edit = entry.toMap();
+    const QString id = edit.value(QStringLiteral("id")).toString();
+    const QString key = edit.value(QStringLiteral("key")).toString();
+    bool ok = false;
+    const double value = edit.value(QStringLiteral("value")).toDouble(&ok);
+    const QVariant current = findValue(beforeConfiguration, id, key);
+    if (!ok || id.isEmpty() || key.isEmpty() || !current.isValid() ||
+        current.metaType().id() == QMetaType::Bool || !std::isfinite(value) ||
+        value > 1e12 || value < -1e12 ||
+        (key != QStringLiteral("susceptanceS") && value < 0.0) ||
+        ((key.endsWith(QStringLiteral("Ohm")) ||
+          key.endsWith(QStringLiteral("H")) ||
+          key == QStringLiteral("ratioAbs")) &&
+         value <= 0.0))
+      return false;
+  }
+
+  m_batchEditing = true;
+  for (const QVariant &entry : edits) {
+    const QVariantMap edit = entry.toMap();
+    setComponentValue(edit.value(QStringLiteral("kind")).toString(),
+                      edit.value(QStringLiteral("id")).toString(),
+                      edit.value(QStringLiteral("key")).toString(),
+                      edit.value(QStringLiteral("value")).toDouble());
+  }
+  m_batchEditing = false;
+
+  for (const QVariant &entry : edits) {
+    const QVariantMap edit = entry.toMap();
+    const QString id = edit.value(QStringLiteral("id")).toString();
+    const QString key = edit.value(QStringLiteral("key")).toString();
+    const double requested = edit.value(QStringLiteral("value")).toDouble();
+    const QVariant actual = findValue(m_configuration, id, key);
+    if (!actual.isValid() || !actual.canConvert<double>() ||
+        std::abs(actual.toDouble() - requested) >
+            1e-9 * std::max(1.0, std::abs(requested))) {
+      restoreUndoSnapshot(before);
+      return false;
+    }
+  }
+
+  if (editorSnapshot() == before)
+    return true;
+  recordUndoSnapshot();
+  return true;
 }
 
 void GuiController::setConfigurationString(const QString &key,
@@ -1648,30 +2417,13 @@ void GuiController::removeBus(const QString &busId) {
 void GuiController::moveBus(const QString &busId, double x, double y) {
   if (!std::isfinite(x) || !std::isfinite(y))
     return;
+  const double newX = std::clamp(x, 0.06, 0.94);
+  const double newY = std::clamp(y, 0.08, 0.92);
   if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
     QVariantMap topology =
         m_configuration.value(QStringLiteral("genericTopology")).toMap();
     QVariantList buses = topology.value(QStringLiteral("buses")).toList();
-    for (QVariant &value : buses) {
-      QVariantMap bus = value.toMap();
-      if (bus.value(QStringLiteral("id")).toString() != busId)
-        continue;
-      bus.insert(QStringLiteral("x"), std::clamp(x, 0.06, 0.94));
-      bus.insert(QStringLiteral("y"), std::clamp(y, 0.08, 0.92));
-      value = bus;
-      topology.insert(QStringLiteral("buses"), buses);
-      topology.insert(QStringLiteral("routes"), QVariantMap{});
-      m_configuration.insert(QStringLiteral("genericTopology"), topology);
-      emit configurationChanged();
-      return;
-    }
-    return;
-  }
-  if (m_templateId == QStringLiteral("emt3-canvas")) {
-    QVariantList buses =
-        m_configuration.value(QStringLiteral("buses")).toList();
-    const double newX = std::clamp(x, 0.06, 0.94);
-    const double newY = std::clamp(y, 0.08, 0.92);
+    bool found = false;
     for (QVariant &value : buses) {
       QVariantMap bus = value.toMap();
       if (bus.value(QStringLiteral("id")).toString() != busId)
@@ -1679,227 +2431,40 @@ void GuiController::moveBus(const QString &busId, double x, double y) {
       bus.insert(QStringLiteral("x"), newX);
       bus.insert(QStringLiteral("y"), newY);
       value = bus;
-      m_configuration.insert(QStringLiteral("buses"), buses);
-      emit configurationChanged();
+      found = true;
+      break;
+    }
+    if (!found)
       return;
-    }
-    return;
-  }
-  const QString key = m_templateId == QStringLiteral("ieee9-pf")
-                          ? QStringLiteral("layoutBuses")
-                          : QStringLiteral("buses");
-  QVariantList buses = m_configuration.value(key).toList();
-  QPointF delta;
-  QPointF oldBusPosition;
-  for (QVariant &value : buses) {
-    QVariantMap bus = value.toMap();
-    if (bus.value(QStringLiteral("id")).toString() != busId)
-      continue;
-    const double oldX = bus.value(QStringLiteral("x")).toDouble();
-    const double oldY = bus.value(QStringLiteral("y")).toDouble();
-    oldBusPosition = QPointF(oldX, oldY);
-    const double newX = std::clamp(x, 0.06, 0.94);
-    const double newY = std::clamp(y, 0.08, 0.92);
-    delta = QPointF(newX - oldX, newY - oldY);
-    bus.insert(QStringLiteral("x"), newX);
-    bus.insert(QStringLiteral("y"), newY);
-    value = bus;
-    break;
-  }
-
-  if (delta.isNull())
-    return;
-
-  m_configuration.insert(key, buses);
-  QVariantMap positions =
-      m_configuration.value(QStringLiteral("diagramPositions")).toMap();
-  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
-
-  auto configuredBusPosition = [&](const QString &id) {
-    for (const QVariant &value : buses) {
-      const QVariantMap bus = value.toMap();
-      if (bus.value(QStringLiteral("id")).toString() == id)
-        return QPointF(bus.value(QStringLiteral("x")).toDouble(),
-                       bus.value(QStringLiteral("y")).toDouble());
-    }
-    return QPointF(0.5, 0.5);
-  };
-
-  auto blockPosition = [&](const QVariantMap &block, const QString &id,
-                           const QString &from, const QString &to) {
-    if (block.contains(QStringLiteral("x")) &&
-        block.contains(QStringLiteral("y")))
-      return QPointF(block.value(QStringLiteral("x")).toDouble(),
-                     block.value(QStringLiteral("y")).toDouble());
-    if (positions.contains(id)) {
-      const QVariantMap saved = positions.value(id).toMap();
-      return QPointF(saved.value(QStringLiteral("x")).toDouble(),
-                     saved.value(QStringLiteral("y")).toDouble());
-    }
-    const QPointF fromPoint =
-        from == busId ? oldBusPosition : configuredBusPosition(from);
-    const QPointF toPoint =
-        to == busId ? oldBusPosition : configuredBusPosition(to);
-    return (fromPoint + toPoint) / 2.0;
-  };
-
-  // Keep built-in two-terminal blocks near the center of their connected
-  // buses. Moving both ends over time moves the block by the midpoint delta.
-  if (ieee9) {
-    const QMap<QString, QPair<QString, QString>> baseEdges{
-        {"baseLine54", {"BUS5", "BUS4"}},
-        {"baseLine64", {"BUS6", "BUS4"}},
-        {"baseLine75", {"BUS7", "BUS5"}},
-        {"baseLine96", {"BUS9", "BUS6"}},
-        {"baseLine78", {"BUS7", "BUS8"}},
-        {"baseLine89", {"BUS8", "BUS9"}},
-        {"baseTransformer14", {"BUS1", "BUS4"}},
-        {"baseTransformer27", {"BUS2", "BUS7"}},
-        {"baseTransformer39", {"BUS3", "BUS9"}}};
-    const QMap<QString, QPointF> defaultPositions{
-        {"baseLine54", {0.34, 0.50}},
-        {"baseLine64", {0.53, 0.39}},
-        {"baseLine75", {0.34, 0.67}},
-        {"baseLine96", {0.83, 0.67}},
-        {"baseLine78", {0.34, 0.82}},
-        {"baseLine89", {0.67, 0.82}},
-        {"baseTransformer14", {0.17, 0.34}},
-        {"baseTransformer27", {0.39, 0.37}},
-        {"baseTransformer39", {0.83, 0.34}}};
-    for (auto it = baseEdges.cbegin(); it != baseEdges.cend(); ++it) {
-      if (it.value().first != busId && it.value().second != busId)
+    topology.insert(QStringLiteral("buses"), buses);
+    topology.insert(QStringLiteral("routes"), QVariantMap{});
+    clearCppLayoutConnectionPorts(topology);
+    m_configuration.insert(QStringLiteral("genericTopology"), topology);
+    m_genericTopologyLayouts.insert(
+        m_templateId,
+        QVariantMap{{QStringLiteral("Quadratic"), topology}});
+  } else {
+    const QString key = m_templateId == QStringLiteral("ieee9-pf")
+                            ? QStringLiteral("layoutBuses")
+                            : QStringLiteral("buses");
+    QVariantList buses = m_configuration.value(key).toList();
+    bool found = false;
+    for (QVariant &value : buses) {
+      QVariantMap bus = value.toMap();
+      if (bus.value(QStringLiteral("id")).toString() != busId)
         continue;
-      QPointF current = defaultPositions.value(it.key());
-      if (positions.contains(it.key())) {
-        const QVariantMap saved = positions.value(it.key()).toMap();
-        current = {saved.value(QStringLiteral("x")).toDouble(),
-                   saved.value(QStringLiteral("y")).toDouble()};
-      }
-      current += delta / 2.0;
-      positions.insert(
-          it.key(),
-          QVariantMap{
-              {QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95)},
-              {QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92)}});
+      bus.insert(QStringLiteral("x"), newX);
+      bus.insert(QStringLiteral("y"), newY);
+      value = bus;
+      found = true;
+      break;
     }
+    if (!found)
+      return;
+    m_configuration.insert(key, buses);
   }
-
-  // Move user-created lines and transformers by half the bus displacement.
-  // That keeps a branch block between its endpoints while leaving its other
-  // endpoint connected to the stationary bus.
-  for (const QString &itemsKey :
-       ieee9 ? QStringList{QStringLiteral("extraLines"),
-                           QStringLiteral("extraTransformers")}
-             : QStringList{QStringLiteral("lines"),
-                           QStringLiteral("transformers")}) {
-    QVariantList items = m_configuration.value(itemsKey).toList();
-    bool changed = false;
-    for (QVariant &value : items) {
-      QVariantMap item = value.toMap();
-      const QString from = item.value(QStringLiteral("from")).toString();
-      const QString to = item.value(QStringLiteral("to")).toString();
-      if (from != busId && to != busId)
-        continue;
-      const QString id = item.value(QStringLiteral("id")).toString();
-      QPointF current = blockPosition(item, id, from, to) + delta / 2.0;
-      item.insert(QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95));
-      item.insert(QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92));
-      value = item;
-      changed = true;
-    }
-    if (changed)
-      m_configuration.insert(itemsKey, items);
-  }
-
-  // Single-terminal loads and sources stay beside their attached bus. They
-  // remain independently draggable after the bus has been moved.
-  for (const QString &itemsKey : ieee9
-                                     ? QStringList{QStringLiteral("extraLoads")}
-                                     : QStringList{QStringLiteral("loads")}) {
-    QVariantList items = m_configuration.value(itemsKey).toList();
-    bool changed = false;
-    for (QVariant &value : items) {
-      QVariantMap item = value.toMap();
-      if (item.value(QStringLiteral("bus")).toString() != busId)
-        continue;
-      QPointF current;
-      if (item.contains(QStringLiteral("x")) &&
-          item.contains(QStringLiteral("y"))) {
-        current = {item.value(QStringLiteral("x")).toDouble(),
-                   item.value(QStringLiteral("y")).toDouble()};
-      } else {
-        const QPointF oldDefault = oldBusPosition;
-        current = {
-            std::clamp(oldDefault.x() + (oldDefault.x() > 0.5 ? 0.11 : -0.11),
-                       0.07, 0.93),
-            oldDefault.y()};
-      }
-      current += delta;
-      item.insert(QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95));
-      item.insert(QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92));
-      value = item;
-      changed = true;
-    }
-    if (changed)
-      m_configuration.insert(itemsKey, items);
-  }
-
-  const QString sourceId =
-      ieee9 ? (busId == QStringLiteral("BUS1")
-                   ? QStringLiteral("baseGenerator1")
-                   : (busId == QStringLiteral("BUS2")
-                          ? QStringLiteral("baseGenerator2")
-                          : (busId == QStringLiteral("BUS3")
-                                 ? QStringLiteral("baseGenerator3")
-                                 : QString())))
-            : (busId == m_configuration.value(QStringLiteral("sourceBus"))
-                            .toString()
-                   ? QStringLiteral("source")
-                   : QString());
-  if (!sourceId.isEmpty()) {
-    QPointF sourcePosition;
-    if (positions.contains(sourceId)) {
-      const QVariantMap saved = positions.value(sourceId).toMap();
-      sourcePosition = {saved.value(QStringLiteral("x")).toDouble(),
-                        saved.value(QStringLiteral("y")).toDouble()};
-    } else {
-      sourcePosition =
-          ieee9 ? QPointF(oldBusPosition.x(), oldBusPosition.y() - 0.14)
-                : QPointF(std::max(0.06, oldBusPosition.x() - 0.17),
-                          oldBusPosition.y() - 0.08);
-    }
-    positions.insert(
-        sourceId,
-        QVariantMap{{QStringLiteral("x"),
-                     std::clamp(sourcePosition.x() + delta.x(), 0.05, 0.95)},
-                    {QStringLiteral("y"),
-                     std::clamp(sourcePosition.y() + delta.y(), 0.08, 0.92)}});
-    m_configuration.insert(QStringLiteral("diagramPositions"), positions);
-  }
-
-  if (ieee9) {
-    const QMap<QString, QPair<QString, QPointF>> baseLoads{
-        {"baseLoad5", {"BUS5", {0.63, 0.50}}},
-        {"baseLoad6", {"BUS6", {0.96, 0.50}}},
-        {"baseLoad8", {"BUS8", {0.50, 0.94}}}};
-    for (auto it = baseLoads.cbegin(); it != baseLoads.cend(); ++it) {
-      if (it.value().first != busId)
-        continue;
-      QPointF current = it.value().second;
-      if (positions.contains(it.key())) {
-        const QVariantMap saved = positions.value(it.key()).toMap();
-        current = {saved.value(QStringLiteral("x")).toDouble(),
-                   saved.value(QStringLiteral("y")).toDouble()};
-      }
-      current += delta;
-      positions.insert(
-          it.key(),
-          QVariantMap{
-              {QStringLiteral("x"), std::clamp(current.x(), 0.05, 0.95)},
-              {QStringLiteral("y"), std::clamp(current.y(), 0.08, 0.92)}});
-    }
-    m_configuration.insert(QStringLiteral("diagramPositions"), positions);
-  }
+  // A bus drag changes only that bus. Connected components keep their own
+  // positions; their wires are repainted from the new bus position.
   m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
   emit configurationChanged();
 }
@@ -2360,10 +2925,24 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"tq0SubtransientSeconds", 0.05},
                     {"dampingPu", 0.0}};
     else if (kind == QStringLiteral("vsi-average-dq") ||
-             kind == QStringLiteral("gfl") ||
-             kind == QStringLiteral("ssn-gfl") ||
-             kind == QStringLiteral("ssn-gfl-split"))
+             kind == QStringLiteral("gfl"))
       parameters = {{"activePowerW", 10000.0}, {"reactivePowerVar", 5000.0}};
+    else if (kind == QStringLiteral("ssn-gfl") ||
+             kind == QStringLiteral("ssn-gfl-split"))
+      parameters = {
+          {"activePowerW", 10000.0},
+          {"reactivePowerVar", 5000.0},
+          {"filterInductanceH", 2e-3},
+          {"filterCapacitanceF", 10e-6},
+          {"filterResistanceOhm", 0.2},
+          {"couplingResistanceOhm", 0.2},
+          {"pllKp", 0.1},
+          {"pllKi", 10.0},
+          {"powerFilterCutoffHz", 20.0},
+          {"powerKp", 1e-3},
+          {"powerKi", 0.1},
+          {"currentKp", 0.2},
+          {"currentKi", 100.0}};
     else if (kind == QStringLiteral("vsi-state-space"))
       parameters = {
           {"activePowerW", 10000.0},    {"reactivePowerVar", 5000.0},
@@ -2677,7 +3256,11 @@ void GuiController::moveComponent(const QString &kind,
       value = component;
       topology.insert(QStringLiteral("components"), components);
       topology.insert(QStringLiteral("routes"), QVariantMap{});
+      clearCppLayoutConnectionPorts(topology);
       m_configuration.insert(QStringLiteral("genericTopology"), topology);
+      m_genericTopologyLayouts.insert(
+          m_templateId,
+          QVariantMap{{QStringLiteral("Quadratic"), topology}});
       emit configurationChanged();
       return;
     }
@@ -2708,35 +3291,12 @@ void GuiController::moveComponent(const QString &kind,
     }
     return;
   }
-  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
-  const QString key =
-      kind == QStringLiteral("load")
-          ? (ieee9 ? QStringLiteral("extraLoads") : QStringLiteral("loads"))
-          : (kind == QStringLiteral("line")
-                 ? (ieee9 ? QStringLiteral("extraLines")
-                          : QStringLiteral("lines"))
-                 : (kind == QStringLiteral("transformer")
-                        ? (ieee9 ? QStringLiteral("extraTransformers")
-                                 : QStringLiteral("transformers"))
-                        : QString()));
-  QVariantList items = m_configuration.value(key).toList();
   const double px = std::clamp(x, 0.05, 0.95);
   const double py = std::clamp(y, 0.08, 0.92);
-  for (QVariant &value : items) {
-    QVariantMap item = value.toMap();
-    if (item.value(QStringLiteral("id")).toString() != componentId)
-      continue;
-    item.insert(QStringLiteral("x"), px);
-    item.insert(QStringLiteral("y"), py);
-    value = item;
-    m_configuration.insert(key, items);
-    m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
-    emit configurationChanged();
-    return;
-  }
-
-  // Built-in IEEE9 components (and the fixed slack source in editable cases)
-  // are part of the template, so keep their diagram positions separately.
+  // Keep all diagram movement overrides in one place. Writing x/y into an
+  // equipment record is ineffective when diagramPositions also contains the
+  // auto-layout location, and leaves the rendered object at its old position.
+  Q_UNUSED(kind);
   QVariantMap positions =
       m_configuration.value(QStringLiteral("diagramPositions")).toMap();
   positions.insert(componentId, QVariantMap{{QStringLiteral("x"), px},
@@ -2748,288 +3308,125 @@ void GuiController::moveComponent(const QString &kind,
 
 void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
                                double canvasHeight) {
-  const QString selectedLayout =
-      layoutName.isEmpty() ? QStringLiteral("Quadratic") : layoutName;
-  const bool layoutChanged = m_topologyLayoutName != selectedLayout;
+  Q_UNUSED(layoutName);
+  const QString selectedLayout = QStringLiteral("Grid-aware Graphviz");
   m_topologyLayoutName = selectedLayout;
-  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
-    if (layoutChanged)
-      ++m_caseRevision;
+  if (m_lastAutoLayoutTemplateId == m_templateId &&
+      m_lastAutoLayoutConfiguration == autoLayoutInputSignature(m_configuration))
     return;
-  }
-  const bool skipRenderer = m_skipRendererForNextLayout;
-  m_skipRendererForNextLayout = false;
-  if (!skipRenderer) {
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    const QVariantMap layoutConfiguration =
+        graphvizInputForTemplate(m_templateId, m_configuration);
+    if (layoutConfiguration.value(QStringLiteral("buses")).toList().isEmpty())
+      return;
     try {
       const QVariantMap rendered = m_topologyLayout.renderLayout(
-          m_templateId, m_configuration, selectedLayout, canvasWidth,
+          m_templateId, layoutConfiguration, selectedLayout, canvasWidth,
           canvasHeight);
-      QVariantMap renderedPositions =
-          rendered.value(QStringLiteral("positions")).toMap();
-      if (!renderedPositions.isEmpty()) {
-        const QString busesKey = m_templateId == QStringLiteral("ieee9-pf")
-                                     ? QStringLiteral("layoutBuses")
-                                     : QStringLiteral("buses");
-        QVariantList renderedBuses = m_configuration.value(busesKey).toList();
-        for (QVariant &value : renderedBuses) {
-          QVariantMap bus = value.toMap();
-          const QString positionKey =
-              QStringLiteral("bus:") +
-              bus.value(QStringLiteral("id")).toString();
-          if (renderedPositions.contains(positionKey)) {
-            const QVariantMap point =
-                renderedPositions.take(positionKey).toMap();
-            bus.insert(QStringLiteral("x"), point.value(QStringLiteral("x")));
-            bus.insert(QStringLiteral("y"), point.value(QStringLiteral("y")));
-            value = bus;
-          }
-        }
-        QVariantMap positions =
-            m_configuration.value(QStringLiteral("diagramPositions")).toMap();
-        for (auto it = renderedPositions.cbegin();
-             it != renderedPositions.cend(); ++it) {
-          if (!it.key().startsWith(QStringLiteral("component:")))
-            continue;
-          const QVariantMap point = it.value().toMap();
-          positions.insert(it.key().mid(10), point);
-        }
-        m_configuration.insert(busesKey, renderedBuses);
-        m_configuration.insert(QStringLiteral("diagramPositions"), positions);
-        m_configuration.insert(QStringLiteral("diagramRoutes"),
-                               rendered.value(QStringLiteral("routes")));
-        m_configuration.insert(
-            QStringLiteral("diagramCanvasWidth"),
-            rendered.value(QStringLiteral("canvasWidth"), canvasWidth));
-        m_configuration.insert(
-            QStringLiteral("diagramCanvasHeight"),
-            rendered.value(QStringLiteral("canvasHeight"), canvasHeight));
-        emit configurationChanged();
-        if (!m_initializing)
-          appendLog(
-              QStringLiteral("Arranged blocks using the %1 topology layout.")
-                  .arg(selectedLayout));
-        return;
-      }
+      QVariantMap positions = rendered.value(QStringLiteral("positions")).toMap();
+      annotateRenderedOrientations(
+          positions, layoutConfiguration,
+          rendered.value(QStringLiteral("canvasWidth"), canvasWidth).toDouble(),
+          rendered.value(QStringLiteral("canvasHeight"), canvasHeight).toDouble());
+      QVariantMap adjusted = rendered;
+      adjusted.insert(QStringLiteral("positions"), positions);
+      applyRenderedCppLayout(m_configuration, adjusted);
+      m_genericTopologyLayouts.insert(
+          m_templateId,
+          QVariantMap{{QStringLiteral("Quadratic"),
+                       m_configuration.value(QStringLiteral("genericTopology"))
+                           .toMap()}});
+      m_lastAutoLayoutTemplateId = m_templateId;
+      m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
+      ++m_caseRevision;
+      emit configurationChanged();
+      appendLog(QStringLiteral("Arranged imported C++ topology using the %1 layout.")
+                    .arg(selectedLayout));
     } catch (const std::exception &error) {
-      appendLog(QStringLiteral("Topology renderer unavailable: %1")
-                    .arg(QString::fromUtf8(error.what())));
+      reportError(QStringLiteral("Topology layout failed"),
+                  QString::fromUtf8(error.what()),
+                  QStringLiteral("Check that the imported example exposes a valid connected topology."));
     }
+    return;
+  }
+  const QString busesKey = layoutBusListKey(m_configuration);
+  if (m_configuration.value(busesKey).toList().isEmpty()) {
+    m_lastAutoLayoutTemplateId = m_templateId;
+    m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
+    return;
   }
 
-  QVariantList buses = m_configuration
-                           .value(m_templateId == QStringLiteral("ieee9-pf")
-                                      ? QStringLiteral("layoutBuses")
-                                      : QStringLiteral("buses"))
-                           .toList();
-  QVariantMap positions =
-      m_configuration.value(QStringLiteral("diagramPositions")).toMap();
-  auto setPosition = [&](const QString &id, double x, double y) {
-    positions.insert(
-        id, QVariantMap{{QStringLiteral("x"), x}, {QStringLiteral("y"), y}});
-  };
-
-  if (m_templateId == QStringLiteral("ieee9-pf")) {
-    const QMap<QString, QPointF> busPoints{
-        {"BUS1", {0.17, 0.18}}, {"BUS2", {0.50, 0.18}}, {"BUS3", {0.83, 0.18}},
-        {"BUS4", {0.17, 0.50}}, {"BUS5", {0.50, 0.50}}, {"BUS6", {0.83, 0.50}},
-        {"BUS7", {0.17, 0.82}}, {"BUS8", {0.50, 0.82}}, {"BUS9", {0.83, 0.82}}};
+  try {
+    const QVariantMap rendered = m_topologyLayout.renderLayout(
+        m_templateId, m_configuration, selectedLayout, canvasWidth,
+        canvasHeight);
+    QVariantMap renderedPositions =
+        rendered.value(QStringLiteral("positions")).toMap();
+    if (renderedPositions.isEmpty())
+      throw std::runtime_error("Graphviz returned no layout coordinates.");
+    const double resultWidth =
+        rendered.value(QStringLiteral("canvasWidth"), canvasWidth).toDouble();
+    const double resultHeight =
+        rendered.value(QStringLiteral("canvasHeight"), canvasHeight).toDouble();
+    annotateRenderedOrientations(renderedPositions, m_configuration,
+                                 resultWidth, resultHeight);
+    const QString busesKey = layoutBusListKey(m_configuration);
+    QVariantList buses = m_configuration.value(busesKey).toList();
     for (QVariant &value : buses) {
       QVariantMap bus = value.toMap();
-      const QString id = bus.value(QStringLiteral("id")).toString();
-      if (busPoints.contains(id)) {
-        bus.insert(QStringLiteral("x"), busPoints.value(id).x());
-        bus.insert(QStringLiteral("y"), busPoints.value(id).y());
-      } else {
-        bool ok = false;
-        const int n = id.mid(3).toInt(&ok);
-        if (ok) {
-          bus.insert(QStringLiteral("x"), 0.93);
-          bus.insert(QStringLiteral("y"), 0.20 + 0.11 * ((n - 10) % 6));
-        }
-      }
+      const QString key = QStringLiteral("bus:") +
+                          bus.value(QStringLiteral("id")).toString();
+      if (!renderedPositions.contains(key))
+        continue;
+      const QVariantMap point = renderedPositions.take(key).toMap();
+      bus.insert(QStringLiteral("x"), point.value(QStringLiteral("x")));
+      bus.insert(QStringLiteral("y"), point.value(QStringLiteral("y")));
+      bus.insert(QStringLiteral("rotationDeg"),
+                 point.value(QStringLiteral("rotationDeg"), 0));
+      bus.insert(QStringLiteral("busbarLength"),
+                 point.value(QStringLiteral("busbarLength"), 100.0));
       value = bus;
     }
-    const QMap<QString, QPointF> componentPoints{
-        {"baseGenerator1", {0.17, 0.075}},
-        {"baseGenerator2", {0.50, 0.075}},
-        {"baseGenerator3", {0.83, 0.075}},
-        {"baseTransformer14", {0.17, 0.34}},
-        {"baseTransformer27", {0.39, 0.37}},
-        {"baseTransformer39", {0.83, 0.34}},
-        {"baseLine54", {0.34, 0.50}},
-        {"baseLine64", {0.53, 0.39}},
-        {"baseLine75", {0.34, 0.67}},
-        {"baseLine96", {0.83, 0.67}},
-        {"baseLine78", {0.34, 0.82}},
-        {"baseLine89", {0.67, 0.82}},
-        {"baseLoad5", {0.63, 0.50}},
-        {"baseLoad6", {0.96, 0.50}},
-        {"baseLoad8", {0.50, 0.94}}};
-    for (auto it = componentPoints.cbegin(); it != componentPoints.cend(); ++it)
-      setPosition(it.key(), it.value().x(), it.value().y());
-    auto busPoint = [&](const QString &id) {
-      for (const QVariant &value : buses) {
-        const QVariantMap bus = value.toMap();
-        if (bus.value(QStringLiteral("id")).toString() == id)
-          return QPointF(bus.value(QStringLiteral("x")).toDouble(),
-                         bus.value(QStringLiteral("y")).toDouble());
-      }
-      return QPointF(0.5, 0.5);
-    };
-    auto arrangeExtra = [&](const QString &key, bool isLoad) {
-      const QVariantList items = m_configuration.value(key).toList();
-      for (int i = 0; i < items.size(); ++i) {
-        const QVariantMap item = items[i].toMap();
-        const QPointF a = busPoint(
-            item.value(isLoad ? QStringLiteral("bus") : QStringLiteral("from"))
-                .toString());
-        if (isLoad) {
-          setPosition(
-              item.value(QStringLiteral("id")).toString(),
-              std::clamp(a.x() + (a.x() > 0.75 ? -0.12 : 0.12), 0.07, 0.93),
-              a.y());
-        } else {
-          const QPointF b =
-              busPoint(item.value(QStringLiteral("to")).toString());
-          setPosition(item.value(QStringLiteral("id")).toString(),
-                      (a.x() + b.x()) / 2,
-                      std::clamp((a.y() + b.y()) / 2 + (i % 2 ? 0.09 : -0.09),
-                                 0.10, 0.90));
-        }
-      }
-    };
-    arrangeExtra(QStringLiteral("extraLines"), false);
-    arrangeExtra(QStringLiteral("extraTransformers"), false);
-    arrangeExtra(QStringLiteral("extraLoads"), true);
-  } else {
-    const int count = buses.size();
-    const int columns = count <= 4
-                            ? std::max(1, count)
-                            : static_cast<int>(std::ceil(std::sqrt(count)));
-    const int rowCount = std::max(1, (count + columns - 1) / columns);
-    for (int i = 0; i < count; ++i) {
-      QVariantMap bus = buses[i].toMap();
-      const int row = i / columns;
-      const int col = i % columns;
-      const int rowLength = std::min(columns, count - row * columns);
-      double x = 0.5;
-      if (count == 2 && rowLength == 2)
-        x = col == 0 ? 0.39 : 0.61;
-      else if (count == 3 && rowLength == 3)
-        x = 0.25 + 0.25 * col;
-      else if (count == 4 && rowLength == 4)
-        x = 0.20 + 0.20 * col;
-      else if (rowLength == 2)
-        x = col == 0 ? 0.34 : 0.66;
-      else if (rowLength > 2)
-        x = 0.16 + 0.68 * col / (rowLength - 1);
-      bus.insert(QStringLiteral("x"), x);
-      bus.insert(QStringLiteral("y"),
-                 rowCount == 1 ? 0.5 : 0.18 + 0.64 * row / (rowCount - 1));
-      buses[i] = bus;
+    QVariantMap positions =
+        m_configuration.value(QStringLiteral("diagramPositions")).toMap();
+    for (auto it = renderedPositions.cbegin(); it != renderedPositions.cend();
+         ++it) {
+      if (it.key().startsWith(QStringLiteral("component:")))
+        positions.insert(it.key().mid(10), it.value());
     }
-    auto arrange = [&](const QString &key, const QString &kind) {
-      const QVariantList items = m_configuration.value(key).toList();
-      for (int i = 0; i < items.size(); ++i) {
-        const QVariantMap item = items[i].toMap();
-        const QString id = item.value(QStringLiteral("id")).toString();
-        const QString from =
-            item.value(kind == QStringLiteral("load") ||
-                               kind == QStringLiteral("generator")
-                           ? QStringLiteral("bus")
-                           : QStringLiteral("from"))
-                .toString();
-        QPointF a(0.5, 0.5), b(0.5, 0.5);
-        for (const QVariant &busValue : buses) {
-          const QVariantMap bus = busValue.toMap();
-          if (bus.value(QStringLiteral("id")).toString() == from)
-            a = {bus.value(QStringLiteral("x")).toDouble(),
-                 bus.value(QStringLiteral("y")).toDouble()};
-          if (bus.value(QStringLiteral("id")).toString() ==
-              item.value(QStringLiteral("to")).toString())
-            b = {bus.value(QStringLiteral("x")).toDouble(),
-                 bus.value(QStringLiteral("y")).toDouble()};
-        }
-        if (kind == QStringLiteral("load") ||
-            kind == QStringLiteral("generator")) {
-          const double side = a.x() > 0.5 ? 1.0 : -1.0;
-          const double verticalOffset =
-              kind == QStringLiteral("generator") ? -0.075 : 0.075;
-          setPosition(id, std::clamp(a.x() + side * 0.11, 0.07, 0.93),
-                      std::clamp(a.y() + verticalOffset, 0.08, 0.92));
-        } else {
-          const double parallelOffset =
-              items.size() < 2 ? 0.0 : (i - (items.size() - 1) / 2.0) * 0.035;
-          setPosition(
-              id, (a.x() + b.x()) / 2,
-              std::clamp((a.y() + b.y()) / 2 + parallelOffset, 0.10, 0.90));
-        }
-      }
-    };
-    arrange(QStringLiteral("lines"), QStringLiteral("line"));
-    arrange(QStringLiteral("transformers"), QStringLiteral("transformer"));
-    arrange(QStringLiteral("generators"), QStringLiteral("generator"));
-    arrange(QStringLiteral("loads"), QStringLiteral("load"));
-    QPointF sourcePosition(0.5, 0.5);
-    for (const QVariant &busValue : buses) {
-      const QVariantMap bus = busValue.toMap();
-      if (bus.value(QStringLiteral("id")).toString() ==
-          m_configuration.value(QStringLiteral("sourceBus")).toString()) {
-        sourcePosition = {bus.value(QStringLiteral("x")).toDouble(),
-                          bus.value(QStringLiteral("y")).toDouble()};
-        break;
-      }
-    }
-    double otherBusX = 0.0;
-    int otherBusCount = 0;
-    for (const QVariant &busValue : buses) {
-      const QVariantMap bus = busValue.toMap();
-      if (bus.value(QStringLiteral("id")).toString() ==
-          m_configuration.value(QStringLiteral("sourceBus")).toString())
-        continue;
-      otherBusX += bus.value(QStringLiteral("x")).toDouble();
-      ++otherBusCount;
-    }
-    if (otherBusCount > 0)
-      otherBusX /= otherBusCount;
-    const double sourceSide = sourcePosition.x() < otherBusX ? -1.0 : 1.0;
-    setPosition(QStringLiteral("source"),
-                std::clamp(sourcePosition.x() + sourceSide * 0.11, 0.06, 0.93),
-                sourcePosition.y());
+    m_configuration.insert(busesKey, buses);
+    m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+    m_configuration.insert(QStringLiteral("diagramRoutes"),
+                           rendered.value(QStringLiteral("routes")));
+    m_configuration.insert(QStringLiteral("diagramCanvasWidth"), resultWidth);
+    m_configuration.insert(QStringLiteral("diagramCanvasHeight"), resultHeight);
+    m_lastAutoLayoutTemplateId = m_templateId;
+    m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
+    emit configurationChanged();
+    if (!m_initializing)
+      appendLog(QStringLiteral("Arranged blocks using the %1 topology layout.")
+                    .arg(selectedLayout));
+  } catch (const std::exception &error) {
+    reportError(QStringLiteral("Topology layout failed"),
+                QString::fromUtf8(error.what()),
+                QStringLiteral("Check that the selected network has valid bus and component connections."));
   }
-  m_configuration.insert(m_templateId == QStringLiteral("ieee9-pf")
-                             ? QStringLiteral("layoutBuses")
-                             : QStringLiteral("buses"),
-                         buses);
-  m_configuration.insert(QStringLiteral("diagramPositions"), positions);
-  emit configurationChanged();
-  if (!m_initializing)
-    appendLog(QStringLiteral("Arranged network blocks automatically."));
 }
 
 void GuiController::autoLayoutAsync(const QString &layoutName,
                                     double canvasWidth, double canvasHeight) {
-  const QString selectedLayout =
-      layoutName.isEmpty() ? QStringLiteral("Quadratic") : layoutName;
+  Q_UNUSED(layoutName);
+  const QString selectedLayout = QStringLiteral("Grid-aware Graphviz");
   m_topologyLayoutName = selectedLayout;
-  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
-    ++m_caseRevision;
+  if (m_lastAutoLayoutTemplateId == m_templateId &&
+      m_lastAutoLayoutConfiguration == autoLayoutInputSignature(m_configuration))
     return;
-  }
-  const bool benchmarkOverview = m_templateId == QStringLiteral("ieee39") ||
-                                 m_templateId == QStringLiteral("ieee118");
-  if (m_configuration.value(QStringLiteral("buses")).toList().size() > 40 &&
-      !benchmarkOverview) {
-    ++m_layoutRequestId;
-    if (m_layouting) {
-      m_layouting = false;
-      emit layoutingChanged();
-    }
-    m_skipRendererForNextLayout = true;
-    autoLayout(selectedLayout, canvasWidth, canvasHeight);
-    appendLog(QStringLiteral(
-        "Used the fast grid layout for this large network; the supplied bus "
-        "topology remains available on the canvas."));
+  const QVariantMap layoutConfiguration =
+      graphvizInputForTemplate(m_templateId, m_configuration);
+  const QString busesKey = layoutBusListKey(layoutConfiguration);
+  if (layoutConfiguration.value(busesKey).toList().isEmpty()) {
+    m_lastAutoLayoutTemplateId = m_templateId;
+    m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
     return;
   }
   if (m_layouting && m_pendingLayoutName == selectedLayout &&
@@ -3039,6 +3436,7 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
 
   const QString templateId = m_templateId;
   const QVariantMap configuration = m_configuration;
+  const QVariantMap inputConfiguration = layoutConfiguration;
   const quint64 requestId = ++m_layoutRequestId;
   m_pendingLayoutName = selectedLayout;
   m_pendingLayoutTemplateId = templateId;
@@ -3052,8 +3450,8 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
   auto *watcher = new QFutureWatcher<QVariantMap>(this);
   connect(
       watcher, &QFutureWatcher<QVariantMap>::finished, this,
-      [this, watcher, templateId, selectedLayout, configuration, requestId,
-       canvasWidth, canvasHeight]() {
+      [this, watcher, templateId, selectedLayout, configuration,
+       inputConfiguration, requestId, canvasWidth, canvasHeight]() {
         if (requestId != m_layoutRequestId) {
           watcher->deleteLater();
           return;
@@ -3074,10 +3472,34 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
           const QVariantMap rendered = watcher->result();
           QVariantMap renderedPositions =
               rendered.value(QStringLiteral("positions")).toMap();
+          annotateRenderedOrientations(
+              renderedPositions, inputConfiguration,
+              rendered.value(QStringLiteral("canvasWidth"), canvasWidth)
+                  .toDouble(),
+              rendered.value(QStringLiteral("canvasHeight"), canvasHeight)
+                  .toDouble());
           if (!renderedPositions.isEmpty()) {
-            const QString busesKey = templateId == QStringLiteral("ieee9-pf")
-                                         ? QStringLiteral("layoutBuses")
-                                         : QStringLiteral("buses");
+            if (templateId.startsWith(QStringLiteral("cpp-"))) {
+              QVariantMap adjusted = rendered;
+              adjusted.insert(QStringLiteral("positions"), renderedPositions);
+              applyRenderedCppLayout(m_configuration, adjusted);
+              m_genericTopologyLayouts.insert(
+                  templateId,
+                  QVariantMap{{QStringLiteral("Quadratic"),
+                               m_configuration
+                                   .value(QStringLiteral("genericTopology"))
+                                   .toMap()}});
+              m_lastAutoLayoutTemplateId = templateId;
+              m_lastAutoLayoutConfiguration =
+                  autoLayoutInputSignature(m_configuration);
+              emit configurationChanged();
+              appendLog(QStringLiteral(
+                            "Arranged imported C++ topology using the %1 layout.")
+                            .arg(selectedLayout));
+              watcher->deleteLater();
+              return;
+            }
+            const QString busesKey = layoutBusListKey(m_configuration);
             QVariantList buses = m_configuration.value(busesKey).toList();
             for (QVariant &value : buses) {
               QVariantMap bus = value.toMap();
@@ -3090,6 +3512,10 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
                   renderedPositions.take(positionKey).toMap();
               bus.insert(QStringLiteral("x"), point.value(QStringLiteral("x")));
               bus.insert(QStringLiteral("y"), point.value(QStringLiteral("y")));
+              bus.insert(QStringLiteral("rotationDeg"),
+                         point.value(QStringLiteral("rotationDeg"), 0));
+              bus.insert(QStringLiteral("busbarLength"),
+                         point.value(QStringLiteral("busbarLength"), 100.0));
               value = bus;
             }
             QVariantMap positions =
@@ -3112,30 +3538,31 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
             m_configuration.insert(
                 QStringLiteral("diagramCanvasHeight"),
                 rendered.value(QStringLiteral("canvasHeight"), canvasHeight));
+            m_lastAutoLayoutTemplateId = templateId;
+            m_lastAutoLayoutConfiguration =
+                autoLayoutInputSignature(m_configuration);
             emit configurationChanged();
             if (!m_initializing)
               appendLog(QStringLiteral(
                             "Arranged blocks using the %1 topology layout.")
                             .arg(selectedLayout));
           } else {
-            // Retain the compact built-in arrangement when Graphviz is unavailable.
-            m_skipRendererForNextLayout = true;
-            autoLayout(selectedLayout, canvasWidth, canvasHeight);
+            reportError(QStringLiteral("Topology layout failed"),
+                        QStringLiteral("The layout engine returned no positions."),
+                        QStringLiteral("Check that the imported network contains buses and valid connections."));
           }
         } catch (const std::exception &error) {
           reportError(QStringLiteral("Topology layout failed"),
                       QString::fromUtf8(error.what()),
                       QStringLiteral("Check that the selected example exposes "
                                      "a valid connected topology."));
-          m_skipRendererForNextLayout = true;
-          autoLayout(selectedLayout, canvasWidth, canvasHeight);
         }
         watcher->deleteLater();
       });
   watcher->setFuture(
-      QtConcurrent::run([layout, templateId, configuration, selectedLayout,
+      QtConcurrent::run([layout, templateId, inputConfiguration, selectedLayout,
                          canvasWidth, canvasHeight]() {
-        return layout.renderLayout(templateId, configuration, selectedLayout,
+        return layout.renderLayout(templateId, inputConfiguration, selectedLayout,
                                    canvasWidth, canvasHeight);
       }));
 }
@@ -3230,20 +3657,174 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
     return false;
   }
+  QVariantMap portableWorkspace = m_workspaceState;
+  QVariantList plotRuns =
+      portableWorkspace.value(QStringLiteral("plotRuns")).toList();
+  quint64 embeddedBytes = 0;
+  const auto includeAttachment = [&embeddedBytes](qint64 size,
+                                                   QString *error) {
+    if (size < 0 || size > MaximumEmbeddedArtifactBytes) {
+      *error = QStringLiteral("A result attachment exceeds the 128 MiB "
+                              "per-file limit.");
+      return false;
+    }
+    embeddedBytes += static_cast<quint64>(size);
+    if (embeddedBytes > MaximumEmbeddedProjectBytes) {
+      *error = QStringLiteral("Result attachments exceed the 256 MiB `.sim` "
+                              "project limit.");
+      return false;
+    }
+    return true;
+  };
+  for (QVariant &plotRunValue : plotRuns) {
+    QVariantMap plotRun = plotRunValue.toMap();
+    const QString runId = plotRun.value(QStringLiteral("runId")).toString();
+    const QString reference =
+        plotRun.value(QStringLiteral("resultReference")).toString();
+    if (runId.isEmpty() || reference.isEmpty())
+      continue;
+    if (!QFileInfo::exists(reference)) {
+      plotRun.remove(QStringLiteral("resultReference"));
+      plotRunValue = plotRun;
+      continue;
+    }
+
+    QFile snapshotFile(reference);
+    if (!snapshotFile.open(QIODevice::ReadOnly)) {
+      reportError(QStringLiteral("Could not package project results"),
+                  snapshotFile.errorString(),
+                  QStringLiteral("Check that the archived result file is "
+                                 "readable, then save the project again."));
+      return false;
+    }
+    QString attachmentError;
+    const qint64 originalSnapshotSize = snapshotFile.size();
+    if (!includeAttachment(originalSnapshotSize, &attachmentError)) {
+      reportError(QStringLiteral("Could not package project results"),
+                  attachmentError,
+                  QStringLiteral("Reduce the retained run history or export "
+                                 "the results separately before saving."));
+      return false;
+    }
+    const QByteArray snapshotBytes = snapshotFile.readAll();
+    if (snapshotBytes.size() != originalSnapshotSize) {
+      reportError(QStringLiteral("Could not package project results"),
+                  QStringLiteral("The archived plot snapshot changed while "
+                                 "it was being read."),
+                  QStringLiteral("Run the case again to create a stable plot "
+                                 "snapshot before saving."));
+      return false;
+    }
+    QJsonParseError snapshotParseError{};
+    const QJsonDocument snapshotDocument =
+        QJsonDocument::fromJson(snapshotBytes, &snapshotParseError);
+    if (snapshotParseError.error != QJsonParseError::NoError ||
+        !snapshotDocument.isObject() ||
+        snapshotDocument.object().value(QStringLiteral("runId")).toString() !=
+            runId) {
+      reportError(QStringLiteral("Could not package project results"),
+                  QStringLiteral("The saved plot snapshot does not match run "
+                                 "%1.")
+                      .arg(runId),
+                  QStringLiteral("Run the case again to create a valid plot "
+                                 "snapshot before saving."));
+      return false;
+    }
+
+    QVariantMap snapshot = snapshotDocument.object().toVariantMap();
+    QVariantList rawSources =
+        snapshot.value(QStringLiteral("rawDataSources")).toList();
+    QVariantList embeddedRawFiles;
+    for (qsizetype sourceIndex = 0; sourceIndex < rawSources.size();
+         ++sourceIndex) {
+      QVariantMap source = rawSources[sourceIndex].toMap();
+      const QString sourcePath =
+          source.value(QStringLiteral("path")).toString();
+      if (sourcePath.isEmpty())
+        continue;
+      if (!QFileInfo::exists(sourcePath)) {
+        source.remove(QStringLiteral("path"));
+        source.insert(QStringLiteral("unavailableAtSave"), true);
+        rawSources[sourceIndex] = source;
+        continue;
+      }
+      QFile rawFile(sourcePath);
+      if (!rawFile.open(QIODevice::ReadOnly)) {
+        reportError(QStringLiteral("Could not package project results"),
+                    rawFile.errorString(),
+                    QStringLiteral("Check that the full-resolution result "
+                                   "file is readable, then save again."));
+        return false;
+      }
+      const qint64 rawFileSize = rawFile.size();
+      if (!includeAttachment(rawFileSize, &attachmentError)) {
+        reportError(QStringLiteral("Could not package project results"),
+                    attachmentError,
+                    QStringLiteral("Reduce the retained run history or "
+                                   "export the results separately before "
+                                   "saving."));
+        return false;
+      }
+      const QByteArray rawBytes = rawFile.readAll();
+      if (rawBytes.size() != rawFileSize) {
+        reportError(QStringLiteral("Could not package project results"),
+                    QStringLiteral("A full-resolution result file changed "
+                                   "while it was being read."),
+                    QStringLiteral("Wait for the simulation output to stop "
+                                   "changing, then save again."));
+        return false;
+      }
+      embeddedRawFiles.push_back(QVariantMap{
+          {QStringLiteral("sourceIndex"), sourceIndex},
+          {QStringLiteral("fileName"), QFileInfo(sourcePath).fileName()},
+          {QStringLiteral("contentsZ"), compressedBase64(rawBytes)}});
+      source.remove(QStringLiteral("path"));
+      source.insert(QStringLiteral("embeddedRawIndex"), sourceIndex);
+      rawSources[sourceIndex] = source;
+    }
+    snapshot.insert(QStringLiteral("rawDataSources"), rawSources);
+    const QByteArray portableSnapshotBytes =
+        QJsonDocument(QJsonObject::fromVariantMap(snapshot))
+            .toJson(QJsonDocument::Compact);
+    embeddedBytes -= static_cast<quint64>(originalSnapshotSize);
+    if (!includeAttachment(portableSnapshotBytes.size(), &attachmentError)) {
+      reportError(QStringLiteral("Could not package project results"),
+                  attachmentError,
+                  QStringLiteral("Reduce the retained run history or export "
+                                 "the results separately before saving."));
+      return false;
+    }
+    plotRun.insert(QStringLiteral("embeddedSnapshotZ"),
+                   compressedBase64(portableSnapshotBytes));
+    plotRun.insert(QStringLiteral("embeddedRawFiles"), embeddedRawFiles);
+    plotRun.remove(QStringLiteral("resultReference"));
+    plotRunValue = plotRun;
+  }
+  portableWorkspace.insert(QStringLiteral("plotRuns"), plotRuns);
+
   QJsonObject document;
+  document.insert(QStringLiteral("formatId"), ProjectFormatId);
   document.insert(QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion);
   document.insert(QStringLiteral("templateId"), m_templateId);
   document.insert(QStringLiteral("mode"), m_mode);
   document.insert(QStringLiteral("configuration"),
                   QJsonObject::fromVariantMap(m_configuration));
   document.insert(QStringLiteral("workspace"),
-                  QJsonObject::fromVariantMap(m_workspaceState));
+                  QJsonObject::fromVariantMap(portableWorkspace));
   document.insert(
       QStringLiteral("appearance"),
       QJsonObject{{QStringLiteral("canvasSymbolStyle"), m_symbolStyle}});
   QSaveFile output(path);
   const QByteArray bytes =
       QJsonDocument(document).toJson(QJsonDocument::Indented);
+  if (bytes.size() > MaximumProjectFileBytes) {
+    reportError(QStringLiteral("Could not save model"),
+                QStringLiteral("The `.sim` project exceeds the 512 MiB file "
+                               "limit."),
+                QStringLiteral("Reduce the retained run history or export "
+                               "the results separately before saving."));
+    return false;
+  }
   if (!output.open(QIODevice::WriteOnly) ||
       output.write(bytes) != bytes.size() || !output.commit()) {
     reportError(QStringLiteral("Could not save model"), output.errorString(),
@@ -3251,8 +3832,18 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
                                "the file is not locked."));
     return false;
   }
-  setProjectSaved(path);
-  appendLog(QStringLiteral("Saved case to %1").arg(path));
+  if (m_writingRecoverySnapshot) {
+    if (!m_recoveryAvailable) {
+      m_recoveryAvailable = true;
+      emit recoveryChanged();
+    }
+    appendLog(QStringLiteral("Autosaved an unsaved recovery copy."));
+  } else {
+    setProjectSaved(path);
+    rememberNetworkLibraryProject(path, m_templateId, m_configuration);
+    discardRecoverySnapshot();
+    appendLog(QStringLiteral("Saved case to %1").arg(path));
+  }
   return true;
 }
 
@@ -3260,6 +3851,70 @@ bool GuiController::saveCurrentProject() {
   if (m_projectPath.isEmpty())
     return false;
   return saveCase(QUrl::fromLocalFile(m_projectPath));
+}
+
+bool GuiController::autosaveRecoverySnapshot() {
+  // Never replace a previous session's draft until the user has chosen to
+  // restore or discard it from the startup dialog.
+  if ((m_recoveryAvailable && !m_recoveryDecisionMade) || !m_modified)
+    return false;
+  if (m_running || m_previewing || m_layouting)
+    return false;
+  if (!QDir().mkpath(QFileInfo(m_recoverySnapshotPath).absolutePath())) {
+    appendActivityLog(QStringLiteral("Could not create the recovery folder."),
+                      QStringLiteral("error"));
+    return false;
+  }
+  m_writingRecoverySnapshot = true;
+  const bool saved =
+      saveCase(QUrl::fromLocalFile(m_recoverySnapshotPath));
+  m_writingRecoverySnapshot = false;
+  if (saved)
+    m_recoveryDecisionMade = true;
+  return saved;
+}
+
+bool GuiController::restoreRecoverySnapshot() {
+  if (!m_recoveryAvailable || !QFileInfo::exists(m_recoverySnapshotPath)) {
+    reportError(QStringLiteral("No recovery copy found"),
+                QStringLiteral("The autosaved draft is no longer available."),
+                QStringLiteral("Continue with the current project."));
+    return false;
+  }
+  m_restoringRecoverySnapshot = true;
+  const bool loaded =
+      loadCase(QUrl::fromLocalFile(m_recoverySnapshotPath));
+  m_restoringRecoverySnapshot = false;
+  if (!loaded)
+    return false;
+  if (!m_projectPath.isEmpty()) {
+    m_projectPath.clear();
+    emit projectPathChanged();
+  }
+  m_savedProjectFingerprint.clear();
+  m_recoveryDecisionMade = true;
+  if (!m_modified) {
+    m_modified = true;
+    emit modifiedChanged();
+  }
+  appendLog(QStringLiteral("Restored the autosaved draft as an unsaved "
+                           "project."));
+  return true;
+}
+
+void GuiController::discardRecoverySnapshot() {
+  if (!m_recoverySnapshotPath.isEmpty() &&
+      QFileInfo::exists(m_recoverySnapshotPath) &&
+      !QFile::remove(m_recoverySnapshotPath)) {
+    appendActivityLog(QStringLiteral("Could not remove the recovery copy."),
+                      QStringLiteral("error"));
+    return;
+  }
+  if (m_recoveryAvailable) {
+    m_recoveryAvailable = false;
+    emit recoveryChanged();
+  }
+  m_recoveryDecisionMade = true;
 }
 
 void GuiController::setWorkspaceState(const QVariantMap &state) {
@@ -3321,6 +3976,14 @@ QVariantMap GuiController::loadPlotRunSnapshot(const QString &filePath) {
   const QVariantMap snapshot = document.object().toVariantMap();
   for (const QVariant &sourceValue :
        snapshot.value(QStringLiteral("rawDataSources")).toList()) {
+    if (sourceValue.toMap()
+            .value(QStringLiteral("unavailableAtSave"))
+            .toBool()) {
+      appendLog(QStringLiteral("Full-resolution CSV data was unavailable "
+                               "when this project was saved; archived plot "
+                               "samples are still available."));
+      break;
+    }
     const QString sourcePath =
         sourceValue.toMap().value(QStringLiteral("path")).toString();
     if (!sourcePath.isEmpty() && !QFileInfo::exists(sourcePath)) {
@@ -3366,6 +4029,16 @@ void GuiController::loadPlotRunSnapshotAsync(const QString &runId,
     const QVariantMap snapshot = document.object().toVariantMap();
     for (const QVariant &sourceValue :
          snapshot.value(QStringLiteral("rawDataSources")).toList()) {
+      if (sourceValue.toMap()
+              .value(QStringLiteral("unavailableAtSave"))
+              .toBool()) {
+        return QVariantMap{
+            {QStringLiteral("result"), snapshot},
+            {QStringLiteral("error"),
+             QStringLiteral("Full-resolution CSV data was unavailable when "
+                            "this project was saved; archived plot samples "
+                            "are still available.")}};
+      }
       const QString sourcePath =
           sourceValue.toMap().value(QStringLiteral("path")).toString();
       if (!sourcePath.isEmpty() && !QFileInfo::exists(sourcePath)) {
@@ -3791,6 +4464,14 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     return false;
   }
   QFile input(path);
+  if (QFileInfo(path).size() > MaximumProjectFileBytes) {
+    reportError(QStringLiteral("Could not open model"),
+                QStringLiteral("The `.sim` project exceeds the 512 MiB file "
+                               "limit."),
+                QStringLiteral("Choose a supported DPsim project file no "
+                               "larger than 512 MiB."));
+    return false;
+  }
   if (!input.open(QIODevice::ReadOnly)) {
     reportError(QStringLiteral("Could not open model"), input.errorString(),
                 QStringLiteral("Choose a readable DPsim .dpsim.json file."));
@@ -3806,15 +4487,30 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     return false;
   }
   QJsonObject root = document.object();
+  if (root.contains(QStringLiteral("formatId")) &&
+      (!root.value(QStringLiteral("formatId")).isString() ||
+       root.value(QStringLiteral("formatId")).toString() != ProjectFormatId)) {
+    reportError(QStringLiteral("Unsupported model format"),
+                QStringLiteral("This file identifies itself as an unsupported "
+                               "project format."),
+                QStringLiteral("Open a DPsim GUI project or a legacy DPsim "
+                               "case file."));
+    return false;
+  }
   const int storedSchemaVersion =
       root.value(QStringLiteral("schemaVersion")).toInt(-1);
-  if (storedSchemaVersion == FirstProjectSchemaVersion) {
-    // Version 1 predates per-project canvas appearance. Keep the current
-    // preference and normalize the in-memory document to the current schema.
+  if (storedSchemaVersion >= FirstProjectSchemaVersion &&
+      storedSchemaVersion < CurrentProjectSchemaVersion) {
+    // Version 1 predates per-project canvas appearance, version 2 predates
+    // the explicit project format ID, and version 3 stores plot runs as
+    // machine-local references instead of portable result attachments.
     root.insert(QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion);
-    if (!root.contains(QStringLiteral("appearance")))
+    if (storedSchemaVersion == FirstProjectSchemaVersion &&
+        !root.contains(QStringLiteral("appearance")))
       root.insert(QStringLiteral("appearance"), QJsonObject{});
-    appendLog(QStringLiteral("Upgraded version 1 project data in memory."));
+    root.insert(QStringLiteral("formatId"), ProjectFormatId);
+    appendLog(QStringLiteral("Upgraded version %1 project data in memory.")
+                  .arg(storedSchemaVersion));
   }
   const QString templateId =
       root.value(QStringLiteral("templateId")).toString();
@@ -3825,7 +4521,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
       root.value(QStringLiteral("appearance")).toObject();
   const QVariantMap workspace =
       root.value(QStringLiteral("workspace")).toObject().toVariantMap();
-  if (root.value(QStringLiteral("schemaVersion")).toInt() !=
+  if (root.value(QStringLiteral("formatId")).toString() != ProjectFormatId ||
+      root.value(QStringLiteral("schemaVersion")).toInt() !=
           CurrentProjectSchemaVersion ||
       configObject.isEmpty() ||
       (root.contains(QStringLiteral("workspace")) &&
@@ -3837,8 +4534,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     reportError(
         QStringLiteral("Unsupported model file"),
         QStringLiteral("The file is missing required model data or uses an "
-                       "unsupported schema or simulation mode."),
-        QStringLiteral("Open a version 1 or 2 DPsim .dpsim.json model using "
+                       "unsupported format, schema, or simulation mode."),
+        QStringLiteral("Open a supported DPsim .sim or legacy .dpsim.json model using "
                        "PF, DP, or EMT mode."));
     return false;
   }
@@ -3865,11 +4562,173 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
                                "left unchanged."));
     return false;
   }
+  QVariantMap workspaceToLoad = workspace;
+  QVariantList plotRunsToLoad =
+      workspaceToLoad.value(QStringLiteral("plotRuns")).toList();
+  QStringList extractedRawFiles;
+  QStringList materializedSnapshots;
+  quint64 restoredBytes = 0;
+  QString embeddedResultsError;
+  QString dataDirectory =
+      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  if (dataDirectory.isEmpty())
+    dataDirectory = QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
+  for (QVariant &plotRunValue : plotRunsToLoad) {
+    QVariantMap plotRun = plotRunValue.toMap();
+    const QString encodedSnapshot =
+        plotRun.value(QStringLiteral("embeddedSnapshotZ")).toString();
+    if (encodedSnapshot.isEmpty())
+      continue;
+    const QString runId = plotRun.value(QStringLiteral("runId")).toString();
+    QByteArray snapshotBytes;
+    if (runId.isEmpty() ||
+        !decompressBase64(encodedSnapshot, &snapshotBytes,
+                          &embeddedResultsError)) {
+      if (embeddedResultsError.isEmpty())
+        embeddedResultsError =
+            QStringLiteral("An embedded result has no run identifier.");
+      break;
+    }
+    restoredBytes += static_cast<quint64>(snapshotBytes.size());
+    if (restoredBytes > MaximumEmbeddedProjectBytes) {
+      embeddedResultsError = QStringLiteral(
+          "Embedded result attachments exceed the 256 MiB `.sim` project "
+          "limit.");
+      break;
+    }
+    QJsonParseError snapshotParseError{};
+    const QJsonDocument snapshotDocument =
+        QJsonDocument::fromJson(snapshotBytes, &snapshotParseError);
+    if (snapshotParseError.error != QJsonParseError::NoError ||
+        !snapshotDocument.isObject() ||
+        snapshotDocument.object().value(QStringLiteral("runId")).toString() !=
+            runId) {
+      embeddedResultsError = QStringLiteral(
+          "Embedded plot data is invalid or does not match run %1.")
+                                 .arg(runId);
+      break;
+    }
+    QVariantMap snapshot = snapshotDocument.object().toVariantMap();
+    QVariantList rawSources =
+        snapshot.value(QStringLiteral("rawDataSources")).toList();
+    QMap<qsizetype, QString> restoredRawPaths;
+    const QVariantList embeddedRawFiles =
+        plotRun.value(QStringLiteral("embeddedRawFiles")).toList();
+    for (const QVariant &rawFileValue : embeddedRawFiles) {
+      const QVariantMap rawFile = rawFileValue.toMap();
+      bool sourceIndexOk = false;
+      const qsizetype sourceIndex =
+          rawFile.value(QStringLiteral("sourceIndex")).toLongLong(
+              &sourceIndexOk);
+      QByteArray rawBytes;
+      if (!sourceIndexOk || sourceIndex < 0 || sourceIndex >= rawSources.size() ||
+          restoredRawPaths.contains(sourceIndex) ||
+          !decompressBase64(rawFile.value(QStringLiteral("contentsZ"))
+                                .toString(),
+                            &rawBytes, &embeddedResultsError)) {
+        if (embeddedResultsError.isEmpty())
+          embeddedResultsError = QStringLiteral(
+              "An embedded full-resolution result file has an invalid index.");
+        break;
+      }
+      restoredBytes += static_cast<quint64>(rawBytes.size());
+      if (restoredBytes > MaximumEmbeddedProjectBytes) {
+        embeddedResultsError = QStringLiteral(
+            "Embedded result attachments exceed the 256 MiB `.sim` project "
+            "limit.");
+        break;
+      }
+      const QString sourceRunId = [&runId]() {
+        QString safe = runId;
+        safe.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
+                     QStringLiteral("-"));
+        return safe;
+      }();
+      QString suffix = QFileInfo(
+                           rawFile.value(QStringLiteral("fileName")).toString())
+                           .suffix()
+                           .toLower();
+      static const QRegularExpression safeSuffix(
+          QStringLiteral("^[a-z0-9]{1,8}$"));
+      if (!safeSuffix.match(suffix).hasMatch())
+        suffix = QStringLiteral("dat");
+      const QString rawDirectory =
+          QDir(dataDirectory).filePath(QStringLiteral("plot-results/raw"));
+      if (!QDir().mkpath(rawDirectory)) {
+        embeddedResultsError =
+            QStringLiteral("Could not create the result-data folder.");
+        break;
+      }
+      const QString rawPath =
+          QDir(rawDirectory)
+              .filePath(QStringLiteral("%1-%2.%3")
+                            .arg(sourceRunId)
+                            .arg(sourceIndex)
+                            .arg(suffix));
+      QSaveFile rawOutput(rawPath);
+      if (!rawOutput.open(QIODevice::WriteOnly) ||
+          rawOutput.write(rawBytes) != rawBytes.size() ||
+          !rawOutput.commit()) {
+        embeddedResultsError =
+            QStringLiteral("Could not restore full-resolution result data: "
+                           "%1")
+                .arg(rawOutput.errorString());
+        break;
+      }
+      extractedRawFiles.push_back(rawPath);
+      restoredRawPaths.insert(sourceIndex, rawPath);
+    }
+    if (!embeddedResultsError.isEmpty())
+      break;
+    for (qsizetype sourceIndex = 0; sourceIndex < rawSources.size();
+         ++sourceIndex) {
+      QVariantMap source = rawSources[sourceIndex].toMap();
+      if (restoredRawPaths.contains(sourceIndex)) {
+        source.insert(QStringLiteral("path"),
+                      restoredRawPaths.value(sourceIndex));
+        source.remove(QStringLiteral("embeddedRawIndex"));
+        rawSources[sourceIndex] = source;
+      } else if (source.contains(QStringLiteral("embeddedRawIndex"))) {
+        embeddedResultsError = QStringLiteral(
+            "Embedded plot data refers to a missing full-resolution result "
+            "file.");
+        break;
+      }
+    }
+    if (!embeddedResultsError.isEmpty())
+      break;
+    snapshot.insert(QStringLiteral("rawDataSources"), rawSources);
+    const QString resultReference = archivePlotRunSnapshot(runId, snapshot);
+    if (resultReference.isEmpty()) {
+      embeddedResultsError =
+          QStringLiteral("Could not materialize archived plot data for run "
+                         "%1.")
+              .arg(runId);
+      break;
+    }
+    materializedSnapshots.push_back(resultReference);
+    plotRun.insert(QStringLiteral("resultReference"), resultReference);
+    plotRun.remove(QStringLiteral("embeddedSnapshotZ"));
+    plotRun.remove(QStringLiteral("embeddedRawFiles"));
+    plotRunValue = plotRun;
+  }
+  if (!embeddedResultsError.isEmpty()) {
+    for (const QString &path : extractedRawFiles)
+      QFile::remove(path);
+    for (const QString &path : materializedSnapshots)
+      QFile::remove(path);
+    reportError(QStringLiteral("Could not restore project results"),
+                embeddedResultsError,
+                QStringLiteral("The current model was left unchanged. Check "
+                               "that the `.sim` file is intact."));
+    return false;
+  }
+  workspaceToLoad.insert(QStringLiteral("plotRuns"), plotRunsToLoad);
   const bool previewWillComplete = m_previewing || m_templateId != templateId;
   setTemplateId(templateId);
   setMode(mode);
   m_configuration = configObject.toVariantMap();
-  m_workspaceState = workspace;
+  m_workspaceState = workspaceToLoad;
   const QString savedSymbolStyle =
       appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
   if (savedSymbolStyle == QStringLiteral("Rectangle") ||
@@ -3885,6 +4744,9 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   }
   emit configurationChanged();
   setProjectSaved(path);
+  rememberNetworkLibraryProject(path, templateId, m_configuration);
+  if (!m_restoringRecoverySnapshot)
+    discardRecoverySnapshot();
   m_undoStack.clear();
   m_lastUndoSnapshot = editorSnapshot();
   appendLog(QStringLiteral("Loaded case from %1").arg(path));
@@ -3909,17 +4771,157 @@ void GuiController::loadCimDemo(const QString &demoId) {
                 QStringLiteral("Choose IEEE 9, IEEE 39, or IEEE 118."));
     return;
   }
+  // Importing first emits configuration/template changes before the cached
+  // drawing is applied. For a large case that makes the QML scene build twice
+  // (once at its unlaid positions, then again after the cache). Hold those
+  // notifications until the model and its saved layout are both ready.
+  const bool signalsWereBlocked = signalsBlocked();
+  blockSignals(true);
   importCim(QUrl::fromLocalFile(GuiPaths::dataFile(demo->second)));
-  if (!errorTitle().isEmpty())
+  if (!errorTitle().isEmpty()) {
+    blockSignals(signalsWereBlocked);
+    if (!signalsWereBlocked) {
+      emit configurationChanged();
+      emit templateChanged();
+      emit modeChanged();
+      emit statusChanged();
+      emit logsChanged();
+      emit errorRaised();
+    }
     return;
+  }
   m_configuration.insert(QStringLiteral("demoName"), demo->first);
-  emit configurationChanged();
   setMode(QStringLiteral("EMT"));
+  const QString profilePath = GuiPaths::dataFile(demo->second);
+  QFile profile(profilePath);
+  QFile cache(GuiPaths::dataFile(
+      QStringLiteral("layout-cache/%1.json").arg(demoId)));
+  if (profile.open(QIODevice::ReadOnly) && cache.open(QIODevice::ReadOnly)) {
+    const QByteArray profileHash =
+        QCryptographicHash::hash(profile.readAll(),
+                                 QCryptographicHash::Sha256)
+            .toHex();
+    QJsonParseError parseError;
+    const QJsonDocument cacheDocument =
+        QJsonDocument::fromJson(cache.readAll(), &parseError);
+    const QVariantMap cached = cacheDocument.object().toVariantMap();
+    if (parseError.error == QJsonParseError::NoError &&
+        cached.value(QStringLiteral("schemaVersion")).toInt() == 1 &&
+        cached.value(QStringLiteral("profileSha256")).toByteArray() ==
+            profileHash) {
+      QVariantList buses = m_configuration.value(QStringLiteral("buses")).toList();
+      const QVariantList cachedBuses =
+          cached.value(QStringLiteral("buses")).toList();
+      QMap<QString, QVariantMap> cachedBusGeometry;
+      for (const QVariant &value : cachedBuses) {
+        const QVariantMap bus = value.toMap();
+        const QString id = bus.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty())
+          cachedBusGeometry.insert(id, bus);
+      }
+      bool complete = buses.size() == cachedBusGeometry.size();
+      for (QVariant &value : buses) {
+        QVariantMap bus = value.toMap();
+        const QString id = bus.value(QStringLiteral("id")).toString();
+        const QVariantMap geometry = cachedBusGeometry.value(id);
+        if (geometry.isEmpty()) {
+          complete = false;
+          break;
+        }
+        for (const QString &key : {QStringLiteral("x"), QStringLiteral("y"),
+                                   QStringLiteral("rotationDeg"),
+                                   QStringLiteral("busbarLength")})
+          if (geometry.contains(key))
+            bus.insert(key, geometry.value(key));
+        value = bus;
+      }
+      const QVariantMap positions =
+          cached.value(QStringLiteral("diagramPositions")).toMap();
+      const QVariantMap routes =
+          cached.value(QStringLiteral("diagramRoutes")).toMap();
+      const double canvasWidth =
+          cached.value(QStringLiteral("diagramCanvasWidth")).toDouble();
+      const double canvasHeight =
+          cached.value(QStringLiteral("diagramCanvasHeight")).toDouble();
+      complete = complete && !positions.isEmpty() && !routes.isEmpty() &&
+                 std::isfinite(canvasWidth) && canvasWidth > 0.0 &&
+                 std::isfinite(canvasHeight) && canvasHeight > 0.0;
+      if (complete) {
+        m_configuration.insert(QStringLiteral("buses"), buses);
+        m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+        m_configuration.insert(QStringLiteral("diagramRoutes"), routes);
+        m_configuration.insert(QStringLiteral("diagramCanvasWidth"), canvasWidth);
+        m_configuration.insert(QStringLiteral("diagramCanvasHeight"), canvasHeight);
+        m_lastAutoLayoutTemplateId = m_templateId;
+        m_lastAutoLayoutConfiguration =
+            autoLayoutInputSignature(m_configuration);
+        appendLog(QStringLiteral("Loaded the saved auto layout for %1.")
+                      .arg(demo->first));
+      }
+    }
+  }
   setProjectSaved(QString{});
   appendLog(
       QStringLiteral(
           "Loaded %1. Changes are temporary until saved as a separate model.")
           .arg(demo->first));
+  blockSignals(signalsWereBlocked);
+  if (!signalsWereBlocked) {
+    emit configurationChanged();
+    emit templateChanged();
+    emit modeChanged();
+    emit statusChanged();
+    emit logsChanged();
+    emit modifiedChanged();
+    emit projectPathChanged();
+  }
+}
+
+bool GuiController::exportCpp(const QUrl &fileUrl) {
+  QString path = fileUrl.toLocalFile();
+  if (path.isEmpty())
+    path = fileUrl.toString();
+  if (path.isEmpty()) {
+    appendLog(QStringLiteral("C++ export canceled: choose an output file."));
+    return false;
+  }
+  if (m_templateId != QStringLiteral("emt3-canvas")) {
+    reportError(
+        QStringLiteral("Could not export this model as C++"),
+        QStringLiteral("C++ export currently supports editable three-phase "
+                       "canvas models. Imported source examples run as authored."),
+        QStringLiteral("Open or create an editable three-phase canvas model, "
+                       "then use File → Export to C++."));
+    return false;
+  }
+
+  const QVariantMap generated = DpsimEmt3CaseGenerator::generate(m_configuration);
+  const QStringList errors = generated.value(QStringLiteral("errors")).toStringList();
+  if (!generated.value(QStringLiteral("runnable")).toBool() || !errors.isEmpty()) {
+    reportError(QStringLiteral("Could not generate DPsim C++ source"),
+                errors.isEmpty()
+                    ? QStringLiteral("The current model is not supported by the C++ generator.")
+                    : errors.join(QLatin1Char('\n')),
+                QStringLiteral("Resolve the model validation issues and try the export again."));
+    return false;
+  }
+
+  QString outputPath = path;
+  if (QFileInfo(outputPath).suffix().compare(QStringLiteral("cpp"),
+                                             Qt::CaseInsensitive) != 0)
+    outputPath += QStringLiteral(".cpp");
+  QSaveFile output(outputPath);
+  const QByteArray source = generated.value(QStringLiteral("source")).toString().toUtf8();
+  if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
+      output.write(source) != source.size() || !output.commit()) {
+    reportError(QStringLiteral("Could not save DPsim C++ source"),
+                output.errorString(),
+                QStringLiteral("Choose another writable location and try again."));
+    return false;
+  }
+  appendLog(QStringLiteral("Exported the editable canvas as %1.")
+                .arg(QFileInfo(outputPath).fileName()));
+  return true;
 }
 
 void GuiController::exportCim(const QUrl &fileUrl) {
@@ -3935,7 +4937,7 @@ void GuiController::exportCim(const QUrl &fileUrl) {
   }
 
   QVariantMap network = m_configuration;
-  QVariantList buses, lines, transformers, loads, generators;
+  QVariantList buses, lines, transformers, loads, generators, shunts;
   QString sourceBus = network.value(QStringLiteral("sourceBus")).toString();
   double sourceVoltageV =
       network.value(QStringLiteral("sourceVoltageKv"), 20.0).toDouble() *
@@ -4020,6 +5022,7 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     transformers = network.value(QStringLiteral("transformers")).toList();
     loads = network.value(QStringLiteral("loads")).toList();
     generators = network.value(QStringLiteral("generators")).toList();
+    shunts = network.value(QStringLiteral("shunts")).toList();
     if (buses.isEmpty() &&
         !network.value(QStringLiteral("emt3Components")).toList().isEmpty()) {
       const QVariantMap translated =
@@ -4040,6 +5043,7 @@ void GuiController::exportCim(const QUrl &fileUrl) {
       transformers = network.value(QStringLiteral("transformers")).toList();
       loads = network.value(QStringLiteral("loads")).toList();
       generators = network.value(QStringLiteral("generators")).toList();
+      shunts = network.value(QStringLiteral("shunts")).toList();
     }
   }
   if (buses.size() < 2) {
@@ -4103,12 +5107,40 @@ void GuiController::exportCim(const QUrl &fileUrl) {
   auto value = [&xml](const QString &property, const QVariant &v) {
     xml.writeTextElement(QStringLiteral("cim:") + property, v.toString());
   };
+  auto writeMrid = [&value](const QVariantMap &object, const QString &id) {
+    const QString mrid =
+        object.value(QStringLiteral("cgmesMRID")).toString().trimmed();
+    value(QStringLiteral("IdentifiedObject.mRID"), mrid.isEmpty() ? id : mrid);
+  };
+  auto writeIdentifiedName = [&value](const QVariantMap &object,
+                                      const QString &id) {
+    const bool importedNameMetadata =
+        object.contains(QStringLiteral("cgmesOriginalName")) &&
+        !object.value(QStringLiteral("cgmesMRID")).toString().isEmpty();
+    const QString name = importedNameMetadata
+                             ? object.value(QStringLiteral("cgmesOriginalName"))
+                                   .toString()
+                                   .trimmed()
+                             : object.value(QStringLiteral("displayName"),
+                                            object.value(QStringLiteral("name"),
+                                                         id))
+                                   .toString()
+                                   .trimmed();
+    if (!name.isEmpty())
+      value(QStringLiteral("IdentifiedObject.name"), name);
+  };
   auto reference = [&xml](const QString &property, const QString &id) {
     xml.writeStartElement(QStringLiteral("cim:") + property);
     xml.writeAttribute(QStringLiteral("rdf:resource"),
                        QStringLiteral("#") + id);
     xml.writeEndElement();
   };
+  beginObject(QStringLiteral("BaseFrequency"),
+              QStringLiteral("baseFrequency_system"));
+  value(QStringLiteral("IdentifiedObject.name"),
+        QStringLiteral("%1 Hz system base").arg(frequency));
+  value(QStringLiteral("BaseFrequency.nominalFrequency"), frequency);
+  xml.writeEndElement();
   auto terminal = [&](const QString &equipment, const QString &bus, int index) {
     const QString terminalId =
         cimId(equipment) + QStringLiteral("_terminal%1").arg(index);
@@ -4121,6 +5153,25 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     xml.writeEndElement();
     return terminalId;
   };
+  const QList<QPair<QString, QString>> dynamicsProperties{
+      {QStringLiteral("inertiaSeconds"),
+       QStringLiteral("RotatingMachineDynamics.inertia")},
+      {QStringLiteral("dampingPu"),
+       QStringLiteral("RotatingMachineDynamics.damping")},
+      {QStringLiteral("resistancePu"),
+       QStringLiteral("RotatingMachineDynamics.statorResistance")},
+      {QStringLiteral("xdPu"),
+       QStringLiteral("SynchronousMachineTimeConstantReactance.xDirectSync")},
+      {QStringLiteral("xqPu"),
+       QStringLiteral("SynchronousMachineTimeConstantReactance.xQuadSync")},
+      {QStringLiteral("xdTransientPu"),
+       QStringLiteral("SynchronousMachineTimeConstantReactance.xDirectTrans")},
+      {QStringLiteral("xqTransientPu"),
+       QStringLiteral("SynchronousMachineTimeConstantReactance.xQuadTrans")},
+      {QStringLiteral("td0TransientSeconds"),
+       QStringLiteral("SynchronousMachineTimeConstantReactance.tpdo")},
+      {QStringLiteral("tq0TransientSeconds"),
+       QStringLiteral("SynchronousMachineTimeConstantReactance.tpqo")}};
 
   QMap<qint64, QString> baseVoltages;
   for (const QVariant &entry : buses) {
@@ -4142,8 +5193,8 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     const qint64 voltage = qRound64(
         bus.value(QStringLiteral("nominalVoltageV"), 20000.0).toDouble());
     beginObject(QStringLiteral("TopologicalNode"), id);
-    value(QStringLiteral("IdentifiedObject.name"),
-          bus.value(QStringLiteral("name"), id));
+    writeMrid(bus, id);
+    writeIdentifiedName(bus, id);
     reference(QStringLiteral("TopologicalNode.BaseVoltage"),
               baseVoltages.value(voltage));
     xml.writeEndElement();
@@ -4158,8 +5209,8 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     beginObject(transformer ? QStringLiteral("PowerTransformer")
                             : QStringLiteral("ACLineSegment"),
                 id);
-    value(QStringLiteral("IdentifiedObject.name"),
-          branch.value(QStringLiteral("name"), id));
+    writeMrid(branch, id);
+    writeIdentifiedName(branch, id);
     xml.writeEndElement();
     const QString terminal1 = terminal(id, from, 1);
     const QString terminal2 = terminal(id, to, 2);
@@ -4177,6 +5228,16 @@ void GuiController::exportCim(const QUrl &fileUrl) {
       const double toV =
           branch.value(QStringLiteral("nominalVoltageSecondaryV"), 20000.0)
               .toDouble();
+      const double windingRatio = fromV / toV;
+      const double tapFactor =
+          windingRatio > 0.0
+              ? branch.value(QStringLiteral("ratioAbs"), windingRatio)
+                        .toDouble() /
+                    windingRatio
+              : 1.0;
+      const bool hasTapChanger =
+          std::isfinite(tapFactor) && std::abs(tapFactor - 1.0) > 1e-9;
+      const QString tapChangerId = cimId(id) + QStringLiteral("_tap");
       for (int i = 1; i <= 2; ++i) {
         const QString endId = cimId(id) + QStringLiteral("_end%1").arg(i);
         beginObject(QStringLiteral("PowerTransformerEnd"), endId);
@@ -4184,14 +5245,24 @@ void GuiController::exportCim(const QUrl &fileUrl) {
                   cimId(id));
         reference(QStringLiteral("PowerTransformerEnd.Terminal"),
                   i == 1 ? terminal1 : terminal2);
+        if (i == 1 && hasTapChanger)
+          reference(QStringLiteral("PowerTransformerEnd.RatioTapChanger"),
+                    tapChangerId);
         value(QStringLiteral("PowerTransformerEnd.endNumber"), i);
-        const double tapRatio =
-            branch.value(QStringLiteral("ratioAbs"), 1.0).toDouble();
         value(QStringLiteral("PowerTransformerEnd.ratedU"),
-              (i == 1 ? fromV * tapRatio : toV) / 1000.0);
+              (i == 1 ? fromV : toV) / 1000.0);
         value(QStringLiteral("PowerTransformerEnd.ratedS"), rated);
         value(QStringLiteral("PowerTransformerEnd.r"), r);
         value(QStringLiteral("PowerTransformerEnd.x"), x);
+        xml.writeEndElement();
+      }
+      if (hasTapChanger) {
+        const int tapPosition = qRound((tapFactor - 1.0) * 1000.0);
+        beginObject(QStringLiteral("RatioTapChanger"), tapChangerId);
+        value(QStringLiteral("TapChanger.neutralStep"), 0);
+        value(QStringLiteral("TapChanger.normalStep"), 0);
+        value(QStringLiteral("TapChanger.step"), tapPosition);
+        value(QStringLiteral("RatioTapChanger.stepVoltageIncrement"), 0.1);
         xml.writeEndElement();
       }
     } else {
@@ -4220,8 +5291,8 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     if (id.isEmpty() || bus.isEmpty())
       continue;
     beginObject(QStringLiteral("EnergyConsumer"), id);
-    value(QStringLiteral("IdentifiedObject.name"),
-          load.value(QStringLiteral("name"), id));
+    writeMrid(load, id);
+    writeIdentifiedName(load, id);
     const double pMW =
         load.contains(QStringLiteral("activePowerW"))
             ? load.value(QStringLiteral("activePowerW")).toDouble() / 1e6
@@ -4237,6 +5308,24 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     xml.writeEndElement();
     terminal(id, bus, 1);
   }
+  for (const QVariant &entry : shunts) {
+    const QVariantMap shunt = entry.toMap();
+    const QString id = shunt.value(QStringLiteral("id")).toString();
+    const QString bus = shunt.value(QStringLiteral("bus")).toString();
+    if (id.isEmpty() || bus.isEmpty())
+      continue;
+    beginObject(QStringLiteral("LinearShuntCompensator"), id);
+    writeMrid(shunt, id);
+    writeIdentifiedName(shunt, id);
+    value(QStringLiteral("ShuntCompensator.normalSections"), 1);
+    value(QStringLiteral("ShuntCompensator.sections"), 1);
+    value(QStringLiteral("LinearShuntCompensator.gPerSection"),
+          shunt.value(QStringLiteral("conductanceS"), 0.0));
+    value(QStringLiteral("LinearShuntCompensator.bPerSection"),
+          shunt.value(QStringLiteral("susceptanceS"), 0.0));
+    xml.writeEndElement();
+    terminal(id, bus, 1);
+  }
   for (const QVariant &entry : generators) {
     const QVariantMap generator = entry.toMap();
     const QString id = generator.value(QStringLiteral("id")).toString();
@@ -4244,8 +5333,8 @@ void GuiController::exportCim(const QUrl &fileUrl) {
     if (id.isEmpty() || bus.isEmpty())
       continue;
     beginObject(QStringLiteral("SynchronousMachine"), id);
-    value(QStringLiteral("IdentifiedObject.name"),
-          generator.value(QStringLiteral("name"), id));
+    writeMrid(generator, id);
+    writeIdentifiedName(generator, id);
     const double pMW =
         generator.contains(QStringLiteral("activePowerW"))
             ? generator.value(QStringLiteral("activePowerW")).toDouble() / 1e6
@@ -4272,12 +5361,68 @@ void GuiController::exportCim(const QUrl &fileUrl) {
               1000.0);
     xml.writeEndElement();
     terminal(id, bus, 1);
+    const QVariantMap parameters =
+        generator.value(QStringLiteral("modelParameters")).toMap();
+    bool hasDynamicsData =
+        parameters.contains(QStringLiteral("cgmesModelType")) ||
+        parameters.contains(QStringLiteral("cgmesRotorType"));
+    for (const auto &property : dynamicsProperties)
+      hasDynamicsData = hasDynamicsData || parameters.contains(property.first);
+    if (hasDynamicsData) {
+      const QString dynamicsId = id + QStringLiteral("_dynamics");
+      beginObject(QStringLiteral("SynchronousMachineTimeConstantReactance"),
+                  dynamicsId);
+      const QVariantMap dynamicsIdentity{
+          {QStringLiteral("cgmesMRID"),
+           parameters.value(QStringLiteral("cgmesDynamicsMRID"), dynamicsId)},
+          {QStringLiteral("cgmesOriginalName"),
+           parameters.value(QStringLiteral("cgmesDynamicsOriginalName"))},
+          {QStringLiteral("displayName"),
+           QStringLiteral("Dynamics for %1")
+               .arg(generator.value(QStringLiteral("displayName"), id)
+                        .toString())}};
+      writeMrid(dynamicsIdentity, dynamicsId);
+      writeIdentifiedName(dynamicsIdentity, dynamicsId);
+      reference(QStringLiteral("SynchronousMachineDynamics.synchronousMachine"),
+                cimId(id));
+      const QString modelType =
+          parameters.value(QStringLiteral("cgmesModelType")).toString();
+      const QString rotorType =
+          parameters.value(QStringLiteral("cgmesRotorType")).toString();
+      if (!modelType.isEmpty())
+        value(QStringLiteral(
+                  "SynchronousMachineTimeConstantReactance.modelType"),
+              modelType);
+      if (!rotorType.isEmpty())
+        value(QStringLiteral(
+                  "SynchronousMachineTimeConstantReactance.rotorType"),
+              rotorType);
+      for (const auto &property : dynamicsProperties) {
+        if (!parameters.contains(property.first))
+          continue;
+        bool ok = false;
+        const double parameter = parameters.value(property.first).toDouble(&ok);
+        if (ok && std::isfinite(parameter))
+          value(property.second, parameter);
+      }
+      xml.writeEndElement();
+    }
   }
   if (!sourceBus.isEmpty()) {
-    const QString id = QStringLiteral("DPsimReferenceGrid");
+    const QString id = network.value(QStringLiteral("slackMachineId"),
+                                     QStringLiteral("DPsimReferenceGrid"))
+                           .toString();
+    const QVariantMap sourceIdentity{
+        {QStringLiteral("cgmesMRID"),
+         network.value(QStringLiteral("slackMachineMRID"), id)},
+        {QStringLiteral("cgmesOriginalName"),
+         network.value(QStringLiteral("sourceOriginalName"))},
+        {QStringLiteral("displayName"),
+         network.value(QStringLiteral("sourceName"),
+                        QStringLiteral("Reference grid"))}};
     beginObject(QStringLiteral("ExternalNetworkInjection"), id);
-    value(QStringLiteral("IdentifiedObject.name"),
-          QStringLiteral("Reference grid"));
+    writeMrid(sourceIdentity, id);
+    writeIdentifiedName(sourceIdentity, id);
     value(QStringLiteral("ExternalNetworkInjection.p"), 0.0);
     value(QStringLiteral("ExternalNetworkInjection.q"), 0.0);
     value(QStringLiteral("RotatingMachine.ratedS"), 1000.0);
@@ -4301,6 +5446,52 @@ void GuiController::exportCim(const QUrl &fileUrl) {
 
 void GuiController::importCim(const QUrl &fileUrl) {
   importCimFiles(QVariantList{QVariant::fromValue(fileUrl)});
+}
+
+void GuiController::importDpsimCpp(const QUrl &fileUrl) {
+  const QString selectedPath = QFileInfo(fileUrl.toLocalFile()).canonicalFilePath();
+  if (selectedPath.isEmpty() ||
+      QFileInfo(selectedPath).suffix().compare(QStringLiteral("cpp"),
+                                               Qt::CaseInsensitive) != 0) {
+    reportError(QStringLiteral("Could not import DPsim C++ example"),
+                QStringLiteral("Choose an existing DPsim C++ example source file."),
+                QStringLiteral("Select a .cpp example from dpsim/examples/cxx "
+                               "that exposes a SystemTopology."));
+    return;
+  }
+
+  const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                            .absoluteFilePath(QStringLiteral("../..")));
+  QString matchingTemplate;
+  for (const QVariant &value : m_adapter.templates()) {
+    const QVariantMap entry = value.toMap();
+    if (!entry.value(QStringLiteral("id")).toString().startsWith(
+            QStringLiteral("cpp-")) ||
+        !entry.value(QStringLiteral("hasSystemTopology")).toBool())
+      continue;
+    const QString relativeSource =
+        entry.value(QStringLiteral("source")).toString();
+    const QString registeredPath = QFileInfo(
+        sourceRoot.absoluteFilePath(relativeSource)).canonicalFilePath();
+    if (!registeredPath.isEmpty() && registeredPath == selectedPath) {
+      matchingTemplate = entry.value(QStringLiteral("id")).toString();
+      break;
+    }
+  }
+  if (matchingTemplate.isEmpty()) {
+    reportError(
+        QStringLiteral("DPsim C++ example is not importable"),
+        QStringLiteral("This source is not in the built example catalog, or "
+                       "it does not expose a DPsim SystemTopology."),
+        QStringLiteral("Choose a catalogued example from "
+                       "dpsim/examples/cxx with a renderable system topology."));
+    return;
+  }
+
+  setProjectSaved(QString{});
+  setTemplateId(matchingTemplate);
+  appendLog(QStringLiteral("Imported DPsim C++ topology from %1.")
+                .arg(QFileInfo(selectedPath).fileName()));
 }
 
 void GuiController::importCimFiles(const QVariantList &fileUrls) {
@@ -4332,32 +5523,18 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                   QStringLiteral("Check available disk space and try again."));
       return;
     }
-    QProcess unzip;
-    unzip.start(QStringLiteral("unzip"),
-                {QStringLiteral("-qq"), QStringLiteral("-o"), path,
-                 QStringLiteral("-d"), extracted->path()});
-    if (!unzip.waitForStarted() || !unzip.waitForFinished(30000) ||
-        unzip.exitStatus() != QProcess::NormalExit || unzip.exitCode() != 0) {
+    QStringList profiles;
+    try {
+      profiles = GuiZipArchive::extractCimProfiles(path, extracted->path());
+    } catch (const std::exception &error) {
       reportError(QStringLiteral("Could not open CIM demo archive"),
-                  QStringLiteral("%1").arg(unzip.errorString()),
-                  QStringLiteral("Choose a valid CIM ZIP package."));
+                  QString::fromUtf8(error.what()),
+                  QStringLiteral("Choose a valid ZIP containing XML or RDF profiles."));
       return;
     }
-    const qsizetype profileCountBefore = expandedUrls.size();
-    QDirIterator iterator(extracted->path(),
-                          {QStringLiteral("*.xml"), QStringLiteral("*.rdf")},
-                          QDir::Files, QDirIterator::Subdirectories);
-    while (iterator.hasNext())
+    for (const QString &profile : profiles)
       expandedUrls.push_back(
-          QVariant::fromValue(QUrl::fromLocalFile(iterator.next())));
-    if (expandedUrls.size() == profileCountBefore) {
-      reportError(QStringLiteral("CIM demo archive is empty"),
-                  QStringLiteral("No .xml or .rdf profile was found in %1.")
-                      .arg(QFileInfo(path).fileName()),
-                  QStringLiteral(
-                      "Choose a CIM ZIP package containing RDF/XML profiles."));
-      return;
-    }
+          QVariant::fromValue(QUrl::fromLocalFile(profile)));
     extractedArchives.push_back(std::move(extracted));
   }
   if (hasArchive) {
@@ -4371,6 +5548,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
   };
   QMap<QString, CimObject> objects;
   QStringList paths;
+  QStringList observedCimSchemas;
   auto localAttribute = [](const QXmlStreamAttributes &attributes,
                            const QString &name) {
     for (const auto &attribute : attributes)
@@ -4417,6 +5595,21 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       xml.readNext();
       if (xml.isStartElement()) {
         ++depth;
+        if (xml.name() == QStringLiteral("RDF"))
+          for (const QXmlStreamNamespaceDeclaration &declaration :
+               xml.namespaceDeclarations()) {
+            const QString namespaceUri =
+                declaration.namespaceUri().toString().toLower();
+            const QString schema =
+                namespaceUri.contains(QStringLiteral("cim-schema-cim16"))
+                    ? QStringLiteral("CIM16")
+                : (namespaceUri.endsWith(QStringLiteral("/cim100#")) ||
+                   namespaceUri.endsWith(QStringLiteral("/cim100")))
+                    ? QStringLiteral("CIM100")
+                    : QString{};
+            if (!schema.isEmpty() && !observedCimSchemas.contains(schema))
+              observedCimSchemas.push_back(schema);
+          }
         const QString id =
             localAttribute(xml.attributes(), QStringLiteral("ID"));
         const QString about =
@@ -4485,6 +5678,121 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       return;
     }
   }
+  QStringList declaredCgmesProfiles;
+  QStringList declaredCgmesReleases;
+  QStringList unclassifiedCgmesProfiles;
+  QStringList cgmesCompatibilityWarnings;
+  qsizetype fullModelCount = 0;
+  qsizetype fullModelsWithoutProfile = 0;
+  bool hasEquipmentProfile = false;
+  bool hasTopologyProfile = false;
+  bool hasSteadyStateHypothesisProfile = false;
+  const QRegularExpression cgmesReleaseExpression(
+      QStringLiteral("/(\\d+\\.\\d+(?:\\.\\d+)?)(?:$|[/?#])"));
+  for (auto object = objects.cbegin(); object != objects.cend(); ++object) {
+    if (object->type.compare(QStringLiteral("FullModel"),
+                             Qt::CaseInsensitive) != 0)
+      continue;
+    ++fullModelCount;
+    QStringList profiles;
+    const QVariant profileValue =
+        object->fields.value(QStringLiteral("profile"));
+    if (profileValue.metaType().id() == QMetaType::QVariantList) {
+      for (const QVariant &entry : profileValue.toList())
+        if (!entry.toString().trimmed().isEmpty())
+          profiles.push_back(entry.toString().trimmed());
+    } else if (!profileValue.toString().trimmed().isEmpty()) {
+      profiles.push_back(profileValue.toString().trimmed());
+    }
+    if (profiles.isEmpty()) {
+      ++fullModelsWithoutProfile;
+      continue;
+    }
+    for (const QString &profile : profiles) {
+      if (!declaredCgmesProfiles.contains(profile))
+        declaredCgmesProfiles.push_back(profile);
+      const QString normalized = profile.toLower();
+      if (normalized.contains(QStringLiteral("coreequipment")) ||
+          normalized.contains(QStringLiteral("/equipment")))
+        hasEquipmentProfile = true;
+      if (normalized.contains(QStringLiteral("topology")))
+        hasTopologyProfile = true;
+      if (normalized.contains(QStringLiteral("steadystatehypothesis")))
+        hasSteadyStateHypothesisProfile = true;
+      const auto knownProfile = [&normalized](const QStringList &tokens) {
+        return std::any_of(tokens.cbegin(), tokens.cend(),
+                           [&normalized](const QString &token) {
+                             return normalized.contains(token);
+                           });
+      };
+      if (!knownProfile(
+              {QStringLiteral("equipment"), QStringLiteral("topology"),
+               QStringLiteral("steadystatehypothesis"),
+               QStringLiteral("statevariables"), QStringLiteral("dynamics"),
+               QStringLiteral("diagramlayout"), QStringLiteral("boundary"),
+               QStringLiteral("operationalschedule"),
+               QStringLiteral("shortcircuit"), QStringLiteral("geographical"),
+               QStringLiteral("measurement")}))
+        unclassifiedCgmesProfiles.push_back(profile);
+      const QRegularExpressionMatch releaseMatch =
+          cgmesReleaseExpression.match(profile);
+      if (releaseMatch.hasMatch()) {
+        const QString release = releaseMatch.captured(1);
+        if (!declaredCgmesReleases.contains(release))
+          declaredCgmesReleases.push_back(release);
+      }
+    }
+  }
+  if (fullModelCount > 0) {
+    if (fullModelsWithoutProfile > 0)
+      cgmesCompatibilityWarnings.push_back(
+          QStringLiteral("%1 FullModel object(s) do not declare Model.profile")
+              .arg(fullModelsWithoutProfile));
+    if (!hasEquipmentProfile)
+      cgmesCompatibilityWarnings.push_back(QStringLiteral(
+          "no declared Equipment/CoreEquipment profile was found"));
+    if (!hasTopologyProfile)
+      cgmesCompatibilityWarnings.push_back(
+          QStringLiteral("no declared Topology profile was found"));
+    if (!hasSteadyStateHypothesisProfile)
+      cgmesCompatibilityWarnings.push_back(QStringLiteral(
+          "no declared SteadyStateHypothesis profile was found"));
+    if (declaredCgmesReleases.isEmpty())
+      cgmesCompatibilityWarnings.push_back(
+          QStringLiteral("profile release could not be identified from the "
+                         "declared profile URIs"));
+    else {
+      for (const QString &release : declaredCgmesReleases)
+        if (release != QStringLiteral("2.4.15") &&
+            release != QStringLiteral("3.0"))
+          cgmesCompatibilityWarnings.push_back(
+              QStringLiteral("declared profile release %1 is outside the "
+                             "verified 2.4.15/3.0 set")
+                  .arg(release));
+      if (declaredCgmesReleases.size() > 1)
+        cgmesCompatibilityWarnings.push_back(
+            QStringLiteral("multiple declared profile releases were found: %1")
+                .arg(declaredCgmesReleases.join(QStringLiteral(", "))));
+      if (observedCimSchemas.isEmpty())
+        cgmesCompatibilityWarnings.push_back(QStringLiteral(
+            "the RDF/XML CIM namespace could not be identified"));
+      if (declaredCgmesReleases.contains(QStringLiteral("3.0")) &&
+          observedCimSchemas.contains(QStringLiteral("CIM16")))
+        cgmesCompatibilityWarnings.push_back(QStringLiteral(
+            "a declared 3.0 profile is paired with the CIM16 RDF namespace"));
+      if (declaredCgmesReleases.contains(QStringLiteral("2.4.15")) &&
+          observedCimSchemas.contains(QStringLiteral("CIM100")))
+        cgmesCompatibilityWarnings.push_back(
+            QStringLiteral("a declared 2.4.15 profile is paired with the "
+                           "CIM100 RDF namespace"));
+    }
+    if (!unclassifiedCgmesProfiles.isEmpty()) {
+      unclassifiedCgmesProfiles.removeDuplicates();
+      cgmesCompatibilityWarnings.push_back(
+          QStringLiteral("unclassified profile URI(s) need review: %1")
+              .arg(unclassifiedCgmesProfiles.join(QStringLiteral(", "))));
+    }
+  }
   auto numeric = [](const QVariantMap &map, const QStringList &keys,
                     double fallback = 0.0) {
     for (const QString &key : keys) {
@@ -4495,13 +5803,106 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
     }
     return fallback;
   };
-  QVariantList buses, lines, transformers, loads, generators;
+  QVariantList buses, lines, transformers, loads, generators, shunts;
   QMap<QString, QString> names;
+  QMap<QString, QString> mrids;
   QMap<QString, QVariantMap> objectFields;
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
-    names.insert(it.key(), it->fields.value(QStringLiteral("name")).toString());
+    names.insert(it.key(),
+                 it->fields.value(QStringLiteral("name")).toString().trimmed());
+    const QString mrid =
+        it->fields.value(QStringLiteral("mRID")).toString().trimmed();
+    mrids.insert(it.key(), mrid.isEmpty() ? it.key() : cleanReference(mrid));
     objectFields.insert(it.key(), it->fields);
   }
+  QMap<QString, double> baseFrequencyById;
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("BaseFrequency"))
+      continue;
+    const double frequency =
+        numeric(it->fields, {QStringLiteral("nominalFrequency")});
+    if (std::isfinite(frequency) && frequency > 0.0 && frequency <= 1000.0)
+      baseFrequencyById.insert(it.key(), frequency);
+  }
+  auto equipmentFrequency = [&](const QString &equipmentId) {
+    const QString baseFrequencyId =
+        objectFields.value(equipmentId)
+            .value(QStringLiteral("BaseFrequency"))
+            .toString();
+    return baseFrequencyById.value(baseFrequencyId, 0.0);
+  };
+  double systemFrequencyHz = 0.0;
+  bool conflictingBaseFrequencies = false;
+  auto includeSystemFrequency = [&](double frequency) {
+    if (!(std::isfinite(frequency) && frequency > 0.0))
+      return;
+    if (systemFrequencyHz <= 0.0) {
+      systemFrequencyHz = frequency;
+    } else if (std::abs(systemFrequencyHz - frequency) > 1e-6) {
+      conflictingBaseFrequencies = true;
+    }
+  };
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type == QStringLiteral("ACLineSegment") ||
+        it->type == QStringLiteral("PowerTransformer"))
+      includeSystemFrequency(equipmentFrequency(it.key()));
+  }
+  if (systemFrequencyHz <= 0.0 && baseFrequencyById.size() == 1)
+    systemFrequencyHz = baseFrequencyById.cbegin().value();
+  if (conflictingBaseFrequencies) {
+    reportError(
+        QStringLiteral("Inconsistent CGMES base frequencies"),
+        QStringLiteral("Connected AC equipment references different base "
+                       "frequencies; the GUI cannot convert their reactances "
+                       "to one consistent network model."),
+        QStringLiteral("Use a CGMES profile set with one consistent AC "
+                       "system frequency."));
+    return;
+  }
+  if (systemFrequencyHz <= 0.0) {
+    systemFrequencyHz = 50.0;
+    appendLog(QStringLiteral(
+        "CGMES does not specify BaseFrequency; using the 50 Hz default."));
+  }
+  auto frequencyForEquipment = [&](const QString &equipmentId) {
+    const double frequency = equipmentFrequency(equipmentId);
+    return frequency > 0.0 ? frequency : systemFrequencyHz;
+  };
+  auto ratioTapFactor = [&](const QVariantMap &transformerEnd) {
+    const QString tapChangerId =
+        transformerEnd.value(QStringLiteral("RatioTapChanger")).toString();
+    if (tapChangerId.isEmpty())
+      return 1.0;
+    const QVariantMap tapChanger = objectFields.value(tapChangerId);
+    bool stepOk = false;
+    const double step =
+        tapChanger.value(QStringLiteral("step")).toString().toDouble(&stepOk);
+    const double neutralStep = numeric(
+        tapChanger, {QStringLiteral("neutralStep")}, 0.0);
+    const double stepVoltageIncrement = numeric(
+        tapChanger, {QStringLiteral("stepVoltageIncrement")});
+    double ratio = 0.0;
+    if (stepOk && std::isfinite(step) && step > 0.5 && step < 1.5 &&
+        std::abs(step - std::round(step)) > 1e-6) {
+      // Some CIM exports encode the current ratio directly in `step`.
+      ratio = step;
+    } else if (stepOk && std::isfinite(step) &&
+               std::isfinite(stepVoltageIncrement) &&
+               stepVoltageIncrement > 0.0) {
+      // In the CIM tap-position form, the step increment is expressed as a
+      // percent per step relative to the neutral position.
+      ratio = 1.0 +
+              (step - neutralStep) * stepVoltageIncrement / 100.0;
+    }
+    if (!(std::isfinite(ratio) && ratio >= 0.5 && ratio <= 1.5)) {
+      appendLog(
+          QStringLiteral("Ignored unsupported CGMES ratio tap changer %1: "
+                         "its current ratio could not be resolved.")
+              .arg(tapChangerId));
+      return 1.0;
+    }
+    return ratio;
+  };
   auto nominalVoltageForNode = [&](const QString &nodeId) {
     const QVariantMap node = objectFields.value(nodeId);
     double voltage = numeric(
@@ -4550,6 +5951,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       connectivityToTopology.insert(it.key(), topologicalNode);
   }
   QStringList nodeIds;
+  QMap<QString, QString> busDisplayNames;
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
     const bool isSelectedNode =
         hasTopologicalNodes
@@ -4561,10 +5963,31 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       continue;
     nodeIds.push_back(it.key());
     const double nominalV = nominalVoltageForNode(it.key());
-    buses.push_back(
-        QVariantMap{{QStringLiteral("id"), it.key()},
-                    {QStringLiteral("name"), names.value(it.key(), it.key())},
-                    {QStringLiteral("nominalVoltageV"), nominalV}});
+    const QString originalName = names.value(it.key());
+    static const QRegularExpression numberedTechnicalNode(
+        QStringLiteral("^(?:TN|TOPOLOGICAL[_ ]?NODE|CONNECTIVITY[_ ]?NODE)"
+                       "\\s*_?\\s*(\\d+)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression opaqueUuid(
+        QStringLiteral("^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-"
+                       "[0-9a-fA-F]{12}$"));
+    const QRegularExpressionMatch topologyNameMatch =
+        numberedTechnicalNode.match(originalName.trimmed());
+    const QString displayName =
+        originalName.isEmpty() ||
+                opaqueUuid.match(originalName.trimmed()).hasMatch()
+            ? QStringLiteral("Bus %1").arg(buses.size() + 1)
+            : (topologyNameMatch.hasMatch()
+                   ? QStringLiteral("Bus %1").arg(topologyNameMatch.captured(1))
+                   : originalName);
+    busDisplayNames.insert(it.key(), displayName);
+    QVariantMap bus{{QStringLiteral("id"), it.key()},
+                    {QStringLiteral("name"), displayName},
+                    {QStringLiteral("displayName"), displayName},
+                    {QStringLiteral("cgmesMRID"), mrids.value(it.key())},
+                    {QStringLiteral("cgmesOriginalName"), originalName},
+                    {QStringLiteral("nominalVoltageV"), nominalV}};
+    buses.push_back(bus);
   }
   const double busCount = std::max<qsizetype>(1, nodeIds.size());
   for (qsizetype i = 0; i < buses.size(); ++i) {
@@ -4597,8 +6020,11 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
     if (it->type == QStringLiteral("PowerTransformerEnd")) {
       const QString transformer =
           it->fields.value(QStringLiteral("PowerTransformer")).toString();
-      if (!transformer.isEmpty())
-        transformerEnds[transformer].push_back(it->fields);
+      if (!transformer.isEmpty()) {
+        QVariantMap endFields = it->fields;
+        endFields.insert(QStringLiteral("_cimId"), it.key());
+        transformerEnds[transformer].push_back(endFields);
+      }
       continue;
     }
     if (it->type != QStringLiteral("Terminal"))
@@ -4637,15 +6063,89 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
   auto cimApparentPowerVA = [](double value) {
     return value > 0 && value <= 1e6 ? value * 1e6 : value;
   };
+  auto cgmesFields = [&names, &mrids](const QString &id) {
+    return QVariantMap{
+        {QStringLiteral("cgmesMRID"), mrids.value(id, id)},
+        {QStringLiteral("cgmesOriginalName"), names.value(id)}};
+  };
+  QMap<QString, int> linePairCounts, transformerPairCounts, loadBusCounts;
   struct CimMachine {
-    QString id, name, bus;
+    QString id, mrid, name, bus;
     double rated = 0.0, active = 0.0, reactive = 0.0, voltage = 0.0,
            referencePriority = 0.0;
+    QVariantMap modelParameters;
     bool externalInjection = false;
   };
+  // CGMES DY model objects carry machine parameters and refer back to the
+  // equipment model through SynchronousMachineDynamics.synchronousMachine.
+  // Resolve that link during import so DP and EMT receive the same SSN model
+  // parameters; result processing must not alter simulated waveforms.
+  QMap<QString, QVariantMap> synchronousMachineParameters;
+  const auto insertDynamicParameter = [&](QVariantMap &parameters,
+                                          const QVariantMap &fields,
+                                          const QString &cimKey,
+                                          const QString &modelKey,
+                                          bool allowZero = false) {
+    bool ok = false;
+    const double value = fields.value(cimKey).toString().toDouble(&ok);
+    if (ok && std::isfinite(value) && (allowZero ? value >= 0.0 : value > 0.0))
+      parameters.insert(modelKey, value);
+  };
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (!it->type.startsWith(QStringLiteral("SynchronousMachine")))
+      continue;
+    const QVariantMap &fields = it->fields;
+    const QString machineId = fields.value(QStringLiteral("synchronousMachine"))
+                                  .toString();
+    if (machineId.isEmpty())
+      continue;
+    QVariantMap parameters = synchronousMachineParameters.value(machineId);
+    const QString modelType =
+        fields.value(QStringLiteral("modelType")).toString().trimmed();
+    const QString rotorType =
+        fields.value(QStringLiteral("rotorType")).toString().trimmed();
+    if (!modelType.isEmpty())
+      parameters.insert(QStringLiteral("cgmesModelType"), modelType);
+    if (!rotorType.isEmpty())
+      parameters.insert(QStringLiteral("cgmesRotorType"), rotorType);
+    parameters.insert(QStringLiteral("cgmesDynamicsMRID"),
+                      mrids.value(it.key(), it.key()));
+    const QString dynamicsName = names.value(it.key()).trimmed();
+    if (!dynamicsName.isEmpty())
+      parameters.insert(QStringLiteral("cgmesDynamicsOriginalName"),
+                        dynamicsName);
+    insertDynamicParameter(parameters, fields, QStringLiteral("inertia"),
+                           QStringLiteral("inertiaSeconds"));
+    insertDynamicParameter(parameters, fields, QStringLiteral("damping"),
+                           QStringLiteral("dampingPu"), true);
+    insertDynamicParameter(parameters, fields,
+                           QStringLiteral("statorResistance"),
+                           QStringLiteral("resistancePu"), true);
+    insertDynamicParameter(parameters, fields,
+                           QStringLiteral("xDirectSync"),
+                           QStringLiteral("xdPu"));
+    insertDynamicParameter(parameters, fields,
+                           QStringLiteral("xQuadSync"),
+                           QStringLiteral("xqPu"));
+    insertDynamicParameter(parameters, fields,
+                           QStringLiteral("xDirectTrans"),
+                           QStringLiteral("xdTransientPu"));
+    insertDynamicParameter(parameters, fields,
+                           QStringLiteral("xQuadTrans"),
+                           QStringLiteral("xqTransientPu"));
+    insertDynamicParameter(parameters, fields, QStringLiteral("tpdo"),
+                           QStringLiteral("td0TransientSeconds"));
+    insertDynamicParameter(parameters, fields, QStringLiteral("tpqo"),
+                           QStringLiteral("tq0TransientSeconds"));
+    if (!parameters.isEmpty())
+      synchronousMachineParameters.insert(machineId, parameters);
+  }
   std::vector<CimMachine> machines;
   QString sourceBus;
   QString sourceMachineId;
+  QString sourceMachineMrid;
+  QString sourceMachineName;
+  QString sourceMachineOriginalName;
   double sourceVoltageKv = 20.0;
   int loadIndex = 0, generatorIndex = 0;
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
@@ -4660,32 +6160,61 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       const double x = valueOf(it.key(), {QStringLiteral("x")}, 0.01);
       const double b =
           valueOf(it.key(), {QStringLiteral("bch"), QStringLiteral("bch1")});
-      const double frequency = numeric(f, {QStringLiteral("frequency")}, 50.0);
-      lines.push_back(QVariantMap{
-          {QStringLiteral("id"), it.key()},
-          {QStringLiteral("name"), names.value(it.key(), it.key())},
-          {QStringLiteral("from"), connected[0]},
-          {QStringLiteral("to"), connected[1]},
-          {QStringLiteral("resistanceOhm"),
-           std::max(1e-6, valueOf(it.key(), {QStringLiteral("r")}, 0.01))},
-          {QStringLiteral("inductanceH"),
-           x / (2.0 * 3.14159265358979323846 * frequency)},
-          {QStringLiteral("capacitanceF"),
-           b / (2.0 * 3.14159265358979323846 * frequency)}});
+      const double frequency = frequencyForEquipment(it.key());
+      QString pairKey = connected[0] < connected[1]
+                            ? connected[0] + QLatin1Char('|') + connected[1]
+                            : connected[1] + QLatin1Char('|') + connected[0];
+      const int parallelLineIndex = ++linePairCounts[pairKey];
+      QString displayName = names.value(it.key());
+      if (displayName.isEmpty()) {
+        displayName = QStringLiteral("Line %1%2–%3")
+                          .arg(parallelLineIndex > 1
+                                   ? QString::number(parallelLineIndex) +
+                                         QLatin1Char(' ')
+                                   : QString{},
+                               busDisplayNames.value(connected[0]),
+                               busDisplayNames.value(connected[1]));
+      }
+      QVariantMap line = cgmesFields(it.key());
+      line.insert(QStringLiteral("id"), it.key());
+      line.insert(QStringLiteral("name"), displayName);
+      line.insert(QStringLiteral("displayName"), displayName);
+      line.insert(QStringLiteral("from"), connected[0]);
+      line.insert(QStringLiteral("to"), connected[1]);
+      line.insert(
+          QStringLiteral("resistanceOhm"),
+          std::max(1e-6, valueOf(it.key(), {QStringLiteral("r")}, 0.01)));
+      line.insert(QStringLiteral("inductanceH"),
+                  x / (2.0 * 3.14159265358979323846 * frequency));
+      line.insert(QStringLiteral("capacitanceF"),
+                  b / (2.0 * 3.14159265358979323846 * frequency));
+      lines.push_back(line);
     } else if ((type == QStringLiteral("EnergyConsumer") ||
                 type == QStringLiteral("ConformLoad") ||
                 type == QStringLiteral("NonConformLoad")) &&
                !connected.isEmpty()) {
-      loads.push_back(QVariantMap{
-          {QStringLiteral("id"), it.key()},
-          {QStringLiteral("name"), names.value(it.key(), it.key())},
-          {QStringLiteral("bus"), connected.first()},
-          {QStringLiteral("activePowerKw"),
-           valueOf(it.key(), {QStringLiteral("pfixed"), QStringLiteral("p")}) *
-               1000.0},
-          {QStringLiteral("reactivePowerKvar"),
-           valueOf(it.key(), {QStringLiteral("qfixed"), QStringLiteral("q")}) *
-               1000.0}});
+      const int sameBusLoadIndex = ++loadBusCounts[connected.first()];
+      QString displayName = names.value(it.key());
+      if (displayName.isEmpty())
+        displayName = QStringLiteral("Load%1 @ %2")
+                          .arg(sameBusLoadIndex > 1
+                                   ? QStringLiteral(" %1").arg(sameBusLoadIndex)
+                                   : QString{},
+                               busDisplayNames.value(connected.first()));
+      QVariantMap load = cgmesFields(it.key());
+      load.insert(QStringLiteral("id"), it.key());
+      load.insert(QStringLiteral("name"), displayName);
+      load.insert(QStringLiteral("displayName"), displayName);
+      load.insert(QStringLiteral("bus"), connected.first());
+      load.insert(QStringLiteral("activePowerKw"),
+                  valueOf(it.key(),
+                          {QStringLiteral("pfixed"), QStringLiteral("p")}) *
+                      1000.0);
+      load.insert(QStringLiteral("reactivePowerKvar"),
+                  valueOf(it.key(),
+                          {QStringLiteral("qfixed"), QStringLiteral("q")}) *
+                      1000.0);
+      loads.push_back(load);
       ++loadIndex;
     } else if ((type == QStringLiteral("SynchronousMachine") ||
                 type == QStringLiteral("EquivalentInjection") ||
@@ -4703,10 +6232,45 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
       const double activeSetpoint = std::max(0.0, -active);
       const double apparentSetpoint = std::hypot(activeSetpoint, reactive);
       machines.push_back(
-          {it.key(), names.value(it.key(), it.key()), connected.first(),
+          {it.key(), mrids.value(it.key(), it.key()), names.value(it.key()),
+           connected.first(),
            std::max(rated, apparentSetpoint), activeSetpoint, -reactive,
            voltage, valueOf(it.key(), {QStringLiteral("referencePriority")}),
+           synchronousMachineParameters.value(it.key()),
            type == QStringLiteral("ExternalNetworkInjection")});
+    } else if ((type == QStringLiteral("LinearShuntCompensator") ||
+                type == QStringLiteral("NonlinearShuntCompensator") ||
+                type == QStringLiteral("StaticVarCompensator") ||
+                type == QStringLiteral("EquivalentShunt")) &&
+               !connected.isEmpty()) {
+      const double sections = numeric(
+          f, {QStringLiteral("sections"), QStringLiteral("normalSections")},
+          1.0);
+      double conductance = numeric(
+          f, {QStringLiteral("gPerSection"), QStringLiteral("g")});
+      double susceptance = numeric(
+          f, {QStringLiteral("bPerSection"), QStringLiteral("b")});
+      if (type != QStringLiteral("StaticVarCompensator")) {
+        conductance *= sections;
+        susceptance *= sections;
+      }
+      if (std::abs(conductance) > 1e-15 ||
+          std::abs(susceptance) > 1e-15) {
+        const QString displayName = names.value(it.key()).isEmpty()
+                                        ? QStringLiteral("Shunt at %1")
+                                              .arg(busDisplayNames.value(
+                                                  connected.first(),
+                                                  connected.first()))
+                                        : names.value(it.key());
+        QVariantMap shunt = cgmesFields(it.key());
+        shunt.insert(QStringLiteral("id"), it.key());
+        shunt.insert(QStringLiteral("name"), displayName);
+        shunt.insert(QStringLiteral("displayName"), displayName);
+        shunt.insert(QStringLiteral("bus"), connected.first());
+        shunt.insert(QStringLiteral("conductanceS"), conductance);
+        shunt.insert(QStringLiteral("susceptanceS"), susceptance);
+        shunts.push_back(shunt);
+      }
     } else if (type == QStringLiteral("PowerTransformer") &&
                connected.size() >= 2) {
       double primary = nominalVoltageForNode(connected[0]);
@@ -4742,31 +6306,82 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                      numeric(second, {QStringLiteral("r")});
         reactance = numeric(first, {QStringLiteral("x")}, reactance) +
                     numeric(second, {QStringLiteral("x")});
-        const double primaryBase = nominalVoltageForNode(fromBus);
-        const double secondaryBase = nominalVoltageForNode(toBus);
-        const double primaryTap =
-            primaryBase > 0.0 ? primary / primaryBase : 1.0;
-        const double secondaryTap =
-            secondaryBase > 0.0 ? secondary / secondaryBase : 1.0;
-        transformerRatioAbs = primaryTap / secondaryTap;
+        // SP::Ph1::Transformer expects the physical winding voltage ratio;
+        // its per-unit conversion then divides by the nominal bus voltage
+        // ratio.  Keeping only ratedU/baseVoltage here loses the winding
+        // ratio on different-voltage sides (for example 345/138 kV).
+        transformerRatioAbs = primary / secondary * ratioTapFactor(first) /
+                              ratioTapFactor(second);
+        const auto importEndShunt = [&](const QVariantMap &end,
+                                        const QString &bus) {
+          const double conductance = numeric(end, {QStringLiteral("g")});
+          const double susceptance = numeric(end, {QStringLiteral("b")});
+          if (bus.isEmpty() ||
+              (std::abs(conductance) <= 1e-15 &&
+               std::abs(susceptance) <= 1e-15))
+            return;
+          const QString endId = end.value(QStringLiteral("_cimId")).toString();
+          const QString shuntId = endId.isEmpty()
+                                      ? it.key() + QStringLiteral("_end_shunt")
+                                      : endId + QStringLiteral("_shunt");
+          const QString winding =
+              end.value(QStringLiteral("endNumber")).toString();
+          const QString label =
+              QStringLiteral("%1 winding %2 shunt at %3")
+                  .arg(names.value(it.key()), winding,
+                       busDisplayNames.value(bus, bus));
+          QVariantMap shunt = cgmesFields(endId.isEmpty() ? it.key() : endId);
+          shunt.insert(QStringLiteral("id"), shuntId);
+          shunt.insert(QStringLiteral("name"), label);
+          shunt.insert(QStringLiteral("displayName"), label);
+          shunt.insert(QStringLiteral("bus"), bus);
+          shunt.insert(QStringLiteral("conductanceS"), conductance);
+          shunt.insert(QStringLiteral("susceptanceS"), susceptance);
+          shunts.push_back(shunt);
+        };
+        importEndShunt(first, firstNode);
+        importEndShunt(second, secondNode);
         ratedPower = cimApparentPowerVA(
             std::max(numeric(first, {QStringLiteral("ratedS")}),
                      numeric(second, {QStringLiteral("ratedS")})));
         if (ratedPower <= 0)
           ratedPower = 100e6;
       }
-      transformers.push_back(
-          QVariantMap{{QStringLiteral("id"), it.key()},
-                      {QStringLiteral("name"), names.value(it.key(), it.key())},
-                      {QStringLiteral("from"), fromBus},
-                      {QStringLiteral("to"), toBus},
-                      {QStringLiteral("nominalVoltagePrimaryV"), primary},
-                      {QStringLiteral("nominalVoltageSecondaryV"), secondary},
-                      {QStringLiteral("ratioAbs"), transformerRatioAbs},
-                      {QStringLiteral("ratedPowerVA"), ratedPower},
-                      {QStringLiteral("resistanceOhm"), resistance},
-                      {QStringLiteral("inductanceH"),
-                       reactance / (2.0 * 3.14159265358979323846 * 50.0)}});
+      const QString pairKey = fromBus < toBus
+                                  ? fromBus + QLatin1Char('|') + toBus
+                                  : toBus + QLatin1Char('|') + fromBus;
+      const int samePairIndex = ++transformerPairCounts[pairKey];
+      QString displayName = names.value(it.key());
+      if (displayName.isEmpty())
+        displayName = QStringLiteral("Transformer%1 %2–%3")
+                          .arg(samePairIndex > 1
+                                   ? QStringLiteral(" %1").arg(samePairIndex)
+                                   : QString{},
+                               busDisplayNames.value(fromBus),
+                               busDisplayNames.value(toBus));
+      QVariantMap transformer = cgmesFields(it.key());
+      transformer.insert(QStringLiteral("id"), it.key());
+      transformer.insert(QStringLiteral("name"), displayName);
+      transformer.insert(QStringLiteral("displayName"), displayName);
+      transformer.insert(QStringLiteral("from"), fromBus);
+      transformer.insert(QStringLiteral("to"), toBus);
+      transformer.insert(QStringLiteral("nominalVoltagePrimaryV"), primary);
+      transformer.insert(QStringLiteral("nominalVoltageSecondaryV"),
+                         secondary);
+      transformer.insert(QStringLiteral("ratioAbs"), transformerRatioAbs);
+      transformer.insert(QStringLiteral("ratedPowerVA"), ratedPower);
+      transformer.insert(QStringLiteral("resistanceOhm"), resistance);
+      transformer.insert(QStringLiteral("inductanceH"),
+                         reactance /
+                             (2.0 * 3.14159265358979323846 *
+                              frequencyForEquipment(it.key())));
+      // Do not invent a magnetizing admittance when the CIM transformer end
+      // does not provide one.  A nearly open branch keeps the runner's
+      // positive-parameter validation while matching series-only benchmark
+      // equivalents such as MATPOWER cases.
+      transformer.insert(QStringLiteral("noLoadCurrentPu"), 1e-9);
+      transformer.insert(QStringLiteral("noLoadLossPu"), 1e-12);
+      transformers.push_back(transformer);
     }
   }
   if (!machines.empty()) {
@@ -4788,19 +6403,36 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
         });
     sourceBus = slack->bus;
     sourceMachineId = slack->id;
+    sourceMachineMrid = slack->mrid;
+    sourceMachineOriginalName = slack->name;
+    sourceMachineName = slack->name.isEmpty()
+                            ? QStringLiteral("Grid source @ %1")
+                                  .arg(busDisplayNames.value(slack->bus))
+                            : slack->name;
     sourceVoltageKv = slack->voltage / 1000.0;
     for (auto it = machines.cbegin(); it != machines.cend(); ++it) {
       if (it == slack || it->bus == slack->bus)
         continue;
+      ++generatorIndex;
+      const QString displayName =
+          it->name.isEmpty()
+              ? QStringLiteral("Generator %1 @ %2")
+                    .arg(generatorIndex)
+                    .arg(busDisplayNames.value(it->bus))
+              : it->name;
       generators.push_back(
           QVariantMap{{QStringLiteral("id"), it->id},
-                      {QStringLiteral("name"), it->name},
+                      {QStringLiteral("name"), displayName},
+                      {QStringLiteral("displayName"), displayName},
+                      {QStringLiteral("cgmesMRID"), it->mrid},
+                      {QStringLiteral("cgmesOriginalName"), it->name},
                       {QStringLiteral("bus"), it->bus},
                       {QStringLiteral("ratedPowerVA"), it->rated},
                       {QStringLiteral("activePowerW"), it->active},
                       {QStringLiteral("reactivePowerVar"), it->reactive},
-                      {QStringLiteral("voltageV"), it->voltage}});
-      ++generatorIndex;
+                      {QStringLiteral("voltageV"), it->voltage},
+                      {QStringLiteral("modelParameters"),
+                       it->modelParameters}});
     }
   }
   QMap<QString, QStringList> networkAdjacency;
@@ -4852,6 +6484,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
     };
     filterDevices(loads, QStringLiteral("bus"));
     filterDevices(generators, QStringLiteral("bus"));
+    filterDevices(shunts, QStringLiteral("bus"));
     QVariantList connectedBuses;
     for (const QVariant &value : buses)
       if (energizedBuses.contains(
@@ -4905,22 +6538,37 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
             "the synchronous machine reference/slack designation."));
     return;
   }
-  QVariantMap config{{QStringLiteral("buses"), buses},
-                     {QStringLiteral("lines"), lines},
-                     {QStringLiteral("transformers"), transformers},
-                     {QStringLiteral("loads"), loads},
-                     {QStringLiteral("generators"), generators},
-                     {QStringLiteral("sourceBus"), sourceBus},
-                     {QStringLiteral("slackMachineId"), sourceMachineId},
-                     {QStringLiteral("sourceVoltageKv"), sourceVoltageKv},
-                     {QStringLiteral("frequencyHz"), 50.0},
-                     {QStringLiteral("simulationTimeSeconds"), 0.02},
-                     {QStringLiteral("timeStepSeconds"), 50e-6},
-                     {QStringLiteral("plotBus"), sourceBus},
-                     {QStringLiteral("plotLine"),
-                      lines.isEmpty()
-                          ? QString{}
-                          : lines.first().toMap().value(QStringLiteral("id"))}};
+  QVariantMap config{
+      {QStringLiteral("buses"), buses},
+      {QStringLiteral("lines"), lines},
+      {QStringLiteral("transformers"), transformers},
+      {QStringLiteral("loads"), loads},
+      {QStringLiteral("generators"), generators},
+      {QStringLiteral("shunts"), shunts},
+      {QStringLiteral("sourceBus"), sourceBus},
+      {QStringLiteral("slackMachineId"), sourceMachineId},
+      {QStringLiteral("slackMachineMRID"), sourceMachineMrid},
+      {QStringLiteral("sourceName"), sourceMachineName},
+      {QStringLiteral("sourceOriginalName"), sourceMachineOriginalName},
+      {QStringLiteral("sourceVoltageKv"), sourceVoltageKv},
+      {QStringLiteral("frequencyHz"), systemFrequencyHz},
+      {QStringLiteral("cgmesFullModelCount"), fullModelCount},
+      {QStringLiteral("cgmesProfileUris"), declaredCgmesProfiles},
+      {QStringLiteral("cgmesProfileReleases"), declaredCgmesReleases},
+      {QStringLiteral("cgmesObservedCimSchemas"), observedCimSchemas},
+      {QStringLiteral("cgmesCompatibilityWarnings"),
+       cgmesCompatibilityWarnings},
+      {QStringLiteral("cgmesProfileAssessment"),
+       fullModelCount == 0 ? QStringLiteral("legacy-no-profile-metadata")
+       : cgmesCompatibilityWarnings.isEmpty()
+           ? QStringLiteral("declared-profiles-reviewed")
+           : QStringLiteral("review-required")},
+      {QStringLiteral("simulationTimeSeconds"), 0.02},
+      {QStringLiteral("timeStepSeconds"), 50e-6},
+      {QStringLiteral("plotBus"), sourceBus},
+      {QStringLiteral("plotLine"),
+       lines.isEmpty() ? QString{}
+                       : lines.first().toMap().value(QStringLiteral("id"))}};
   m_configuration = config;
   setMode(QStringLiteral("PF"));
   setTemplateId(QStringLiteral("cim-import"));
@@ -4934,6 +6582,22 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                 .arg(transformers.size())
                 .arg(loads.size())
                 .arg(generators.size()));
+  if (fullModelCount == 0) {
+    appendLog(QStringLiteral(
+        "CGMES compatibility: no FullModel profile metadata was declared; "
+        "this legacy CIM import was checked from its available RDF/XML data."));
+  } else {
+    appendLog(
+        QStringLiteral(
+            "CGMES compatibility: declared profile release(s) %1; profiles: %2")
+            .arg(declaredCgmesReleases.isEmpty()
+                     ? QStringLiteral("unidentified")
+                     : declaredCgmesReleases.join(QStringLiteral(", ")),
+                 declaredCgmesProfiles.join(QStringLiteral(", "))));
+    for (const QString &warning : cgmesCompatibilityWarnings)
+      appendLog(
+          QStringLiteral("CGMES profile review required: %1").arg(warning));
+  }
 }
 
 void GuiController::setTheme(const QString &theme) {
@@ -4959,6 +6623,61 @@ void GuiController::runSimulation() {
       validation.value(QStringLiteral("warnings")).toStringList();
   for (const QString &warning : validationWarnings)
     appendLog(QStringLiteral("Warning: %1").arg(warning));
+  if ((m_mode == QStringLiteral("DP") || m_mode == QStringLiteral("EMT")) &&
+      m_templateId == QStringLiteral("cim-import")) {
+    const QStringList ssnMachineParameters{
+        QStringLiteral("inertiaSeconds"),
+        QStringLiteral("resistancePu"),
+        QStringLiteral("xdTransientPu"),
+        QStringLiteral("xqTransientPu"),
+        QStringLiteral("xdPu"),
+        QStringLiteral("xqPu"),
+        QStringLiteral("td0TransientSeconds"),
+        QStringLiteral("tq0TransientSeconds"),
+        QStringLiteral("dampingPu")};
+    QStringList affectedGenerators;
+    QSet<QString> missingMachineParameters;
+    for (const QVariant &value :
+         configuration.value(QStringLiteral("generators")).toList()) {
+      const QVariantMap generator = value.toMap();
+      const QVariantMap parameters =
+          generator.value(QStringLiteral("modelParameters")).toMap();
+      QStringList missing;
+      for (const QString &key : ssnMachineParameters)
+        if (!parameters.contains(key) || !parameters.value(key).isValid()) {
+          missing.push_back(key);
+          missingMachineParameters.insert(key);
+        }
+      if (missing.isEmpty())
+        continue;
+      const QString label =
+          generator.value(QStringLiteral("displayName"),
+                          generator.value(QStringLiteral("name")))
+              .toString();
+      affectedGenerators.push_back(
+          label.isEmpty()
+              ? generator.value(QStringLiteral("id")).toString()
+              : label);
+    }
+    if (!affectedGenerators.isEmpty()) {
+      affectedGenerators.sort(Qt::CaseInsensitive);
+      QStringList shownGenerators = affectedGenerators.mid(0, 5);
+      if (affectedGenerators.size() > shownGenerators.size())
+        shownGenerators.push_back(
+            QStringLiteral("and %1 more")
+                .arg(affectedGenerators.size() - shownGenerators.size()));
+      QStringList missingFields = missingMachineParameters.values();
+      missingFields.sort(Qt::CaseInsensitive);
+      appendLog(
+          QStringLiteral(
+              "Warning: imported CGMES generator dynamics are incomplete. "
+              "Missing SSN machine parameters (%1) affect %2. DP/EMT keeps "
+              "using the runner's built-in SSN defaults; confirm these values "
+              "against the machine data before interpreting transient results.")
+              .arg(missingFields.join(QStringLiteral(", ")),
+                   shownGenerators.join(QStringLiteral(", "))));
+    }
+  }
   const QStringList errorComponentIds =
       validation.value(QStringLiteral("errorComponentIds")).toStringList();
   if (m_validationComponentIds != errorComponentIds) {
@@ -4985,6 +6704,8 @@ void GuiController::runSimulation() {
       };
   if (!validationErrors.isEmpty()) {
     m_status = QStringLiteral("Model needs correction before simulation");
+    rememberNetworkLibraryValidation(m_projectPath, m_templateId, m_mode,
+                                     QStringLiteral("Failed"));
     emit statusChanged();
     const double timeStep =
         configuration.value(QStringLiteral("timeStepSeconds"), 0.0).toDouble();
@@ -5007,16 +6728,15 @@ void GuiController::runSimulation() {
   }
   if (m_templateId == QStringLiteral("emt3-canvas")) {
     if (m_mode == QStringLiteral("EMT")) {
-      const QVariantMap generated =
-          DpsimEmt3CaseGenerator::generate(configuration);
-      for (const QString &warning :
-           generated.value(QStringLiteral("warnings")).toStringList())
-        appendLog(QStringLiteral("Warning: %1").arg(warning));
+      const QVariantMap translated =
+          DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
       const QStringList errors =
-          generated.value(QStringLiteral("errors")).toStringList();
+          translated.value(QStringLiteral("errors")).toStringList();
       if (!errors.isEmpty()) {
         highlightComponentsForErrors(errors);
         m_status = QStringLiteral("Canvas case needs correction");
+        rememberNetworkLibraryValidation(m_projectPath, m_templateId, m_mode,
+                                         QStringLiteral("Failed"));
         emit statusChanged();
         reportError(
             QStringLiteral("The model needs a correction"),
@@ -5025,8 +6745,9 @@ void GuiController::runSimulation() {
                            "parameters, then run again."));
         return;
       }
-      configuration.insert(QStringLiteral("_generatedCppSource"),
-                           generated.value(QStringLiteral("source")));
+      configuration.insert(
+          QStringLiteral("_inProcessEmtNetworkConfiguration"),
+          translated.value(QStringLiteral("configuration")));
     } else {
       const QVariantMap translated =
           DpsimEmt3CaseGenerator::toNetworkConfiguration(configuration);
@@ -5293,6 +7014,23 @@ void GuiController::runSimulation() {
               m_results.value(QStringLiteral("sampleCount")).toInt();
           const bool stopped =
               m_results.value(QStringLiteral("cancelled")).toBool();
+          if (!stopped) {
+            const bool validationSucceeded =
+                mode == QStringLiteral("PF")
+                    ? m_results.value(QStringLiteral("converged"), true)
+                                  .toBool() &&
+                          !m_results.value(QStringLiteral("voltagePu"))
+                               .toList()
+                               .isEmpty()
+                    : samples > 0;
+            rememberNetworkLibraryValidation(
+                m_projectPath, m_templateId, mode,
+                validationSucceeded ? QStringLiteral("Validated")
+                                    : QStringLiteral("Failed"));
+          } else {
+            rememberNetworkLibraryValidation(m_projectPath, m_templateId,
+                                             mode, QStringLiteral("Stopped"));
+          }
           if (!stopped && !m_progressIndeterminate)
             setProgress(1.0);
           if (m_results.value(QStringLiteral("executionKind")).toString() ==
@@ -5405,6 +7143,8 @@ void GuiController::runSimulation() {
           emit resultsChanged();
         } catch (const std::exception &error) {
           m_status = QStringLiteral("Simulation failed");
+          rememberNetworkLibraryValidation(m_projectPath, m_templateId, mode,
+                                           QStringLiteral("Failed"));
           const QString cause = SimulationErrorDetails::format(error);
           appendLog(
               QStringLiteral("Run %1 failed: %2").arg(runSequence).arg(cause));
@@ -5480,6 +7220,8 @@ void GuiController::runSimulation() {
           reportError(summary, details, guidance);
         } catch (...) {
           m_status = QStringLiteral("Simulation failed");
+          rememberNetworkLibraryValidation(m_projectPath, m_templateId, mode,
+                                           QStringLiteral("Failed"));
           const QString details =
               QStringLiteral(
                   "Summary: %1 simulation failed for %2.\n\nCause: a "
@@ -5585,6 +7327,12 @@ void GuiController::appendActivityLog(const QString &message,
 
 void GuiController::reportError(const QString &title, const QString &details,
                                 const QString &guidance) {
+  if (m_writingRecoverySnapshot) {
+    appendActivityLog(QStringLiteral("Recovery autosave failed: %1")
+                          .arg(details),
+                      QStringLiteral("error"));
+    return;
+  }
   m_errorTitle = title;
   m_errorDetails = details;
   m_errorGuidance = guidance;

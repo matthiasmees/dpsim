@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+
+#include <QVariantMap>
+
+/// Audited PF and domain-specific SSN model names for a GUI palette kind.
+/// Empty model names mean the audited mapping is not available.
+QVariantMap componentModelMapping(const QString &kind);
+
+/// Return the registered model class for a simulation domain ("PF", "DP",
+/// or "EMT"). An empty string means that the physical kind is unsupported.
+QString componentModelForDomain(const QString &kind, const QString &domain);

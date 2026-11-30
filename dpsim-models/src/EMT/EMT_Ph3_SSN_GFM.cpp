@@ -3,11 +3,25 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <iterator>
+#include <limits>
 #include <stdexcept>
 
 #include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
 
 using namespace CPS;
+namespace {
+bool finiteParameter(Real value) {
+  static_assert(sizeof(Real) == sizeof(std::uint64_t));
+  static_assert(std::numeric_limits<Real>::is_iec559);
+  std::uint64_t bits = 0;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return (bits & UINT64_C(0x7ff0000000000000)) !=
+         UINT64_C(0x7ff0000000000000);
+}
+} // namespace
 
 EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
     : TwoTerminalVTypeVariableSSNComp(uid, name, logLevel), mLf(0.0), mCf(0.0),
@@ -23,6 +37,7 @@ EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
       mPInst(mAttributes->create<Real>("p_inst")),
       mQInst(mAttributes->create<Real>("q_inst")),
       mOmegaGFM(mAttributes->create<Real>("omega_gfm")),
+      mFrequencyGFM(mAttributes->create<Real>("frequency_gfm")),
       mThetaGFM(mAttributes->create<Real>("theta_gfm")),
       mVoltageMagnitudeGFM(mAttributes->create<Real>("voltage_magnitude_gfm")),
       mVcD(mAttributes->create<Real>("vc_d")),
@@ -32,7 +47,31 @@ EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
       mIfD(mAttributes->create<Real>("if_d")),
       mIfQ(mAttributes->create<Real>("if_q")),
       mVoltageReferenceD(mAttributes->create<Real>("v_ref_d")),
-      mVoltageReferenceQ(mAttributes->create<Real>("v_ref_q")) {
+      mVoltageReferenceQ(mAttributes->create<Real>("v_ref_q")),
+      mConfigLf(mAttributes->create<Real>("filter_inductance_H")),
+      mConfigCf(mAttributes->create<Real>("filter_capacitance_F")),
+      mConfigRf(mAttributes->create<Real>("filter_resistance_Ohm")),
+      mConfigRc(mAttributes->create<Real>("coupling_resistance_Ohm")),
+      mConfigNominalVoltage(mAttributes->create<Real>("nominal_voltage_V")),
+      mConfigOmegaN(mAttributes->create<Real>("nominal_angular_frequency_rad_per_s")),
+      mConfigPRef(mAttributes->create<Real>("P_ref")),
+      mConfigQRef(mAttributes->create<Real>("Q_ref")),
+      mConfigVirtualInertia(mAttributes->create<Real>("virtual_inertia_s")),
+      mConfigDampingCoefficient(mAttributes->create<Real>("damping_coefficient")),
+      mConfigVoltageDroopGain(mAttributes->create<Real>("voltage_droop_gain")),
+      mConfigReactiveIntegralGain(mAttributes->create<Real>("reactive_integral_gain")),
+      mConfigKpVoltage(mAttributes->create<Real>("voltage_controller_Kp")),
+      mConfigKiVoltage(mAttributes->create<Real>("voltage_controller_Ki")),
+      mConfigKpCurrent(mAttributes->create<Real>("current_controller_Kp")),
+      mConfigKiCurrent(mAttributes->create<Real>("current_controller_Ki")),
+      mConfigActiveDampingGain(mAttributes->create<Real>("active_damping_gain")),
+      mConfigPowerFilterCutoff(mAttributes->create<Real>("power_filter_cutoff_Hz")),
+      mConfigDelayBandwidth(mAttributes->create<Real>("delay_bandwidth_Hz")),
+      mConfigVirtualResistance(mAttributes->create<Real>("virtual_resistance_Ohm")),
+      mConfigVirtualReactance(mAttributes->create<Real>("virtual_reactance_Ohm")),
+      mConfigGridCurrentFeedforward(mAttributes->create<Real>("grid_current_feedforward")),
+      mConfigReactivePowerDroop(mAttributes->create<Real>("reactive_power_droop_gain")),
+      mConfigReactiveDroopCutoff(mAttributes->create<Real>("reactive_droop_cutoff_rad_per_s")) {
 
   **mIntfVoltage = Matrix::Zero(3, 1);
   **mIntfCurrent = Matrix::Zero(3, 1);
@@ -40,6 +79,7 @@ EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
   **mPInst = 0.0;
   **mQInst = 0.0;
   **mOmegaGFM = 0.0;
+  **mFrequencyGFM = 0.0;
   **mThetaGFM = 0.0;
   **mVoltageMagnitudeGFM = 0.0;
 
@@ -121,6 +161,29 @@ void EMT::Ph3::SSN_GFM::setParameters(
     Real kiVoltage, Real kpCurrent, Real kiCurrent, Real activeDampingGain,
     Real powerFilterCutoff, Real delayBandwidth) {
 
+  const Real values[] = {lf,
+                         cf,
+                         rf,
+                         rc,
+                         nominalVoltage,
+                         omegaN,
+                         pRef,
+                         qRef,
+                         virtualInertia,
+                         dampingCoefficient,
+                         voltageDroopGain,
+                         reactiveIntegralGain,
+                         kpVoltage,
+                         kiVoltage,
+                         kpCurrent,
+                         kiCurrent,
+                         activeDampingGain,
+                         powerFilterCutoff,
+                         delayBandwidth};
+  if (!std::all_of(std::begin(values), std::end(values),
+                   [](Real value) { return finiteParameter(value); }))
+    throw std::invalid_argument("SSN_GFM parameters must be finite.");
+
   if (lf <= 0.0)
     throw std::invalid_argument("Filter inductance lf must be positive.");
 
@@ -146,17 +209,21 @@ void EMT::Ph3::SSN_GFM::setParameters(
   if (dampingCoefficient < 0.0)
     throw std::invalid_argument("Damping coefficient must be non-negative.");
 
-  if (kiVoltage == 0.0)
+  if (voltageDroopGain < 0.0 || reactiveIntegralGain < 0.0 ||
+      kpVoltage < 0.0 || kpCurrent < 0.0 || activeDampingGain < 0.0)
+    throw std::invalid_argument("SSN_GFM controller gains must be non-negative.");
+
+  if (kiVoltage <= 0.0)
     throw std::invalid_argument(
         "Voltage-controller integral gain must be non-zero.");
 
-  if (kiCurrent == 0.0)
+  if (kiCurrent <= 0.0)
     throw std::invalid_argument(
         "Current-controller integral gain must be non-zero.");
 
-  if (powerFilterCutoff < 0.0)
+  if (powerFilterCutoff <= 0.0)
     throw std::invalid_argument(
-        "Power-filter cutoff frequency must be non-negative.");
+        "Power-filter cutoff frequency must be positive.");
 
   if (delayBandwidth <= 0.0)
     throw std::invalid_argument("Delay bandwidth must be positive.");
@@ -171,6 +238,26 @@ void EMT::Ph3::SSN_GFM::setParameters(
 
   mPRef = pRef;
   mQRef = qRef;
+
+  **mConfigLf = lf;
+  **mConfigCf = cf;
+  **mConfigRf = rf;
+  **mConfigRc = rc;
+  **mConfigNominalVoltage = nominalVoltage;
+  **mConfigOmegaN = omegaN;
+  **mConfigPRef = pRef;
+  **mConfigQRef = qRef;
+  **mConfigVirtualInertia = virtualInertia;
+  **mConfigDampingCoefficient = dampingCoefficient;
+  **mConfigVoltageDroopGain = voltageDroopGain;
+  **mConfigReactiveIntegralGain = reactiveIntegralGain;
+  **mConfigKpVoltage = kpVoltage;
+  **mConfigKiVoltage = kiVoltage;
+  **mConfigKpCurrent = kpCurrent;
+  **mConfigKiCurrent = kiCurrent;
+  **mConfigActiveDampingGain = activeDampingGain;
+  **mConfigPowerFilterCutoff = powerFilterCutoff;
+  **mConfigDelayBandwidth = delayBandwidth;
 
   mVirtualInertia = virtualInertia;
   mDampingCoefficient = dampingCoefficient;
@@ -203,11 +290,11 @@ void EMT::Ph3::SSN_GFM::setParameters(
 void EMT::Ph3::SSN_GFM::setNumericalLinearizationParameters(Real relativeStep,
                                                             Real absoluteStep) {
 
-  if (relativeStep <= 0.0)
+  if (!finiteParameter(relativeStep) || relativeStep <= 0.0)
     throw std::invalid_argument(
         "Relative finite-difference step must be positive.");
 
-  if (absoluteStep <= 0.0)
+  if (!finiteParameter(absoluteStep) || absoluteStep <= 0.0)
     throw std::invalid_argument(
         "Absolute finite-difference step must be positive.");
 
@@ -217,25 +304,36 @@ void EMT::Ph3::SSN_GFM::setNumericalLinearizationParameters(Real relativeStep,
 
 void EMT::Ph3::SSN_GFM::setVirtualImpedance(Real virtualResistance,
                                             Real virtualReactance) {
-  if (virtualResistance < 0.0)
+  if (!finiteParameter(virtualResistance) ||
+      !finiteParameter(virtualReactance) || virtualResistance < 0.0)
     throw std::invalid_argument("Virtual resistance must be non-negative.");
 
   mVirtualResistance = virtualResistance;
   mVirtualReactance = virtualReactance;
+  **mConfigVirtualResistance = virtualResistance;
+  **mConfigVirtualReactance = virtualReactance;
 }
 
 void EMT::Ph3::SSN_GFM::setGridCurrentFeedforward(Real scale) {
+  if (!finiteParameter(scale))
+    throw std::invalid_argument("Grid-current feedforward must be finite.");
   mGridCurrentFeedforward = scale;
+  **mConfigGridCurrentFeedforward = scale;
 }
 
 void EMT::Ph3::SSN_GFM::setReactivePowerDroop(Real droopGain, Real cutoff) {
-  if (droopGain < 0.0)
-    throw std::invalid_argument("Reactive-droop gain must be non-negative.");
+  if (!finiteParameter(droopGain) || !finiteParameter(cutoff) ||
+      droopGain < 0.0)
+    throw std::invalid_argument(
+        "Reactive-droop gain and cutoff must be finite and the gain "
+        "non-negative.");
   if (cutoff < 0.0)
     throw std::invalid_argument("Reactive-droop cutoff must be non-negative.");
 
   mReactivePowerDroop = droopGain;
   mReactiveDroopCutoff = cutoff;
+  **mConfigReactivePowerDroop = droopGain;
+  **mConfigReactiveDroopCutoff = cutoff;
 }
 
 MatrixFixedSize<2, 3>
@@ -868,6 +966,7 @@ void EMT::Ph3::SSN_GFM::updateLogAttributes(const Matrix &u) const {
   **mQInst = 1.5 * (vcQ * iGridD - vcD * iGridQ);
 
   **mOmegaGFM = x(Omega, 0);
+  **mFrequencyGFM = x(Omega, 0) / (2.0 * PI);
   **mThetaGFM = theta;
   **mVoltageMagnitudeGFM = x(VoltageMagnitude, 0);
 

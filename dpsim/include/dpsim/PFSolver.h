@@ -177,6 +177,22 @@ protected:
 public:
   CPS::Bool converged() const { return isConverged; }
 
+  /// Maximum active/reactive power mismatch in the solver's per-unit system.
+  CPS::Real maximumPowerMismatchPu() const {
+    CPS::Real maximum = 0.0;
+    for (CPS::UInt i = 0; i < mNumUnknowns; ++i) {
+      const CPS::Real mismatch = std::abs(mF(i));
+      if (!std::isfinite(mismatch))
+        return mismatch;
+      if (mismatch > maximum)
+        maximum = mismatch;
+    }
+    return maximum;
+  }
+
+  /// Power-mismatch convergence tolerance in per unit.
+  CPS::Real powerMismatchTolerancePu() const { return mTolerance; }
+
   /// Constructor to be used in simulation examples.
   PFSolver(CPS::String name, CPS::SystemTopology system, Real timeStep,
            CPS::Logger::Level logLevel);

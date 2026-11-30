@@ -19,7 +19,7 @@ protected:
   TwoTerminalITypeSSNComp(String uid, String name,
                           Logger::Level logLevel = Logger::Level::off);
 
-  MatrixComp buildInitialInputFromNodes(Real frequency) override final;
+  MatrixComp buildInitialInputFromNodes(Real frequency) override;
 
 public:
   void

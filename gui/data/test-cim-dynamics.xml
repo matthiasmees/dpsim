@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:cim="http://iec.ch/TC57/CIM-schema-cim16#">
+  <cim:BaseVoltage rdf:ID="base20">
+    <cim:BaseVoltage.nominalVoltage>20</cim:BaseVoltage.nominalVoltage>
+  </cim:BaseVoltage>
+  <cim:VoltageLevel rdf:ID="level">
+    <cim:VoltageLevel.BaseVoltage rdf:resource="#base20"/>
+  </cim:VoltageLevel>
+  <cim:ConnectivityNode rdf:ID="node_a">
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#level"/>
+  </cim:ConnectivityNode>
+  <cim:ConnectivityNode rdf:ID="node_b">
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#level"/>
+  </cim:ConnectivityNode>
+  <cim:ExternalNetworkInjection rdf:ID="grid">
+    <cim:IdentifiedObject.name>Reference grid</cim:IdentifiedObject.name>
+    <cim:ExternalNetworkInjection.ratedU>20</cim:ExternalNetworkInjection.ratedU>
+    <cim:ExternalNetworkInjection.referencePriority>1</cim:ExternalNetworkInjection.referencePriority>
+  </cim:ExternalNetworkInjection>
+  <cim:SynchronousMachine rdf:ID="machine">
+    <cim:IdentifiedObject.name>Test synchronous generator</cim:IdentifiedObject.name>
+    <cim:RotatingMachine.ratedS>100000000</cim:RotatingMachine.ratedS>
+    <cim:RotatingMachine.ratedU>20</cim:RotatingMachine.ratedU>
+    <cim:RotatingMachine.p>-5</cim:RotatingMachine.p>
+    <cim:RotatingMachine.q>0</cim:RotatingMachine.q>
+  </cim:SynchronousMachine>
+  <cim:SynchronousMachineTimeConstantReactance rdf:ID="machine_dynamics">
+    <cim:SynchronousMachineDynamics.synchronousMachine rdf:resource="#machine"/>
+    <cim:SynchronousMachineTimeConstantReactance.modelType>subtransient</cim:SynchronousMachineTimeConstantReactance.modelType>
+    <cim:SynchronousMachineTimeConstantReactance.rotorType>salientPole</cim:SynchronousMachineTimeConstantReactance.rotorType>
+    <cim:RotatingMachineDynamics.inertia>4.2</cim:RotatingMachineDynamics.inertia>
+    <cim:RotatingMachineDynamics.damping>0.8</cim:RotatingMachineDynamics.damping>
+    <cim:RotatingMachineDynamics.statorResistance>0.002</cim:RotatingMachineDynamics.statorResistance>
+    <cim:SynchronousMachineTimeConstantReactance.xDirectSync>1.9</cim:SynchronousMachineTimeConstantReactance.xDirectSync>
+    <cim:SynchronousMachineTimeConstantReactance.xQuadSync>1.8</cim:SynchronousMachineTimeConstantReactance.xQuadSync>
+    <cim:SynchronousMachineTimeConstantReactance.xDirectTrans>0.3</cim:SynchronousMachineTimeConstantReactance.xDirectTrans>
+    <cim:SynchronousMachineTimeConstantReactance.xQuadTrans>0.55</cim:SynchronousMachineTimeConstantReactance.xQuadTrans>
+    <cim:SynchronousMachineTimeConstantReactance.tpdo>6.5</cim:SynchronousMachineTimeConstantReactance.tpdo>
+    <cim:SynchronousMachineTimeConstantReactance.tpqo>0.5</cim:SynchronousMachineTimeConstantReactance.tpqo>
+  </cim:SynchronousMachineTimeConstantReactance>
+  <cim:ACLineSegment rdf:ID="line">
+    <cim:IdentifiedObject.name>Test line</cim:IdentifiedObject.name>
+    <cim:ACLineSegment.r>0.1</cim:ACLineSegment.r>
+    <cim:ACLineSegment.x>2.0</cim:ACLineSegment.x>
+  </cim:ACLineSegment>
+  <cim:EnergyConsumer rdf:ID="load">
+    <cim:IdentifiedObject.name>Test load</cim:IdentifiedObject.name>
+    <cim:EnergyConsumer.pfixed>5</cim:EnergyConsumer.pfixed>
+    <cim:EnergyConsumer.qfixed>1</cim:EnergyConsumer.qfixed>
+  </cim:EnergyConsumer>
+  <cim:Terminal rdf:ID="grid_terminal">
+    <cim:Terminal.ConductingEquipment rdf:resource="#grid"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_a"/>
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="line_a">
+    <cim:Terminal.ConductingEquipment rdf:resource="#line"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_a"/>
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="line_b">
+    <cim:Terminal.ConductingEquipment rdf:resource="#line"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_b"/>
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="machine_terminal">
+    <cim:Terminal.ConductingEquipment rdf:resource="#machine"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_b"/>
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="load_terminal">
+    <cim:Terminal.ConductingEquipment rdf:resource="#load"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_b"/>
+  </cim:Terminal>
+</rdf:RDF>

@@ -29,8 +29,12 @@ Matrix pack3(const MatrixComp &y) {
 
 DP::Ph3::SSN::SynchronGenerator4Order::SynchronGenerator4Order(
     String uid, String name, Logger::Level level)
-    : MixedVTypeVariableSSNComp(uid, name, 4, 0, level) {
+    : MixedVTypeVariableSSNComp(uid, name, 4, 0, level),
+      mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
+      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
   **mX = Matrix::Zero(4, 1);
+  **mRotorSpeedPu = 1.0;
+  **mRotorFrequencyHz = 0.0;
   setParameters(Matrix::Zero(4, 4), Matrix::Zero(4, 6), Matrix::Zero(6, 4),
                 Matrix::Zero(6, 6));
 }
@@ -70,6 +74,15 @@ void DP::Ph3::SSN::SynchronGenerator4Order::setPowerflowInitialValues(
   mVpu = voltageMagnitudePu;
   mVangle = voltageAngleRad;
   mInitialValuesConfigured = true;
+}
+
+void DP::Ph3::SSN::SynchronGenerator4Order::setMechanicalPowerReferenceW(
+    Real activePowerW) {
+  if (!mConfigured || !std::isfinite(activePowerW))
+    throw std::invalid_argument(
+        "The SSN synchronous-generator mechanical-power reference must be "
+        "finite and the model must be configured.");
+  mPm = activePowerW / mNominalPower;
 }
 
 void DP::Ph3::SSN::SynchronGenerator4Order::evaluate(const Matrix &x,
@@ -281,8 +294,13 @@ void DP::Ph3::SSN::SynchronGenerator4Order::initializeFromNodesAndTerminals(
   Matrix f, y;
   evaluate(**mX, pack3(voltage), f, y);
   **mIntfCurrent = unpack3(y);
+  updateLogAttributes(pack3(voltage));
 }
 
 void DP::Ph3::SSN::SynchronGenerator4Order::updateLogAttributes(
-    const Matrix &) const {}
+    const Matrix &) const {
+  const Real speedPu = (**mX)(kOmega, 0);
+  **mRotorSpeedPu = speedPu;
+  **mRotorFrequencyHz = mFrequency * speedPu;
+}
 Matrix DP::Ph3::SSN::SynchronGenerator4Order::getState() const { return **mX; }

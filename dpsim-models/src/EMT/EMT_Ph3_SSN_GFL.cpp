@@ -20,7 +20,8 @@ EMT::Ph3::SSN_GFL::SSN_GFL(String uid, String name, Logger::Level logLevel)
       mIrcQ(mAttributes->create<Real>("irc_q")),
       mPInst(mAttributes->create<Real>("p_inst")),
       mQInst(mAttributes->create<Real>("q_inst")),
-      mOmegaPLL(mAttributes->create<Real>("omega_pll")) {
+      mOmegaPLL(mAttributes->create<Real>("omega_pll")),
+      mFrequencyHz(mAttributes->create<Real>("frequency_hz")) {
   **mIntfVoltage = Matrix::Zero(mInputSize, 1);
   **mIntfCurrent = Matrix::Zero(mOutputSize, 1);
 
@@ -31,6 +32,7 @@ EMT::Ph3::SSN_GFL::SSN_GFL(String uid, String name, Logger::Level logLevel)
   **mPInst = 0.0;
   **mQInst = 0.0;
   **mOmegaPLL = 0.0;
+  **mFrequencyHz = 0.0;
 }
 
 std::vector<String> EMT::Ph3::SSN_GFL::getLocalStateNames() const {
@@ -128,6 +130,20 @@ void EMT::Ph3::SSN_GFL::setParameters(Real lf, Real cf, Real rf, Real rc,
 
   VTypeVariableSSNComp::setParameters(aMatrix, bMatrix, cMatrix, dMatrix,
                                       eVector, fVector);
+}
+
+void EMT::Ph3::SSN_GFL::setActivePowerReference(Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument(
+        "SSN GFL active-power reference must be finite.");
+  mPRef = reference;
+}
+
+void EMT::Ph3::SSN_GFL::setReactivePowerReference(Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument(
+        "SSN GFL reactive-power reference must be finite.");
+  mQRef = reference;
 }
 
 MatrixFixedSize<2, 3>
@@ -502,6 +518,7 @@ void EMT::Ph3::SSN_GFL::updateLogAttributes(const Matrix &u) const {
   **mQInst = -**mVcD * **mIrcQ + **mVcQ * **mIrcD;
 
   **mOmegaPLL = mOmegaN + mKpPLL * **mVcQ + mKiPLL * x(PhiPLL, 0);
+  **mFrequencyHz = **mOmegaPLL / (2.0 * PI);
 }
 
 void EMT::Ph3::SSN_GFL::initializeFromNodesAndTerminals(Real frequency) {

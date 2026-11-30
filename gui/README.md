@@ -2,21 +2,22 @@
 
 The optional Qt Quick application runs DPsim power-flow, dynamic-phasor (DP),
 and electromagnetic-transient (EMT) simulations through a small C++ adapter.
-It opens with the IEEE 9-bus example as a block diagram and an initial PF result
-already plotted. The IEEE 9-bus template also runs DP and EMT with the
-repository example's ideal-voltage-source transient variant. Drag Bus, PQ Load,
-PiLine, and Transformer blocks from the left library onto the diagram. Connect
-each component terminal to a bus terminal by clicking either end first, then the
-other. Thin wires show the connections. New buses and their connected equipment
-run in PF, DP, and EMT as part of the same case.
-The case selector offers the editable
-`Slack + PiLine + PQLoad` C++ circuit template, which runs in all three modes
-and produces time-series voltage, current, power, and frequency data.
+It opens idle on a blank three-phase canvas; simulations start only when the
+user presses Run. The toolbar has no case selector. Choose **Simulation → Load
+built-in** to open the IEEE 9-, 39-, or 118-bus network, or use **Simulation →
+Import grid…** to load a CIM/CGMES profile. IEEE9 currently supports PF only.
+DP and EMT are rejected for that template until it is migrated to three-phase
+SSN models. The editable
+canvas palette shows physical types with registered PF initialization and DP
+Ph3 SSN plus EMT SSN models. Connect component terminals to buses by clicking
+either end first, then the other. Thin wires show the connections.
+The Network Library keeps built-in, saved, imported, and C++ example networks
+available without preloading a case at startup.
 
 ## Blank three-phase EMT canvas
 
-Choose **New 3-phase EMT case** in the C++ case selector to start an empty,
-editable model. Drag a Bus and component blocks from the categorized scrollable library,
+The application starts with an empty, editable model. Drag a Bus and component
+blocks from the categorized scrollable library,
 wire component terminals to buses (an unconnected end of a two-terminal block
 is grounded automatically), and edit the run frequency, nominal
 voltage, timestep, duration, and supported component parameters in Properties.
@@ -29,26 +30,27 @@ million steps so extreme timing settings return a readable error instead of
 starting an impractical run.
 Properties are in a vertically scrollable panel. Settings adjust canvas block
 size and label scale.
-Run generates a C++ source file in the build tree, builds only the generated
-case target, runs the result, and plots its numeric time-series output. The
-generated case creates a single-phase power-flow network with a VD network
-injection, PQ loads, and branch equivalents, runs NRP initialization, transfers
-the operating point into three-phase EMT nodes with
-`SystemTopology::initWithPowerflow`, then runs the requested EMT interval.
-Source voltage, loads, and branch values come from the canvas; invalid
-references, disconnected buses, and zero or missing initialization values are
-reported before build.
+Normal editable-canvas runs use the in-process network runner. PF solves the
+operating point; DP and EMT assemble only registered SSN models, with DP nodes
+and components using three phases. Unsupported mappings and events are rejected
+before assembly. A generated-C++ path remains for development verification and
+is not used to prepare user simulations. Source, load, branch, and controller
+values come from the canvas; invalid references, disconnected buses, and missing
+initialization values receive actionable errors.
 If validation or a run fails, a dialog displays the full exception and a fix
 hint; the same diagnostic is added to the Activity log. A two-terminal block
 with one bus connection grounds its free terminal automatically and records a
-warning. The event editor creates timed active/reactive setpoint changes for
-PQ and RX loads and open/close actions for three-phase Switch blocks. RX load
-events preserve the model's per-phase matrix representation. Events are saved
-with the case and inserted into the generated EMT simulation; load power and
+warning. The event editor creates supported SSN impedance-load P/Q changes,
+converter P/Q setpoints, synchronous-generator mechanical-power setpoints, and
+open/close actions for three-phase switches. Events are saved with the case and
+applied by the selected DP/EMT SSN model; generator frequency, load power, and
 switch state are logged alongside voltage and current results.
 
-All 47 three-phase EMT entries are listed in the component library. The canvas
-generates runnable cases for 46 concrete models when configured with SUNDIALS 6
+The catalog retains 47 three-phase EMT model variants for project migration and
+development checks. The normal palette presents 13 physical component types
+and filters out any type without registered DP Ph3 and EMT SSN mappings. The
+development-only C++ generator can generate cases for 46 concrete models when
+configured with SUNDIALS 6
 or newer (45 without SUNDIALS): voltage and current sources;
 VD network injection; PiLine, RX line, transformer, SSN transformer, and
 half-decoupling line; resistor, series resistor, inductor, capacitor, shunt,
@@ -111,48 +113,43 @@ as the dq trapezoidal model and initializes from the solved PV operating point.
 Other blocks can be placed and wired, but Run reports that their C++ generator
 is not enabled; support requires a matching parameter editor and power-flow
 initialization mapping. A visible block is not necessarily a runnable model.
-A blank canvas uses the in-process runner in installed builds for the component
-models it implements exactly: network injection, ideal/controlled/Norton voltage sources,
-standard PiLines and transformers, resistors, grounded capacitors/inductors,
-shunts, three-phase switches, PQ/RX loads, current sources, ideal synchronous
-generators, and SSN GFM. Load and switch events and automatic output logging
-work on that path. Other models are rejected with their component IDs and are
-never silently substituted with approximations. Development builds retain the
-generated-C++ path for the wider model catalog. The example picker keeps the built-in IEEE 9-bus and editable network
-templates, which run in PF, DP, and EMT, plus the blank EMT canvas. Repository
+A blank canvas uses a single in-process SSN runner for dynamic simulations.
+Every DP component must map to a three-phase DP SSN model, and every EMT
+component must map to an EMT SSN model. The palette and its model-variant view
+show only kinds registered in both domains. Unsupported types are rejected
+before assembly; no conventional dynamic fallback is used. PF uses PF-domain
+models to solve the operating point and initialize the dynamic SSN models. The
+installed EMT canvas supports the registered SSN source, PiLine, transformer,
+resistor, grounded capacitor and inductor, switch, impedance load, synchronous
+generator, induction motor, GFM, and GFL models. Load, switch, and converter
+setpoint events and automatic output logging are supported where each SSN
+model provides them. The development-only generated-C++ verifier is not used
+for user simulations. The Network Library keeps the built-in IEEE 9-bus and
+editable network templates; IEEE9 currently supports PF only until its dynamic
+network is migrated to three-phase SSN. Repository
 C++ executables appear only when their manifest explicitly declares support for
 all three domains; the current executable manifest has no such domain metadata,
-so single-domain executables are hidden. The blank canvas can run PF, DP, and
-EMT from the same component records for one voltage source, PiLine/RX/half-decoupling
-line branches, conventional or SSN transformers, bus-to-bus or grounded resistors,
-grounded capacitors/inductors, piecewise inductors initialized with their
-unsaturated inductance, shunts, both three-phase and series switches,
-PQ/RX and SSN impedance loads, current-source blocks initialized from
-their configured P/Q operating point, and GFL/average-value VSI injections.
-PF uses P/Q load equivalents for current sources and negative-P/Q load
-equivalents for inverters; DP uses matching current-source models or P/Q
-injection loads. EMT keeps the native converter and current-source models. The
-state-space VSI PF/DP equivalent includes its coupling-resistance loss. A
-half-decoupling line uses a lumped PiLine equivalent with its R/L/C values in
-PF/DP; EMT keeps its native half-decoupling model. Piecewise inductor
-saturation is EMT-only; PF/DP use its unsaturated inductance. The adapter selects the
-matching single-phase PF/DP or three-phase EMT model, and transformer nameplate
-data sets the per-bus voltage bases used by PF and its plots. For bus-to-bus
-resistors PF uses a PiLine with negligible L/C; DP and EMT use native resistors.
-PF represents a
-closed switch as a low-impedance line; DP and EMT use their native switch model.
-Scheduled load steps and load setpoint changes, plus switch open/close events,
-are supported in DP and EMT for editable networks and the IEEE/CIM network
-backend. Inverter P/Q reference events currently apply to EMT; power flow rejects
-events because it has no time axis. Other EMT library blocks receive a clear
-unsupported-model diagnostic in PF/DP until a matching domain component and
-initialization mapping is implemented.
-The IEEE9 and editable-network templates retain their existing domain-aware
-adapters.
+so single-domain executables are hidden. The blank canvas shares physical
+component records across PF, DP, and EMT, but dynamic assembly is SSN-only.
+PF uses its own solver models and approved equivalents to compute operating
+points; DP and EMT require registered three-phase SSN models for every dynamic
+component. A component without a matching SSN implementation is rejected before
+assembly. Conventional voltage sources, current sources, half-decoupling lines,
+piecewise-linear inductors, and average-value VSI variants are not dynamic GUI
+models. Transformer nameplate data sets the per-bus voltage bases used by PF and
+its plots. Scheduled load steps, SSN impedance-load P/Q changes, converter P/Q
+setpoints, synchronous-generator mechanical-power steps, and switch events are
+supported only for model/event combinations
+registered by the DP/EMT runner. Power flow rejects events because it has no
+time axis. The IEEE9 template remains PF-only until a three-phase SSN dynamic
+network is available; editable and imported networks are also subject to the
+same SSN mapping gate.
+The domain selector follows each template's declared support: the built-in
+IEEE 9-bus case offers PF only, and the blank SSN canvas offers PF, DP, and EMT.
 
-The generated EMT case is exercised with small focused networks. The installed
-runner has a separate source/load/event check covering both reference-source
-models and confirming that PQ and RX load steps alter plotted result samples:
+The installed runner has a separate source/load/event check confirming that
+the SSN reference source and SSN impedance-load P/Q events alter plotted result
+samples:
 
 ```sh
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-inprocess-emt-canvas
@@ -184,8 +181,34 @@ GFL variants, plus the VSI state-space and voltage-control VCO models.
 The bottom results dock now shows voltage beside a second plot. PF defaults to
 active power; DP and EMT default to line current, with power and frequency
 available in the second-plot selector. Use Open and Save in the toolbar for
-versioned `.dpsim.json` case documents that retain the template, mode, topology,
-parameters, block positions, and selected bus connection ports.
+versioned `.sim` project documents. The single-file JSON container retains the
+template, mode, topology, parameters, events, workspace plot state, canvas
+appearance, block positions, selected bus connection ports, archived plot
+samples, and any available full-resolution result files. Existing schema 1–3
+projects remain openable and are migrated in memory; new projects use schema
+version 4 and the `org.dpsim.gui.project` format identifier. Attachments are
+compressed into the `.sim` file and restored to the local result archive when
+opened. Full-resolution files already missing at save time are marked
+unavailable; their archived plot samples remain available. Individual
+attachments are limited to 128 MiB, total attachments to 256 MiB, and `.sim`
+files to 512 MiB.
+
+## Network Library
+
+Open **File → Network Library** for a separate searchable window with three
+sections: built-in Examples, My Networks, and Imported Networks. Use the mode
+filter to show networks that support PF, DP, or EMT. Each row shows a topology
+preview, bus and component counts, available modes, validated modes, and the
+last validation status. Opening a row uses the existing template or `.sim`
+loader.
+
+My Networks and Imported Networks are indexed from the 50 most recent `.sim`
+projects opened or saved on this computer. The library stores a small local
+index and preview metadata; it leaves projects at their chosen locations.
+Unsaved CGMES imports appear in Imported Networks for the current session and
+can be saved as portable `.sim` projects. Validation status updates when a
+completed simulation produces results. The index is not a recursive scan of
+the filesystem.
 
 ## Requirements
 
@@ -228,15 +251,19 @@ program, install the `DPsimGUI` component instead:
 cmake --install build-gui --prefix "$HOME/.local" --component DPsimGUI
 ```
 
-This component includes the GUI executable, data files, and renderer visuals.
+This component includes the GUI executable, data files, renderer visuals, the
+DPsim MPL-2.0 license, and a third-party license inventory at
+`share/licenses/dpsim/`. The inventory records the dynamically linked Linux
+Qt/Graphviz runtime and identifies the package-level checks still required for
+redistribution; it is not a complete per-file SBOM.
 On Windows and macOS, installation also deploys the Qt runtime and QML imports.
 Linux packages use the system Qt runtime. The component omits the optional
 standalone C++ example catalog and executables; the network editor, benchmarks,
 and native PF/DP/EMT runs remain available.
 
-The install includes the generated example catalog, example executables, and
-renderer visuals. The catalog and executable paths are resolved relative to
-the installed application so the prefix can be moved as a unit.
+A full configured install also includes the generated C++ example catalog and
+example executables. Their paths are resolved relative to the installed
+application so the prefix can be moved as a unit.
 On Linux, the install also registers a desktop launcher and application icon;
 the launcher starts the installed `dpsim-gui` executable without a terminal.
 Windows builds use the GUI subsystem, and macOS builds install a named `.app`
@@ -244,19 +271,26 @@ bundle. Native Windows/macOS deployment and runtime checks have not yet been
 run, so platform-specific library bundling remains to be validated.
 
 After installing, a quick Linux smoke check can verify the packaged symbols,
-example executable lookup, and the three IEEE 9-bus simulation modes:
+example executable lookup, IEEE 9-bus PF, and the DP/EMT SSN canvas path:
 
 ```sh
+cmake -DPREFIX="$HOME/.local" -DBUILD_ROOT="$PWD/build-gui" \
+  -P gui/VerifyGuiInstall.cmake
 QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --verify-symbol-assets
 QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-case PF ieee9-pf
-QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-case DP ieee9-pf
-QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-case EMT ieee9-pf
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" --run-dp-ph3-ssn-smoke
 QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" \
   --run-case PF cpp-PF_Slack_PiLine_PQLoad
+QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" \
+  --verify-recovery-snapshot
 ```
 
-The toolbar selects PF, DP, or EMT and a C++ case template. Changing modes keeps
-the selected case. The picker includes the C++ executable targets registered
+Dirty projects are autosaved to a recovery `.sim` while the GUI is idle. On the
+next launch, choose whether to restore the draft as an unsaved project or
+discard it; the existing saved project is not replaced by recovery.
+
+The toolbar selects PF, DP, or EMT for the active editable or imported grid.
+The Network Library includes the C++ executable targets registered
 by the repository's CMake example build, generated from the actual target list;
 the GUI does not need one adapter class per example. In a development checkout,
 CMake incrementally builds the selected target before launch; an installed GUI
@@ -276,8 +310,8 @@ After a full run, the GUI reads every numeric time-series CSV and offers its
 logged signals in both plot selectors. Each signal retains its own time axis;
 real/imaginary pairs in the same file are plotted as magnitudes.
 
-Changing the mode selector applies to the editable IEEE9 and Slack/PiLine/PQ
-cases. Standalone C++ examples run in the mode their source defines. In the
+Changing the mode selector applies to the active editable or imported grid.
+Standalone C++ examples run in the mode their source defines. In the
 IEEE9 diagram, added buses, loads, PiLines, and
 transformers are wired through bus blocks; the original IEEE9 components remain
 in place. Added buses must be connected before Run is enabled. In the editable
@@ -388,13 +422,29 @@ same command, including boundary and common-data profiles when they are
 available. A partial profile set can leave voltage levels unresolved and cause
 transformer-to-bus voltage mismatches. The verifier checks unique bus IDs,
 valid branch and device terminal links, transformer voltage/nameplate data,
-generator ratings, the selected reference machine, and converged PF results:
+generator ratings, the selected reference machine, converged PF results, and
+finite varying SSN waveforms from short DP and EMT runs:
 
 ```sh
 QT_QPA_PLATFORM=offscreen ./build-gui/gui/dpsim-gui --verify-cim-import \
   /path/to/profile_EQ.xml /path/to/profile_SSH.xml \
   /path/to/profile_TP.xml /path/to/profile_SV.xml
 ```
+
+The GUI also accepts a ZIP archive of CGMES profiles. Archive extraction runs
+inside the application and reads stored or deflated XML/RDF entries; a system
+`unzip` executable is not required. For resource safety, ZIP64, encrypted or
+multi-disk archives are rejected, and profile/archive size limits are enforced.
+When `FullModel.Model.profile` metadata is present, the importer reports the
+declared CGMES release and profile URIs, checks that release against the
+canonical CIM RDF namespace, and adds missing or unverified declarations to
+Activity for review. Legacy RDF/XML without `FullModel` metadata remains
+importable and is identified as such. This compatibility report is not a full
+schema validation for every CGMES profile family.
+
+The bundled IEEE9, IEEE39, and IEEE118 CIM exports are also checked in all three
+modes by CTest tests named `dpsim-gui-cim-import-ieee9`,
+`dpsim-gui-cim-import-ieee39`, and `dpsim-gui-cim-import-ieee118`.
 
 To exercise the real profiles through the QML canvas as well, verify that all
 imported equipment is drawn with its semantic IEC symbol and that the canvas
@@ -446,22 +496,17 @@ mismatch.
   being silently omitted. Installed builds run the exact subset described
   above through the in-process EMT runner; other generated-C++ models require a
   development build tree.
-- The IEEE 9-bus template uses synchronous-generator bus models for PF and the
-  ideal-voltage-source transient variant for DP/EMT, initialized from the PF
-  state. Added 230 kV buses, PQ loads, PiLines, and transformers are modeled in
-  every mode. The original IEEE9 equipment remains fixed. Added PQ loads have
-  editable P/Q, PiLines have editable R/L/C, and added transformers have
-  editable resistance and inductance. Transformer ratings and winding ratios
-  retain starter values.
-- The editable network supports 2–20 buses, 1–32 lines, and up to 32 loads,
-  current sources, and ideal synchronous generators combined. Ideal generators
-  are represented as PV units in PF and initialized with DPsim's ideal
-  synchronous-generator models in DP and EMT. Their voltage setpoint must match
-  the nominal voltage of the connected bus, and they cannot share the slack bus.
+- The built-in IEEE9 template supports PF and has no DP/EMT runner until its
+  network is migrated to Ph3 SSN models. Editable canvas networks are separate
+  projects and use their registered models in each supported domain.
+- The editable network supports 2–20 buses, 1–32 lines, and bounded loads,
+  generators, and converter counts. PF uses the registered PF equivalents;
+  DP/EMT accept only components mapped to three-phase SSN models. Unsupported
+  current-source and legacy generator variants are rejected before assembly.
 - Closed switches use a 0.01 Ω minimum series resistance in the PF equivalent
   to keep the Newton solve well-conditioned; DP and EMT retain the configured
   switch resistance and switching model.
-- Saved documents use schema version 2, migrate version 1 files when opened,
+- Saved documents use schema version 4, migrate schema 1–3 files when opened,
   and validate their structure on reload. Graphviz enables the three
   topology-renderer layouts and routed
   wires; builds without Graphviz use the compact fallback arrangement. The

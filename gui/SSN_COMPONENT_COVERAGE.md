@@ -1,0 +1,192 @@
+# SSN component coverage audit
+
+Initial audit of the three-phase physical components represented by the GUI's
+blank-canvas palette (`gui/Emt3ComponentCatalog.cpp`) against Core models and
+the current canvas runner. The full catalog contains 47 model entries, including
+multiple implementations of the same physical device. The palette offers only
+component kinds with registered three-phase SSN models in both DP and EMT; its
+SSN model variants view does not expose conventional-only models. PF models in
+the registry are used only for power-flow initialization. DP/EMT execution is
+SSN-only. A visible block still does not by itself guarantee successful
+initialization or numerical validation.
+
+**Legend:** `Yes` means a matching Core class exists; `Partial` means a related
+model or equivalent exists but is not the same physical representation;
+`Missing` means no matching three-phase class was found in the audit; `n/a`
+means the item is a topological object or not a single physical device. These
+are model-availability findings, not a claim of validated GUI integration.
+
+DP SSN coverage in this audit and the GUI runner is three-phase only. Ph1 DP SSN
+models are not a target requirement. Unsupported physical types remain in the
+catalog for project migration and audit metadata, but are not offered in the
+palette and are rejected by dynamic-run validation.
+
+| Physical GUI type / current palette examples | PF model | DP SSN model | EMT SSN model | Supported modes / notes | Initialisation and validation |
+|---|---|---|---|---|---|
+| Bus | n/a (PF node) | n/a (DP node) | n/a (EMT node) | PF, DP, EMT network object | Existing canvas topology; verify on each assembled network |
+| AC line / branch (`PiLine`, `RX line`, half-decoupling line) | `SP::Ph1::PiLine` or equivalent | `DP::Ph3::SSN::PiLine` | `EMT::Ph3::SSN::PiLine` for Pi RLC | Dynamic runs accept only registered SSN Pi RLC forms; half-decoupling is explicitly unsupported | DP Ph3 GUI smoke covers PiLine; unsupported forms are rejected before assembly |
+| Transformer (conventional and SSN transformer entries) | `SP::Ph1::Transformer` | `DP::Ph3::SSN::Transformer` | `EMT::Ph3::SSN::Transformer` exists in Core | PF plus DP/EMT Ph3 SSN paths enable series winding resistance; the GUI-generated EMT case also enables it | Installed benchmark verifier compares low and finite resistance: secondary voltage changes 187.36→171.334 V in DP and 0.997685→0.91233 pu in EMT. Full transient parity against reference data remains open |
+| Load (`PQ`, `RX`, SSN impedance) | `SP::Ph1::Load` or P/Q equivalent | `DP::Ph3::SSN::ImpedanceLoad` (PQ and RX entries are explicitly mapped to this fixed-impedance equivalent) | `EMT::Ph3::SSN::ImpedanceLoad` | DP preserves configured P/Q at the PF operating voltage using an impedance equivalent; off-nominal constant-power behavior is not represented | DP Ph3 GUI smoke verifies impedance-load execution and traces; editing and broader parity remain open |
+| Resistor / shunt | `SP::Ph1::Shunt` or branch equivalent | `DP::Ph3::SSN::Resistor` | `EMT::Ph3::SSN::Resistor` | Balanced memoryless conductance SSN model; shunt conductance uses grounded connection | New model is registered; DP/EMT Ph3 smoke verifies traces. Branch and grounded shunt cases need fuller PF parity/loss coverage |
+| Inductor | PF reactive shunt equivalent | `DP::Ph3::SSN::Inductor` | `EMT::Ph3::SSN::Inductor` | Matching three-phase SSN primitive in DP and EMT | Ph3 model passed 50 Hz and 60 Hz PF-to-DP/EMT parity; current error ≤ 4.0e-4 at 10 μs and 2.2e-7 at 5 μs. Balanced mutual coupling passed; GUI Ph3 smoke verifies inductor trace |
+| Capacitor | PF reactive shunt equivalent | `DP::Ph3::SSN::Capacitor` | `EMT::Ph3::SSN::Capacitor` | Matching three-phase SSN primitive in DP and EMT | Ph3 model passed 50 Hz and 60 Hz PF-to-DP/EMT parity; current error ≤ 4.1e-4 at 10 μs and 7.1e-8 at 5 μs. Balanced and asymmetric mutual-coupling matrices pass all-phase DP/EMT current checks and first-cycle EMT waveform checks. DP initialization now derives current from the full capacitance matrix and initial phase voltages rather than a balanced bus-power estimate |
+| Series RLC | `SP::Ph1::PiLine` equivalent at the configured nominal frequency | `DP::Ph3::SSN::Full_Serial_RLC` | `EMT::Ph3::SSN::Full_Serial_RLC` | PF maps the series RLC reactance to an equivalent inductance and omits shunt capacitance; the equivalent is specific to the PF frequency | Focused regression confirms capacitive and inductive net reactance at 50/60 Hz against a second RLC parameterization with identical complex series impedance; zero series capacitance is rejected |
+| Switch | Closed/open PF branch equivalent | `DP::Ph3::SSN::Switch` | `EMT::Ph3::SSN::Switch` | Precomputed open/closed resistance ports using the MNA switch-state interface | Registered in the physical matrix and used by both dynamic assemblers. Core MNA variable-matrix recomputation now stamps switches and tracks status changes. The 80 ms DP/EMT induction-motor trip regression passes with 0.0172 rad/s end-speed difference |
+| Synchronous generator (many legacy EMT implementations plus SSN entry) | `SP::Ph1::SynchronGenerator` and selected PF models | `DP::Ph3::SSN::SynchronGenerator4Order` | `EMT::Ph3::SSN::SynchronGenerator4Order` | SSN 4th-order model pair; registry maps synchronous generator variants to this Ph3 SSN model in DP | Canvas translation preserves SSN generator kind/parameters; PF/DP/EMT smoke checks frequency in Hz and rotor speed in pu. DP and EMT now apply scheduled mechanical-power reference steps through the SSN models; the CIM import regression verifies the frequency trace changes for IEEE9/39/118. CIM importer maps linked `SynchronousMachineTimeConstantReactance` DY inertia, damping, stator resistance, synchronous/transient reactances and transient time constants into the SSN model parameters. Synthetic known-value EMT roundtrip passed. Real profiles without DY log missing fields and use built-in defaults; broad CGMES dynamics-model and version coverage, load-step response validation, and wider tolerances remain open |
+| Grid-forming converter (SSN GFM and voltage-controlled VSI variants) | PF PV-generator equivalent | `DP::Ph3::SSN::GridFormingInverter` | `EMT::Ph3::SSN_GFM` | Ph3 SSN pair; DP initializes its voltage droop target from the PF operating point; DP and EMT log measured controller frequency in Hz, and the GUI Frequency result selects that SSN GFM trace instead of displaying configured nominal frequency | Focused 0.2 s DP/EMT P/Q-event parity passes (DP 5 μs, EMT 50 μs): baseline means are 4.984/0.796 kW/kvar (DP) and 5.002/0.784 kW/kvar (EMT); post-event P/Q and frequency agree within 24 W, 12 var and 0.00001 Hz. This does not demonstrate active-power tracking: a +5 kW reference step leaves the short-window P near 5 kW. In a fresh 2 s P-only trace, P falls below zero before returning to 1.81/4.43 kW near the end in DP/EMT, while Q grows to about 89 kvar and frequency peaks near 51.77 Hz. A damping value of 100 still loses the operating point (late-window Q about −16 kvar); 500 keeps the 2 s response bounded (late-window P 5.14/5.20 kW, Q −2.45/−3.07 kvar, frequency near 50.001 Hz) but does not track the 10 kW reference. Disabling proportional Q-V droop (`reactiveDroopCutoffHz=0`) caused numerical runaway in both domains in the same 2 s test (power/frequency magnitudes reached 1e14 W / 6e4 Hz in DP and non-finite / 1e100 Hz in EMT). Damping, inertia, virtual impedance and Q droop sweeps have not established a stable, tracking tuning; long-run GFM validation remains open |
+| Grid-following converter (controller-based GFL and averaged state-space VSI variants) | PF P/Q injection equivalent | `DP::Ph3::SSN::GridFollowingInverter` for GFL; `DP::Ph3::AvVoltSourceInverterStateSpace` for state-space VSI | `EMT::Ph3::SSN_GFL` / `EMT::Ph3::SSN_GFL_Split` for GFL; `EMT::Ph3::AvVoltSourceInverterStateSpace` for state-space VSI | Both state-space classes inherit three-phase variable-matrix SSN bases and are selected through the central registry; both appear only as registered SSN variants under one physical palette type. Controller setpoint events are not yet available on the state-space variant | Installed DP/EMT GFL regression runs 1 s / 100,001 samples with active/reactive-power steps and a switch opening in the final 5 ms. Power remains below 20 kW and measured frequency stays within 45–55 Hz throughout. The 200–300 ms P means are 5.917/6.000 kW (DP/EMT); 400–440 ms Q means are 1.431/1.431 kvar. Late 800–900 ms P/Q means are 5.953/6.000 kW and 1.500/1.500 kvar. The GUI state-space variant now also passes a 50 ms PF-initialized DP/EMT smoke: 1,001 samples per domain, finite P/Q traces bounded to 100 MW/var, and late-window means within 30% across domains. Broader parameter sweeps remain open |
+| Induction motor | PF P/Q load equivalent | `DP::Ph3::SSN::InductionMotor` | `EMT::Ph3::SSN_InductionMotor` | Balanced positive-sequence DP model with stator/rotor flux envelopes, slip, and mechanical-speed state; zero and negative sequence are not modeled | The 80 ms DP/EMT switch-trip regression passes with 0.0172 rad/s end-speed difference. Wider parameter and operating-point sweeps remain open |
+| Piecewise-linear inductor | `SP::Ph1::Shunt` using unsaturated inductance | `DP::Ph3::SSN::PiecewiseLinearInductor` | `EMT::Ph3::PiecewiseLinearInductor` | Ph3-only SSN dynamic pair: DP evaluates the nonlinear flux/current law with a fundamental describing function; EMT uses the time-domain piecewise flux characteristic | Canvas PF/DP/EMT regression passes for 60 ms with more than 5,000 samples per dynamic domain. DP and EMT phase-A current traces are finite, varying, and bounded between 1 A and 5 kA. Broader operating-point, timestep, and saturation-knee sweeps remain open |
+| Grid/network injection | SP::Ph1::NetworkInjection | DP::Ph3::SSN::TheveninSource | EMT::Ph3::SSN::TheveninSource | Registered three-phase boundary source; other voltage-source variants are PF-only and rejected in DP/EMT | Installed GFL and IEEE39/IEEE118 PF/DP/EMT regressions pass through registry-selected PF initialization and SSN dynamic assembly |
+| Current/controlled sources and other voltage-source variants | PF equivalents where supported | No matching SSN pair for every source type; conventional DP models exist | No matching SSN pair for every source type; conventional EMT models exist | Source-specific; not offered as a matched SSN physical palette type | Dynamic validation rejects unsupported source kinds before assembly |
+
+## Audit boundaries and next actions
+
+- This is a physical-type summary of the current GUI catalog, not a claim that
+  every one of its 47 model variants has been individually validated.
+- `gui/ComponentModelRegistry.*` exposes the matrix entries as palette
+  metadata and is the source of truth for primary physical palette types and
+  groups. The GUI verifier checks the 14 unique physical types, coverage
+  metadata, and that all registered DP SSN class names are Ph3. The palette
+  filters out kinds without both DP and EMT SSN mappings, even in its variant
+  view. DP simulations
+  now always build `PhaseType::ABC` nodes and use the Ph3 runner, even when the
+  canvas has no SSN-mapped part; the former Ph1 fallback has been removed.
+  Unsupported DP/EMT physical components fail validation rather than falling
+  through to conventional dynamic models. DP/EMT canvas dispatch consults the
+  registry for capacitor/inductor types; the explicit
+  `ssn-pi-line`, `ssn-rlc`, and `ssn-impedance-load` kinds select their SSN
+  implementations. The installed `--run-dp-ph3-ssn-smoke` passes for the DP
+  SSN grid-following inverter, PiLine, impedance-load, capacitor, inductor,
+  resistor, and scheduled events in both DP and EMT. IEEE39 and IEEE118 PF/DP/EMT benchmark
+  checks pass, including EMT and DP load-step responses, EMT load-power
+  setpoints, and switch-current changes. Both Ph3 SSN impedance-load models
+  now update P/Q events through variable-admittance restamping. The in-process
+  build-tree and installed in-process EMT canvas verifiers pass after removing
+  their old conventional-source scenarios. The verifier exercises generated-
+  executable progress only when run from the build tree. The installed multidomain
+  EMT simulation matrix now also passes all seven scenarios after replacing
+  its conventional fixtures with registered SSN source, PiLine, impedance
+  load, switch, transformer, resistor, GFM, and synchronous-generator models;
+  an unmapped legacy GFL is checked for explicit rejection. The installed multidomain
+  smoke now runs a registry-supported SSN subset and separately confirms that
+  an unmapped half-decoupling line is rejected. The built-in IEEE9 dynamic
+  path now rejects requests instead of falling back to its legacy Ph1 runner;
+  a three-phase SSN IEEE9 model remains unimplemented. The network-injection
+  source now maps to DP and EMT three-phase SSN Thevenin boundary models. EMT
+  assembly always constructs the registered SSN source and no longer contains
+  conventional source or PQ/RX load fallbacks. Unsupported EMT events fail
+  before assembly, while switch, SSN impedance-load P/Q, and converter
+  setpoint events are wired. Both DP and EMT support GFL active/reactive
+  setpoint events. Synchronous-generator mechanical-power events are now
+  supported in both domains; the imported IEEE9/39/118 regression confirms
+  their frequency traces change. The default GFL power-loop integral gain was
+  reduced after a 50 ms test exposed divergence with its former value; the
+  installed DP/EMT 50 ms regression now passes power-bound, setpoint-tracking,
+  and cross-domain mean-power checks.
+  The source uses a finite default boundary resistance of
+  1 mΩ and starts from the PF source-bus voltage; focused DP/EMT source and
+  multidomain and 80 ms motor-trip smoke runs pass. The editable-network runner
+  now resolves model names through the registry for PF, DP, and EMT assembly
+  and checks the selected class against its concrete builder before creating a
+  component. Conditional two-terminal resistors use the explicit
+  resistive-branch PF mapping; grounded resistors use the registered PF shunt
+  equivalent. The registry's PF mappings for the grid source, GFL generator,
+  and closed switch now match the classes used by the PF builder. The installed
+  IEEE39/IEEE118 benchmark, GFL, and motor-trip regressions pass after this
+  integration. The 2026-11-26 entry-point audit confirmed that the
+  editable-canvas PF/DP/EMT adapters, IEEE39/IEEE118, CIM-import, and
+  slack/PiLine/load workflows all route through `DpsimNetworkRunner`; its
+  dynamic builders validate every component against a registered Ph3 SSN class
+  before assembly. The built-in IEEE9 model uses `DpsimPowerFlow` for PF and
+  rejects DP/EMT unless a network has been translated from the editable SSN
+  canvas; the legacy IEEE9 runner also explicitly rejects dynamic requests.
+  Generated conventional EMT code is a development-verification-only path,
+  selected by a test flag and rejected in installed builds. Standalone C++
+  sample programs remain a separate “As authored” execution feature and are
+  outside the registry-backed editable-network workflow. This distinction
+  preserves the existing C++ example feature without treating its source as a
+  GUI-selected physical model. Broader numerical parameter sweeps and GFM
+  long-run tracking checks remain open.
+- The core generated [model availability reference](../docs/hugo/content/en/docs/Reference/model-availability.md)
+  tracks class presence by domain. This matrix additionally distinguishes SSN
+  models and current GUI initialization/execution paths.
+- Add focused DP-versus-EMT tests for cross-phase coupled parameter matrices;
+  three-phase frequency,
+  timestep, steady-state and transient parity now have diagonal and balanced
+  equal mutual-coupling coverage for SSN capacitors and inductors. The new
+  `--ssn-asymmetric` case uses unequal diagonal and mutual terms, requires a
+  measurable phase-magnitude spread, compares all three DP phase currents with
+  EMT fundamental currents, and checks each phase's first-cycle EMT waveform.
+  It exposed that the DP SSN capacitor initialized from total bus power rather
+  than its coupled C matrix; DP now initializes its port current with
+  `jωC·v_abc`, matching EMT. In the asymmetric case, maximum phase-current
+  errors are 9.0e-7 for capacitance and 8.4e-7 for inductance, phase magnitude
+  spreads are 18.1% and 30.8%, and first-cycle waveform checks pass. The
+  existing
+  `--ssn-coupled` regression passed with DP/EMT current errors below 8.1e-7 and
+  first-cycle waveform deviations below 5.1e-7 A. Higher-order coupled
+  multiport and GUI-edited arbitrary matrices remain outside this focused test.
+- Continue numerical validation of the Ph3 DP SSN grid-forming and
+  grid-following converter models. The GFL model is registered and runs for
+  50 ms in both DP and EMT with a scheduled active-power setpoint. The
+  20–30 ms active-power means are within 3% across domains and within 4% of
+  the reference. A later reactive-power event produces a downward response
+  in both domains with about 3% DP/EMT mean difference; settling, longer
+  stability, and parameter sweeps remain open. The split-GFL GUI kind maps to
+  the shared DP Ph3 SSN GFL implementation; it does not have a distinct split
+  DP model. The induction-motor DP counterpart exists in Core, the registry,
+  and canvas runner. Its 80 ms DP/EMT switch-trip regression passes with an
+  end-of-run speed difference of 0.0172 rad/s; broader trajectory parity and
+  operating-point sweeps remain open.
+- The canvas PF, DP, and EMT assembly paths now resolve the selected model
+  class through the registry, including EMT GFM, GFL, split-GFL, and synchronous
+  generator builders. The installed German-locale IEEE39/IEEE118 benchmark
+  verifier completed after this selection change, including generator-edit,
+  load-step, setpoint, switch, and GFM checks. The load-step verifier now
+  compares matched DP voltage-magnitude and EMT RMS-voltage traces against
+  no-event baselines: measured responses were 0.001936/0.002232 pu for IEEE39
+  and 0.005121/0.004876 pu for IEEE118, with zero pre-event deltas. This
+  verifies network response, not reference-simulator waveform parity. The
+  installed canvas UI verifier also passes, including fresh-launch idle state
+  and separate Parameter Overview checks. The full audit of other simulation
+  entry points, numerical coverage, release readiness, and remaining prompt
+  criteria is still open; preserve legacy Core models and current canvas
+  features while completing it.
+- The result plot now exposes measured SSN generator frequency in Hz and rotor
+  speed in pu. DP/EMT synchronous-generator models publish these values from
+  their speed state, and EMT GFL/split-GFL PLL angular speed is converted to
+  Hz while the original rad/s signal remains available. Generator phase
+  currents now include A/B/C labels, allowing the waveform audit to select a
+  real generator trace when a lightly loaded branch current has too little
+  amplitude. Human-readable labels also cover rotor speed and induction-motor
+  speed/slip. The installed DP/EMT GFL event smoke passes with 5,001 samples
+  and finite 45–55 Hz traces; the installed PF/DP/EMT synchronous-generator
+  smoke checks measured near-50 Hz initialization and rotor speed in pu. The
+  installed synthetic CGMES DY fixture passes both DP and EMT with 401 samples,
+  readable three-phase generator currents, mapped known DY parameters, and
+  exact `.sim` restart/rerun comparisons. The installed UI verifier and
+  IEEE39/IEEE118 PF/DP/EMT benchmark verifier also pass, including quantitative
+  DP voltage-magnitude and EMT RMS-voltage responses to load steps. These checks
+  do not establish reference-simulator transient parity.
+
+## Focused passive regression
+
+Build and run the PF-initialized DP/EMT parity cases from the repository root:
+
+```sh
+cmake --build build-gui --target EMT_DP_Ph3_Passive_PF_Init -j2
+./build-gui/dpsim/examples/cxx/EMT_DP_Ph3_Passive_PF_Init --ssn-only
+./build-gui/dpsim/examples/cxx/EMT_DP_Ph3_Passive_PF_Init --ssn-60hz
+./build-gui/dpsim/examples/cxx/EMT_DP_Ph3_Passive_PF_Init --ssn-half-step
+./build-gui/dpsim/examples/cxx/EMT_DP_Ph3_Passive_PF_Init --ssn-coupled
+./build-gui/dpsim/examples/cxx/EMT_DP_Ph3_Passive_PF_Init --ssn-asymmetric
+```
+
+The 10 μs runs pass at 50 Hz and 60 Hz; the 5 μs run passes at 50 Hz. The
+60 Hz current error is about 4e-4, below the case's 1e-3 limit. The tests check
+PF voltage initialization, steady-state DP/EMT fundamental current and voltage,
+first-cycle EMT current shape, and surrounding PiLine parity. This does not yet
+validate higher-order coupled multiport models or user-edited arbitrary
+matrices through the GUI simulation registry. The test run identifier includes
+the process ID so parallel invocations do not collide in their CSV output.

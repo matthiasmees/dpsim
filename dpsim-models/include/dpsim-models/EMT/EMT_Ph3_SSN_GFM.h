@@ -120,6 +120,7 @@ private:
   const Attribute<Real>::Ptr mPInst;
   const Attribute<Real>::Ptr mQInst;
   const Attribute<Real>::Ptr mOmegaGFM;
+  const Attribute<Real>::Ptr mFrequencyGFM;
   const Attribute<Real>::Ptr mThetaGFM;
   const Attribute<Real>::Ptr mVoltageMagnitudeGFM;
 
@@ -134,6 +135,32 @@ private:
 
   const Attribute<Real>::Ptr mVoltageReferenceD;
   const Attribute<Real>::Ptr mVoltageReferenceQ;
+  // Mirror authored settings into the attribute map so topology inspectors
+  // can show the model configuration before and after simulation.
+  const Attribute<Real>::Ptr mConfigLf;
+  const Attribute<Real>::Ptr mConfigCf;
+  const Attribute<Real>::Ptr mConfigRf;
+  const Attribute<Real>::Ptr mConfigRc;
+  const Attribute<Real>::Ptr mConfigNominalVoltage;
+  const Attribute<Real>::Ptr mConfigOmegaN;
+  const Attribute<Real>::Ptr mConfigPRef;
+  const Attribute<Real>::Ptr mConfigQRef;
+  const Attribute<Real>::Ptr mConfigVirtualInertia;
+  const Attribute<Real>::Ptr mConfigDampingCoefficient;
+  const Attribute<Real>::Ptr mConfigVoltageDroopGain;
+  const Attribute<Real>::Ptr mConfigReactiveIntegralGain;
+  const Attribute<Real>::Ptr mConfigKpVoltage;
+  const Attribute<Real>::Ptr mConfigKiVoltage;
+  const Attribute<Real>::Ptr mConfigKpCurrent;
+  const Attribute<Real>::Ptr mConfigKiCurrent;
+  const Attribute<Real>::Ptr mConfigActiveDampingGain;
+  const Attribute<Real>::Ptr mConfigPowerFilterCutoff;
+  const Attribute<Real>::Ptr mConfigDelayBandwidth;
+  const Attribute<Real>::Ptr mConfigVirtualResistance;
+  const Attribute<Real>::Ptr mConfigVirtualReactance;
+  const Attribute<Real>::Ptr mConfigGridCurrentFeedforward;
+  const Attribute<Real>::Ptr mConfigReactivePowerDroop;
+  const Attribute<Real>::Ptr mConfigReactiveDroopCutoff;
   // One scalar logging attribute per state, with unit-bearing, readable names.
   std::vector<Attribute<Real>::Ptr> mStateLogAttributes;
 
@@ -229,10 +256,16 @@ public:
   void setReactivePowerDroop(Real droopGain, Real cutoff);
 
   /// Update the active-power reference while the simulation is running.
-  void setActivePowerReference(Real reference) { mPRef = reference; }
+  void setActivePowerReference(Real reference) {
+    mPRef = reference;
+    **mConfigPRef = reference;
+  }
 
   /// Update the reactive-power reference while the simulation is running.
-  void setReactivePowerReference(Real reference) { mQRef = reference; }
+  void setReactivePowerReference(Real reference) {
+    mQRef = reference;
+    **mConfigQRef = reference;
+  }
 
   /// \brief Analytically calculate A, B, C and D, as the simulation does.
   void calculateAnalyticalJacobians(const Matrix &x, const Matrix &u, Matrix &A,

@@ -36,6 +36,30 @@ QString safeId(QString id) {
 
 QString number(double value) { return QString::number(value, 'g', 17); }
 
+QString busDisplayName(const QVariantList &buses, const QString &id) {
+  for (const QVariant &value : buses) {
+    const QVariantMap bus = value.toMap();
+    if (bus.value(QStringLiteral("id")).toString() != id)
+      continue;
+    const QString displayName =
+        bus.value(QStringLiteral("displayName"),
+                  bus.value(QStringLiteral("name"))).toString().trimmed();
+    if (!displayName.isEmpty())
+      return displayName;
+  }
+  return id;
+}
+
+QString componentDisplayName(const QVariantMap &component) {
+  for (const QString &key : {QStringLiteral("displayName"),
+                             QStringLiteral("name")}) {
+    const QString name = component.value(key).toString().trimmed();
+    if (!name.isEmpty())
+      return name;
+  }
+  return {};
+}
+
 bool supportsMechanicalPowerEvent(const QString &kind) {
   return kind == QStringLiteral("synchronous-generator-transient-stability") ||
          kind == QStringLiteral("synchronous-generator-3vbr") ||
@@ -247,7 +271,7 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                       .arg(id);
         continue;
       }
-      lines.push_back(QVariantMap{
+      QVariantMap line{
           {QStringLiteral("id"), id},
           {QStringLiteral("from"), connections[0]},
           {QStringLiteral("to"), connections[1]},
@@ -258,7 +282,12 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
           {QStringLiteral("capacitanceF"),
            kind == QStringLiteral("rx-line")
                ? 1e-12
-               : parameters.value(QStringLiteral("capacitanceF"), 1e-6)}});
+               : parameters.value(QStringLiteral("capacitanceF"), 1e-6)},
+          {QStringLiteral("modelKind"), kind}};
+      const QString displayName = componentDisplayName(component);
+      if (!displayName.isEmpty())
+        line.insert(QStringLiteral("displayName"), displayName);
+      lines.push_back(line);
       continue;
     }
     if (kind == QStringLiteral("transformer") ||
@@ -278,7 +307,7 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
           parameters
               .value(QStringLiteral("nominalVoltageSecondaryV"), sourceVoltage)
               .toDouble();
-      transformers.push_back(QVariantMap{
+      QVariantMap transformer{
           {QStringLiteral("id"), id},
           {QStringLiteral("from"), connections[0]},
           {QStringLiteral("to"), connections[1]},
@@ -300,7 +329,11 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
           {QStringLiteral("noLoadCurrentPu"),
            parameters.value(QStringLiteral("noLoadCurrentPu"), 0.01)},
           {QStringLiteral("noLoadLossPu"),
-           parameters.value(QStringLiteral("noLoadLossPu"), 0.001)}});
+           parameters.value(QStringLiteral("noLoadLossPu"), 0.001)}};
+      const QString displayName = componentDisplayName(component);
+      if (!displayName.isEmpty())
+        transformer.insert(QStringLiteral("displayName"), displayName);
+      transformers.push_back(transformer);
       continue;
     }
     if (kind == QStringLiteral("resistor") ||
@@ -314,12 +347,16 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                       .arg(id);
         continue;
       }
-      resistors.push_back(QVariantMap{
+      QVariantMap resistor{
           {QStringLiteral("id"), id},
           {QStringLiteral("from"), connections[0]},
           {QStringLiteral("to"), connections[1]},
           {QStringLiteral("resistanceOhm"),
-           parameters.value(QStringLiteral("resistanceOhm"), 10.0)}});
+           parameters.value(QStringLiteral("resistanceOhm"), 10.0)}};
+      const QString displayName = componentDisplayName(component);
+      if (!displayName.isEmpty())
+        resistor.insert(QStringLiteral("displayName"), displayName);
+      resistors.push_back(resistor);
       continue;
     }
     if (kind == QStringLiteral("capacitor") ||
@@ -346,13 +383,34 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
       const QString parameter = capacitor ? QStringLiteral("capacitanceF")
                                           : QStringLiteral("inductanceH");
       const QString passiveKind =
-          capacitor ? QStringLiteral("capacitor") : QStringLiteral("inductor");
-      passives.push_back(
-          QVariantMap{{QStringLiteral("id"), id},
-                      {QStringLiteral("kind"), passiveKind},
-                      {QStringLiteral("bus"), bus},
-                      {QStringLiteral("value"),
-                       parameters.value(parameter, capacitor ? 10e-6 : 0.01)}});
+          kind == QStringLiteral("ssn-capacitor") ||
+                  kind == QStringLiteral("ssn-inductor")
+              ? kind
+              : (kind == QStringLiteral("piecewise-linear-inductor")
+                     ? kind
+                     : (capacitor ? QStringLiteral("capacitor")
+                                  : QStringLiteral("inductor")));
+      QVariantMap passive{
+          {QStringLiteral("id"), id},
+          {QStringLiteral("kind"), passiveKind},
+          {QStringLiteral("bus"), bus},
+          {QStringLiteral("value"),
+           parameters.value(parameter, capacitor ? 10e-6 : 0.01)}};
+      if (kind == QStringLiteral("piecewise-linear-inductor")) {
+        passive.insert(QStringLiteral("modelParameters"), parameters);
+        const QString displayName = componentDisplayName(component);
+        passive.insert(
+            QStringLiteral("name"),
+            displayName.isEmpty()
+                ? QStringLiteral("Saturable inductor at %1")
+                      .arg(busDisplayName(buses, bus))
+                : displayName);
+      } else {
+        const QString displayName = componentDisplayName(component);
+        if (!displayName.isEmpty())
+          passive.insert(QStringLiteral("name"), displayName);
+      }
+      passives.push_back(passive);
       continue;
     }
     if (kind == QStringLiteral("shunt")) {
@@ -488,10 +546,14 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                             {QStringLiteral("ratedPowerVA"), rated},
                             {QStringLiteral("activePowerW"), active},
                             {QStringLiteral("voltageV"), voltage}};
-      // PF/DP use the network runner's PV-generator equivalent. Keep the
-      // requested EMT model and its controller settings so EMT can instantiate
-      // a native GFM rather than silently replacing it with an ideal machine.
-      if (kind == QStringLiteral("ssn-gfm")) {
+      const QString displayName = componentDisplayName(component);
+      if (!displayName.isEmpty())
+        generator.insert(QStringLiteral("displayName"), displayName);
+      // Preserve the physical generator model choice and its parameters so
+      // each domain can select its registered implementation.
+      if (kind == QStringLiteral("ssn-gfm") ||
+          kind == QStringLiteral("ssn-synchronous-generator") ||
+          kind.startsWith(QStringLiteral("synchronous-generator-"))) {
         generator.insert(QStringLiteral("modelKind"), kind);
         generator.insert(QStringLiteral("modelParameters"), parameters);
       }
@@ -507,7 +569,7 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
                       .arg(id);
         continue;
       }
-      loads.push_back(QVariantMap{
+      QVariantMap load{
           {QStringLiteral("id"), id},
           {QStringLiteral("bus"), connections.front()},
           {QStringLiteral("activePowerKw"),
@@ -517,7 +579,14 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
           {QStringLiteral("reactivePowerKvar"),
            parameters.value(QStringLiteral("reactivePowerVar"), 5000.0)
                    .toDouble() /
-               1000.0}});
+               1000.0}};
+      const QString displayName = componentDisplayName(component);
+      if (!displayName.isEmpty())
+        load.insert(QStringLiteral("displayName"), displayName);
+      load.insert(QStringLiteral("modelKind"), kind);
+      if (kind == QStringLiteral("ssn-induction-motor"))
+        load.insert(QStringLiteral("modelParameters"), parameters);
+      loads.push_back(load);
       continue;
     }
     if (kind == QStringLiteral("ssn-rlc")) {
@@ -528,22 +597,34 @@ QVariantMap DpsimEmt3CaseGenerator::toNetworkConfiguration(
             << QStringLiteral("%1 must connect to a bus for PF or DP.").arg(id);
         continue;
       }
-      resistors.push_back(QVariantMap{
+      const QString displayName = componentDisplayName(component);
+      QVariantMap resistanceBranch{
           {QStringLiteral("id"), id + QStringLiteral("_R")},
           {QStringLiteral("from"), connections[0]},
           {QStringLiteral("to"), connections[1]},
           {QStringLiteral("resistanceOhm"),
-           parameters.value(QStringLiteral("resistanceOhm"), 0.01)}});
+           parameters.value(QStringLiteral("resistanceOhm"), 0.01)}};
+      if (!displayName.isEmpty())
+        resistanceBranch.insert(
+            QStringLiteral("displayName"),
+            QStringLiteral("%1 resistance").arg(displayName));
+      resistors.push_back(resistanceBranch);
       QString bus;
       if (connections[0].isEmpty() != connections[1].isEmpty())
         bus = connections[0].isEmpty() ? connections[1] : connections[0];
-      if (!bus.isEmpty())
-        passives.push_back(QVariantMap{
+      if (!bus.isEmpty()) {
+        QVariantMap inductanceBranch{
             {QStringLiteral("id"), id + QStringLiteral("_L")},
             {QStringLiteral("kind"), QStringLiteral("inductor")},
             {QStringLiteral("bus"), bus},
             {QStringLiteral("value"),
-             parameters.value(QStringLiteral("inductanceH"), 0.01)}});
+             parameters.value(QStringLiteral("inductanceH"), 0.01)}};
+        if (!displayName.isEmpty())
+          inductanceBranch.insert(
+              QStringLiteral("name"),
+              QStringLiteral("%1 inductance").arg(displayName));
+        passives.push_back(inductanceBranch);
+      }
       continue;
     }
     errors
@@ -658,6 +739,9 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
         {QStringLiteral("id"), component.value(QStringLiteral("id"))},
         {QStringLiteral("from"), connections.value(0)},
         {QStringLiteral("to"), connections.value(1)}};
+    const QString displayName = componentDisplayName(component);
+    if (!displayName.isEmpty())
+      branch.insert(QStringLiteral("displayName"), displayName);
     return branch;
   };
   const auto hasBusTerminal = [&busIds](const QStringList &connections) {
@@ -708,7 +792,10 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
       }
       continue;
     }
-    if (kind == QStringLiteral("pi-line")) {
+    if (kind == QStringLiteral("pi-line") ||
+        kind == QStringLiteral("rx-line") ||
+        kind == QStringLiteral("ssn-pi-line") ||
+        kind == QStringLiteral("ssn-rlc")) {
       if (connections.size() != 2 || !busIds.contains(firstBus) ||
           !busIds.contains(secondBus)) {
         errors << QStringLiteral("%1 PiLine needs two bus connections in the "
@@ -722,11 +809,16 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
       branch.insert(QStringLiteral("inductanceH"),
                     parameters.value(QStringLiteral("inductanceH"), 0.1));
       branch.insert(QStringLiteral("capacitanceF"),
-                    parameters.value(QStringLiteral("capacitanceF"), 0.1e-6));
+                    parameters.value(QStringLiteral("capacitanceF"),
+                                     kind == QStringLiteral("ssn-rlc")
+                                         ? 15e-6
+                                         : 0.1e-6));
+      branch.insert(QStringLiteral("modelKind"), kind);
       lines.push_back(branch);
       continue;
     }
-    if (kind == QStringLiteral("transformer")) {
+    if (kind == QStringLiteral("transformer") ||
+        kind == QStringLiteral("ssn-transformer")) {
       if (connections.size() != 2 || !busIds.contains(firstBus) ||
           !busIds.contains(secondBus)) {
         errors << QStringLiteral("%1 transformer needs two bus connections "
@@ -744,6 +836,7 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
             QStringLiteral("noLoadLossPu")})
         if (parameters.contains(key))
           branch.insert(key, parameters.value(key));
+      branch.insert(QStringLiteral("modelKind"), kind);
       transformers.push_back(branch);
       continue;
     }
@@ -761,8 +854,54 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
       resistors.push_back(branch);
       continue;
     }
+    if (kind == QStringLiteral("piecewise-linear-inductor")) {
+      const bool validGroundedConnection =
+          (connections.size() == 1 && busIds.contains(firstBus)) ||
+          (connections.size() == 2 &&
+           busIds.contains(firstBus) != busIds.contains(secondBus));
+      if (!validGroundedConnection) {
+        errors << QStringLiteral(
+                      "%1 must connect one existing bus to ground in the "
+                      "installed EMT runner.")
+                      .arg(id);
+        continue;
+      }
+      const double inductance =
+          parameters.value(QStringLiteral("inductanceH"), 0.01).toDouble();
+      const double knee =
+          parameters.value(QStringLiteral("kneeCurrentA"), 100.0).toDouble();
+      const double saturation =
+          parameters.value(QStringLiteral("saturationCurrentA"), 200.0)
+              .toDouble();
+      const double saturatedInductance =
+          parameters.value(QStringLiteral("saturationInductanceH"), 0.001)
+              .toDouble();
+      if (!std::isfinite(inductance) || inductance <= 0.0 ||
+          !std::isfinite(knee) || knee <= 0.0 || !std::isfinite(saturation) ||
+          saturation <= knee || !std::isfinite(saturatedInductance) ||
+          saturatedInductance <= 0.0 || saturatedInductance > inductance) {
+        errors << QStringLiteral("%1 has invalid saturation parameters.")
+                      .arg(id);
+        continue;
+      }
+      passives.push_back(QVariantMap{
+          {QStringLiteral("id"), id},
+          {QStringLiteral("kind"), kind},
+          {QStringLiteral("bus"), busIds.contains(firstBus) ? firstBus
+                                                               : secondBus},
+          {QStringLiteral("value"), inductance},
+          {QStringLiteral("name"),
+           QStringLiteral("Saturable inductor at %1")
+               .arg(busDisplayName(buses,
+                                   busIds.contains(firstBus) ? firstBus
+                                                             : secondBus))},
+          {QStringLiteral("modelParameters"), parameters}});
+      continue;
+    }
     if (kind == QStringLiteral("capacitor") ||
-        kind == QStringLiteral("inductor")) {
+        kind == QStringLiteral("ssn-capacitor") ||
+        kind == QStringLiteral("inductor") ||
+        kind == QStringLiteral("ssn-inductor")) {
       if (connections.size() != 2 || !hasBusTerminal(connections) ||
           (busIds.contains(firstBus) && firstBus == secondBus)) {
         errors << QStringLiteral("%1 must connect to at least one distinct "
@@ -783,11 +922,15 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
           {QStringLiteral("kind"), kind},
           {QStringLiteral("bus"), bus},
           {QStringLiteral("value"),
-           parameters.value(kind == QStringLiteral("capacitor")
+           parameters.value(kind == QStringLiteral("capacitor") ||
+                                    kind == QStringLiteral("ssn-capacitor")
                                 ? QStringLiteral("capacitanceF")
                                 : QStringLiteral("inductanceH"),
-                            kind == QStringLiteral("capacitor") ? 1e-6
-                                                                : 0.01)}});
+                            kind == QStringLiteral("capacitor") ||
+                                    kind == QStringLiteral("ssn-capacitor")
+                                ? 1e-6
+                                : 0.01)},
+          {QStringLiteral("modelParameters"), parameters}});
       continue;
     }
     if (kind == QStringLiteral("shunt")) {
@@ -827,20 +970,25 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
       continue;
     }
     if (kind == QStringLiteral("pq-load") ||
-        kind == QStringLiteral("rx-load")) {
+        kind == QStringLiteral("rx-load") ||
+        kind == QStringLiteral("ssn-impedance-load") ||
+        kind == QStringLiteral("ssn-induction-motor")) {
       if (connections.size() != 1 || !busIds.contains(firstBus)) {
         errors << QStringLiteral("%1 must connect to exactly one existing bus.")
                       .arg(id);
         continue;
       }
-      loads.push_back(QVariantMap{
+      QVariantMap load{
           {QStringLiteral("id"), id},
           {QStringLiteral("bus"), firstBus},
           {QStringLiteral("modelKind"), kind},
           {QStringLiteral("activePowerW"),
            parameters.value(QStringLiteral("activePowerW"), 100e3)},
           {QStringLiteral("reactivePowerVar"),
-           parameters.value(QStringLiteral("reactivePowerVar"), 50e3)}});
+           parameters.value(QStringLiteral("reactivePowerVar"), 50e3)}};
+      if (kind == QStringLiteral("ssn-induction-motor"))
+        load.insert(QStringLiteral("modelParameters"), parameters);
+      loads.push_back(load);
       continue;
     }
     if (kind == QStringLiteral("current-source") ||
@@ -864,8 +1012,9 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
                1000.0}});
       continue;
     }
-    if (kind == QStringLiteral("synchronous-generator-ideal") ||
-        kind == QStringLiteral("ssn-gfm")) {
+    if (kind == QStringLiteral("ssn-synchronous-generator") ||
+        kind == QStringLiteral("ssn-gfm") ||
+        kind.startsWith(QStringLiteral("ssn-gfl"))) {
       if (connections.size() != 1 || !busIds.contains(firstBus)) {
         errors << QStringLiteral("%1 generator must connect to exactly one "
                                  "existing bus.")
@@ -888,12 +1037,18 @@ QVariantMap DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
       continue;
     }
     errors << QStringLiteral(
-                  "%1 uses '%2', which the installed in-process EMT runner "
-                  "does not implement yet. This model was not replaced with "
-                  "an approximation.")
+                  "%1 uses '%2', which has no registered EMT SSN model and "
+                  "is unsupported by the in-process EMT runner. No "
+                  "conventional fallback or approximation was applied.")
                   .arg(id, kind);
   }
 
+  if (!sourceKind.isEmpty() &&
+      sourceKind != QStringLiteral("network-injection"))
+    errors << QStringLiteral(
+        "The selected source '%1' has no registered three-phase SSN model. "
+        "Dynamic EMT runs use SSN components only.")
+                  .arg(sourceId);
   if (sourceId.isEmpty())
     errors << QStringLiteral(
         "Add one network injection or voltage source "
@@ -1652,8 +1807,10 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
                       .arg(component.id);
       warnings
           << QStringLiteral(
-                 "%1 uses its unsaturated inductance for the power-flow "
-                 "initialization; magnetic saturation is represented in EMT.")
+                 "%1 uses its unsaturated inductance for power-flow "
+                 "initialization; DP uses a fundamental describing-function "
+                 "approximation and EMT uses the time-domain piecewise "
+                 "saturation characteristic.")
                  .arg(component.id);
       piecewiseInductors.push_back(component);
     } else if (component.kind == QStringLiteral("pq-load") ||
@@ -3058,7 +3215,8 @@ int main() {
           line.parameters.value(QStringLiteral("noLoadLossPu"), 0.001)
               .toDouble();
       code += QStringLiteral(
-                  "  auto %1EMT = EMT::Ph3::SSN::Transformer::make(%2);\n"
+                  "  auto %1EMT = EMT::Ph3::SSN::Transformer::make(%2, %2, "
+                  "Logger::Level::off, true);\n"
                   "  %1EMT->setParameters(%3, %4, %5, %6, 0.0,\n"
                   "      Math::singlePhaseParameterToThreePhase(%7),\n"
                   "      Math::singlePhaseParameterToThreePhase(%8));\n"
@@ -3496,7 +3654,8 @@ int main() {
     const auto inverterTarget = std::find_if(
         pqInverters.begin(), pqInverters.end(), [&](const Component &inverter) {
           return inverter.id == target &&
-                 inverter.kind == QStringLiteral("vsi-average-dq");
+                 (inverter.kind == QStringLiteral("vsi-average-dq") ||
+                  inverter.kind.startsWith(QStringLiteral("ssn-gfl")));
         });
     const bool isSetpointInverter = inverterTarget != pqInverters.end();
     const auto gfmTarget = std::find_if(
@@ -3563,13 +3722,25 @@ int main() {
                       .arg(target);
         continue;
       }
-      const QString attribute = parameter == QStringLiteral("activePowerW")
-                                    ? QStringLiteral("mPref")
-                                    : QStringLiteral("mQref");
-      code +=
-          QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
-                         "%2EMT->%3, %4));\n")
-              .arg(number(time), safeId(target), attribute, number(setpoint));
+      if (inverterTarget->kind.startsWith(QStringLiteral("ssn-gfl"))) {
+        const QString setter = parameter == QStringLiteral("activePowerW")
+                                   ? QStringLiteral("setActivePowerReference")
+                                   : QStringLiteral("setReactivePowerReference");
+        code += QStringLiteral(
+                    "  sim.addEvent(std::make_shared<CanvasCallbackEvent>(%1, "
+                    "[%2 = %3EMT, setpoint = %4]() { %2->%5(setpoint); }));\n")
+                    .arg(number(time), safeId(target), safeId(target),
+                         number(setpoint), setter);
+      } else {
+        const QString attribute =
+            parameter == QStringLiteral("activePowerW")
+                ? QStringLiteral("mPref")
+                : QStringLiteral("mQref");
+        code +=
+            QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
+                           "%2EMT->%3, %4));\n")
+                .arg(number(time), safeId(target), attribute, number(setpoint));
+      }
     } else if (type == QStringLiteral("setpoint") && isSetpointGfm &&
                (parameter == QStringLiteral("activePowerW") ||
                 parameter == QStringLiteral("reactivePowerVar"))) {

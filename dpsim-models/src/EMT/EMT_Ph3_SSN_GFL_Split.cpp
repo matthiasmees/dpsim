@@ -24,6 +24,7 @@ EMT::Ph3::SSN_GFL_Split::SSN_GFL_Split(String uid, String name,
       mPInst(mAttributes->create<Real>("p_inst")),
       mQInst(mAttributes->create<Real>("q_inst")),
       mOmegaPLL(mAttributes->create<Real>("omega_pll")),
+      mFrequencyHz(mAttributes->create<Real>("frequency_hz")),
       mVInvRefA(mAttributes->create<Real>("vinv_ref_a")),
       mVInvRefB(mAttributes->create<Real>("vinv_ref_b")),
       mVInvRefC(mAttributes->create<Real>("vinv_ref_c")) {
@@ -37,6 +38,7 @@ EMT::Ph3::SSN_GFL_Split::SSN_GFL_Split(String uid, String name,
   **mPInst = 0.0;
   **mQInst = 0.0;
   **mOmegaPLL = 0.0;
+  **mFrequencyHz = 0.0;
 
   **mVInvRefA = 0.0;
   **mVInvRefB = 0.0;
@@ -182,6 +184,20 @@ void EMT::Ph3::SSN_GFL_Split::setParameters(Real lf, Real cf, Real rf, Real rc,
   // The fixed network stamp is not changed by controller re-linearization.
   setSplitParameters(aNetwork, bTerminal, cNetwork, dTerminal,
                      bControllerOutput, measurementState, measurementTerminal);
+}
+
+void EMT::Ph3::SSN_GFL_Split::setActivePowerReference(Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument(
+        "SSN GFL active-power reference must be finite.");
+  mPRef = reference;
+}
+
+void EMT::Ph3::SSN_GFL_Split::setReactivePowerReference(Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument(
+        "SSN GFL reactive-power reference must be finite.");
+  mQRef = reference;
 }
 
 MatrixFixedSize<2, 3>
@@ -495,6 +511,7 @@ void EMT::Ph3::SSN_GFL_Split::updateLogAttributes(const Matrix &u) const {
 
   **mOmegaPLL =
       mOmegaN + mKpPLL * **mVcQ + mKiPLL * mControllerState(PhiPLL, 0);
+  **mFrequencyHz = **mOmegaPLL / (2.0 * PI);
 
   **mVInvRefA = mControllerOutput(0, 0);
   **mVInvRefB = mControllerOutput(1, 0);

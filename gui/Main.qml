@@ -25,10 +25,22 @@ ApplicationWindow {
 		rootWindow.pendingDocumentAction = "close"
 		unsavedChangesDialog.open()
 	}
-	Component.onCompleted: rootWindow.restoreProjectWorkspaceState()
+	Component.onCompleted: {
+		rootWindow.restoreProjectWorkspaceState()
+		rootWindow.refreshParameterTableData()
+		if (guiController.recoveryAvailable) recoveryDialog.open()
+	}
 	onLeftPanelExpandedChanged: rootWindow.persistProjectWorkspaceState()
 	onRightPanelExpandedChanged: rootWindow.persistProjectWorkspaceState()
 	onResultsExpandedChanged: rootWindow.persistProjectWorkspaceState()
+	onParameterTableExpandedChanged: {
+		rootWindow.persistProjectWorkspaceState()
+		if (parameterTableExpanded) rootWindow.refreshParameterTableData()
+	}
+	onParameterTableTabIndexChanged: {
+		rootWindow.persistProjectWorkspaceState()
+		rootWindow.refreshParameterTableView()
+	}
 	onPlotWorkspaceRowsChanged: rootWindow.persistProjectWorkspaceState()
 	onPlotWorkspaceColumnsChanged: rootWindow.persistProjectWorkspaceState()
 	onPlotWorkspaceSyncXChanged: rootWindow.persistProjectWorkspaceState()
@@ -38,6 +50,22 @@ ApplicationWindow {
 	property bool rightPanelExpanded: true
 	property bool eventsPanelOpen: false
 	property bool settingsPanelOpen: false
+	property bool showAdvancedModelVariants: false
+	property bool parameterTableExpanded: false
+	property int parameterTableTabIndex: 0
+	property string parameterTableSearch: ""
+	property string parameterTableSortKey: "name"
+	property bool parameterTableSortAscending: true
+	property var parameterTableSelection: ({})
+	property var parameterTableAllRows: []
+	property var parameterTableVisibleRows: []
+	property var parameterTableVisibleColumns: []
+	property bool parameterTableDataDirty: true
+	property string parameterBulkError: ""
+	property string networkLibraryCategory: "Examples"
+	property string networkLibrarySearch: ""
+	property string networkLibraryModeFilter: "Any mode"
+	property var networkLibraryModel: []
 	property bool resultsExpanded: true
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
@@ -45,6 +73,7 @@ ApplicationWindow {
 
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
+	property var networkConfiguration: guiController.configuration
 	property color colorWindow: dark ? "#10151d" : "#edf1f5"
 	property color colorPanel: dark ? "#171e28" : "#ffffff"
 	property color colorRaised: dark ? "#202a36" : "#f5f7f9"
@@ -102,80 +131,117 @@ ApplicationWindow {
 	property string selectedPlotWorkspaceLayout: ""
 	property bool workspaceStateReady: false
 	property bool applyingWorkspaceState: false
+	property bool persistingWorkspaceState: false
 	property string pendingDocumentAction: ""
 	property url pendingDocumentUrl
 	property var pendingCimFiles: []
 	property string pendingTemplateId: ""
+	property bool caseLoading: false
+	property string caseLoadingName: ""
 	property bool allowCloseWithoutSave: false
 	property var contextComponent: null
 	property string contextBusId: ""
 	property string copiedComponentId: ""
 	property point contextCanvasPosition: Qt.point(0.5, 0.5)
 	property bool awaitingPaletteComponent: false
-	property string layoutMode: "Quadratic"
 	property var pendingWire: null
 	property string paletteDragKind: ""
 	property real paletteDragX: 0
 	property real paletteDragY: 0
 	property var dragPreview: null
 	property bool dragCommitInProgress: false
-	property var pendingComponentEdit: null
-
-	function scheduleComponentValue(kind, id, key, value) {
-		pendingComponentEdit = {action: "component", kind: kind, id: id, key: key, value: value}
-		autoApplyComponentValue.restart()
-	}
-	function applyComponentValue(kind, id, key, value) {
-		autoApplyComponentValue.stop()
-		pendingComponentEdit = null
-		guiController.setComponentValue(kind, id, key, value)
-	}
-	function scheduleConfigurationValue(key, value) {
-		pendingComponentEdit = {action: "configuration", key: key, value: value}
-		autoApplyComponentValue.restart()
-	}
-	function applyConfigurationValue(key, value) {
-		autoApplyComponentValue.stop()
-		pendingComponentEdit = null
-		guiController.setConfigurationValue(key, value)
-	}
-	function scheduleCanvasEvent(index, key, value) {
-		pendingComponentEdit = {action: "event", index: index, key: key, value: value}
-		autoApplyComponentValue.restart()
-	}
-	function applyCanvasEvent(index, key, value) {
-		autoApplyComponentValue.stop()
-		pendingComponentEdit = null
-		guiController.updateCanvasEvent(index, key, value)
-	}
-	function scheduleComponentName(id, name) {
-		pendingComponentEdit = {action: "name", id: id, value: name}
-		autoApplyComponentValue.restart()
-	}
-	function applyComponentName(id, name) {
-		autoApplyComponentValue.stop()
-		pendingComponentEdit = null
-		guiController.setComponentName(id, name)
-	}
-
+	property bool fitCanvasAfterLayout: false
+	property bool fitCanvasViewActive: false
+	onParameterTableSearchChanged: refreshParameterTableView()
+	onParameterTableSortKeyChanged: refreshParameterTableView()
+	onParameterTableSortAscendingChanged: refreshParameterTableView()
 	Timer {
-		id: autoApplyComponentValue
+		id: caseLoadingDismissTimer
 		interval: 450
 		repeat: false
-		onTriggered: {
-			var edit = rootWindow.pendingComponentEdit
-			rootWindow.pendingComponentEdit = null
-			if (!edit) return
-			if (edit.action === "component") guiController.setComponentValue(edit.kind, edit.id, edit.key, edit.value)
-			else if (edit.action === "configuration") guiController.setConfigurationValue(edit.key, edit.value)
-			else if (edit.action === "event") guiController.updateCanvasEvent(edit.index, edit.key, edit.value)
-			else if (edit.action === "name") guiController.setComponentName(edit.id, edit.value)
+		onTriggered: rootWindow.caseLoading = false
+	}
+	Timer {
+		id: fitCanvasTimer
+		interval: 100
+		repeat: false
+		onTriggered: rootWindow.applyCanvasViewFit()
+	}
+	Timer {
+		interval: 30000
+		repeat: true
+		running: rootWindow.workspaceStateReady
+		onTriggered: guiController.autosaveRecoverySnapshot()
+	}
+	function applyComponentValue(kind, id, key, value) {
+		var numeric = Number(value)
+		var requiresPositive = key.endsWith("Ohm") || key.endsWith("H") || key === "ratioAbs" ||
+			(kind === "ssn-rlc" && key === "capacitanceF")
+		if (!isFinite(numeric) || numeric > 1e12 || numeric < -1e12 ||
+			(key !== "susceptanceS" && numeric < 0) || (requiresPositive && numeric <= 0))
+			return false
+		guiController.setComponentValue(kind, id, key, value)
+		return true
+	}
+	function applyConfigurationValue(key, value) {
+		guiController.setConfigurationValue(key, value)
+	}
+	function applyCanvasEvent(index, key, value) {
+		guiController.updateCanvasEvent(index, key, value)
+		var events = rootWindow.networkConfiguration.events || []
+		if (index < 0 || index >= events.length || events[index][key] === undefined) return false
+		return Number(events[index][key]) === Number(value)
+	}
+	function canvasEventValue(index, key) {
+		var events = rootWindow.networkConfiguration.events || []
+		return index >= 0 && index < events.length ? events[index][key] : undefined
+	}
+	function applyComponentName(id, name) {
+		guiController.setComponentName(id, name)
+	}
+	function refreshNetworkLibrary() {
+		networkLibraryModel = guiController.networkLibraryEntries()
+	}
+	function filteredNetworkLibraryEntries() {
+		var items = networkLibraryModel || [], result = [], needle = networkLibrarySearch.trim().toLowerCase()
+		for (var i = 0; i < items.length; i++) {
+			var entry = items[i]
+			if (entry.category !== networkLibraryCategory) continue
+			if (needle && String(entry.name + " " + entry.description).toLowerCase().indexOf(needle) < 0) continue
+			if (networkLibraryModeFilter !== "Any mode" && (entry.availableModes || []).indexOf(networkLibraryModeFilter) < 0) continue
+			result.push(entry)
 		}
+		return result
+	}
+	function openNetworkLibraryEntry(entry) {
+		networkLibraryWindow.hide()
+		if (entry.current) return
+		if (entry.category === "Examples") {
+			if (entry.templateId === "emt3-canvas") requestNewModel(false)
+			else requestTemplateChange(entry.templateId)
+			return
+		}
+		if (!entry.fileUrl) return
+		pendingDocumentAction = "open"
+		pendingDocumentUrl = entry.fileUrl
+		if (guiController.modified) unsavedChangesDialog.open()
+		else continuePendingDocumentAction()
 	}
 
 	Connections {
 		target: guiController
-		function onWorkspaceStateChanged() { rootWindow.restoreProjectWorkspaceState() }
+		function onWorkspaceStateChanged() {
+			if (!rootWindow.persistingWorkspaceState)
+				rootWindow.restoreProjectWorkspaceState()
+		}
+		function onLayoutingChanged() {
+			if (!guiController.layouting && rootWindow.fitCanvasAfterLayout) {
+				rootWindow.fitCanvasAfterLayout = false
+				Qt.callLater(function() {
+					Qt.callLater(function() { rootWindow.fitCanvasView() })
+				})
+			}
+		}
 		function onResultsChanged() {
 			rootWindow.recordPlotRun()
 			if (rootWindow.genericSeriesList().length > 0) {
@@ -189,10 +255,16 @@ ApplicationWindow {
 	}
 	Connections {
 		target: networkCanvas
-		function onScaleFactorChanged() { rootWindow.persistProjectWorkspaceState() }
+		function onScaleFactorChanged() {
+			gridCanvas.requestPaint()
+			networkCanvas.requestPaint()
+			rootWindow.persistProjectWorkspaceState()
+		}
 	}
 	Connections {
 		target: canvasViewport
+		function onContentWidthChanged() { rootWindow.centerFittedCanvasViewport() }
+		function onContentHeightChanged() { rootWindow.centerFittedCanvasViewport() }
 		function onContentXChanged() { rootWindow.persistProjectWorkspaceState() }
 		function onContentYChanged() { rootWindow.persistProjectWorkspaceState() }
 	}
@@ -206,6 +278,18 @@ ApplicationWindow {
 			guiController.appendLog("Canceled the pending connection.")
 		}
 	}
+	Shortcut {
+		objectName: "canvasZoomInShortcut"
+		sequences: [StandardKey.ZoomIn, "Ctrl++", "Ctrl+=", "Ctrl+Shift+=", "Ctrl+Shift+Plus", "Ctrl+Shift+Equal", "Ctrl+Plus", "Ctrl+KP_Add"]
+		context: Qt.ApplicationShortcut
+		onActivated: rootWindow.zoomCanvas(1.2)
+	}
+	Shortcut {
+		objectName: "canvasZoomOutShortcut"
+		sequences: [StandardKey.ZoomOut, "Ctrl+-", "Ctrl+Minus", "Ctrl+KP_Subtract"]
+		context: Qt.ApplicationShortcut
+		onActivated: rootWindow.zoomCanvas(1 / 1.2)
+	}
 	property var ieee9Buses: [
 		({id:"BUS1", name:"Bus 1", x:0.12, y:0.26}), ({id:"BUS2", name:"Bus 2", x:0.35, y:0.26}),
 		({id:"BUS3", name:"Bus 3", x:0.62, y:0.26}), ({id:"BUS4", name:"Bus 4", x:0.23, y:0.51}),
@@ -217,10 +301,10 @@ ApplicationWindow {
 	function storedDiagramBuses() {
 		var buses
 		if (rootWindow.isGenericCxxExample()) {
-			var topology = guiController.configuration.genericTopology || guiController.results.topology || {}
+			var topology = rootWindow.networkConfiguration.genericTopology || {}
 			buses = topology.buses || []
 		} else {
-			buses = guiController.templateId === "ieee9-pf" ? guiController.configuration.layoutBuses : guiController.configuration.buses
+			buses = guiController.templateId === "ieee9-pf" ? rootWindow.networkConfiguration.layoutBuses : rootWindow.networkConfiguration.buses
 		}
 		return buses
 	}
@@ -229,13 +313,80 @@ ApplicationWindow {
 		return storedDiagramBuses()
 	}
 
+	function busRotationSteps(bus) {
+		return ((Math.round(Number(bus && bus.rotationDeg || 0) / 90) % 4) + 4) % 4
+	}
+
+	function busGlyphWidth(bus) {
+		if (!isIecSymbolStyle()) return 76 * blockSizeScale
+		var longSide = Math.max(100, Number(bus.busbarLength || 100))
+		return (busRotationSteps(bus) % 2 ? 100 : longSide) * blockSizeScale
+	}
+
+	function busGlyphHeight(bus) {
+		if (!isIecSymbolStyle()) return 46 * blockSizeScale
+		var longSide = Math.max(100, Number(bus.busbarLength || 100))
+		return (busRotationSteps(bus) % 2 ? longSide : 100) * blockSizeScale
+	}
+
+	function busSymbolUrl(bus) {
+		// At rotation 0 the vertical variant contains a horizontal busbar,
+		// whose long edge exposes top/bottom terminals. Rotation 90 swaps it.
+		var direction = busRotationSteps(bus) % 2 ? "horizontal" : "vertical"
+		return "iec_busbar_" + direction
+	}
+
+	function busPortOffset(bus, side, scale) {
+		var reach = 4 * blockSizeScale * (scale === undefined ? 1 : scale)
+		if (busRotationSteps(bus) % 2)
+			return Qt.point(side === 0 ? -reach : reach, 0)
+		return Qt.point(0, side === 2 ? -reach : reach)
+	}
+
+	function busPortMarkerX(bus, side, width) {
+		if (busRotationSteps(bus) % 2) return side === 0 ? width * 0.46 : width * 0.54
+		return width / 2
+	}
+
+	function busPortMarkerY(bus, side, height) {
+		if (busRotationSteps(bus) % 2) return height / 2
+		return side === 2 ? height * 0.46 : height * 0.54
+	}
+
+	function busPortIndices(bus) {
+		if (!isIecSymbolStyle()) return [0, 1, 2, 3]
+		// Connections attach at the midpoint of the long edge: a vertical bar
+		// exposes left/right ports, and a horizontal bar exposes top/bottom.
+		return busRotationSteps(bus) % 2 ? [0, 1] : [2, 3]
+	}
+
+	function busPortSide(bus, nearX, nearY) {
+		if (!bus) return 2
+		var dx = (nearX - bus.x) * networkCanvas.sceneWidth
+		var dy = (nearY - bus.y) * networkCanvas.sceneHeight
+		if (isIecSymbolStyle())
+			return busRotationSteps(bus) % 2 ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+		return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+	}
+
 	function centerCanvasPoint(x, y) {
-		var targetX = canvasScene.x + x * networkCanvas.width * networkCanvas.scaleFactor
-		var targetY = canvasScene.y + y * networkCanvas.height * networkCanvas.scaleFactor
+		var targetX = canvasScene.x + x * networkCanvas.sceneWidth * networkCanvas.scaleFactor
+		var targetY = canvasScene.y + y * networkCanvas.sceneHeight * networkCanvas.scaleFactor
 		canvasViewport.contentX = Math.max(0, Math.min(canvasViewport.contentWidth - canvasViewport.width,
 			targetX - canvasViewport.width / 2))
 		canvasViewport.contentY = Math.max(0, Math.min(canvasViewport.contentHeight - canvasViewport.height,
 			targetY - canvasViewport.height / 2))
+	}
+
+	function zoomCanvas(factor) {
+		var oldScale = Math.max(0.01, networkCanvas.scaleFactor)
+		var centerX = (canvasViewport.contentX + canvasViewport.width / 2 - canvasScene.x) / oldScale
+		var centerY = (canvasViewport.contentY + canvasViewport.height / 2 - canvasScene.y) / oldScale
+		networkCanvas.scaleFactor = Math.max(0.02, Math.min(2.0, oldScale * factor))
+		Qt.callLater(function() {
+			rootWindow.centerCanvasPoint(centerX / Math.max(1, networkCanvas.sceneWidth),
+				centerY / Math.max(1, networkCanvas.sceneHeight))
+		})
 	}
 
 	function findCanvasComponent(query) {
@@ -288,6 +439,56 @@ ApplicationWindow {
 		networkCanvas.requestPaint()
 	}
 
+	function largeNetworkScenePoint(x, y) {
+		var point = largeNetworkHitArea.mapToItem(canvasScene, x, y)
+		return {x: point.x, y: point.y}
+	}
+	function largeNetworkMovableAt(x, y) {
+		var point = rootWindow.largeNetworkScenePoint(x, y)
+		var blocks = rootWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
+		for (var i = 0; i < blocks.length; i++) {
+			var block = blocks[i]
+			var dx = block.x * networkCanvas.sceneWidth - point.x
+			var dy = block.y * networkCanvas.sceneHeight - point.y
+			var distance = dx * dx + dy * dy
+			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
+		}
+		if (nearest && nearestDistance <= 64 * 64)
+			return {kind: "component", componentKind: nearest.kind, id: nearest.id, x: nearest.x, y: nearest.y}
+		var buses = rootWindow.diagramBuses()
+		nearest = null; nearestDistance = Infinity
+		for (var j = 0; j < buses.length; j++) {
+			var bus = buses[j]
+			var bx = bus.x * networkCanvas.sceneWidth - point.x
+			var by = bus.y * networkCanvas.sceneHeight - point.y
+			var busDistance = bx * bx + by * by
+			if (busDistance < nearestDistance) { nearest = bus; nearestDistance = busDistance }
+		}
+		return nearest && nearestDistance <= 76 * 76
+			? {kind: "bus", componentKind: "", id: nearest.id, x: nearest.x, y: nearest.y} : null
+	}
+
+	function normalizedCanvasCenter(item) {
+		var center = canvasScene.mapFromItem(item, item.width / 2, item.height / 2)
+		return {x: center.x / Math.max(1, networkCanvas.sceneWidth),
+			y: center.y / Math.max(1, networkCanvas.sceneHeight)}
+	}
+
+	function routeForPaint(block, busId, routes) {
+		if (dragPreview &&
+			((dragPreview.kind === "component" && dragPreview.id === block.id) ||
+			 (dragPreview.kind === "bus" && dragPreview.id === busId)))
+			return null
+		// The native C++ SystemTopology SVG is a preview image with its own
+		// Graphviz routing. Those paths do not terminate at the IEC ports used by
+		// this canvas, and may be curved. Use the orthogonal native routes only
+		// after our IEC-aware auto-layout has generated them.
+		if (rootWindow.isGenericCxxExample() &&
+			!(rootWindow.networkConfiguration.genericTopology || {}).routesUseIecPorts)
+			return null
+		return routes[block.id + "|" + busId]
+	}
+
 	function finishDraggedBlock() {
 		dragPreview = null
 		dragCommitInProgress = true
@@ -313,21 +514,24 @@ ApplicationWindow {
 	}
 	function largeNetworkView() {
 		var id = guiController.templateId
-		return !rootWindow.isGenericCxxExample() &&
-			((guiController.configuration.buses || []).length > 40 || id === "ieee39" || id === "ieee118")
+		return (rootWindow.diagramBuses().length > 40 ||
+			(!rootWindow.isGenericCxxExample() && (id === "ieee39" || id === "ieee118")))
 	}
 	function canvasGlyphScale() {
 		// Large benchmark layouts are zoomed out to fit their bus rows. Keep
 		// symbols and labels at a useful screen size so IEC artwork does not
 		// collapse into tiny, line-like marks at the overview zoom.
-		return largeNetworkView() ? Math.max(1, 1 / Math.max(networkCanvas.scaleFactor, 0.25)) : 1
+		return largeNetworkView() ? Math.min(1.8, 1 / Math.max(networkCanvas.scaleFactor, 0.25)) : 1
 	}
 	function selectNearestLargeBus(x, y) {
+		var scale = Math.max(0.01, networkCanvas.scaleFactor)
+		x = networkCanvas.viewOriginX + x / scale
+		y = networkCanvas.viewOriginY + y / scale
 		var blocks = rootWindow.componentBlocks(), nearestBlock = null, nearestBlockDistance = Infinity
 		for (var ci = 0; ci < blocks.length; ci++) {
 			var block = blocks[ci]
-			var cdx = block.x * networkCanvas.width - x
-			var cdy = block.y * networkCanvas.height - y
+			var cdx = block.x * networkCanvas.sceneWidth - x
+			var cdy = block.y * networkCanvas.sceneHeight - y
 			var distance = cdx * cdx + cdy * cdy
 			if (distance < nearestBlockDistance) { nearestBlock = block; nearestBlockDistance = distance }
 		}
@@ -337,47 +541,51 @@ ApplicationWindow {
 			rootWindow.selectComponent(nearestBlock)
 			return
 		}
-		var buses = guiController.configuration.buses || [], best = null, bestDistance = Infinity
+		var buses = rootWindow.networkConfiguration.buses || [], best = null, bestDistance = Infinity
 		for (var i = 0; i < buses.length; i++) {
 			var bus = buses[i]
-			var dx = bus.x * networkCanvas.width - x
-			var dy = bus.y * networkCanvas.height - y
+			var dx = bus.x * networkCanvas.sceneWidth - x
+			var dy = bus.y * networkCanvas.sceneHeight - y
 			var distance = dx * dx + dy * dy
 			if (distance < bestDistance) { best = bus; bestDistance = distance }
 		}
 		if (best) rootWindow.selectNode(best.id, best.name || best.id)
 	}
 	function nearestLargeComponent(x, y) {
+		var scale = Math.max(0.01, networkCanvas.scaleFactor)
+		x = networkCanvas.viewOriginX + x / scale
+		y = networkCanvas.viewOriginY + y / scale
 		var blocks = rootWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
 		for (var i = 0; i < blocks.length; i++) {
 			var block = blocks[i]
-			var dx = block.x * networkCanvas.width - x
-			var dy = block.y * networkCanvas.height - y
+			var dx = block.x * networkCanvas.sceneWidth - x
+			var dy = block.y * networkCanvas.sceneHeight - y
 			var distance = dx * dx + dy * dy
 			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
 		}
 		return nearest && nearestDistance <= 48 * 48 ? nearest : null
 	}
 
-	function selectTopologyLayout(mode) {
-		layoutMode = mode
-		if (isEmtCanvas()) return
-		if (isGenericCxxExample()) {
-			if (!guiController.running) guiController.setGenericTopologyLayout(mode)
-			return
-		}
-		guiController.autoLayoutAsync(layoutMode, networkCanvas.width, networkCanvas.height)
-	}
 	function performAutoLayout() {
-		if (isGenericCxxExample()) guiController.setGenericTopologyLayout(layoutMode)
-		else guiController.autoLayoutAsync(layoutMode, networkCanvas.width, networkCanvas.height)
+		rootWindow.requestTopologyLayout()
+	}
+	function requestTopologyLayout() {
+		fitCanvasAfterLayout = diagramBuses().length > 0
+		guiController.autoLayoutAsync("", networkCanvas.sceneWidth, networkCanvas.sceneHeight)
+		// Very large editable networks use a synchronous grid fallback.
+		if (fitCanvasAfterLayout && !guiController.layouting) {
+			fitCanvasAfterLayout = false
+			Qt.callLater(function() { rootWindow.fitCanvasView() })
+		}
 	}
 
 	function finishPaletteDrop(kind) {
 		var point = networkCanvas.mapFromItem(dragLayer, paletteDragX, paletteDragY)
-		if (point.x < 0 || point.y < 0 || point.x > networkCanvas.width || point.y > networkCanvas.height)
+		point.x += networkCanvas.viewOriginX
+		point.y += networkCanvas.viewOriginY
+		if (point.x < 0 || point.y < 0 || point.x > networkCanvas.sceneWidth || point.y > networkCanvas.sceneHeight)
 			return
-		var newId = guiController.createComponent(kind, point.x / networkCanvas.width, point.y / networkCanvas.height)
+		var newId = guiController.createComponent(kind, point.x / networkCanvas.sceneWidth, point.y / networkCanvas.sceneHeight)
 		if (newId && kind !== "bus") {
 			selectedComponentId = newId
 			selectedComponentKind = kind
@@ -409,7 +617,7 @@ ApplicationWindow {
 
 	function componentBlocks() {
 		if (rootWindow.isEmtCanvas()) {
-			var nativeComponents = guiController.configuration.emt3Components || []
+			var nativeComponents = rootWindow.networkConfiguration.emt3Components || []
 			var nativeBlocks = []
 			for (var ni = 0; ni < nativeComponents.length; ni++) {
 				var native = nativeComponents[ni]
@@ -424,17 +632,27 @@ ApplicationWindow {
 			return nativeBlocks
 		}
 		if (rootWindow.isGenericCxxExample()) {
-			var topology = guiController.configuration.genericTopology || guiController.results.topology || {}
+			var topology = rootWindow.networkConfiguration.genericTopology || {}
 			var generic = topology.components || []
 			var rendered = []
 			for (var gi = 0; gi < generic.length; gi++) {
 				var part = generic[gi]
-				var title = part.title || part.id
+				var title = part.title || part.name || part.id
+				var modelTypeLower = String(part.modelType || "").toLowerCase()
+				var identityLower = modelTypeLower + " " + String(part.name || part.title || part.id || "").toLowerCase()
+				var symbolKind = part.kind || "component"
 				if (part.kind === "source") title = "Source"
 				else if (part.kind === "load") title = "Load"
 				else if (part.kind === "line") title = "Line"
 				else if (part.kind === "transformer") title = "Transformer"
-				rendered.push({kind:part.kind, id:part.id, x:part.x, y:part.y, generic:true,
+				if (/(generator|synchron|syn.?gen|machine|networkinjection)/.test(identityLower) ||
+					/(^|[^a-z])gen([0-9]*|erator)([^a-z]|$)/.test(identityLower)) {
+					symbolKind = "generator"
+					title = "Generator"
+				}
+				rendered.push({kind:part.kind, id:part.id, x:part.x, y:part.y,
+					rotationDeg:part.rotationDeg || 0, symbolKind:symbolKind,
+					name:part.name || part.title || part.id, modelType:part.modelType || "", parameters:part.parameters || {}, generic:true,
 					from:part.from || "", to:part.to || "", bus:part.bus || "",
 					terminalCount:part.terminalCount,
 					fromBusPort:-1, toBusPort:-1, busPort:-1, title:title,
@@ -442,64 +660,42 @@ ApplicationWindow {
 			}
 			return rendered
 		}
-		var config = guiController.configuration
+		var config = rootWindow.networkConfiguration
 		var blocks = []
 		var isIeee9 = guiController.templateId === "ieee9-pf"
 		var buses = storedDiagramBuses()
+		var busesById = Object.create(null)
+		for (var bi = 0; bi < buses.length; bi++) busesById[buses[bi].id] = buses[bi]
 		function busById(id) {
-			for (var i = 0; i < buses.length; i++) if (buses[i].id === id) return buses[i]
-			return null
+			return busesById[id] || null
 		}
-		function append(items, kind, key) {
+		function append(items, kind, key, lockedOverride) {
 			for (var j = 0; j < items.length; j++) {
 				var item = items[j]
+				var itemKind = item.kind || kind
 				var a = busById(item.from || item.bus)
 				var b = busById(item.to)
 				var defaultX = a && b ? (a.x + b.x) / 2 : (a ? Math.max(0.07, Math.min(0.93, a.x + (a.x > 0.5 ? 0.11 : -0.11))) : 0.5)
 				var defaultY = a && b ? (a.y + b.y) / 2 : (a ? a.y : 0.5)
-				blocks.push({kind: kind, id: item.id, x: item.x === undefined ? defaultX : item.x,
+				blocks.push({kind: itemKind, id: item.id, x: item.x === undefined ? defaultX : item.x,
 					y: item.y === undefined ? defaultY : item.y, from: item.from || "", to: item.to || "",
-					rotationDeg: item.rotationDeg || 0,
-					bus: item.bus || "", fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
+					rotationDeg: item.rotationDeg || 0, bus: item.bus || "",
+					fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
 					toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
 					busPort: item.busPort === undefined ? -1 : item.busPort,
-					// Keep the model's semantic artwork explicit on every block so
-					// canvas rendering never has to infer a PiLine or other symbol
-					// from a display name.
-					symbolKind: key || kind,
-					title: item.name || (kind === "line" ? "PiLine" : (kind === "transformer" ? "Transformer" : (kind === "source" ? "Generator" : "PQ Load"))), locked: kind === "source", removable: kind !== "source", editable: kind !== "source"})
+					symbolKind: item.symbolKind || key || (itemKind === "source" ? "generator" : itemKind),
+					title: item.name || (itemKind === "line" ? "PiLine" : (itemKind === "transformer" ? "Transformer" : (itemKind === "source" ? "Generator" : "PQ Load"))),
+					locked: lockedOverride === true || itemKind === "source", removable: lockedOverride !== true && itemKind !== "source", editable: lockedOverride !== true && itemKind !== "source"})
 			}
 		}
-		function addLineBlock(id, from, to, kind, title, offsetX, offsetY, fromPort, toPort) {
-			var a = busById(from), b = busById(to)
-			if (!a || !b) return
-			blocks.push({kind:kind, symbolKind:kind, id:id, x:(a.x+b.x)/2+(offsetX||0), y:(a.y+b.y)/2+(offsetY||0), from:from, to:to, fromBusPort:fromPort, toBusPort:toPort, bus:"", title:title, locked:true, removable:false})
-		}
-		function addDeviceBlock(id, kind, title, busId, dx, dy) {
-			var bus = busById(busId)
-			if (bus) blocks.push({kind:kind, symbolKind:kind === "source" ? "generator" : kind, id:id, x:Math.max(0.06,Math.min(0.94,bus.x+dx)), y:Math.max(0.08,Math.min(0.92,bus.y+dy)), bus:busId, from:"", to:"", title:title, locked:true, removable:false})
-		}
-		append(isIeee9 ? (config.extraLines || []) : (config.lines || []), "line")
 		if (isIeee9) {
-							addLineBlock("baseLine54","BUS5","BUS4","line","PiLine",0,-0.11,0,1)
-							addLineBlock("baseLine64","BUS6","BUS4","line","PiLine",0.085,0.13,0,0)
-							addLineBlock("baseLine75","BUS7","BUS5","line","PiLine",-0.105,0.005,1,2)
-							addLineBlock("baseLine96","BUS9","BUS6","line","PiLine",0.02,0.005,1,3)
-							addLineBlock("baseLine78","BUS7","BUS8","line","PiLine",0.005,-0.10,3,0)
-							addLineBlock("baseLine89","BUS8","BUS9","line","PiLine",0.005,-0.10,1,0)
-							addLineBlock("baseTransformer14","BUS1","BUS4","transformer","Transformer",-0.095,0.035,3,2)
-							addLineBlock("baseTransformer27","BUS2","BUS7","transformer","Transformer",0.225,-0.14,3,2)
-							addLineBlock("baseTransformer39","BUS3","BUS9","transformer","Transformer",-0.04,-0.12,3,2)
-			addDeviceBlock("baseGenerator1","source","Generator","BUS1",0,-0.14)
-			addDeviceBlock("baseGenerator2","source","Generator","BUS2",0,-0.14)
-			addDeviceBlock("baseGenerator3","source","Generator","BUS3",0,-0.14)
-							addDeviceBlock("baseLoad5","load","PQ Load","BUS5",0.12,0)
-							addDeviceBlock("baseLoad6","load","PQ Load","BUS6",0.15,0)
-							addDeviceBlock("baseLoad8","load","PQ Load","BUS8",0.12,0.10)
+			append(config.baseComponents || [], "component", "", true)
+			append(config.extraLines || [], "line")
 			append(config.extraTransformers || [], "transformer")
 		} else {
 			var sourceBus = busById(config.sourceBus)
 			if (sourceBus) blocks.push({kind:"source", symbolKind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
+			append(config.lines || [], "line")
 			append(config.transformers || [], "transformer")
 			append(config.generators || [], "source", "generator")
 		}
@@ -519,7 +715,7 @@ ApplicationWindow {
 		var overrides = config.diagramPositions || {}
 		for (var oi = 0; oi < blocks.length; oi++) {
 			var saved = overrides[blocks[oi].id]
-			if (saved) { blocks[oi].x = saved.x; blocks[oi].y = saved.y }
+			if (saved) { blocks[oi].x = saved.x; blocks[oi].y = saved.y; blocks[oi].rotationDeg = saved.rotationDeg || 0 }
 		}
 		return blocks
 	}
@@ -571,8 +767,57 @@ ApplicationWindow {
 		if (!resolved && knownArtwork.indexOf(hint) >= 0) return hint
 		return resolved
 	}
-	function componentSymbolUrl(kind, title, symbolKind) {
-		return componentArtworkName(kind, title, symbolKind)
+	function componentAssetStem(kind, title, symbolKind) {
+		var artwork = componentArtworkName(kind, title, symbolKind)
+		if (artwork === "source") return "ac_source"
+		if (artwork === "line") return "pi_line"
+		if (["capacitor", "converter", "generator", "inductor", "load", "resistor", "transformer"].indexOf(artwork) >= 0)
+			return artwork
+		return ""
+	}
+
+	function componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block) {
+		if (block && isOneTerminalBlock(block)) {
+			var side = onePortSide(block)
+			return side === 0 || side === 1 ? "horizontal" : "vertical"
+		}
+		var artwork = componentArtworkName(kind, title, symbolKind)
+		var orientation = artwork === "source" || artwork === "generator" ? "vertical" : "horizontal"
+		var steps = ((Math.round(Number(rotationDeg || 0) / 90) % 4) + 4) % 4
+		if (steps % 2) orientation = orientation === "horizontal" ? "vertical" : "horizontal"
+		return orientation
+	}
+
+	function componentHasVerticalPorts(block) {
+		return componentSymbolOrientation(block.kind, block.title,
+			block.symbolKind, block.rotationDeg, block) === "vertical"
+	}
+
+	function usesOrientedSymbolAsset(kind, title, symbolKind) {
+		return componentAssetStem(kind, title, symbolKind) !== ""
+	}
+
+	function componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) {
+		var artwork = componentArtworkName(kind, title, symbolKind)
+		if (!isIecSymbolStyle()) return artwork
+		if (artwork === "bus") return "iec_busbar_vertical"
+		var stem = componentAssetStem(kind, title, symbolKind)
+		if (stem) return "iec_" + stem + "_" + componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block)
+		return artwork
+	}
+
+	function componentSymbolImageWidth(block) {
+		if (!usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return 88
+		if (componentAssetStem(block.kind, block.title, block.symbolKind) === "pi_line" &&
+			componentSymbolOrientation(block.kind, block.title, block.symbolKind, block.rotationDeg, block) === "vertical") return 20
+		return 100
+	}
+
+	function componentSymbolImageHeight(block) {
+		if (!usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return 60
+		if (componentAssetStem(block.kind, block.title, block.symbolKind) === "pi_line" &&
+			componentSymbolOrientation(block.kind, block.title, block.symbolKind, block.rotationDeg, block) === "horizontal") return 20
+		return 100
 	}
 
 	function componentSymbolTint(kind, title, symbolKind) {
@@ -588,11 +833,34 @@ ApplicationWindow {
 		pendingWire = {kind: block.kind, id: block.id, port: port}
 	}
 
+	function hasPendingWire() { return pendingWire !== null }
+	function pendingWireComponentId() { return pendingWire ? pendingWire.id : "" }
+
 	function connectPending(busId, busPort) {
 		if (!pendingWire) return
 		if (pendingWire.kind === "bus") return
 		guiController.connectComponent(pendingWire.kind, pendingWire.id, busId, pendingWire.port, busPort)
-		pendingWire = null
+		if (connectionWasApplied(pendingWire.kind, pendingWire.id, busId, pendingWire.port))
+			pendingWire = null
+	}
+
+	function connectionWasApplied(kind, componentId, busId, port) {
+		var config = guiController.configuration
+		var entries = config.emt3Components || []
+		for (var i = 0; i < entries.length; i++) {
+			var component = entries[i]
+			if (component.id !== componentId || component.kind !== kind) continue
+			var connections = component.connections || []
+			return port >= 0 && port < connections.length && connections[port] === busId
+		}
+		var candidates = kind === "load" ? (config.extraLoads || [])
+			: (kind === "line" ? (config.extraLines || []) : (config.extraTransformers || []))
+		for (var j = 0; j < candidates.length; j++) {
+			var item = candidates[j]
+			if (item.id !== componentId) continue
+			return kind === "load" ? item.bus === busId : (port === 0 ? item.from === busId : item.to === busId)
+		}
+		return false
 	}
 
 	function continuePendingDocumentAction() {
@@ -617,13 +885,24 @@ ApplicationWindow {
 			guiController.templateId = rootWindow.pendingTemplateId
 			rootWindow.pendingTemplateId = ""
 		} else if (action === "cim-demo") {
-			guiController.loadCimDemo(rootWindow.pendingTemplateId)
+			var demoId = rootWindow.pendingTemplateId
 			rootWindow.pendingTemplateId = ""
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""
+			rootWindow.caseLoadingName = demoId === "ieee118" ? "IEEE 118-bus" : (demoId === "ieee39" ? "IEEE 39-bus" : "IEEE 9-bus")
+			rootWindow.caseLoading = true
+			Qt.callLater(function() {
+				guiController.loadCimDemo(demoId)
+				rootWindow.fitCanvasView()
+				caseLoadingDismissTimer.restart()
+			})
 		} else if (action === "cim-import") {
 			guiController.importCimFiles(rootWindow.pendingCimFiles)
 			rootWindow.pendingCimFiles = []
+			rootWindow.selectedComponentId = ""
+			rootWindow.selectedBusId = ""
+		} else if (action === "dpsim-cpp-import") {
+			guiController.importDpsimCpp(url)
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""
 		} else if (action === "close") {
@@ -664,6 +943,13 @@ ApplicationWindow {
 	function requestCimImport(files) {
 		rootWindow.pendingDocumentAction = "cim-import"
 		rootWindow.pendingCimFiles = files
+		if (guiController.modified) unsavedChangesDialog.open()
+		else rootWindow.continuePendingDocumentAction()
+	}
+
+	function requestDpsimCppImport(url) {
+		rootWindow.pendingDocumentAction = "dpsim-cpp-import"
+		rootWindow.pendingDocumentUrl = url
 		if (guiController.modified) unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
@@ -710,24 +996,118 @@ ApplicationWindow {
 		enabled: rootWindow.canDeleteSelectedComponent()
 		onActivated: rootWindow.deleteSelectedComponent()
 	}
+	Shortcut {
+		sequence: "Backspace"
+		context: Qt.ApplicationShortcut
+		enabled: rootWindow.canDeleteSelectedBus()
+		onActivated: rootWindow.deleteSelectedBus()
+	}
+	Shortcut {
+		sequence: "Delete"
+		context: Qt.ApplicationShortcut
+		enabled: rootWindow.canDeleteSelectedBus()
+		onActivated: rootWindow.deleteSelectedBus()
+	}
 
 	function startBusWire(busId, busPort) {
 		pendingWire = {kind:"bus", id:busId, busPort:busPort}
 	}
 
 	function handleComponentPort(block, port) {
+		if (block.generic) {
+			selectComponent(block)
+			return
+		}
 		if (pendingWire && pendingWire.kind === "bus") {
 			guiController.connectComponent(block.kind, block.id, pendingWire.id, port, pendingWire.busPort)
-			pendingWire = null
+			if (connectionWasApplied(block.kind, block.id, pendingWire.id, port))
+				pendingWire = null
 		} else {
+			selectComponent(block)
 			startWire(block, port)
 		}
 	}
 
+	function nearestComponentPort(block, x, y) {
+		var count = isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
+		var nearest = -1, nearestDistance = Infinity
+		for (var port = 0; port < count; port++) {
+			var offset = componentPortOffset(block, port, 1)
+			var dx = x - componentGlyphWidth(block) / 2 - offset.x
+			var dy = y - componentGlyphHeight(block) / 2 - offset.y
+			var distance = dx * dx + dy * dy
+			if (distance < nearestDistance) { nearest = port; nearestDistance = distance }
+		}
+		return nearestDistance <= 18 * 18 ? nearest : -1
+	}
+
+	function nearestBusPort(bus, x, y, width, height) {
+		var ports = busPortIndices(bus), nearest = -1, nearestDistance = Infinity
+		for (var i = 0; i < ports.length; i++) {
+			var side = ports[i]
+			var dx = x - busPortMarkerX(bus, side, width)
+			var dy = y - busPortMarkerY(bus, side, height)
+			var distance = dx * dx + dy * dy
+			if (distance < nearestDistance) { nearest = side; nearestDistance = distance }
+		}
+		return nearestDistance <= 20 * 20 ? nearest : -1
+	}
+
+	function handleLargeNetworkClick(x, y) {
+		var scale = Math.max(0.01, networkCanvas.scaleFactor)
+		var sceneX = networkCanvas.viewOriginX + x / scale
+		var sceneY = networkCanvas.viewOriginY + y / scale
+		var blocks = componentBlocks()
+		var radiusSquared = Math.pow(18 / scale, 2)
+		function hitComponentPort() {
+			for (var i = 0; i < blocks.length; i++) {
+				var block = blocks[i]
+				var count = isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
+				for (var port = 0; port < count; port++) {
+					var offset = componentPortOffset(block, port, canvasGlyphScale())
+					var dx = sceneX - (block.x * networkCanvas.sceneWidth + offset.x)
+					var dy = sceneY - (block.y * networkCanvas.sceneHeight + offset.y)
+					if (dx * dx + dy * dy <= radiusSquared) {
+						handleComponentPort(block, port)
+						return true
+					}
+				}
+			}
+			return false
+		}
+		function hitBusPort() {
+			var buses = diagramBuses()
+			for (var i = 0; i < buses.length; i++) {
+				var bus = buses[i]
+				var ports = busPortIndices(bus)
+				for (var pi = 0; pi < ports.length; pi++) {
+					var side = ports[pi]
+					var offset = busPortOffset(bus, side, canvasGlyphScale())
+					var dx = sceneX - (bus.x * networkCanvas.sceneWidth + offset.x)
+					var dy = sceneY - (bus.y * networkCanvas.sceneHeight + offset.y)
+					if (dx * dx + dy * dy <= radiusSquared) {
+						if (pendingWire && pendingWire.kind !== "bus") connectPending(bus.id, side)
+						else startBusWire(bus.id, side)
+						return true
+					}
+				}
+			}
+			return false
+		}
+		// The large-network hit layer sits above the symbol delegates. Route the
+		// click to the opposite endpoint type first so connection attempts work
+		// identically at overview zoom and at normal canvas zoom.
+		if (pendingWire && pendingWire.kind === "bus")
+			return hitComponentPort()
+		if (pendingWire)
+			return hitBusPort()
+		return hitComponentPort() || hitBusPort()
+	}
+
 	function canRunCase() {
-		if (guiController.running) return false
+		if (guiController.running || guiController.previewing || guiController.layouting) return false
 		if (rootWindow.isGenericCxxExample()) return true
-		var config = guiController.configuration
+		var config = rootWindow.networkConfiguration
 		if (rootWindow.isEmtCanvas()) {
 			var nativeBuses = config.buses || [], nativeComponents = config.emt3Components || []
 			return nativeBuses.length > 0 && nativeComponents.length > 0
@@ -779,27 +1159,26 @@ ApplicationWindow {
 	}
 
 	function isOneTerminalBlock(block) {
-		return block.kind === "load" || block.kind === "source" || block.terminalCount === 1
+		if (block.terminalCount !== undefined && block.terminalCount !== null)
+			return Number(block.terminalCount) === 1
+		return block.kind === "load" || block.kind === "source"
 	}
 
 	function onePortSide(block) {
 		var bus = findBus(block.bus)
 		if (!isIecSymbolStyle()) {
 			if (!bus) return 0
-			var dx = (bus.x - block.x) * networkCanvas.width
-			var dy = (bus.y - block.y) * networkCanvas.height
+			var dx = (bus.x - block.x) * networkCanvas.sceneWidth
+			var dy = (bus.y - block.y) * networkCanvas.sceneHeight
 			var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
 			return rotatePortSide(side, block.rotationDeg || 0)
 		}
-		var busDx = bus ? (bus.x - block.x) * networkCanvas.width : -1
-		var busDy = bus ? (bus.y - block.y) * networkCanvas.height : 1
-		var axis = componentSymbolPortAxis(block)
-		var rotationSteps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
-		if (rotationSteps % 2) axis = axis === "horizontal" ? "vertical" : "horizontal"
-		// A one-terminal model still uses an actual end of its IEC glyph. Keep
-		// that terminal on the glyph's axis so a 90° rotation moves the port
-		// from left/right to top/bottom with the symbol.
-		if (axis === "horizontal") return busDx <= 0 ? 0 : 1
+		var busDx = bus ? (bus.x - block.x) * networkCanvas.sceneWidth : -1
+		var busDy = bus ? (bus.y - block.y) * networkCanvas.sceneHeight : 1
+		// Orient the one-terminal artwork toward its bus. Forcing generators and
+		// sources to a vertical terminal makes a horizontal cable cross the glyph
+		// whenever its bus sits to the left or right of the symbol.
+		if (Math.abs(busDx) >= Math.abs(busDy)) return busDx <= 0 ? 0 : 1
 		return busDy <= 0 ? 2 : 3
 	}
 
@@ -808,21 +1187,20 @@ ApplicationWindow {
 		return artwork === "source" || artwork === "generator" ? "vertical" : "horizontal"
 	}
 
-	function componentSymbolTerminalReach(block) {
-		var artwork = componentArtworkName(block.kind, block.title, block.symbolKind)
-		if (artwork === "source" || artwork === "generator") return 24.49
-		if (artwork === "resistor" || artwork === "load" || artwork === "capacitor" || artwork === "inductor") return 35.9
-		if (artwork === "switch") return 38.82
-		if (artwork === "line") return 40.48
-		// The square transformer asset scales to 60×60 scene pixels. Its left
-		// and right winding leads end 20/49 of that width from the center.
-		if (artwork === "transformer") return 24.49
-		return 30
-	}
-
-	function componentPortOffset(block, port, additionalScale) {
-		var side = isOneTerminalBlock(block) ? onePortSide(block) : componentPortSide(block, port)
-		var reach = isIecSymbolStyle() ? componentSymbolTerminalReach(block) : (side === 0 || side === 1 ? 43 : 25)
+	function componentPortOffset(block, port, additionalScale, forcedSide) {
+		var side = forcedSide === undefined
+			? componentPortSide(block, port)
+			: forcedSide
+		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		var verticalBox = steps % 2 === 1
+		var horizontalPort = side === 0 || side === 1
+		var reach = 0
+		if (isIecSymbolStyle() && usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind))
+			reach = 50
+		else if (isIecSymbolStyle())
+			reach = horizontalPort ? (verticalBox ? 25 : 43) : (verticalBox ? 43 : 25)
+		else
+			reach = horizontalPort ? 43 : 25
 		reach *= blockSizeScale * (additionalScale === undefined ? 1 : additionalScale)
 		if (side === 0) return Qt.point(-reach, 0)
 		if (side === 1) return Qt.point(reach, 0)
@@ -832,20 +1210,28 @@ ApplicationWindow {
 
 	function componentPortPosition(block, port, additionalScale) {
 		var offset = componentPortOffset(block, port, additionalScale)
-		return Qt.point(block.x * networkCanvas.width + offset.x,
-			block.y * networkCanvas.height + offset.y)
+		return Qt.point(block.x * networkCanvas.sceneWidth + offset.x,
+			block.y * networkCanvas.sceneHeight + offset.y)
 	}
 
 	function componentGlyphWidth(block) {
 		if (!isIecSymbolStyle()) return 88 * blockSizeScale
+		if (usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return componentSymbolImageWidth(block) * blockSizeScale
 		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
 		return (steps % 2 ? 60 : 88) * blockSizeScale
 	}
 
 	function componentGlyphHeight(block) {
 		if (!isIecSymbolStyle()) return 50 * blockSizeScale
+		if (usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return componentSymbolImageHeight(block) * blockSizeScale
 		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
 		return (steps % 2 ? 88 : 60) * blockSizeScale
+	}
+
+	function componentLabelWidth(block) {
+		var label = String(block.title || block.id || "")
+		var readableWidth = Math.max(60, Math.min(180, label.length * 6)) * blockSizeScale
+		return Math.max(componentGlyphWidth(block), readableWidth)
 	}
 
 	function rotatePortSide(side, rotationDeg) {
@@ -855,23 +1241,45 @@ ApplicationWindow {
 	}
 
 	function onePortBusSide(block) {
-		var side = onePortSide(block)
-		return [1, 0, 3, 2][side]
+		var bus = findBus(block.bus)
+		return busPortSide(bus, block.x, block.y)
 	}
 
 	function componentPortSide(block, port) {
+		var assignedSide = isOneTerminalBlock(block)
+			? block.componentPortSide
+			: (port === 0 ? block.fromComponentPortSide : block.toComponentPortSide)
+		if (assignedSide !== undefined && assignedSide !== null &&
+			Number(assignedSide) >= 0 && Number(assignedSide) <= 3)
+			return Number(assignedSide)
+		// Single-terminal devices choose their active terminal from the connected
+		// bus direction. Keep every renderer on that same side; inferring a
+		// two-terminal side from the symbol's default axis can route the wire
+		// through the generator/source glyph after a move or in the overview.
+		if (isOneTerminalBlock(block)) return onePortSide(block)
 		if (block.terminalCount > 2) return rotatePortSide(port % 4, block.rotationDeg || 0)
 		if (isIecSymbolStyle()) {
-			var firstSide = componentSymbolPortAxis(block) === "vertical" ? 2 : 0
-			var side = port === 0 ? firstSide : [1, 0, 3, 2][firstSide]
+			var endpointBusId = port === 0 ? block.from : block.to
+			var endpointBus = findBus(endpointBusId)
+			if (endpointBus) {
+				var dx = (endpointBus.x - block.x) * networkCanvas.sceneWidth
+				var dy = (endpointBus.y - block.y) * networkCanvas.sceneHeight
+				var baseAxis = componentSymbolPortAxis(block)
+				var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+				var verticalAxis = (baseAxis === "vertical") !== (steps % 2 === 1)
+				if (verticalAxis) return dy < 0 ? 2 : 3
+				return dx < 0 ? 0 : 1
+			}
+			var axis = componentSymbolPortAxis(block)
+			var side = axis === "vertical" ? (port === 0 ? 2 : 3) : (port === 0 ? 0 : 1)
 			return rotatePortSide(side, block.rotationDeg || 0)
 		}
 		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[0] : block.from)
 		var bus = findBus(busId)
 		var firstSide = 0
 		if (bus) {
-			var dx = (bus.x - block.x) * networkCanvas.width
-			var dy = (bus.y - block.y) * networkCanvas.height
+			var dx = (bus.x - block.x) * networkCanvas.sceneWidth
+			var dy = (bus.y - block.y) * networkCanvas.sceneHeight
 			firstSide = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
 		}
 		// Two-terminal symbols have one stable pair of opposing terminals.
@@ -934,6 +1342,41 @@ ApplicationWindow {
 		selectedName = ""
 		selectedType = ""
 		contextComponent = null
+		return true
+	}
+
+	function canDeleteSelectedBus() {
+		if (!selectedBusId || isGenericCxxExample()) return false
+		var config = networkConfiguration
+		var buses = guiController.templateId === "ieee9-pf" ? (config.extraBuses || []) : (config.buses || [])
+		var removable = false
+		for (var i = 0; i < buses.length; i++) {
+			if (buses[i].id !== selectedBusId) continue
+			if (guiController.templateId === "ieee9-pf")
+				removable = i === buses.length - 1
+			else
+				removable = guiController.templateId === "emt3-canvas"
+					? buses.length > 2
+					: buses.length > 2 && selectedBusId !== config.sourceBus
+			break
+		}
+		if (!removable) return false
+		var focused = activeFocusItem
+		while (focused) {
+			if (focused instanceof TextField || focused instanceof TextArea ||
+				focused instanceof TextInput || focused instanceof SpinBox ||
+				focused instanceof ComboBox) return false
+			focused = focused.parent
+		}
+		return true
+	}
+
+	function deleteSelectedBus() {
+		if (!canDeleteSelectedBus()) return false
+		guiController.deleteComponent("bus", selectedBusId)
+		selectedBusId = ""
+		selectedName = ""
+		selectedType = ""
 		return true
 	}
 
@@ -1005,7 +1448,8 @@ ApplicationWindow {
 	function openCanvasContextMenu(mouseArea, x, y) {
 		componentContextMenu.close()
 		busContextMenu.close()
-		contextCanvasPosition = Qt.point(x / Math.max(1, networkCanvas.width), y / Math.max(1, networkCanvas.height))
+		contextCanvasPosition = Qt.point((x + networkCanvas.viewOriginX) / Math.max(1, networkCanvas.sceneWidth),
+			(y + networkCanvas.viewOriginY) / Math.max(1, networkCanvas.sceneHeight))
 		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
 		canvasContextMenu.parent = rootWindow.contentItem
 		canvasContextMenu.x = pointInContent.x
@@ -1025,9 +1469,32 @@ ApplicationWindow {
 		busContextMenu.open()
 	}
 
-	function fitCanvasView() {
-		networkCanvas.scaleFactor = rootWindow.largeNetworkView() ? 0.3 : 0.9
-		Qt.callLater(function() { canvasViewport.contentX = 0; canvasViewport.contentY = 0 })
+	function fitCanvasView() { fitCanvasTimer.restart() }
+	function applyCanvasViewFit() {
+		applyingWorkspaceState = true
+		fitCanvasViewActive = rootWindow.diagramBuses().length > 0
+		var safeWidth = Math.max(120, canvasViewport.width - 24)
+		var safeHeight = Math.max(120, canvasViewport.height - 24)
+		var fitScale = Math.min(safeWidth / diagram.layoutWidth,
+			 safeHeight / diagram.layoutHeight)
+		if (rootWindow.largeNetworkView()) {
+			// Fit the full generated bounds on first open. Symbols retain a
+			// readable minimum screen size through canvasGlyphScale and can be
+			// enlarged with the normal zoom controls.
+			networkCanvas.scaleFactor = Math.max(0.05, Math.min(0.5, fitScale))
+		} else networkCanvas.scaleFactor = Math.max(0.05, Math.min(0.9, fitScale))
+		rootWindow.centerFittedCanvasViewport()
+		Qt.callLater(function() { rootWindow.centerFittedCanvasViewport() })
+	}
+	function centerFittedCanvasViewport() {
+		if (!fitCanvasViewActive) return
+		applyingWorkspaceState = true
+		canvasViewport.contentX = Math.max(0,
+			(canvasViewport.contentWidth - canvasViewport.width) / 2)
+		canvasViewport.contentY = Math.max(0,
+			(canvasViewport.contentHeight - canvasViewport.height) / 2)
+		applyingWorkspaceState = false
+		persistProjectWorkspaceState()
 	}
 
 	function contextComponentIsLoad() {
@@ -1048,7 +1515,13 @@ ApplicationWindow {
 
 	function selectedComponentData() {
 		if (!selectedComponentId) return null
-		var config = guiController.configuration
+		var config = rootWindow.networkConfiguration
+		if (rootWindow.isGenericCxxExample()) {
+			var imported = config.genericTopology || {}, importedComponents = imported.components || []
+			for (var ci = 0; ci < importedComponents.length; ci++)
+				if (importedComponents[ci].id === selectedComponentId) return importedComponents[ci].parameters || {}
+			return null
+		}
 		var native = config.emt3Components || []
 		for (var ni = 0; ni < native.length; ni++)
 			if (native[ni].id === selectedComponentId) return native[ni].parameters || {}
@@ -1063,7 +1536,19 @@ ApplicationWindow {
 	function selectedParameterRows() {
 		var item = selectedComponentData(), rows = []
 		if (!item) return rows
-		var nativeComponents = guiController.configuration.emt3Components || [], isNative = false
+		if (rootWindow.isGenericCxxExample()) {
+			var imported = rootWindow.networkConfiguration.genericTopology || {}
+			for (var ci = 0; ci < (imported.components || []).length; ci++) {
+				var component = imported.components[ci]
+				if (component.id !== selectedComponentId) continue
+				rows.push({label:"Model type", value:component.modelType || component.kind, displayValue:component.modelType || component.kind, key:"modelType", editable:false})
+				var values = component.parameters || {}
+				for (var parameter in values) rows.push({label:rootWindow.parameterValueLabel(parameter), value:String(values[parameter]), displayValue:String(values[parameter]), key:parameter, editable:false})
+				return rows
+			}
+			return rows
+		}
+		var nativeComponents = rootWindow.networkConfiguration.emt3Components || [], isNative = false
 		for (var ni = 0; ni < nativeComponents.length; ni++)
 			if (nativeComponents[ni].id === selectedComponentId) { isNative = true; break }
 		var labels = {id:"Component ID", bus:"Connected bus", from:"From bus", to:"To bus",
@@ -1112,6 +1597,320 @@ ApplicationWindow {
 	function engineeringPlotScale(values, unit, overlays) {
 		return EngineeringUnits.plotScale(values, unit, overlays || [])
 	}
+	function parameterTableCategory(kind) {
+		var value = String(kind || "").toLowerCase()
+		if (value.indexOf("bus") >= 0) return 0
+		if (value.indexOf("transformer") >= 0) return 1
+		if (value.indexOf("line") >= 0 || value.indexOf("rlc") >= 0 ||
+			["resistor", "series-resistor", "inductor", "ssn-inductor", "capacitor", "ssn-capacitor", "shunt"].includes(value)) return 2
+		if (value.indexOf("load") >= 0) return 3
+		if (value.indexOf("generator") >= 0 || value === "source") return 4
+		if (["converter", "gfm", "gfl", "vsi", "mmc", "hvdc"].some(function(part) { return value.indexOf(part) >= 0 })) return 5
+		if (value.indexOf("switch") >= 0) return 6
+		return 7
+	}
+	function parameterTableKind(item, listKey) {
+		if (item.kind) return String(item.kind)
+		if (listKey.indexOf("Transformer") >= 0 || listKey.indexOf("transformer") >= 0) return "transformer"
+		if (listKey.indexOf("Line") >= 0 || listKey === "lines") return "line"
+		if (listKey.indexOf("Load") >= 0 || listKey === "loads") return "load"
+		if (listKey === "generators") return item.modelKind || "source"
+		if (listKey === "switches") return "switch"
+		return "bus"
+	}
+	function parameterBusDisplayName(id, config) {
+		var buses = config.buses && config.buses.length ? config.buses : (config.layoutBuses || [])
+		for (var i = 0; i < buses.length; i++)
+			if (String(buses[i].id || "") === String(id || ""))
+				return String(buses[i].displayName || buses[i].name || ("Bus " + (i + 1)))
+		return String(id || "")
+	}
+	function parameterModelLabel(kind) {
+		var known = {"network-injection":"Grid source · SSN", "ssn-pi-line":"AC line · SSN",
+			"ssn-rlc":"Series RLC line · SSN", "ssn-transformer":"Transformer · SSN",
+			"ssn-impedance-load":"Impedance load · SSN", "ssn-gfm":"Grid-forming converter · SSN",
+			"ssn-gfl":"Grid-following converter · SSN", "ssn-gfl-split":"Grid-following converter · SSN",
+			"ssn-synchronous-generator":"Synchronous generator · SSN",
+			"ssn-induction-motor":"Induction motor · SSN"}
+		if (known[kind]) return known[kind]
+		return String(kind || "Other").replace(/-/g, " ").replace(/\\b\\w/g, function(letter) { return letter.toUpperCase() })
+	}
+	function parameterDisplayName(kind, item, index, config) {
+		var id = String(item.id || ""), chosen = String(item.title || item.displayName || item.name || "")
+		if (chosen && chosen !== id && !/^[0-9a-f-]{30,}$/i.test(chosen)) return chosen
+		var bus = parameterBusDisplayName(item.bus || item.from, config)
+		var otherBus = parameterBusDisplayName(item.to, config)
+		if (kind.indexOf("bus") >= 0) return "Bus " + (index + 1)
+		if (kind.indexOf("line") >= 0 || kind.indexOf("rlc") >= 0) return "Line " + bus + "–" + otherBus
+		if (kind.indexOf("transformer") >= 0) return "Transformer " + bus + "–" + otherBus
+		if (kind.indexOf("load") >= 0) return "Load @ " + bus
+		if (kind.indexOf("generator") >= 0 || kind === "source") return "Generator @ " + bus
+		if (kind.indexOf("switch") >= 0) return "Switch " + bus + "–" + otherBus
+		if (kind.indexOf("capacitor") >= 0) return "Capacitor @ " + bus
+		if (kind.indexOf("inductor") >= 0) return "Inductor @ " + bus
+		if (kind.indexOf("resistor") >= 0) return "Resistor · " + (bus && otherBus ? bus + "–" + otherBus : bus)
+		if (kind.indexOf("network-injection") >= 0) return "Grid source"
+		return parameterModelLabel(kind) + " " + (index + 1)
+	}
+	function parameterValueLabel(key) {
+		var known = {activePowerW:"Active power · W", activePowerKw:"Active power · kW", activePowerMw:"Active power · MW",
+			activePowerSetpointW:"Active power setpoint · W", reactivePowerSetpointVar:"Reactive power setpoint · var",
+			reactivePowerVar:"Reactive power · var", reactivePowerKvar:"Reactive power · kvar", reactivePowerMvar:"Reactive power · Mvar",
+			voltageV:"Voltage · V", nominalVoltagePrimaryV:"Primary voltage · V", nominalVoltageSecondaryV:"Secondary voltage · V",
+			nominalVoltageV:"Nominal voltage · V", voltageSetpointV:"Voltage setpoint · V",
+			ratedPowerVA:"Rated apparent power · VA", ratedPowerKVA:"Rated apparent power · kVA", ratedPowerMVA:"Rated apparent power · MVA", resistanceOhm:"Resistance · Ω",
+			inductanceH:"Inductance · H", capacitanceF:"Capacitance · F", conductanceS:"Conductance · S", susceptanceS:"Susceptance · S",
+			filterInductanceH:"Filter inductance · H", filterCapacitanceF:"Filter capacitance · F", filterResistanceOhm:"Filter resistance · Ω", couplingResistanceOhm:"Coupling resistance · Ω",
+			nominalAngularFrequencyRadPerS:"Nominal angular frequency · rad/s", virtualInertiaS:"Virtual inertia · s", dampingCoefficient:"Damping coefficient",
+			voltageDroopGain:"Voltage droop gain", reactiveIntegralGain:"Reactive integral gain", voltageControllerKp:"Voltage controller Kp", voltageControllerKi:"Voltage controller Ki",
+			currentControllerKp:"Current controller Kp", currentControllerKi:"Current controller Ki", activeDampingGain:"Active damping gain",
+			powerFilterCutoffHz:"Power filter cutoff · Hz", delayBandwidthHz:"Delay bandwidth · Hz", virtualResistanceOhm:"Virtual resistance · Ω", virtualReactanceOhm:"Virtual reactance · Ω",
+			gridCurrentFeedforward:"Grid current feedforward", reactivePowerDroopGain:"Reactive power droop gain", reactiveDroopCutoffRadPerS:"Reactive droop cutoff · rad/s",
+			ratioAbs:"Turns ratio", phaseShiftRad:"Phase shift · rad", inertiaSeconds:"Inertia · s", virtualInertia:"Virtual inertia · s",
+			activePowerSetpointW:"Active power setpoint · W", activePowerSetpointKw:"Active power setpoint · kW", activePowerSetpointMw:"Active power setpoint · MW",
+			reactivePowerSetpointVar:"Reactive power setpoint · var", reactivePowerSetpointKvar:"Reactive power setpoint · kvar", reactivePowerSetpointMvar:"Reactive power setpoint · Mvar",
+			voltageSetpointV:"Voltage setpoint · V", reactanceOhm:"Reactance · Ω", reactancePu:"Reactance · pu",
+			reactanceXOhm:"Reactance · Ω", impedanceOhm:"Impedance · Ω",
+			openResistanceOhm:"Open resistance · Ω", closedResistanceOhm:"Closed resistance · Ω",
+			noLoadCurrentPu:"No-load current · pu", noLoadLossPu:"No-load loss · pu",
+			resistancePu:"Resistance · pu", statorResistancePu:"Stator resistance · pu",
+			dampingPu:"Damping · pu", dampingCoefficient:"Damping coefficient",
+			transientReactancePu:"Transient reactance · pu", xdPu:"d-axis synchronous reactance · pu",
+			xqPu:"q-axis synchronous reactance · pu", x0Pu:"Zero-sequence reactance · pu",
+			xdTransientPu:"d-axis transient reactance · pu", xqTransientPu:"q-axis transient reactance · pu",
+			xdSubtransientPu:"d-axis subtransient reactance · pu", xqSubtransientPu:"q-axis subtransient reactance · pu",
+			td0TransientSeconds:"d-axis open-circuit transient time constant · s",
+			tq0TransientSeconds:"q-axis open-circuit transient time constant · s",
+			td0SubtransientSeconds:"d-axis open-circuit subtransient time constant · s",
+			tq0SubtransientSeconds:"q-axis open-circuit subtransient time constant · s",
+			poleNumber:"Pole count", polePairs:"Pole pairs", nominalFieldCurrentA:"Nominal field current · A",
+			leakageInductancePu:"Leakage inductance · pu", kneeCurrentA:"Saturation knee current · A",
+			saturationCurrentA:"Saturation current · A", saturationInductanceH:"Saturated inductance · H",
+			voltageDroopGain:"Voltage droop gain",
+			reactiveIntegralGain:"Reactive integral gain", reactivePowerDroopGain:"Reactive power droop gain",
+			reactiveDroopCutoffHz:"Reactive droop cutoff · Hz", pllKp:"PLL proportional gain",
+			pllKi:"PLL integral gain", powerFilterCutoffHz:"Power filter cutoff · Hz",
+			powerKp:"Power-loop proportional gain", powerKi:"Power-loop integral gain",
+			currentKp:"Current-loop proportional gain", currentKi:"Current-loop integral gain",
+			filterInductanceH:"Filter inductance · H", filterCapacitanceF:"Filter capacitance · F",
+			filterResistanceOhm:"Filter resistance · Ω", couplingResistanceOhm:"Coupling resistance · Ω",
+			statorResistanceOhm:"Stator resistance · Ω", rotorResistanceOhm:"Rotor resistance · Ω",
+			statorInductanceH:"Stator inductance · H", rotorInductanceH:"Rotor inductance · H",
+			mutualInductanceH:"Mutual inductance · H", rotorInertiaKgM2:"Rotor inertia · kg·m²",
+			mechanicalDampingNmS:"Mechanical damping · N·m·s"}
+		if (known[key]) return known[key]
+		return String(key || "Parameter").replace(/([A-Z])/g, " $1").replace(/^./, function(first) { return first.toUpperCase() })
+	}
+	function parameterTableDisplayValue(value) {
+		var number = Number(value)
+		if (!isFinite(number) || number === 0) return String(value)
+		return Number(number.toPrecision(5)).toString()
+	}
+	function buildParameterTableRows() {
+		var config = rootWindow.networkConfiguration, rows = [], seen = ({}),
+			keys = ["buses", "extraBuses", "layoutBuses", "emt3Components", "baseComponents",
+				"lines", "extraLines", "transformers", "extraTransformers", "loads", "extraLoads", "generators", "switches"]
+		if (rootWindow.isGenericCxxExample()) {
+			var topology = config.genericTopology || {}
+			config = Object.assign({}, config, {buses:topology.buses || [], baseComponents:topology.components || []})
+			// The previous benchmark configuration may remain in memory while a
+			// C++ example's native topology is discovered. Only show rows from the
+			// selected C++ topology in its parameter overview.
+			keys = ["buses", "baseComponents"]
+		}
+		for (var k = 0; k < keys.length; k++) {
+			var listKey = keys[k], items = config[listKey] || []
+			for (var i = 0; i < items.length; i++) {
+				var item = items[i] || {}, id = String(item.id || "")
+				if (!id || seen[id]) continue
+				seen[id] = true
+				var kind = parameterTableKind(item, listKey), parameters = item.parameters || item
+				var connected = item.bus || item.busId || item.from || ""
+				if (item.to) connected = connected ? connected + " ↔ " + item.to : item.to
+				if (item.connections && item.connections.length) connected = item.connections.filter(function(bus) { return !!bus }).join(" ↔ ")
+				connected = String(connected).split(" ↔ ").filter(function(bus) { return !!bus }).map(function(bus) { return rootWindow.parameterBusDisplayName(bus, config) }).join(" ↔ ")
+				var editable = []
+				var importedCxx = rootWindow.isGenericCxxExample() && listKey === "baseComponents"
+				for (var key in parameters) {
+					var val = parameters[key]
+					if ((typeof val !== "number" && !(importedCxx && typeof val === "string")) || ["x", "y", "rotation"].includes(key)) continue
+					if (importedCxx) {
+						editable.push({key:key, value:val, label:rootWindow.parameterValueLabel(key), displayLabel:rootWindow.parameterValueLabel(key), displayValue:String(val), displayFactor:1, editable:false})
+						continue
+					}
+					var isNative = listKey === "emt3Components"
+					var baseEditable = (kind === "load" && ["activePowerW", "activePowerKw", "activePowerMw", "reactivePowerVar", "reactivePowerKvar", "reactivePowerMvar", "resistanceOhm", "reactanceOhm", "impedanceOhm"].includes(key)) ||
+						(kind === "line" && ["resistanceOhm", "inductanceH", "capacitanceF", "conductanceS"].includes(key)) ||
+						(kind === "transformer" && ["resistanceOhm", "inductanceH", "nominalVoltagePrimaryV", "nominalVoltageSecondaryV", "ratioAbs"].includes(key)) ||
+						(kind === "source" && ["activePowerW", "activePowerKw", "activePowerMw", "reactivePowerVar", "reactivePowerKvar", "reactivePowerMvar", "activePowerSetpointW", "activePowerSetpointKw", "activePowerSetpointMw", "reactivePowerSetpointVar", "reactivePowerSetpointKvar", "reactivePowerSetpointMvar", "voltageV", "voltageSetpointV", "ratedPowerVA", "ratedPowerKVA", "ratedPowerMVA", "resistanceOhm", "reactanceOhm", "reactancePu"].includes(key))
+					var canvasEditable = isNative && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line", "rx-line", "resistor", "series-resistor", "transformer", "ssn-transformer", "inductor", "piecewise-linear-inductor", "ssn-inductor", "ssn-capacitor", "capacitor", "shunt", "series-switch", "switch", "synchronous-generator-ideal", "synchronous-generator-transient-stability", "ssn-synchronous-generator", "ssn-gfm", "ssn-induction-motor", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space", "vsi-voltage-control-vco", "pq-load", "rx-load", "current-source", "controlled-current-source", "ssn-impedance-load", "network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(kind)
+					if ((isNative && canvasEditable) || baseEditable) {
+						var label = rootWindow.parameterValueLabel(key)
+						editable.push({key:key, value:val, label:label,
+							displayLabel:label,
+							displayValue:rootWindow.parameterTableDisplayValue(val),
+							displayFactor:1})
+					}
+				}
+				rows.push({id:id, name:rootWindow.parameterDisplayName(kind, item, i, config), connected:String(connected), kind:kind,
+					modelLabel:importedCxx ? (item.modelType || rootWindow.parameterModelLabel(kind)) : rootWindow.parameterModelLabel(kind),
+					category:parameterTableCategory(kind), editable:editable, listKey:listKey})
+			}
+		}
+		return rows
+	}
+	function allParameterTableRows() {
+		if (parameterTableDataDirty) {
+			parameterTableAllRows = buildParameterTableRows()
+			parameterTableDataDirty = false
+		}
+		return parameterTableAllRows
+	}
+	function refreshParameterTableData() {
+		parameterTableDataDirty = true
+		if (parameterTableExpanded) {
+			// C++ topology imports expose parameters on components, not bus rows.
+			// Open the first category that actually has model data so the overview
+			// does not appear blank on its default Buses tab.
+			parameterTableAllRows = buildParameterTableRows()
+			parameterTableDataDirty = false
+			if (rootWindow.isGenericCxxExample()) {
+				var currentHasValues = false
+				for (var i = 0; i < parameterTableAllRows.length; i++) {
+					var row = parameterTableAllRows[i]
+					if (row.category === parameterTableTabIndex && row.editable.length > 0) {
+						currentHasValues = true
+						break
+					}
+				}
+				if (!currentHasValues) {
+					for (var category = 0; category < 8; category++) {
+						var hasValues = false
+						for (var rowIndex = 0; rowIndex < parameterTableAllRows.length; rowIndex++) {
+							var candidate = parameterTableAllRows[rowIndex]
+							if (candidate.category === category && candidate.editable.length > 0) {
+								hasValues = true
+								break
+							}
+						}
+						if (hasValues) {
+							parameterTableTabIndex = category
+							break
+						}
+					}
+				}
+			}
+			refreshParameterTableView()
+		}
+	}
+	function refreshParameterTableView() {
+		if (!parameterTableExpanded) return
+		if (parameterTableDataDirty) {
+			parameterTableAllRows = buildParameterTableRows()
+			parameterTableDataDirty = false
+		}
+		var query = parameterTableSearch.trim().toLowerCase()
+		var rows = parameterTableAllRows.filter(function(row) {
+			return row.category === parameterTableTabIndex && (!query ||
+				[row.name, row.id, row.kind, row.connected].join(" ").toLowerCase().indexOf(query) >= 0)
+		})
+		var key = parameterTableSortKey, ascending = parameterTableSortAscending
+		rows.sort(function(a, b) {
+			var av = String(a[key] || "").toLowerCase(), bv = String(b[key] || "").toLowerCase()
+			return (av < bv ? -1 : (av > bv ? 1 : 0)) * (ascending ? 1 : -1)
+		})
+		parameterTableVisibleRows = rows
+		var columns = ({}), result = []
+		for (var i = 0; i < rows.length; i++)
+			for (var p = 0; p < rows[i].editable.length; p++) {
+				var parameter = rows[i].editable[p]
+				if (!columns[parameter.key]) columns[parameter.key] = {key:parameter.key, label:parameter.label, maxValue:0}
+				var numericValue = Number(parameter.value)
+				if (isFinite(numericValue)) columns[parameter.key].maxValue = Math.max(columns[parameter.key].maxValue, Math.abs(numericValue))
+			}
+		for (var columnKey in columns) {
+			var column = columns[columnKey]
+			var view = rootWindow.engineeringParameterView(columnKey, column.maxValue, column.label)
+			column.factor = view ? view.factor : 1
+			column.label = view ? view.label : column.label
+			result.push(column)
+		}
+		result.sort(function(a, b) {
+			var left = String(a.label).toLowerCase(), right = String(b.label).toLowerCase()
+			return left < right ? -1 : (left > right ? 1 : a.key.localeCompare(b.key))
+		})
+		parameterTableVisibleColumns = result
+	}
+	function parameterTableValueForComponent(id, key) {
+		var rows = allParameterTableRows()
+		for (var i = 0; i < rows.length; i++) {
+			if (rows[i].id !== id) continue
+			for (var p = 0; p < rows[i].editable.length; p++)
+				if (rows[i].editable[p].key === key) return rows[i].editable[p].value
+		}
+		return undefined
+	}
+	function parameterTableRows() {
+		return parameterTableVisibleRows
+	}
+	function parameterTableColumns() {
+		return parameterTableVisibleColumns
+	}
+	function parameterTableColumnValue(row, key) {
+		for (var i = 0; i < row.editable.length; i++)
+			if (row.editable[i].key === key) return row.editable[i]
+		return null
+	}
+	function parameterTableContentWidth() {
+		return Math.max(0, parameterTableScrollView.availableWidth)
+	}
+	function parameterTableColumnUnit() {
+		var columns = parameterTableColumns().length
+		var available = Math.max(0, parameterTableScrollView.availableWidth - 36 - columns)
+		return available / (3.9 + columns)
+	}
+	function parameterTableMetadataWidth(key) {
+		var weights = {name: 1.05, id: 0.9, kind: 0.8, connected: 1.15}
+		return parameterTableColumnUnit() * (weights[key] || 1)
+	}
+	function parameterTableNumericColumnWidth() {
+		return parameterTableColumnUnit()
+	}
+	function toggleParameterTableSelection(id, checked) {
+		var next = ({})
+		for (var key in parameterTableSelection) if (parameterTableSelection[key]) next[key] = true
+		if (checked) next[id] = true
+		else delete next[id]
+		parameterTableSelection = next
+	}
+	function selectedParameterTableRows() {
+		return parameterTableAllRows.filter(function(row) { return !!parameterTableSelection[row.id] })
+	}
+	function selectedParameterBulkKeys() {
+		var rows = selectedParameterTableRows()
+		if (!rows.length) return []
+		return rows[0].editable.filter(function(parameter) {
+			return rows.every(function(row) { return row.editable.some(function(candidate) { return candidate.key === parameter.key }) })
+		}).map(function(parameter) { return parameter.key })
+	}
+	function applyParameterBulk(key, operation, amount) {
+		var rows = selectedParameterTableRows(), edits = [], error = ""
+		if (!rows.length || !isFinite(amount)) error = "Select components and enter a valid numeric change."
+		for (var i = 0; !error && i < rows.length; i++) {
+			var row = rows[i], found = row.editable.find(function(parameter) { return parameter.key === key })
+			if (!found) { error = "The selected components do not share this parameter."; break }
+			var current = Number(found.value), value = operation === "Increase by %" ? current * (1 + amount / 100) : (operation === "Add value" ? current + amount : amount)
+			if (!isFinite(value) || (value < 0 && key !== "susceptanceS") || value > 1e12 ||
+				((key.endsWith("Ohm") || key.endsWith("H") || key === "ratioAbs" || (row.kind === "ssn-rlc" && key === "capacitanceF")) && value <= 0)) {
+				error = "The preview contains a value outside the supported range for " + row.name + "."; break
+			}
+			edits.push({kind:row.kind, id:row.id, key:key, value:value})
+		}
+		if (error) { parameterBulkError = error; return false }
+		if (!guiController.setComponentValues(edits)) { parameterBulkError = "The change was rejected. Check component support and parameter ranges."; return false }
+		parameterBulkError = ""
+		return true
+	}
 	function themePaletteSnapshot() {
 		return {window: palette.window, base: palette.base, text: palette.text,
 			button: palette.button, buttonText: palette.buttonText,
@@ -1121,13 +1920,22 @@ ApplicationWindow {
 
 	function selectedComponentTitle() {
 		if (!selectedComponentId) return ""
-		var components = guiController.configuration.emt3Components || []
+		var components = rootWindow.networkConfiguration.emt3Components || []
 		for (var i = 0; i < components.length; i++)
 			if (components[i].id === selectedComponentId) return components[i].title || components[i].kind
 		return ""
 	}
 
 	function paletteGroupCollapsed(group) { return collapsedPaletteGroups[group] === undefined ? true : !!collapsedPaletteGroups[group] }
+	function setAdvancedPaletteVisible(visible) { showAdvancedModelVariants = !!visible }
+	function paletteComponents() {
+		var components = guiController.emt3Components || []
+		components = components.filter(function(component) {
+			return !!component.dpSsnModel && !!component.emtSsnModel
+		})
+		if (showAdvancedModelVariants) return components
+		return components.filter(function(component) { return !!component.primaryPalette })
+	}
 	function togglePaletteGroup(group) {
 		var key = String(group), state = {}
 		for (var existing in collapsedPaletteGroups)
@@ -1184,6 +1992,7 @@ ApplicationWindow {
 	function secondarySeries() {
 		var r = guiController.results
 		if (guiController.mode === "PF") {
+			if (resultMetric === "Voltage angle") return r.voltageAngleDeg || []
 			if (resultMetric === "Reactive power") return r.reactivePowerMvar || []
 			if (resultMetric === "Load consumption") return r.loadConsumptionMw || []
 			return r.activePowerMw || []
@@ -1196,7 +2005,10 @@ ApplicationWindow {
 	}
 
 	function secondaryUnit() {
-		if (guiController.mode === "PF") return resultMetric === "Reactive power" ? "Mvar" : "MW"
+		if (guiController.mode === "PF") {
+			if (resultMetric === "Voltage angle") return "deg"
+			return resultMetric === "Reactive power" ? "Mvar" : "MW"
+		}
 		if (resultMetric === "Active power") return "MW"
 		if (resultMetric === "Reactive power") return "Mvar"
 		if (resultMetric === "Frequency") return "Hz"
@@ -1209,6 +2021,76 @@ ApplicationWindow {
 		var list = genericSeriesList(), labels = []
 		for (var i = 0; i < list.length; i++) labels.push(list[i].name)
 		return labels
+	}
+	function signalCategory(signal) {
+		var name = String(signal.name || "").toLowerCase()
+		var unit = String(signal.unit || "").toLowerCase()
+		if (/frequency|rotor speed|speed ·|slip|angle|pll|delta/.test(name)) return "Frequency & Dynamics"
+		if (/reactive power|reactive ·/.test(name)) return "Reactive Power"
+		if (/active power|active ·/.test(name)) return "Active Power"
+		if (/current|current magnitude/.test(name) || ["a", "ka", "ma"].includes(unit)) return "Currents"
+		if (/voltage|voltage magnitude/.test(name) || ["v", "kv", "mv", "pu"].includes(unit)) return "Voltages"
+		return "Other"
+	}
+	function signalGroup(signal) {
+		var parts = String(signal.name || "").split(" · ")
+		if (parts.length > 1) return parts.slice(1).join(" · ").trim() || "Network"
+		var name = String(signal.name || "").trim()
+		var atIndex = name.lastIndexOf(" @ ")
+		return atIndex >= 0 ? name.slice(atIndex + 3).trim() : "Network"
+	}
+	function signalPickerModel(signals, allowedIndices) {
+		var source = signals || [], categories = ["Voltages", "Currents", "Active Power", "Reactive Power", "Frequency & Dynamics", "Other"]
+		var selected = null
+		if (allowedIndices instanceof Array) {
+			selected = ({})
+			for (var ai = 0; ai < allowedIndices.length; ai++) selected[String(allowedIndices[ai])] = true
+		}
+		var result = []
+		for (var ci = 0; ci < categories.length; ci++) {
+			var category = categories[ci], groups = ({}), groupNames = []
+			for (var si = 0; si < source.length; si++) {
+				if (selected && !selected[String(si)]) continue
+				if (rootWindow.signalCategory(source[si]) !== category) continue
+				var group = rootWindow.signalGroup(source[si])
+				if (!groups[group]) { groups[group] = []; groupNames.push(group) }
+				groups[group].push({signalIndex:si, signal:source[si]})
+			}
+			if (!groupNames.length) continue
+			result.push({kind:"category", label:category})
+			groupNames.sort(function(a, b) { return a.localeCompare(b) })
+			for (var gi = 0; gi < groupNames.length; gi++) {
+				var groupName = groupNames[gi]
+				result.push({kind:"group", label:groupName})
+				var entries = groups[groupName]
+				for (var ei = 0; ei < entries.length; ei++) {
+					var entry = entries[ei], signal = entry.signal
+					result.push({kind:"signal", signalIndex:entry.signalIndex,
+						label:String(signal.name || ("Signal " + (entry.signalIndex + 1))),
+						unit:String(signal.unit || "")})
+				}
+			}
+		}
+		return result
+	}
+	function signalPickerIndex(items, signalIndex) {
+		for (var i = 0; i < (items || []).length; i++)
+			if (items[i].kind === "signal" && Number(items[i].signalIndex) === Number(signalIndex)) return i
+		return -1
+	}
+	function firstSignalPickerIndex(items) {
+		for (var i = 0; i < (items || []).length; i++)
+			if (items[i].kind === "signal") return i
+		return -1
+	}
+	function workspaceSignalPickerModel(runIndex) { return rootWindow.signalPickerModel(rootWindow.workspaceSignals(runIndex)) }
+	function workspaceOverlayPickerModel(tileIndex) {
+		var config = rootWindow.tileConfiguration(tileIndex)
+		return rootWindow.signalPickerModel(rootWindow.workspaceSignals(config.run), rootWindow.tileOverlayOptions(tileIndex).map(function(option) { return option.index }))
+	}
+	function pickerSignalIndex(items, pickerIndex) {
+		return pickerIndex >= 0 && pickerIndex < (items || []).length && items[pickerIndex].kind === "signal"
+			? Number(items[pickerIndex].signalIndex) : -1
 	}
 	function genericSeries(index) {
 		var list = genericSeriesList()
@@ -1268,15 +2150,21 @@ ApplicationWindow {
 			plotRuns: savedRuns,
 			maximizedTile: plotWorkspaceMaximizedTile,
 			leftPanelExpanded: leftPanelExpanded, rightPanelExpanded: rightPanelExpanded,
-			resultsExpanded: resultsExpanded, canvasScale: networkCanvas.scaleFactor,
+			resultsExpanded: resultsExpanded,
+			parameterTableExpanded: parameterTableExpanded,
+			parameterTableTabIndex: parameterTableTabIndex,
+			canvasScale: networkCanvas.scaleFactor,
 			canvasX: canvasViewport.contentX, canvasY: canvasViewport.contentY}
 	}
 	function persistProjectWorkspaceState() {
 		if (!workspaceStateReady || applyingWorkspaceState) return
+		persistingWorkspaceState = true
 		guiController.setWorkspaceState(currentProjectWorkspaceState())
+		persistingWorkspaceState = false
 	}
 	function restoreProjectWorkspaceState() {
 		var state = guiController.workspaceState || {}
+		fitCanvasViewActive = false
 		applyingWorkspaceState = true
 		var existingRuns = plotRuns, restoredRuns = [], restoredLoadingIds = ({})
 		if (state.plotRuns instanceof Array) {
@@ -1312,8 +2200,11 @@ ApplicationWindow {
 		if (state.leftPanelExpanded !== undefined) leftPanelExpanded = !!state.leftPanelExpanded
 		if (state.rightPanelExpanded !== undefined) rightPanelExpanded = !!state.rightPanelExpanded
 		if (state.resultsExpanded !== undefined) resultsExpanded = !!state.resultsExpanded
+		if (state.parameterTableExpanded !== undefined) parameterTableExpanded = !!state.parameterTableExpanded
+		if (state.parameterTableTabIndex !== undefined && isFinite(Number(state.parameterTableTabIndex)))
+			parameterTableTabIndex = Math.max(0, Math.min(7, Number(state.parameterTableTabIndex)))
 		Qt.callLater(function() {
-			if (state.canvasScale !== undefined && isFinite(Number(state.canvasScale))) networkCanvas.scaleFactor = Math.max(0.25, Math.min(2.0, Number(state.canvasScale)))
+			if (state.canvasScale !== undefined && isFinite(Number(state.canvasScale))) networkCanvas.scaleFactor = Math.max(0.02, Math.min(2.0, Number(state.canvasScale)))
 			if (state.canvasX !== undefined && isFinite(Number(state.canvasX))) canvasViewport.contentX = Math.max(0, Number(state.canvasX))
 			if (state.canvasY !== undefined && isFinite(Number(state.canvasY))) canvasViewport.contentY = Math.max(0, Number(state.canvasY))
 			rootWindow.applyingWorkspaceState = false
@@ -1638,15 +2529,16 @@ ApplicationWindow {
 		plotWorkspaceSyncingX = false
 	}
 	function eventTargets(type) {
-		var list = [], seen = {}, config = guiController.configuration, buses = {}
+		var list = [], seen = {}, config = rootWindow.networkConfiguration, buses = {}
 		var busList = config.buses || []
 		for (var bi = 0; bi < busList.length; bi++) buses[busList[bi].id] = true
 		function supportsMechanicalGeneratorSetpoint(kind) {
-			return ["synchronous-generator-transient-stability", "synchronous-generator-3vbr",
+			return ["synchronous-generator-ideal", "synchronous-generator-transient-stability", "synchronous-generator-3vbr",
 				"synchronous-generator-4vbr", "synchronous-generator-5vbr",
 				"synchronous-generator-6avbr", "synchronous-generator-6bvbr",
 				"synchronous-generator-vbr", "synchronous-generator-dq-ode",
-				"synchronous-generator-dq-trapezoidal", "synchronous-generator-4pcm"].includes(kind)
+				"synchronous-generator-dq-trapezoidal", "synchronous-generator-4pcm",
+				"ssn-synchronous-generator"].includes(kind)
 		}
 		function add(component, kind, category) {
 			var id = component.id || ""
@@ -1654,7 +2546,8 @@ ApplicationWindow {
 			var isSwitch = kind === "switch" || kind === "series-switch"
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
 			var isSetpointInverter = ["vsi-average-dq", "ssn-gfm"].includes(kind) && guiController.mode === "EMT"
-			var isSetpointGenerator = guiController.templateId === "emt3-canvas" && guiController.mode === "EMT" && supportsMechanicalGeneratorSetpoint(kind)
+			var generatorEventWorkflow = ["emt3-canvas", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId)
+			var isSetpointGenerator = generatorEventWorkflow && ["DP", "EMT"].includes(guiController.mode) && supportsMechanicalGeneratorSetpoint(kind)
 			var bus = component.bus || component.busId || (connections[0] || "")
 			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter || isSetpointGenerator))
 			var toBus = component.to || component.toBus || (connections[1] || "")
@@ -1669,11 +2562,15 @@ ApplicationWindow {
 		for (var l = 0; l < loads.length; l++) add(loads[l], "load")
 		var switches = config.switches || []
 		for (var s = 0; s < switches.length; s++) add(switches[s], "switch")
-		if (type === "setpoint" && guiController.mode === "EMT") {
+		if (type === "setpoint" && ["DP", "EMT"].includes(guiController.mode) && ["emt3-canvas", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId)) {
 			var generators = config.generators || []
 			for (var g = 0; g < generators.length; g++) {
-				if (generators[g].modelKind === "ssn-gfm")
-					add(generators[g], "ssn-gfm")
+				var kind = generators[g].modelKind || "synchronous-generator-ideal"
+				if (kind === "ssn-gfm") {
+					if (guiController.mode === "EMT") add(generators[g], kind)
+				} else if (supportsMechanicalGeneratorSetpoint(kind)) {
+					add(generators[g], kind)
+				}
 			}
 		}
 		var components = config.emt3Components || []
@@ -1738,8 +2635,11 @@ ApplicationWindow {
 						MenuItem { text: "New guided starter circuit"; onTriggered: rootWindow.requestNewModel(true) }
 						MenuSeparator {}
 						MenuItem { text: "Open…"; onTriggered: openCaseDialog.open() }
+						MenuItem { objectName: "networkLibraryMenuItem"; text: "Network Library…"; onTriggered: { rootWindow.refreshNetworkLibrary(); networkLibraryWindow.show(); networkLibraryWindow.raise(); networkLibraryWindow.requestActivate() } }
 						MenuItem { text: "Save"; onTriggered: rootWindow.saveAndContinue() }
 						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
+						MenuSeparator {}
+						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: exportCppDialog.open() }
 					}
 				}
 				ToolButton {
@@ -1760,14 +2660,7 @@ ApplicationWindow {
 					Menu {
 						id: viewMenuPopup
 						objectName: "viewMenu"
-						Menu {
-							title: "Layout"
-							objectName: "viewLayoutMenu"
-							MenuItem { objectName: "viewLayoutQuadratic"; text: "Quadratic"; checkable: true; checked: rootWindow.layoutMode === "Quadratic"; onTriggered: rootWindow.selectTopologyLayout("Quadratic") }
-							MenuItem { objectName: "viewLayoutLeftToRight"; text: "Left to right"; checkable: true; checked: rootWindow.layoutMode === "Left to right"; onTriggered: rootWindow.selectTopologyLayout("Left to right") }
-							MenuItem { objectName: "viewLayoutTopToBottom"; text: "Top to bottom"; checkable: true; checked: rootWindow.layoutMode === "Top to bottom"; onTriggered: rootWindow.selectTopologyLayout("Top to bottom") }
-						}
-						MenuItem { text: "Auto layout"; enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample()); onTriggered: rootWindow.performAutoLayout() }
+						MenuItem { objectName: "viewAutoLayoutAction"; text: "Auto layout"; enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample()); onTriggered: rootWindow.performAutoLayout() }
 						MenuSeparator {}
 						MenuItem { text: "Fit to view"; onTriggered: rootWindow.fitCanvasView() }
 						MenuItem { text: "Reset zoom"; onTriggered: { networkCanvas.scaleFactor = 1.0; canvasViewport.contentX = 0; canvasViewport.contentY = 0 } }
@@ -1781,41 +2674,36 @@ ApplicationWindow {
 						id: simulationMenuPopup
 						objectName: "simulationMenu"
 						Menu {
-							title: "Load built-in CIM demo"
+							objectName: "loadBuiltInMenu"
+							title: "Load built-in"
 							MenuItem { text: "IEEE 9-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee9") }
 							MenuItem { text: "IEEE 39-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee39") }
 							MenuItem { text: "IEEE 118-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee118") }
 						}
 						MenuSeparator {}
-						MenuItem { text: "Import CIM network…"; onTriggered: importCimDialog.open() }
+						MenuItem { objectName: "importGridMenuItem"; text: "Import grid…"; onTriggered: importCimDialog.open() }
+						MenuItem { objectName: "importDpsimCppMenuItem"; text: "Import DPsim C++…"; onTriggered: importDpsimCppDialog.open() }
 						MenuItem { text: "Export current network as CIM…"; onTriggered: exportCimDialog.open() }
 					}
 				}
 				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); eventsPopup.open() } } }
 				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: rootWindow.settingsPanelOpen; onClicked: { if (settingsPopup.visible) settingsPopup.close(); else { eventsPopup.close(); settingsPopup.open() } } }
+				Button { objectName: "parameterTableButton"; text: "Parameters"; highlighted: rootWindow.parameterTableExpanded; onClicked: rootWindow.parameterTableExpanded = !rootWindow.parameterTableExpanded }
 				ComboBox {
 					id: modeBox
 					visible: !rootWindow.isGenericCxxExample()
 					Layout.preferredWidth: rootWindow.compact ? 80 : 138
-					model: ["PF", "DP", "EMT"]
+					model: {
+						for (var i = 0; i < guiController.templates.length; ++i) {
+							var entry = guiController.templates[i]
+							if (entry.id === guiController.templateId && entry.modes)
+								return entry.modes
+						}
+						return ["PF", "DP", "EMT"]
+					}
 					currentIndex: model.indexOf(guiController.mode)
 					onActivated: guiController.mode = currentText
 					ToolTip.text: "Choose the intended simulation domain"
-					ToolTip.visible: hovered
-				}
-				Label { visible: !rootWindow.compact; text: "C++ case"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-				ComboBox {
-					id: templateBox
-					Layout.preferredWidth: rootWindow.compact ? 130 : 230
-					model: guiController.templates.filter(function(item) { return item.pickerVisible !== false })
-					textRole: "name"
-					currentIndex: {
-						for (var i = 0; i < model.length; i++)
-							if (model[i].id === guiController.templateId) return i
-						return 0
-					}
-					onActivated: rootWindow.requestTemplateChange(model[currentIndex].id)
-					ToolTip.text: "C++ source: " + (currentIndex >= 0 ? model[currentIndex].source : "")
 					ToolTip.visible: hovered
 				}
 				Button {
@@ -1854,14 +2742,14 @@ ApplicationWindow {
 						objectName: "simulationTimeStepInput"
 						Layout.preferredWidth: rootWindow.compact ? 76 : 94; implicitHeight: 30
 						font.pixelSize: 13
-						text: String(guiController.configuration.timeStepSeconds || (guiController.mode === "DP" ? 0.001 : 0.00005))
-						validator: DoubleValidator { bottom: 0.000000001; top: 10; decimals: 9 }
-						Accessible.name: "Simulation time step in seconds"
-						ToolTip.text: "Simulation time step in seconds"; ToolTip.visible: hovered
-						onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("timeStepSeconds", Number(text))
-						onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text))
+						text: String((rootWindow.networkConfiguration.timeStepSeconds || 0.00005) * 1000000)
+						validator: DoubleValidator { bottom: 0.001; top: 10000000; decimals: 3 }
+						Accessible.name: "Simulation time step in microseconds"
+						ToolTip.text: "Simulation time step in microseconds"; ToolTip.visible: hovered
+						onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text) / 1000000)
 						onAccepted: focus = false
 					}
+					Label { text: "µs"; color: rootWindow.colorMuted; font.pixelSize: 11 }
 					Label {
 						text: "Runtime"; color: rootWindow.colorMuted; font.pixelSize: 11
 					}
@@ -1869,14 +2757,14 @@ ApplicationWindow {
 						objectName: "simulationDurationInput"
 						Layout.preferredWidth: rootWindow.compact ? 76 : 94; implicitHeight: 30
 						font.pixelSize: 13
-						text: String(guiController.configuration.simulationTimeSeconds || 0.1)
+						text: String(rootWindow.networkConfiguration.simulationTimeSeconds || 0.1)
 						validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
 						Accessible.name: "Simulation duration in seconds"
 						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
-						onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("simulationTimeSeconds", Number(text))
 						onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
 						onAccepted: focus = false
 					}
+					Label { text: "s"; color: rootWindow.colorMuted; font.pixelSize: 11 }
 				}
 				Item { visible: !rootWindow.compact; Layout.fillWidth: true }
 				Rectangle {
@@ -1926,13 +2814,22 @@ ApplicationWindow {
 						Label { visible: !rootWindow.compact && !rootWindow.isGenericCxxExample(); text: "Drop a component, then wire its ports to bus blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 						Label { visible: rootWindow.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: rootWindow.colorWarning; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 						Label { visible: rootWindow.isGenericCxxExample(); text: "Run the example to render its network as native, movable blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						Switch {
+							objectName: "advancedModelVariantsSwitch"
+							visible: !rootWindow.isGenericCxxExample()
+							Layout.fillWidth: true
+							text: "SSN model variants"
+							font.pixelSize: 10
+							checked: rootWindow.showAdvancedModelVariants
+							onToggled: rootWindow.setAdvancedPaletteVisible(checked)
+						}
 						ListView {
 							objectName: "componentPaletteRepeater"
 							visible: !rootWindow.isGenericCxxExample()
 							Layout.fillWidth: true; Layout.fillHeight: true
 							clip: true; spacing: 0
 							ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-							model: [{kind:"bus", title:"Bus", mark:"B", group:"Network"}].concat(guiController.emt3Components)
+							model: [{kind:"bus", title:"Bus", physicalType:"Bus", mark:"B", group:"Network", primaryPalette:true}].concat(rootWindow.paletteComponents())
 							section.property: "group"
 							section.criteria: ViewSection.FullString
 							section.delegate: Rectangle {
@@ -1957,11 +2854,12 @@ ApplicationWindow {
 									Rectangle { width: 28; height: 28; radius: 5; color: rootWindow.colorAccentSoft
 										Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold }
 									}
-									Label { text: modelData.title; color: rootWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: modelData.model || modelData.title }
+									Label { text: rootWindow.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title); color: rootWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nPF: " + (modelData.pfModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") }
 									Label { text: "⠿"; color: rootWindow.colorMuted; font.pixelSize: 16 }
 								}
 								MouseArea {
 									anchors.fill: parent
+									objectName: "componentPaletteDragArea-" + componentKind
 									preventStealing: true
 									cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
 									property bool trackingPaletteDrag: false
@@ -2020,7 +2918,7 @@ ApplicationWindow {
 								onClicked: rootWindow.leftPanelExpanded = true
 							}
 							ColumnLayout { spacing: 2
-							Label { text: rootWindow.isEmtCanvas() ? "Blank 3-phase EMT network" : (rootWindow.isGenericCxxExample() ? rootWindow.currentTemplate().name : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus network" : (guiController.templateId === "cim-import" ? (guiController.configuration.demoName || "Imported CIM demo network") : "Editable network"))); color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold }
+							Label { text: rootWindow.isEmtCanvas() ? "Blank 3-phase EMT network" : (rootWindow.isGenericCxxExample() ? rootWindow.currentTemplate().name : (guiController.templateId === "ieee9-pf" ? "IEEE 9-bus network" : (guiController.templateId === "cim-import" ? (rootWindow.networkConfiguration.demoName || "Imported CIM demo network") : "Editable network"))); color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold }
 								Label {
 									visible: !rootWindow.compact
 									text: ["ieee9-pf", "ieee39", "ieee118", "cim-import"].indexOf(guiController.templateId) >= 0
@@ -2057,23 +2955,24 @@ ApplicationWindow {
 									rootWindow.findCanvasComponent(text)
 								}
 							}
-							Button { text: "−"; onClicked: networkCanvas.scaleFactor = Math.max(0.25, networkCanvas.scaleFactor - 0.1) }
+							Button { text: "−"; onClicked: rootWindow.zoomCanvas(1 / 1.2) }
 							Label { text: Math.round(networkCanvas.scaleFactor * 100) + "%"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-							Button { text: "+"; onClicked: networkCanvas.scaleFactor = Math.min(2.0, networkCanvas.scaleFactor + 0.1) }
+							Button { text: "+"; onClicked: rootWindow.zoomCanvas(1.2) }
 						}
 						Rectangle {
 							id: diagram
 							Layout.fillWidth: true; Layout.fillHeight: true; radius: 10
 							color: rootWindow.colorPanel; border.color: rootWindow.colorLine
 							property real scaleFactor: 0.9
-				property int overviewBusCount: (guiController.configuration.buses || []).length
+				property int overviewBusCount: rootWindow.diagramBuses().length
 				property int overviewColumns: Math.max(1, Math.ceil(Math.sqrt(overviewBusCount)))
 				property int overviewRows: Math.max(1, Math.ceil(overviewBusCount / overviewColumns))
-				property real layoutWidth: rootWindow.largeNetworkView() ? Math.max(canvasViewport.width, overviewColumns * 520, guiController.configuration.diagramCanvasWidth || 0) : Math.max(1600, canvasViewport.width)
-				property real layoutHeight: rootWindow.largeNetworkView() ? Math.max(canvasViewport.height, overviewRows * 360, guiController.configuration.diagramCanvasHeight || 0) : Math.max(900, canvasViewport.height)
+				property real layoutWidth: rootWindow.largeNetworkView() ? Math.max(canvasViewport.width, overviewColumns * 520, rootWindow.networkConfiguration.diagramCanvasWidth || 0, (rootWindow.networkConfiguration.genericTopology || {}).canvasWidth || 0) : Math.max(1600, canvasViewport.width, rootWindow.networkConfiguration.diagramCanvasWidth || 0, (rootWindow.networkConfiguration.genericTopology || {}).canvasWidth || 0)
+				property real layoutHeight: rootWindow.largeNetworkView() ? Math.max(canvasViewport.height, overviewRows * 360, rootWindow.networkConfiguration.diagramCanvasHeight || 0, (rootWindow.networkConfiguration.genericTopology || {}).canvasHeight || 0) : Math.max(900, canvasViewport.height, rootWindow.networkConfiguration.diagramCanvasHeight || 0, (rootWindow.networkConfiguration.genericTopology || {}).canvasHeight || 0)
 				Component.onCompleted: {
 					if (rootWindow.largeNetworkView()) scaleFactor = 0.3
-					if (!rootWindow.isEmtCanvas()) guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+					if (!rootWindow.isEmtCanvas() && guiController.projectPath.length === 0)
+						rootWindow.requestTopologyLayout()
 				}
 							Flickable {
 								id: canvasViewport
@@ -2088,6 +2987,7 @@ ApplicationWindow {
 								ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 								Item {
 									id: canvasScene
+					objectName: "canvasScene"
 									width: diagram.layoutWidth; height: diagram.layoutHeight
 									scale: diagram.scaleFactor
 									transformOrigin: Item.TopLeft
@@ -2095,32 +2995,70 @@ ApplicationWindow {
 									y: Math.max(0, (canvasViewport.contentHeight - height * scale) / 2)
 									Canvas {
 										id: gridCanvas
-										x: 0; y: 0; width: canvasScene.width; height: canvasScene.height
+						property bool viewportTiled: rootWindow.largeNetworkView()
+						property real viewOriginX: viewportTiled ? Math.max(0, (canvasViewport.contentX - canvasScene.x) / Math.max(0.01, diagram.scaleFactor)) : 0
+						property real viewOriginY: viewportTiled ? Math.max(0, (canvasViewport.contentY - canvasScene.y) / Math.max(0.01, diagram.scaleFactor)) : 0
+						x: viewportTiled ? viewOriginX : 0
+						y: viewportTiled ? viewOriginY : 0
+										width: viewportTiled ? Math.max(1, canvasViewport.width) : canvasScene.width
+										height: viewportTiled ? Math.max(1, canvasViewport.height) : canvasScene.height
+										scale: viewportTiled ? 1 / Math.max(0.01, diagram.scaleFactor) : 1
+										transformOrigin: Item.TopLeft
 										onPaint: {
 											var ctx = getContext("2d"); ctx.reset()
-											ctx.setLineDash([3, 7]); ctx.lineWidth = 1
+											var scale = Math.max(0.01, diagram.scaleFactor)
+											if (viewportTiled) ctx.scale(scale, scale)
+											var gridStep = 10 * Math.max(1, Math.ceil(8 / (10 * scale)))
+											ctx.setLineDash([1 / scale, 9 / scale]); ctx.lineWidth = 0.75 / scale
 											ctx.strokeStyle = rootWindow.dark ? "#273442" : "#e4e9ef"
-											for (var gx = 18; gx < width; gx += 28) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke() }
-											for (var gy = 10; gy < height; gy += 28) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke() }
+							var firstX = Math.ceil((viewOriginX + 0.001) / gridStep) * gridStep
+							var firstY = Math.ceil((viewOriginY + 0.001) / gridStep) * gridStep
+											var tileWidth = viewportTiled ? canvasViewport.width / scale : width
+											var tileHeight = viewportTiled ? canvasViewport.height / scale : height
+											for (var gx = firstX; gx < viewOriginX + tileWidth; gx += gridStep) { ctx.beginPath(); ctx.moveTo(gx - viewOriginX, 0); ctx.lineTo(gx - viewOriginX, tileHeight); ctx.stroke() }
+											for (var gy = firstY; gy < viewOriginY + tileHeight; gy += gridStep) { ctx.beginPath(); ctx.moveTo(0, gy - viewOriginY); ctx.lineTo(tileWidth, gy - viewOriginY); ctx.stroke() }
 										}
 										onWidthChanged: requestPaint()
 										onHeightChanged: requestPaint()
+						onXChanged: requestPaint()
+						onYChanged: requestPaint()
 									}
 							Canvas {
 								id: networkCanvas
 								objectName: "networkCanvas"
 				property int overviewBusCount: rootWindow.largeNetworkView() ? rootWindow.diagramBuses().length : 0
 				property int overviewComponentCount: rootWindow.largeNetworkView() ? rootWindow.componentBlocks().length : 0
-								x: 0; y: 0; width: canvasScene.width; height: canvasScene.height
+							property real sceneWidth: canvasScene.width
+							property real sceneHeight: canvasScene.height
+							property bool viewportTiled: rootWindow.largeNetworkView()
+							property real viewOriginX: viewportTiled ? Math.max(0, (canvasViewport.contentX - canvasScene.x) / Math.max(0.01, diagram.scaleFactor)) : 0
+							property real viewOriginY: viewportTiled ? Math.max(0, (canvasViewport.contentY - canvasScene.y) / Math.max(0.01, diagram.scaleFactor)) : 0
+							x: viewportTiled ? viewOriginX : 0
+							y: viewportTiled ? viewOriginY : 0
+										width: viewportTiled ? Math.max(1, canvasViewport.width) : canvasScene.width
+										height: viewportTiled ? Math.max(1, canvasViewport.height) : canvasScene.height
+										scale: viewportTiled ? 1 / Math.max(0.01, diagram.scaleFactor) : 1
+										transformOrigin: Item.TopLeft
 								z: 1
 								property alias scaleFactor: diagram.scaleFactor
+								onXChanged: requestPaint()
+								onYChanged: requestPaint()
+								onWidthChanged: requestPaint()
+								onHeightChanged: requestPaint()
+								onViewOriginXChanged: requestPaint()
+								onViewOriginYChanged: requestPaint()
 								onPaint: {
-									var ctx = getContext("2d"); ctx.reset()
+								var ctx = getContext("2d"); ctx.reset()
+								ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor)
+								if (viewportTiled) {
+									ctx.scale(diagram.scaleFactor, diagram.scaleFactor)
+									ctx.translate(-viewOriginX, -viewOriginY)
+								}
 									if (rootWindow.largeNetworkView()) {
-										var cfg = guiController.configuration
-										var buses = cfg.buses || [], points = {}
-									var blocks = rootWindow.componentBlocks(), centers = {}
-										for (var bi = 0; bi < buses.length; bi++) points[buses[bi].id] = {x:buses[bi].x * width, y:buses[bi].y * height}
+										var cfg = rootWindow.networkConfiguration
+									var buses = rootWindow.applyDragPreview(cfg.buses || [], "bus"), points = {}
+									var blocks = rootWindow.applyDragPreview(rootWindow.componentBlocks(), "component"), centers = {}
+									for (var bi = 0; bi < buses.length; bi++) points[buses[bi].id] = {x:buses[bi].x * sceneWidth, y:buses[bi].y * sceneHeight}
 										function roundedRect(x, y, w, h, r) {
 											ctx.beginPath()
 											ctx.moveTo(x + r, y)
@@ -2131,9 +3069,9 @@ ApplicationWindow {
 										}
 										for (var pi = 0; pi < blocks.length; pi++) {
 											var block = blocks[pi]
-											centers[block.id] = {x:block.x * width, y:block.y * height}
+											centers[block.id] = {x:block.x * sceneWidth, y:block.y * sceneHeight}
 										}
-										var routes = cfg.diagramRoutes || {}
+											var routes = cfg.diagramRoutes || {}
 										function rectangleEdge(center, target, halfWidth, halfHeight) {
 											var dx = target.x - center.x, dy = target.y - center.y
 											var scale = Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / halfHeight, 1e-6)
@@ -2148,26 +3086,39 @@ ApplicationWindow {
 							var glyphScale = rootWindow.canvasGlyphScale()
 							var start
 							if (rootWindow.isIecSymbolStyle()) {
-								// The IEC bus is a horizontal bar. Every connection lands on
-								// its visible line instead of an invisible top/bottom box edge.
-								var barHalfWidth = 32 * glyphScale * rootWindow.blockSizeScale
-								start = {x: busPoint.x + Math.max(-barHalfWidth,
-									Math.min(barHalfWidth, componentPoint.x - busPoint.x)), y: busPoint.y}
+								var bus = rootWindow.findBus(busId)
+								var side = rootWindow.busPortSide(bus, block.x, block.y)
+								var offset = rootWindow.busPortOffset(bus, side, glyphScale)
+								start = {x: busPoint.x + offset.x, y: busPoint.y + offset.y}
 							} else start = rectangleEdge(busPoint, componentPoint, 56, 26)
-							var end = rootWindow.isIecSymbolStyle()
-								? rootWindow.componentPortPosition(block, terminal, glyphScale)
-								: rectangleEdge(componentPoint, busPoint, 43, 20)
-											var route = routes[block.id + "|" + busId]
+											var end = rootWindow.isIecSymbolStyle()
+												? rootWindow.componentPortPosition(block, terminal, glyphScale)
+												: rectangleEdge(componentPoint, busPoint, 43, 20)
+											// One-terminal assets can switch between horizontal and
+											// vertical artwork as the bus moves. Rebuild these short
+											// connections from their current port instead of using a
+											// layout-time route that may enter through the wrong face.
+												var route = rootWindow.isOneTerminalBlock(block) ? null : rootWindow.routeForPaint(block, busId, routes)
+												if (route && route.length >= 2) {
+													start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
+													var finalRoutePoint = route[route.length - 1]
+													end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
+												}
 											ctx.beginPath(); ctx.moveTo(start.x, start.y)
 											if (route && route.length >= 2) {
-												for (var ri = 0; ri < route.length; ri++)
-													ctx.lineTo(route[ri].x * width, route[ri].y * height)
-											} else {
-												var midX = (start.x + end.x) / 2
-												ctx.lineTo(midX, start.y); ctx.lineTo(midX, end.y)
-											}
+													for (var ri = 1; ri < route.length - 1; ri++)
+													ctx.lineTo(route[ri].x * sceneWidth, route[ri].y * sceneHeight)
+								} else if (rootWindow.isIecSymbolStyle()) {
+									// Follow the rotated symbol axis with a single local elbow.
+									var side = rootWindow.componentPortSide(block, terminal)
+									if (side === 0 || side === 1) ctx.lineTo(start.x, end.y)
+									else ctx.lineTo(end.x, start.y)
+								} else {
+									var midX = (start.x + end.x) / 2
+									ctx.lineTo(midX, start.y); ctx.lineTo(midX, end.y)
+								}
 											ctx.lineTo(end.x, end.y); ctx.strokeStyle = color
-											ctx.lineWidth = 1.5; ctx.setLineDash(block.kind === "transformer" ? [6, 4] : []); ctx.stroke(); ctx.setLineDash([])
+										ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor); ctx.setLineDash(block.kind === "transformer" ? [6 / Math.max(0.01, diagram.scaleFactor), 4 / Math.max(0.01, diagram.scaleFactor)] : []); ctx.stroke(); ctx.setLineDash([])
 										}
 										for (var wi = 0; wi < blocks.length; wi++) {
 											var wiredBlock = blocks[wi]
@@ -2184,6 +3135,12 @@ ApplicationWindow {
 											var componentColor = component.kind === "source" || component.kind === "transformer"
 												? (rootWindow.dark ? "#6398d7" : "#467fc2")
 												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
+											if (rootWindow.isIecSymbolStyle() && diagram.scaleFactor < 0.08) {
+												ctx.beginPath()
+												ctx.arc(componentCenter.x, componentCenter.y, 2.5 / Math.max(0.02, diagram.scaleFactor), 0, Math.PI * 2)
+												ctx.fillStyle = componentColor; ctx.fill()
+												continue
+											}
 							if (!rootWindow.isIecSymbolStyle()) {
 								roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
 								ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
@@ -2203,6 +3160,18 @@ ApplicationWindow {
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
 											var busWidth = 112, busHeight = 52
+												if (rootWindow.isIecSymbolStyle() && diagram.scaleFactor < 0.08) {
+													var busHalfLength = Math.max(50, Number(node.busbarLength || 100)) / 2
+													ctx.beginPath()
+														if (rootWindow.busRotationSteps(node) % 2) {
+														ctx.moveTo(point.x, point.y - busHalfLength); ctx.lineTo(point.x, point.y + busHalfLength)
+													} else {
+														ctx.moveTo(point.x - busHalfLength, point.y); ctx.lineTo(point.x + busHalfLength, point.y)
+													}
+													ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue
+													ctx.lineWidth = 2 / Math.max(0.02, diagram.scaleFactor); ctx.stroke()
+													continue
+												}
 							if (!rootWindow.isIecSymbolStyle()) {
 								roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
 								ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
@@ -2210,46 +3179,68 @@ ApplicationWindow {
 								ctx.fillStyle = rootWindow.colorText; ctx.font = "17px sans-serif"; ctx.fillText(node.name || node.id, point.x, point.y, busWidth - 8)
 							}
 										}
-										ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", 10, 14)
+									ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", viewOriginX + 10, viewOriginY + 14)
 										return
 									}
 									var busesForPaint = rootWindow.applyDragPreview(rootWindow.diagramBuses(), "bus")
 									var blocksForPaint = rootWindow.applyDragPreview(rootWindow.componentBlocks(), "component")
-										var genericTopology = guiController.configuration.genericTopology || guiController.results.topology || {}
-									var routesForPaint = rootWindow.dragPreview ? {} : (rootWindow.isGenericCxxExample() ? (genericTopology.routes || {}) : (guiController.configuration.diagramRoutes || {}))
+			var genericTopology = rootWindow.networkConfiguration.genericTopology || {}
+								var routesForPaint = rootWindow.isGenericCxxExample() ? (genericTopology.routes || {}) : (rootWindow.networkConfiguration.diagramRoutes || {})
 									function busPort(busId, nearX, nearY, explicitPort) {
 										for (var bi = 0; bi < busesForPaint.length; bi++) {
 											var bus = busesForPaint[bi]
 											if (bus.id === busId) {
-								if (rootWindow.isIecSymbolStyle()) {
-									var barHalfWidth = 32 * rootWindow.blockSizeScale
-									var projectedX = nearX * width
-									return {x: Math.max(bus.x * width - barHalfWidth,
-										Math.min(bus.x * width + barHalfWidth, projectedX)), y: bus.y * height}
-								}
+				if (rootWindow.isIecSymbolStyle())
+									var portSide = explicitPort
+									var allowedSides = rootWindow.busPortIndices(bus)
+									if (allowedSides.indexOf(portSide) < 0)
+										portSide = rootWindow.busPortSide(bus, nearX, nearY)
+								var offset = rootWindow.busPortOffset(bus, portSide, rootWindow.canvasGlyphScale())
+								return {x: bus.x * sceneWidth + offset.x, y: bus.y * sceneHeight + offset.y, side: portSide}
 												var port = explicitPort
 												if (port === undefined || port < 0 || port > 3) {
-									var dx = (nearX - bus.x) * width, dy = (nearY - bus.y) * height
-													port = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
+													port = rootWindow.busPortSide(bus, nearX, nearY)
 												}
-								if (port === 0) return {x:bus.x * width - 32, y:bus.y * height}
-								if (port === 1) return {x:bus.x * width + 32, y:bus.y * height}
-								if (port === 2) return {x:bus.x * width, y:bus.y * height - 17}
-								return {x:bus.x * width, y:bus.y * height + 17}
+							if (port === 0) return {x:bus.x * sceneWidth - 32, y:bus.y * sceneHeight}
+							if (port === 1) return {x:bus.x * sceneWidth + 32, y:bus.y * sceneHeight}
+							if (port === 2) return {x:bus.x * sceneWidth, y:bus.y * sceneHeight - 17}
+							return {x:bus.x * sceneWidth, y:bus.y * sceneHeight + 17}
 											}
 										}
 										return null
 									}
-									function cable(a, b, color, route) {
+					function cable(a, b, color, route, bus, block, terminal) {
 										if (!a || !b) return
+						if (route && route.length >= 2) {
+			// Keep the stored orthogonal bends, but resolve both endpoints from
+			// the router's exact IEC port coordinates. Re-selecting a port from
+			// the nearest-side heuristic can move an endpoint across the busbar
+			// body, making a wire appear to pass through the SVG. Auto-layout
+			// routes already store the chosen bus edge and component terminal.
+			var firstPoint = route[0]
+			var firstX = firstPoint.x * sceneWidth
+			var firstY = firstPoint.y * sceneHeight
+			a = {x:firstX, y:firstY}
+			var finalPoint = route[route.length - 1]
+			b = {x:finalPoint.x * sceneWidth,
+				y:finalPoint.y * sceneHeight}
+						}
 										ctx.beginPath(); ctx.moveTo(a.x, a.y)
 						if (route && route.length >= 2) {
-							// Preserve the renderer's orthogonal bends and connect them
-							// to the GUI's movable component and bus ports.
-							for (var ri = 0; ri < route.length; ri++) ctx.lineTo(route[ri].x * width, route[ri].y * height)
+			for (var ri = 1; ri < route.length - 1; ri++)
+								ctx.lineTo(route[ri].x * sceneWidth, route[ri].y * sceneHeight)
 										} else {
 											var dx = b.x - a.x, dy = b.y - a.y
-											if (Math.abs(dx) >= Math.abs(dy)) {
+							if (rootWindow.isIecSymbolStyle() && bus) {
+									var glyphScale = rootWindow.canvasGlyphScale()
+								if (rootWindow.busRotationSteps(bus) % 2) {
+									var edgeY = a.y + (a.side === 2 ? -12 : 12) * glyphScale * rootWindow.blockSizeScale
+									ctx.lineTo(a.x, edgeY); ctx.lineTo(b.x, edgeY); ctx.lineTo(b.x, b.y)
+								} else {
+									var edgeX = a.x + (a.side === 0 ? -12 : 12) * glyphScale * rootWindow.blockSizeScale
+									ctx.lineTo(edgeX, a.y); ctx.lineTo(edgeX, b.y); ctx.lineTo(b.x, b.y)
+								}
+							} else if (Math.abs(dx) >= Math.abs(dy)) {
 												var mx = (a.x + b.x) / 2
 												ctx.lineTo(mx, a.y); ctx.lineTo(mx, b.y)
 											} else {
@@ -2260,53 +3251,98 @@ ApplicationWindow {
 										ctx.lineTo(b.x, b.y); ctx.strokeStyle = color; ctx.stroke()
 									}
 					function componentPort(block, terminal) {
-						var offset = rootWindow.componentPortOffset(block, terminal)
-						return {x:block.x * width + offset.x, y:block.y * height + offset.y}
+						var offset = rootWindow.componentPortOffset(block, terminal, rootWindow.canvasGlyphScale())
+									return {x:block.x * sceneWidth + offset.x, y:block.y * sceneHeight + offset.y}
 									}
-									ctx.setLineDash([]); ctx.lineWidth = 1.5
+									ctx.setLineDash([]); ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor)
 									for (var wi = 0; wi < blocksForPaint.length; wi++) {
-										var block = blocksForPaint[wi], cx = block.x * width, cy = block.y * height
+									var block = blocksForPaint[wi], cx = block.x * sceneWidth, cy = block.y * sceneHeight
 										if (rootWindow.isOneTerminalBlock(block)) {
 											var endpoint = componentPort(block, 0)
 											var busSide = block.busPort === undefined || block.busPort < 0 ? rootWindow.onePortBusSide(block) : block.busPort
-												cable(busPort(block.bus, block.x, block.y, busSide), endpoint, block.kind === "source" ? (rootWindow.dark ? "#7eb8ff" : "#286bb4") : (rootWindow.dark ? "#54c8b0" : "#087e70"), routesForPaint[block.id + "|" + block.bus])
+							cable(busPort(block.bus, block.x, block.y, busSide), endpoint, block.kind === "source" ? (rootWindow.dark ? "#7eb8ff" : "#286bb4") : (rootWindow.dark ? "#54c8b0" : "#087e70"), rootWindow.routeForPaint(block, block.bus, routesForPaint), rootWindow.findBus(block.bus), block, 0)
 										}
 										else {
 											var color = block.kind === "transformer" ? (rootWindow.dark ? "#7eb8ff" : "#286bb4") : (rootWindow.dark ? "#54c8b0" : "#087e70")
-										cable(busPort(block.from, block.x, block.y, block.fromBusPort), componentPort(block, 0), color, routesForPaint[block.id + "|" + block.from])
-												cable(busPort(block.to, block.x, block.y, block.toBusPort), componentPort(block, 1), color, routesForPaint[block.id + "|" + block.to])
+							cable(busPort(block.from, block.x, block.y, block.fromBusPort), componentPort(block, 0), color, rootWindow.routeForPaint(block, block.from, routesForPaint), rootWindow.findBus(block.from), block, 0)
+							cable(busPort(block.to, block.x, block.y, block.toBusPort), componentPort(block, 1), color, rootWindow.routeForPaint(block, block.to, routesForPaint), rootWindow.findBus(block.to), block, 1)
 												if (block.emt3 && block.connections) {
 													for (var terminal = 2; terminal < block.connections.length; terminal++)
-														cable(busPort(block.connections[terminal], block.x, block.y), componentPort(block, terminal), color, null)
+														cable(busPort(block.connections[terminal], block.x, block.y), componentPort(block, terminal), color, null, rootWindow.findBus(block.connections[terminal]))
 												}
 										}
 									}
 								}
 							Repeater {
-								model: rootWindow.largeNetworkView() && rootWindow.isIecSymbolStyle() ? guiController.configuration.buses || [] : []
+								model: rootWindow.largeNetworkView() && rootWindow.isIecSymbolStyle() ? rootWindow.networkConfiguration.buses || [] : []
 								z: 3.2
-								delegate: Item {
+								delegate: Loader {
+					objectName: "overviewBus-" + bus.id
 									property var bus: modelData
-									property real glyphScale: rootWindow.canvasGlyphScale()
-									width: 88 * glyphScale; height: 54 * glyphScale
-									x: networkCanvas.x + bus.x * networkCanvas.width - width / 2
-									y: networkCanvas.y + bus.y * networkCanvas.height - height / 2
-									SymbolImage { anchors.centerIn: parent; width: 88 * parent.glyphScale; height: 54 * parent.glyphScale; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
-									Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; text: bus.name || bus.id; color: rootWindow.colorText; font.pixelSize: 12 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold }
+						property real glyphScale: rootWindow.canvasGlyphScale() * networkCanvas.scaleFactor
+					// The repeater covers the whole network, while only a small slice
+					// is visible at the initial zoom. Avoid loading every SVG at once.
+					active: networkCanvas.scaleFactor >= 0.08 && x + width >= 0 && y + height >= 0 && x <= canvasViewport.width && y <= canvasViewport.height
+					asynchronous: true
+						width: rootWindow.busGlyphWidth(bus) * glyphScale
+						height: rootWindow.busGlyphHeight(bus) * glyphScale
+						x: (bus.x * networkCanvas.sceneWidth - networkCanvas.viewOriginX) * networkCanvas.scaleFactor - width / 2
+						y: (bus.y * networkCanvas.sceneHeight - networkCanvas.viewOriginY) * networkCanvas.scaleFactor - height / 2
+									sourceComponent: Component {
+										Item {
+											anchors.fill: parent
+											property var bus: parent.bus
+											property real glyphScale: parent.glyphScale
+						SymbolImage { anchors.centerIn: parent; width: rootWindow.busGlyphWidth(bus) * parent.glyphScale; height: rootWindow.busGlyphHeight(bus) * parent.glyphScale; source: rootWindow.busSymbolUrl(bus); tint: rootWindow.componentSymbolTint("bus") }
+										Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; visible: !rootWindow.largeNetworkView() || networkCanvas.scaleFactor >= 0.08; text: bus.name || bus.id; color: rootWindow.colorText; font.pixelSize: rootWindow.largeNetworkView() ? Math.max(9, 12 * rootWindow.canvasFontScale) : 12 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold }
+										}
+									}
 								}
 							}
 							Repeater {
 								model: rootWindow.largeNetworkView() && rootWindow.isIecSymbolStyle() ? rootWindow.componentBlocks() : []
 								z: 3.3
-								delegate: Item {
+								delegate: Loader {
+					objectName: "overviewComponent-" + block.id
 									property var block: modelData
-									property real glyphScale: rootWindow.canvasGlyphScale()
+						property real glyphScale: rootWindow.canvasGlyphScale() * networkCanvas.scaleFactor
+					// Keep off-screen equipment delegates dormant until the user pans
+					// them into view. This is especially important for IEEE118 imports.
+					active: networkCanvas.scaleFactor >= 0.08 && x + width >= 0 && y + height >= 0 && x <= canvasViewport.width && y <= canvasViewport.height
+					asynchronous: true
 									width: rootWindow.componentGlyphWidth(block) * glyphScale
 									height: rootWindow.componentGlyphHeight(block) * glyphScale
-									x: networkCanvas.x + block.x * networkCanvas.width - width / 2
-									y: networkCanvas.y + block.y * networkCanvas.height - height / 2
-										SymbolImage { anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale * parent.glyphScale; height: 60 * rootWindow.blockSizeScale * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind); symbolRotation: block.rotationDeg || 0 }
-										Label { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom; text: block.title || block.id; color: rootWindow.colorText; font.pixelSize: 11 * rootWindow.canvasFontScale * parent.glyphScale; font.weight: Font.DemiBold; elide: Text.ElideRight; width: Math.max(parent.width, 88 * parent.glyphScale); horizontalAlignment: Text.AlignHCenter }
+						x: (block.x * networkCanvas.sceneWidth - networkCanvas.viewOriginX) * networkCanvas.scaleFactor - width / 2
+						y: (block.y * networkCanvas.sceneHeight - networkCanvas.viewOriginY) * networkCanvas.scaleFactor - height / 2
+									sourceComponent: Component {
+										Item {
+											anchors.fill: parent
+											property var block: parent.block
+											property real glyphScale: parent.glyphScale
+										SymbolImage { anchors.centerIn: parent; width: rootWindow.componentSymbolImageWidth(block) * rootWindow.blockSizeScale * parent.glyphScale; height: rootWindow.componentSymbolImageHeight(block) * rootWindow.blockSizeScale * parent.glyphScale; source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind, block.rotationDeg, block); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind); symbolRotation: rootWindow.usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind) ? 0 : (block.rotationDeg || 0) }
+											Repeater {
+												model: rootWindow.isOneTerminalBlock(block) ? 1 : 2
+												delegate: Rectangle {
+													property var offset: rootWindow.componentPortOffset(block, index, rootWindow.canvasGlyphScale())
+													width: Math.max(2, 7 * parent.glyphScale); height: width; radius: width / 2
+													x: parent.width / 2 + offset.x * networkCanvas.scaleFactor - width / 2
+													y: parent.height / 2 + offset.y * networkCanvas.scaleFactor - height / 2
+													color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent
+												}
+											}
+						Label {
+							property bool verticalPorts: rootWindow.componentHasVerticalPorts(block)
+							x: verticalPorts ? parent.width + 2 : (parent.width - width) / 2
+							y: verticalPorts ? (parent.height - height) / 2 : parent.height
+							visible: !rootWindow.largeNetworkView() || networkCanvas.scaleFactor >= 0.08
+							text: block.title || block.id; color: rootWindow.colorText
+							font.pixelSize: rootWindow.largeNetworkView() ? Math.max(9, 11 * rootWindow.canvasFontScale) : 11 * rootWindow.canvasFontScale * parent.glyphScale
+							font.weight: Font.DemiBold; elide: Text.ElideRight
+							width: Math.max(parent.width, rootWindow.largeNetworkView() ? 88 : 88 * parent.glyphScale)
+							horizontalAlignment: Text.AlignHCenter
+						}
+										}
+									}
 								}
 							}
 							Rectangle {
@@ -2329,6 +3365,8 @@ ApplicationWindow {
 									target: guiController
 									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
+									rootWindow.networkConfiguration = guiController.configuration
+					rootWindow.refreshParameterTableData()
 									networkCanvas.requestPaint()
 									if (rootWindow.selectedComponentId && !rootWindow.isGenericCxxExample() && !rootWindow.selectedComponentData()) {
 										rootWindow.selectedComponentId = ""
@@ -2345,13 +3383,17 @@ ApplicationWindow {
 											networkCanvas.requestPaint()
 											return
 										}
-												diagram.scaleFactor = rootWindow.largeNetworkView() ? 0.3 : 0.9
+											if (Number(rootWindow.networkConfiguration.diagramCanvasWidth || 0) > 0 &&
+												Number(rootWindow.networkConfiguration.diagramCanvasHeight || 0) > 0)
+												rootWindow.applyCanvasViewFit()
+											else diagram.scaleFactor = rootWindow.largeNetworkView() ? 0.3 : 0.9
 									Qt.callLater(function() { canvasViewport.contentX = 0; canvasViewport.contentY = 0 })
-										if (guiController.templateId !== "ieee9-pf") rootWindow.selectNode(guiController.configuration.buses[0].id, guiController.configuration.buses[0].name)
-										else rootWindow.selectNode("BUS5", "Bus 5")
+										var availableBuses = rootWindow.networkConfiguration.buses || []
+										if (guiController.templateId === "ieee9-pf") rootWindow.selectNode("BUS5", "Bus 5")
+										else if (availableBuses.length > 0) rootWindow.selectNode(availableBuses[0].id, availableBuses[0].name)
 					Qt.callLater(function() {
-						if (!rootWindow.isEmtCanvas() && !rootWindow.isGenericCxxExample())
-							guiController.autoLayoutAsync(rootWindow.layoutMode, networkCanvas.width, networkCanvas.height)
+						if (!rootWindow.isEmtCanvas() && !rootWindow.isGenericCxxExample() && guiController.projectPath.length === 0)
+							rootWindow.requestTopologyLayout()
 					})
 										networkCanvas.requestPaint()
 									}
@@ -2374,9 +3416,9 @@ ApplicationWindow {
 						objectName: "networkBus-" + bus.id
 										property var bus: modelData
 										property bool isSelected: rootWindow.selectedBusId === bus.id
-										width: 76 * rootWindow.blockSizeScale; height: 46 * rootWindow.blockSizeScale
-						x: networkCanvas.x + bus.x * networkCanvas.width - width/2
-						y: networkCanvas.y + bus.y * networkCanvas.height - height/2
+						width: rootWindow.busGlyphWidth(bus); height: rootWindow.busGlyphHeight(bus)
+							x: networkCanvas.x + bus.x * networkCanvas.sceneWidth - width/2
+							y: networkCanvas.y + bus.y * networkCanvas.sceneHeight - height/2
 										onXChanged: busMouseArea.updateWirePreview()
 										onYChanged: busMouseArea.updateWirePreview()
 										Rectangle {
@@ -2396,23 +3438,32 @@ ApplicationWindow {
 											}
 										SymbolImage { visible: !rootWindow.isIecSymbolStyle(); anchors.left: parent.left; anchors.leftMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 22; source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus") }
 										}
-									SymbolImage {
-									visible: rootWindow.isIecSymbolStyle()
-									anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 54 * rootWindow.blockSizeScale
-									source: rootWindow.componentSymbolUrl("bus"); tint: rootWindow.componentSymbolTint("bus")
+										SymbolImage {
+										visible: rootWindow.isIecSymbolStyle()
+										anchors.centerIn: parent; width: 100 * rootWindow.blockSizeScale; height: 100 * rootWindow.blockSizeScale
+										source: rootWindow.busSymbolUrl(bus); tint: rootWindow.componentSymbolTint("bus")
 								}
 									Label {
 									visible: rootWindow.isIecSymbolStyle()
 									anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top
+									width: parent.width; elide: Text.ElideRight
 									text: bus.name || bus.id; color: rootWindow.colorText
 									font.pixelSize: 9 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
+									horizontalAlignment: Text.AlignHCenter
 								}
-										Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
-										Rectangle { x: parent.width - 10; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
-										Rectangle { visible: !rootWindow.isIecSymbolStyle(); anchors.horizontalCenter: parent.horizontalCenter; y: 2; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
-										Rectangle { visible: !rootWindow.isIecSymbolStyle(); anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 10; width: 8; height: 8; radius: 4; color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4 }
+						Repeater {
+							model: rootWindow.busPortIndices(bus)
+							delegate: Rectangle {
+								property int portIndex: modelData
+								width: 8; height: 8; radius: 4
+									x: rootWindow.busPortMarkerX(bus, portIndex, parent.width) - width / 2
+									y: rootWindow.busPortMarkerY(bus, portIndex, parent.height) - height / 2
+								color: rootWindow.colorBlue; border.color: rootWindow.colorPanel; z: 4
+							}
+						}
 										MouseArea {
 											id: busMouseArea
+							objectName: "networkBusDragArea-" + bus.id
 							property real pressDelegateX: 0
 							property real pressDelegateY: 0
 											anchors.fill: parent
@@ -2427,37 +3478,45 @@ ApplicationWindow {
 												drag.target: nodeDelegate
 												drag.smoothed: false
 												function updateWirePreview() {
-													if (pressed && !rootWindow.dragCommitInProgress) rootWindow.previewDraggedBlock("bus", bus.id,
-														(nodeDelegate.x + nodeDelegate.width / 2 - networkCanvas.x) / networkCanvas.width,
-														(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
+												if (pressed && !rootWindow.dragCommitInProgress) {
+													var position = rootWindow.normalizedCanvasCenter(nodeDelegate)
+													rootWindow.previewDraggedBlock("bus", bus.id, position.x, position.y)
 												}
+											}
 							drag.minimumX: -nodeDelegate.width / 2
-							drag.maximumX: networkCanvas.width - nodeDelegate.width / 2
+							drag.maximumX: networkCanvas.sceneWidth - nodeDelegate.width / 2
 							drag.minimumY: -nodeDelegate.height / 2
-							drag.maximumY: networkCanvas.height - nodeDelegate.height / 2
+							drag.maximumY: networkCanvas.sceneHeight - nodeDelegate.height / 2
 												onPositionChanged: updateWirePreview()
 											onReleased: {
 											rootWindow.dragCommitInProgress = true
 											rootWindow.finishDraggedBlock()
-							if (Math.abs(nodeDelegate.x - pressDelegateX) > 2.0 || Math.abs(nodeDelegate.y - pressDelegateY) > 2.0)
-								guiController.moveBus(bus.id, (nodeDelegate.x + nodeDelegate.width / 2 - networkCanvas.x) / networkCanvas.width,
-									(nodeDelegate.y + nodeDelegate.height / 2 - networkCanvas.y) / networkCanvas.height)
+												if (Math.abs(nodeDelegate.x - pressDelegateX) > 2.0 || Math.abs(nodeDelegate.y - pressDelegateY) > 2.0) {
+								var position = rootWindow.normalizedCanvasCenter(nodeDelegate)
+													guiController.moveBus(bus.id, position.x, position.y)
+													}
 											}
 											onCanceled: rootWindow.finishDraggedBlock()
 									onClicked: function(mouse) {
 											if (mouse.button === Qt.RightButton) {
 												rootWindow.openBusContextMenu(bus.id, bus.name, busMouseArea, mouse.x, mouse.y)
-											} else rootWindow.selectNode(bus.id, bus.name)
+											} else {
+												var port = rootWindow.nearestBusPort(bus, mouse.x, mouse.y, nodeDelegate.width, nodeDelegate.height)
+												if (port >= 0) {
+													if (rootWindow.pendingWire && rootWindow.pendingWire.kind !== "bus") rootWindow.connectPending(bus.id, port)
+													else rootWindow.startBusWire(bus.id, port)
+												} else rootWindow.selectNode(bus.id, bus.name)
+											}
 										}
 										ToolTip.text: rootWindow.pendingWire ? "Connect here" : bus.name + " · drag to rearrange · right-click to remove added buses"; ToolTip.visible: containsMouse
 										}
 										Repeater {
-											model: rootWindow.isIecSymbolStyle() ? [0, 1] : [0, 1, 2, 3]
+							model: rootWindow.busPortIndices(bus)
 											delegate: MouseArea {
 												property int portIndex: modelData
-												width: 20; height: 20; cursorShape: Qt.CrossCursor
-												x: portIndex === 0 ? -4 : (portIndex === 1 ? parent.width - 16 : parent.width / 2 - 10)
-												y: portIndex === 2 ? -4 : (portIndex === 3 ? parent.height - 16 : parent.height / 2 - 10)
+						width: 24; height: 24; cursorShape: Qt.CrossCursor; z: 10
+						x: rootWindow.busPortMarkerX(bus, portIndex, parent.width) - width / 2
+						y: rootWindow.busPortMarkerY(bus, portIndex, parent.height) - height / 2
 												onClicked: {
 													if (rootWindow.pendingWire && rootWindow.pendingWire.kind !== "bus") rootWindow.connectPending(bus.id, portIndex)
 													else rootWindow.startBusWire(bus.id, portIndex)
@@ -2477,15 +3536,19 @@ ApplicationWindow {
 									id: componentDelegate
 					objectName: "networkComponent-" + block.id
 									property var block: modelData
-									width: rootWindow.componentGlyphWidth(block); height: rootWindow.componentGlyphHeight(block)
-						x: networkCanvas.x + block.x * networkCanvas.width - width / 2
-						y: networkCanvas.y + block.y * networkCanvas.height - height / 2
+					width: rootWindow.componentGlyphWidth(block); height: rootWindow.componentGlyphHeight(block)
+							x: networkCanvas.x + block.x * networkCanvas.sceneWidth - width / 2
+							y: networkCanvas.y + block.y * networkCanvas.sceneHeight - height / 2
 									onXChanged: componentMouseArea.updateWirePreview()
 									onYChanged: componentMouseArea.updateWirePreview()
 										Rectangle {
-										anchors.centerIn: parent; width: 76 * rootWindow.blockSizeScale; height: 38 * rootWindow.blockSizeScale; radius: 7
-									visible: !rootWindow.isIecSymbolStyle()
-										rotation: block.rotationDeg || 0
+											visible: !rootWindow.isIecSymbolStyle()
+											objectName: "legacyComponentCard-" + block.id
+										anchors.centerIn: parent
+										width: rootWindow.isIecSymbolStyle() ? parent.width : 76 * rootWindow.blockSizeScale
+										height: rootWindow.isIecSymbolStyle() ? parent.height : 38 * rootWindow.blockSizeScale
+										radius: 7
+										rotation: rootWindow.isIecSymbolStyle() ? 0 : (block.rotationDeg || 0)
 										color: rootWindow.pendingWire && rootWindow.pendingWire.id === block.id ? rootWindow.colorAccentSoft : (rootWindow.selectedComponentId === block.id ? rootWindow.colorAccentSoft : (block.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised))
 										border.width: rootWindow.hasValidationIssue(block.id) ? 3 : 2; border.color: rootWindow.hasValidationIssue(block.id) || rootWindow.selectedComponentId === block.id ? rootWindow.colorWarning : (block.kind === "transformer" ? rootWindow.colorBlue : (block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent))
 										Column {
@@ -2495,22 +3558,25 @@ ApplicationWindow {
 										Label { width: 72 * rootWindow.blockSizeScale; anchors.horizontalCenter: parent.horizontalCenter; text: block.generic ? block.id : (rootWindow.isOneTerminalBlock(block) ? (block.bus || "connect") : (block.from && block.to ? block.from + " ↔ " + block.to : "connect ports")); color: rootWindow.colorMuted; font.pixelSize: 7 * rootWindow.canvasFontScale; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
 										}
 									}
-									SymbolImage {
+										SymbolImage {
 										visible: rootWindow.isIecSymbolStyle()
-												anchors.centerIn: parent; width: 88 * rootWindow.blockSizeScale; height: 60 * rootWindow.blockSizeScale
-										source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind)
-										symbolRotation: block.rotationDeg || 0
+										anchors.centerIn: parent; width: rootWindow.componentSymbolImageWidth(block) * rootWindow.blockSizeScale; height: rootWindow.componentSymbolImageHeight(block) * rootWindow.blockSizeScale
+										source: rootWindow.componentSymbolUrl(block.kind, block.title, block.symbolKind, block.rotationDeg, block); tint: rootWindow.componentSymbolTint(block.kind, block.title, block.symbolKind)
+										symbolRotation: rootWindow.usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind) ? 0 : (block.rotationDeg || 0)
 									}
 									Label {
 										visible: rootWindow.isIecSymbolStyle()
-										anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom
+						property bool verticalPorts: rootWindow.componentHasVerticalPorts(block)
+						x: verticalPorts ? parent.width + 2 : (parent.width - width) / 2
+						y: verticalPorts ? (parent.height - height) / 2 : parent.height
 										text: block.title || block.id; color: rootWindow.colorText
 										font.pixelSize: 8 * rootWindow.canvasFontScale; font.weight: Font.DemiBold
-										elide: Text.ElideRight; width: parent.width; horizontalAlignment: Text.AlignHCenter
+									elide: Text.ElideRight; width: rootWindow.componentLabelWidth(block); horizontalAlignment: Text.AlignHCenter
 									}
 										Repeater {
 										model: rootWindow.isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
 										delegate: Item {
+							objectName: "networkComponentPort-" + block.id + "-" + index
 											property int terminal: index
 											property var portOffset: rootWindow.componentPortOffset(block, terminal)
 											width: 28; height: 28
@@ -2519,7 +3585,8 @@ ApplicationWindow {
 											z: 5
 											Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: block.kind === "transformer" || block.kind === "source" ? rootWindow.colorBlue : rootWindow.colorAccent }
 											MouseArea {
-												anchors.fill: parent; visible: !block.locked
+								objectName: "networkComponentPortHitArea-" + block.id + "-" + terminal
+								anchors.fill: parent; visible: !block.locked; z: 10
 												cursorShape: Qt.CrossCursor
 												onClicked: rootWindow.handleComponentPort(block, terminal)
 												ToolTip.text: "Connect terminal " + (terminal + 1) + " to a bus"; ToolTip.visible: containsMouse
@@ -2541,47 +3608,101 @@ ApplicationWindow {
 						drag.target: componentDelegate
 										drag.smoothed: false
 										function updateWirePreview() {
-											if (pressed && !rootWindow.dragCommitInProgress) rootWindow.previewDraggedBlock("component", block.id,
-												(componentDelegate.x + componentDelegate.width/2 - networkCanvas.x) / networkCanvas.width,
-												(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
-										}
+												if (pressed && !rootWindow.dragCommitInProgress) {
+													var position = rootWindow.normalizedCanvasCenter(componentDelegate)
+													rootWindow.previewDraggedBlock("component", block.id, position.x, position.y)
+												}
+											}
 										drag.minimumX: -componentDelegate.width / 2
-										drag.maximumX: networkCanvas.width - componentDelegate.width / 2
+									drag.maximumX: networkCanvas.sceneWidth - componentDelegate.width / 2
 										drag.minimumY: -componentDelegate.height / 2
-										drag.maximumY: networkCanvas.height - componentDelegate.height / 2
+									drag.maximumY: networkCanvas.sceneHeight - componentDelegate.height / 2
 										onPositionChanged: updateWirePreview()
 										onReleased: {
 										rootWindow.dragCommitInProgress = true
 										rootWindow.finishDraggedBlock()
-							if (Math.abs(componentDelegate.x - pressDelegateX) > 2.0 || Math.abs(componentDelegate.y - pressDelegateY) > 2.0)
-								guiController.moveComponent(block.kind, block.id,
-									(componentDelegate.x + componentDelegate.width/2 - networkCanvas.x) / networkCanvas.width,
-									(componentDelegate.y + componentDelegate.height/2 - networkCanvas.y) / networkCanvas.height)
+												if (Math.abs(componentDelegate.x - pressDelegateX) > 2.0 || Math.abs(componentDelegate.y - pressDelegateY) > 2.0) {
+								var position = rootWindow.normalizedCanvasCenter(componentDelegate)
+													guiController.moveComponent(block.kind, block.id, position.x, position.y)
+													}
 										}
 										onCanceled: rootWindow.finishDraggedBlock()
 							onClicked: function(mouse) {
 							if (mouse.button === Qt.RightButton)
 								rootWindow.openComponentContextMenu(block, componentMouseArea, mouse.x, mouse.y)
-							else if (mouse.button === Qt.LeftButton) rootWindow.selectComponent(block)
+							else if (mouse.button === Qt.LeftButton) {
+												var port = rootWindow.nearestComponentPort(block, mouse.x, mouse.y)
+												if (port >= 0) rootWindow.handleComponentPort(block, port)
+												else rootWindow.selectComponent(block)
+											}
 										}
 						ToolTip.text: block.removable ? "Drag to move · right-click for actions" : "Drag to move · right-click for actions"; ToolTip.visible: containsMouse
 									}
 							}
 			}
 							MouseArea {
+				id: largeNetworkHitArea
 								objectName: "largeNetworkHitArea"
 								x: networkCanvas.x; y: networkCanvas.y
 								width: networkCanvas.width; height: networkCanvas.height
+								scale: 1 / Math.max(0.01, diagram.scaleFactor)
+								transformOrigin: Item.TopLeft
 								visible: rootWindow.largeNetworkView(); z: 4
 								acceptedButtons: Qt.LeftButton | Qt.RightButton
+				preventStealing: true
+				property var dragTarget: null
+				property real dragPointerX: 0
+				property real dragPointerY: 0
+				property bool dragMoved: false
+				property bool suppressClick: false
+				cursorShape: dragTarget ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+				onPressed: function(mouse) {
+					suppressClick = false
+					dragMoved = false
+					dragTarget = mouse.button === Qt.LeftButton
+						? rootWindow.largeNetworkMovableAt(mouse.x, mouse.y) : null
+					var pointer = rootWindow.largeNetworkScenePoint(mouse.x, mouse.y)
+					dragPointerX = pointer.x
+					dragPointerY = pointer.y
+				}
+				onPositionChanged: function(mouse) {
+					if (!pressed || !dragTarget) return
+					var pointer = rootWindow.largeNetworkScenePoint(mouse.x, mouse.y)
+					var dx = pointer.x - dragPointerX, dy = pointer.y - dragPointerY
+					if (!dragMoved && dx * dx + dy * dy < 25) return
+					dragMoved = true
+					var nx = dragTarget.x + dx / Math.max(1, networkCanvas.sceneWidth)
+					var ny = dragTarget.y + dy / Math.max(1, networkCanvas.sceneHeight)
+					rootWindow.previewDraggedBlock(dragTarget.kind, dragTarget.id, nx, ny)
+				}
+				onReleased: {
+					if (dragTarget && dragMoved) {
+						var pointer = rootWindow.largeNetworkScenePoint(mouse.x, mouse.y)
+						var dx = pointer.x - dragPointerX, dy = pointer.y - dragPointerY
+						var nx = Math.max(0, Math.min(1, dragTarget.x + dx / Math.max(1, networkCanvas.sceneWidth)))
+						var ny = Math.max(0, Math.min(1, dragTarget.y + dy / Math.max(1, networkCanvas.sceneHeight)))
+						if (dragTarget.kind === "component")
+							guiController.moveComponent(dragTarget.componentKind, dragTarget.id, nx, ny)
+						else guiController.moveBus(dragTarget.id, nx, ny)
+						rootWindow.finishDraggedBlock()
+						suppressClick = true
+					}
+					dragTarget = null
+				}
+				onCanceled: { dragTarget = null; dragMoved = false; rootWindow.finishDraggedBlock() }
 								onClicked: function(mouse) {
+					if (suppressClick) { suppressClick = false; return }
 									if (mouse.button === Qt.RightButton) {
 										var block = rootWindow.nearestLargeComponent(mouse.x, mouse.y)
 										if (block) rootWindow.openComponentContextMenu(block, this, mouse.x, mouse.y)
 										else rootWindow.openCanvasContextMenu(this, mouse.x, mouse.y)
 										return
 									}
-									rootWindow.selectNearestLargeBus(mouse.x, mouse.y)
+					if (!rootWindow.handleLargeNetworkClick(mouse.x, mouse.y)) {
+						var component = rootWindow.nearestLargeComponent(mouse.x, mouse.y)
+						if (component) rootWindow.selectComponent(component)
+						else rootWindow.selectNearestLargeBus(mouse.x, mouse.y)
+					}
 								}
 							}
 							Label { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.rightMargin: 12; anchors.bottomMargin: 8
@@ -2627,9 +3748,9 @@ ApplicationWindow {
 							}
 						}
 						Label { visible: !rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected component" : "Selected bus: " + rootWindow.selectedName; color: rootWindow.colorMuted; font.pixelSize: 10 }
-						Label { visible: rootWindow.selectedComponentId !== "" && ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId); text: "Component parameters and setpoints"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 3 }
+						Label { visible: rootWindow.selectedComponentId !== "" && (rootWindow.isGenericCxxExample() || ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId)); text: rootWindow.isGenericCxxExample() ? "Parameters from C++ model" : "Component parameters and setpoints"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold; topPadding: 3 }
 						Repeater {
-							model: rootWindow.selectedComponentId !== "" && ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId) ? rootWindow.selectedParameterRows() : []
+							model: rootWindow.selectedComponentId !== "" && (rootWindow.isGenericCxxExample() || ["ieee9-pf", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId)) ? rootWindow.selectedParameterRows() : []
 							delegate: ColumnLayout {
 								Layout.fillWidth: true
 								spacing: 3
@@ -2644,7 +3765,6 @@ ApplicationWindow {
 									visible: modelData.editable && !modelData.booleanValue; Layout.fillWidth: true; implicitHeight: 32
 									text: modelData.displayValue
 									validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 8 }
-									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text) / modelData.displayFactor)
 									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text) / modelData.displayFactor)
 									onAccepted: focus = false
 								}
@@ -2653,23 +3773,22 @@ ApplicationWindow {
 						}
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.selectedComponentId ? "Selected native block" : "C++ source example"; color: rootWindow.colorText; font.pixelSize: 12; font.weight: Font.DemiBold }
 						Label { visible: rootWindow.isGenericCxxExample(); text: rootWindow.currentTemplate() ? rootWindow.currentTemplate().source : ""; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
-						Label { visible: rootWindow.isGenericCxxExample(); text: "This executable keeps its original simulation setup. PF/DP/EMT selection and model editing are currently supported by the editable GUI templates."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+						Label { visible: rootWindow.isGenericCxxExample(); text: "Parameter values are read from the C++ model. Auto layout and moving blocks change the diagram; Run example keeps the source model as authored."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 						Label { visible: rootWindow.isEmtCanvas(); text: "Blank 3-phase EMT case"; color: rootWindow.colorText; font.pixelSize: 11; font.weight: Font.DemiBold }
 						Label { visible: rootWindow.isEmtCanvas(); text: "Frequency · Hz"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
-							visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
-							text: String(guiController.configuration.frequencyHz || 50)
+			objectName: "canvasFrequencyInput"
+			visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
+							text: String(rootWindow.networkConfiguration.frequencyHz || 50)
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("frequencyHz", Number(text))
 							onEditingFinished: rootWindow.applyConfigurationValue("frequencyHz", Number(text))
 							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas(); text: "Nominal bus voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas(); Layout.fillWidth: true; implicitHeight: 32
-							text: String(guiController.configuration.nominalVoltageV || 400)
+							text: String(rootWindow.networkConfiguration.nominalVoltageV || 400)
 							validator: DoubleValidator { bottom: 0.000001; top: 1000000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("nominalVoltageV", Number(text))
 							onEditingFinished: rootWindow.applyConfigurationValue("nominalVoltageV", Number(text))
 							onAccepted: focus = false
 						}
@@ -2680,16 +3799,14 @@ ApplicationWindow {
 							visible: rootWindow.selectedComponentTitle() !== ""; Layout.fillWidth: true; implicitHeight: 32
 							text: rootWindow.selectedComponentTitle()
 							placeholderText: "Component name"
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentName(rootWindow.selectedComponentId, text)
 							onEditingFinished: rootWindow.applyComponentName(rootWindow.selectedComponentId, text)
 							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); text: "Line voltage · V RMS"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas() && ["network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
-							text: String(rootWindow.selectedComponentValue("voltageV", guiController.configuration.nominalVoltageV || 400))
+							text: String(rootWindow.selectedComponentValue("voltageV", rootWindow.networkConfiguration.nominalVoltageV || 400))
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 							onAccepted: focus = false
 						}
@@ -2698,7 +3815,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "voltage-source-norton"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("resistanceOhm", 0.1))
 							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -2707,7 +3823,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("ratedApparentPowerVA", 100000))
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedApparentPowerVA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedApparentPowerVA", Number(text))
 							onAccepted: focus = false
 						}
@@ -2716,16 +3831,14 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("activePowerW", 30000))
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
 							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); text: "Voltage setpoint · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
-							text: String(rootWindow.selectedComponentValue("voltageV", guiController.configuration.nominalVoltageV || 400))
+							text: String(rootWindow.selectedComponentValue("voltageV", rootWindow.networkConfiguration.nominalVoltageV || 400))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "voltageV", Number(text))
 							onAccepted: focus = false
 						}
@@ -2748,7 +3861,6 @@ ApplicationWindow {
 									Layout.fillWidth: true; implicitHeight: 32
 									text: String(rootWindow.selectedComponentValue(modelData.key, modelData.value))
 									validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
-									onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
 									onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, modelData.key, Number(text))
 									onAccepted: focus = false
 								}
@@ -2760,7 +3872,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("poleNumber", 2))
 							validator: IntValidator { bottom: 1; top: 100 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "poleNumber", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "poleNumber", Number(text))
 							onAccepted: focus = false
 						}
@@ -2770,7 +3881,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("nominalFieldCurrentA", 1300))
 							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalFieldCurrentA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalFieldCurrentA", Number(text))
 							onAccepted: focus = false
 						}
@@ -2780,7 +3890,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("statorResistancePu", 0.003))
 							validator: DoubleValidator { bottom: 0; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistancePu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2790,7 +3899,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("leakageInductancePu", 0.15))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "leakageInductancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "leakageInductancePu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2799,7 +3907,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inertiaSeconds", 3.5))
 							validator: DoubleValidator { bottom: 0.000001; top: 10000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2808,7 +3915,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xdPu", 1.8))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2817,7 +3923,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xqPu", 1.7))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2826,7 +3931,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("x0Pu", 0.1))
 							validator: DoubleValidator { bottom: 0; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "x0Pu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "x0Pu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2835,7 +3939,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xdTransientPu", 0.3))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2844,7 +3947,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xqTransientPu", 0.55))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2853,7 +3955,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("td0TransientSeconds", 8.0))
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2862,7 +3963,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("tq0TransientSeconds", 0.4))
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2871,7 +3971,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xdSubtransientPu", 0.2))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdSubtransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdSubtransientPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2880,7 +3979,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xqSubtransientPu", 0.2))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqSubtransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqSubtransientPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2889,7 +3987,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("td0SubtransientSeconds", 0.03))
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0SubtransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0SubtransientSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2898,7 +3995,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("tq0SubtransientSeconds", 0.05))
 							validator: DoubleValidator { bottom: 0.000001; top: 100000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0SubtransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0SubtransientSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2908,7 +4004,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inertiaSeconds", 3.5))
 							validator: DoubleValidator { bottom: 0.000001; top: 1e4; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inertiaSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2918,7 +4013,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("resistancePu", 0.003))
 							validator: DoubleValidator { bottom: 0; top: 100; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistancePu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2928,7 +4022,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("transientReactancePu", 0.3))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "transientReactancePu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "transientReactancePu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2938,7 +4031,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xdTransientPu", 0.3))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdTransientPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2948,7 +4040,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xqTransientPu", 0.55))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqTransientPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2958,7 +4049,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xdPu", 1.8))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xdPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2968,7 +4058,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("xqPu", 1.7))
 							validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "xqPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -2978,7 +4067,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("td0TransientSeconds", 8.0))
 							validator: DoubleValidator { bottom: 0.000001; top: 1e5; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "td0TransientSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2988,7 +4076,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("tq0TransientSeconds", 0.4))
 							validator: DoubleValidator { bottom: 0.000001; top: 1e5; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "tq0TransientSeconds", Number(text))
 							onAccepted: focus = false
 						}
@@ -2998,25 +4085,22 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("dampingPu", 1.0))
 							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "dampingPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "dampingPu", Number(text))
 							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Primary nominal voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
-							text: String(rootWindow.selectedComponentValue("nominalVoltagePrimaryV", guiController.configuration.nominalVoltageV || 400))
+							text: String(rootWindow.selectedComponentValue("nominalVoltagePrimaryV", rootWindow.networkConfiguration.nominalVoltageV || 400))
 							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltagePrimaryV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltagePrimaryV", Number(text))
 							onAccepted: focus = false
 						}
 						Label { visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); text: "Secondary nominal voltage · V"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
-							text: String(rootWindow.selectedComponentValue("nominalVoltageSecondaryV", guiController.configuration.nominalVoltageV || 400))
+							text: String(rootWindow.selectedComponentValue("nominalVoltageSecondaryV", rootWindow.networkConfiguration.nominalVoltageV || 400))
 							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltageSecondaryV", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "nominalVoltageSecondaryV", Number(text))
 							onAccepted: focus = false
 						}
@@ -3025,7 +4109,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("ratedPowerVA", 100000))
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedPowerVA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratedPowerVA", Number(text))
 							onAccepted: focus = false
 						}
@@ -3034,7 +4117,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("ratioAbs", 1))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratioAbs", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "ratioAbs", Number(text))
 							onAccepted: focus = false
 						}
@@ -3043,7 +4125,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("phaseShiftRad", 0))
 							validator: DoubleValidator { bottom: -6.283185; top: 6.283185; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "phaseShiftRad", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "phaseShiftRad", Number(text))
 							onAccepted: focus = false
 						}
@@ -3052,7 +4133,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("resistanceOhm", 0.01))
 							validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3061,7 +4141,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inductanceH", 0.1e-3))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3070,7 +4149,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("noLoadCurrentPu", 0.01))
 							validator: DoubleValidator { bottom: 0.000001; top: 10; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadCurrentPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadCurrentPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -3079,7 +4157,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-transformer"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("noLoadLossPu", 0.001))
 							validator: DoubleValidator { bottom: 0.000001; top: 1; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadLossPu", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "noLoadLossPu", Number(text))
 							onAccepted: focus = false
 						}
@@ -3088,7 +4165,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("resistanceOhm", rootWindow.selectedComponentKind === "half-decoupling-line" ? 0.5 : (rootWindow.selectedComponentKind === "ssn-rlc" ? 10 : 0.05)))
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3097,7 +4173,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inductanceH", rootWindow.selectedComponentKind === "half-decoupling-line" ? 0.01 : (rootWindow.selectedComponentKind === "ssn-pi-line" ? 0.0001 : (rootWindow.selectedComponentKind === "ssn-rlc" ? 0.05 : 0.1))))
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3106,7 +4181,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("capacitanceF", rootWindow.selectedComponentKind === "half-decoupling-line" ? 1e-4 : (rootWindow.selectedComponentKind === "ssn-rlc" ? 15e-6 : 1e-7)))
 							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onAccepted: focus = false
 						}
@@ -3115,7 +4189,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("activePowerW", ["gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind) ? 10000 : 30000))
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "activePowerW", Number(text))
 							onAccepted: focus = false
 						}
@@ -3124,7 +4197,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["pq-load", "rx-load", "ssn-induction-motor", "current-source", "controlled-current-source", "ssn-impedance-load", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("reactivePowerVar", ["gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space"].includes(rootWindow.selectedComponentKind) ? 5000 : 15000))
 							validator: DoubleValidator { bottom: -1e12; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "reactivePowerVar", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "reactivePowerVar", Number(text))
 							onAccepted: focus = false
 						}
@@ -3134,7 +4206,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("polePairs", 2))
 							validator: IntValidator { bottom: 1; top: 100 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "polePairs", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "polePairs", Number(text))
 							onAccepted: focus = false
 						}
@@ -3144,7 +4215,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("statorResistanceOhm", 2.0))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorResistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3154,7 +4224,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("rotorResistanceOhm", 1.5))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 8 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorResistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3164,7 +4233,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("statorInductanceH", 0.16))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "statorInductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3174,7 +4242,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("rotorInductanceH", 0.16))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3184,7 +4251,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("mutualInductanceH", 0.15))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mutualInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mutualInductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3194,7 +4260,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("rotorInertiaKgM2", 0.05))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInertiaKgM2", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "rotorInertiaKgM2", Number(text))
 							onAccepted: focus = false
 						}
@@ -3204,7 +4269,6 @@ ApplicationWindow {
 							Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("mechanicalDampingNmS", 0.00318309886184))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mechanicalDampingNmS", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "mechanicalDampingNmS", Number(text))
 							onAccepted: focus = false
 						}
@@ -3213,7 +4277,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("filterInductanceH", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 100e-6 : 2e-3))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1000; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterInductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3222,7 +4285,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("filterCapacitanceF", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 2.5e-3 : 10e-6))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1000; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterCapacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterCapacitanceF", Number(text))
 							onAccepted: focus = false
 						}
@@ -3231,7 +4293,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("filterResistanceOhm", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 2.07e-3 : 0.2))
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "filterResistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3240,7 +4301,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && ["vsi-state-space", "vsi-voltage-control-vco"].includes(rootWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("couplingResistanceOhm", rootWindow.selectedComponentKind === "vsi-voltage-control-vco" ? 10e-6 : 0.2))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1000000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "couplingResistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "couplingResistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3249,7 +4309,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "resistor" || rootWindow.selectedComponentKind === "series-resistor"); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("resistanceOhm", (rootWindow.selectedComponentKind === "resistor" || rootWindow.selectedComponentKind === "series-resistor") ? 10 : 0.01))
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
@@ -3258,7 +4317,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "rx-line" || rootWindow.selectedComponentKind === "inductor"); Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inductanceH", rootWindow.selectedComponentKind === "inductor" ? 0.01 : 0.1e-3))
 							validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3267,7 +4325,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inductanceH", 0.01))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3276,7 +4333,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("kneeCurrentA", 100))
 							validator: DoubleValidator { bottom: 0.000001; top: 1e9; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "kneeCurrentA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "kneeCurrentA", Number(text))
 							onAccepted: focus = false
 						}
@@ -3285,7 +4341,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("saturationCurrentA", 200))
 							validator: DoubleValidator { bottom: 0.000002; top: 1e9; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationCurrentA", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationCurrentA", Number(text))
 							onAccepted: focus = false
 						}
@@ -3294,7 +4349,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "piecewise-linear-inductor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("saturationInductanceH", 0.001))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationInductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "saturationInductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3303,7 +4357,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-inductor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("inductanceH", 0.5))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 							onAccepted: focus = false
 						}
@@ -3312,7 +4365,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "ssn-capacitor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("capacitanceF", 10e-6))
 							validator: DoubleValidator { bottom: 0.000000001; top: 1; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onAccepted: focus = false
 						}
@@ -3321,7 +4373,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "capacitor"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("capacitanceF", 1e-6))
 							validator: DoubleValidator { bottom: 0; top: 1000; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 							onAccepted: focus = false
 						}
@@ -3330,7 +4381,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("conductanceS", 1e-6))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "conductanceS", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "conductanceS", Number(text))
 							onAccepted: focus = false
 						}
@@ -3339,7 +4389,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && rootWindow.selectedComponentKind === "shunt"; Layout.fillWidth: true; implicitHeight: 32
 							text: String(rootWindow.selectedComponentValue("susceptanceS", 0))
 							validator: DoubleValidator { bottom: -1e6; top: 1e6; decimals: 12 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "susceptanceS", Number(text))
 							onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "susceptanceS", Number(text))
 							onAccepted: focus = false
 						}
@@ -3355,7 +4404,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); Layout.fillWidth: true; implicitHeight: 32
 						text: String(rootWindow.selectedComponentValue("openResistanceOhm", 1e6))
 						validator: DoubleValidator { bottom: 0.000001; top: 1e12; decimals: 6 }
-						onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "openResistanceOhm", Number(text))
 						onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "openResistanceOhm", Number(text))
 						onAccepted: focus = false
 					}
@@ -3364,7 +4412,6 @@ ApplicationWindow {
 							visible: rootWindow.isEmtCanvas() && (rootWindow.selectedComponentKind === "series-switch" || rootWindow.selectedComponentKind === "switch"); Layout.fillWidth: true; implicitHeight: 32
 						text: String(rootWindow.selectedComponentValue("closedResistanceOhm", 1e-3))
 						validator: DoubleValidator { bottom: 0.000001; top: 1e12; decimals: 9 }
-						onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "closedResistanceOhm", Number(text))
 						onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "closedResistanceOhm", Number(text))
 						onAccepted: focus = false
 					}
@@ -3373,9 +4420,8 @@ ApplicationWindow {
 						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; Layout.fillWidth: true
 							TextField {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
-								text: String(rootWindow.selectedComponentValue(guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", guiController.templateId === "ieee9-pf" ? 10 : guiController.configuration.loadActiveKw))
+								text: String(rootWindow.selectedComponentValue(guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", guiController.templateId === "ieee9-pf" ? 10 : rootWindow.networkConfiguration.loadActiveKw))
 								validator: DoubleValidator { bottom: 0; top: 100000000; decimals: 4 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "activePowerMw" : "activePowerKw", Number(text))
 								onAccepted: focus = false
 							}
@@ -3384,9 +4430,8 @@ ApplicationWindow {
 						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "load"; Layout.fillWidth: true
 							TextField {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
-								text: String(rootWindow.selectedComponentValue(guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", guiController.templateId === "ieee9-pf" ? 5 : guiController.configuration.loadReactiveKvar))
+								text: String(rootWindow.selectedComponentValue(guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", guiController.templateId === "ieee9-pf" ? 5 : rootWindow.networkConfiguration.loadReactiveKvar))
 								validator: DoubleValidator { bottom: 0; top: 100000000; decimals: 4 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, guiController.templateId === "ieee9-pf" ? "reactivePowerMvar" : "reactivePowerKvar", Number(text))
 								onAccepted: focus = false
 							}
@@ -3395,9 +4440,8 @@ ApplicationWindow {
 						RowLayout { visible: rootWindow.selectedComponentId !== "" && rootWindow.selectedComponentKind === "line"; Layout.fillWidth: true
 							TextField {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
-								text: String(rootWindow.selectedComponentValue("resistanceOhm", guiController.configuration.lineResistance || 0.05))
+								text: String(rootWindow.selectedComponentValue("resistanceOhm", rootWindow.networkConfiguration.lineResistance || 0.05))
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 								onAccepted: focus = false
 							}
@@ -3408,7 +4452,6 @@ ApplicationWindow {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
 								text: String(rootWindow.selectedComponentValue("inductanceH", 0.1))
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 								onAccepted: focus = false
 							}
@@ -3419,7 +4462,6 @@ ApplicationWindow {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
 								text: String(rootWindow.selectedComponentValue("capacitanceF", 0.1e-6))
 								validator: DoubleValidator { bottom: 0; top: 1; decimals: 9 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "capacitanceF", Number(text))
 								onAccepted: focus = false
 							}
@@ -3430,7 +4472,6 @@ ApplicationWindow {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
 								text: String(rootWindow.selectedComponentValue("resistanceOhm", 0))
 								validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "resistanceOhm", Number(text))
 								onAccepted: focus = false
 							}
@@ -3441,7 +4482,6 @@ ApplicationWindow {
 								Layout.fillWidth: true; implicitHeight: 32; horizontalAlignment: TextInput.AlignRight
 								text: String(rootWindow.selectedComponentValue("inductanceH", 0.0808))
 								validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 								onEditingFinished: rootWindow.applyComponentValue(rootWindow.selectedComponentKind, rootWindow.selectedComponentId, "inductanceH", Number(text))
 								onAccepted: focus = false
 							}
@@ -3451,11 +4491,11 @@ ApplicationWindow {
 						ComboBox {
 							visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""
 							Layout.fillWidth: true
-							model: guiController.configuration.buses || []
+							model: rootWindow.networkConfiguration.buses || []
 							textRole: "name"
 							currentIndex: {
-								var buses = guiController.configuration.buses || []
-								for (var i = 0; i < buses.length; i++) if (buses[i].id === guiController.configuration.sourceBus) return i
+								var buses = rootWindow.networkConfiguration.buses || []
+								for (var i = 0; i < buses.length; i++) if (buses[i].id === rootWindow.networkConfiguration.sourceBus) return i
 								return 0
 							}
 							onActivated: function(index) { guiController.setConfigurationString("sourceBus", model[index].id) }
@@ -3463,10 +4503,9 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Source voltage"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: String(guiController.configuration.sourceVoltageKv === undefined ? 20 : guiController.configuration.sourceVoltageKv); Layout.fillWidth: true; implicitHeight: 32
+								text: String(rootWindow.networkConfiguration.sourceVoltageKv === undefined ? 20 : rootWindow.networkConfiguration.sourceVoltageKv); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 1; top: 1000; decimals: 3 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("sourceVoltageKv", Number(text))
 								onEditingFinished: rootWindow.applyConfigurationValue("sourceVoltageKv", Number(text))
 								onAccepted: focus = false
 							}
@@ -3475,10 +4514,9 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default load active power"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: String(guiController.configuration.loadActiveKw === undefined ? 100 : guiController.configuration.loadActiveKw); Layout.fillWidth: true; implicitHeight: 32
+								text: String(rootWindow.networkConfiguration.loadActiveKw === undefined ? 100 : rootWindow.networkConfiguration.loadActiveKw); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("loadActiveKw", Number(text))
 								onEditingFinished: rootWindow.applyConfigurationValue("loadActiveKw", Number(text))
 								onAccepted: focus = false
 							}
@@ -3487,10 +4525,9 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default load reactive power"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: String(guiController.configuration.loadReactiveKvar === undefined ? 50 : guiController.configuration.loadReactiveKvar); Layout.fillWidth: true; implicitHeight: 32
+								text: String(rootWindow.networkConfiguration.loadReactiveKvar === undefined ? 50 : rootWindow.networkConfiguration.loadReactiveKvar); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0; top: 100000; decimals: 3 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("loadReactiveKvar", Number(text))
 								onEditingFinished: rootWindow.applyConfigurationValue("loadReactiveKvar", Number(text))
 								onAccepted: focus = false
 							}
@@ -3499,10 +4536,9 @@ ApplicationWindow {
 						Label { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; text: "Default line resistance"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 						RowLayout { visible: guiController.templateId === "slack-piline-load" && rootWindow.selectedComponentId === ""; Layout.fillWidth: true
 							TextField {
-								text: String(guiController.configuration.lineResistance === undefined ? 0.05 : guiController.configuration.lineResistance); Layout.fillWidth: true; implicitHeight: 32
+								text: String(rootWindow.networkConfiguration.lineResistance === undefined ? 0.05 : rootWindow.networkConfiguration.lineResistance); Layout.fillWidth: true; implicitHeight: 32
 								horizontalAlignment: TextInput.AlignRight
 								validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
-								onTextEdited: if (acceptableInput) rootWindow.scheduleConfigurationValue("lineResistance", Number(text))
 								onEditingFinished: rootWindow.applyConfigurationValue("lineResistance", Number(text))
 								onAccepted: focus = false
 							}
@@ -3513,6 +4549,324 @@ ApplicationWindow {
 				}
 			}
 		}
+
+			Window {
+				id: networkLibraryWindow
+				objectName: "networkLibraryWindow"
+				title: "DPsim · Network Library"
+				visible: false
+				width: Math.min(1120, Screen.width)
+				height: Math.min(760, Screen.height)
+				minimumWidth: Math.min(780, Screen.width)
+				minimumHeight: Math.min(520, Screen.height)
+				transientParent: rootWindow
+				modality: Qt.NonModal
+				color: rootWindow.colorWindow
+				onVisibleChanged: if (visible) rootWindow.refreshNetworkLibrary()
+				ColumnLayout {
+					anchors.fill: parent; anchors.margins: 16; spacing: 12
+					RowLayout {
+						Layout.fillWidth: true
+						ColumnLayout {
+							spacing: 2
+							Label { text: "Network Library"; color: rootWindow.colorText; font.pixelSize: 21; font.weight: Font.DemiBold }
+							Label { text: "Reference cases, saved projects, and imported CGMES networks"; color: rootWindow.colorMuted; font.pixelSize: 11 }
+						}
+						Item { Layout.fillWidth: true }
+						TextField { objectName: "networkLibrarySearch"; Layout.preferredWidth: 250; placeholderText: "Search networks"; text: rootWindow.networkLibrarySearch; onTextEdited: rootWindow.networkLibrarySearch = text }
+						ComboBox { objectName: "networkLibraryModeFilter"; model: ["Any mode", "PF", "DP", "EMT"]; currentIndex: model.indexOf(rootWindow.networkLibraryModeFilter); onActivated: rootWindow.networkLibraryModeFilter = currentText }
+					}
+					RowLayout {
+						Layout.fillWidth: true; spacing: 14
+						ColumnLayout {
+							Layout.preferredWidth: 190; Layout.fillHeight: true; spacing: 6
+							Repeater {
+								model: ["Examples", "My Networks", "Imported Networks"]
+								delegate: Button {
+									Layout.fillWidth: true; implicitHeight: 40
+									text: modelData
+									highlighted: rootWindow.networkLibraryCategory === modelData
+									onClicked: rootWindow.networkLibraryCategory = modelData
+								}
+							}
+							Item { Layout.fillHeight: true }
+							Button { text: "Open project…"; Layout.fillWidth: true; onClicked: openCaseDialog.open() }
+							Button { text: "Import CGMES…"; Layout.fillWidth: true; onClicked: importCimDialog.open() }
+						}
+						Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: rootWindow.colorLine }
+						ColumnLayout {
+							Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
+							Label {
+								Layout.fillWidth: true; color: rootWindow.colorMuted; wrapMode: Text.WordWrap
+								text: rootWindow.networkLibraryCategory === "Examples" ? "Built-in reference and starter networks" : (rootWindow.networkLibraryCategory === "My Networks" ? "Saved .sim projects opened or created on this computer" : "Networks imported from CGMES profiles")
+							}
+							Label { visible: rootWindow.filteredNetworkLibraryEntries().length === 0; Layout.fillWidth: true; Layout.fillHeight: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: rootWindow.networkLibrarySearch.length ? "No networks match this search." : (rootWindow.networkLibraryCategory === "Examples" ? "No example networks are available." : "Saved networks will appear here after you save or open a .sim project."); color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
+							ListView {
+								objectName: "networkLibraryList"
+								Layout.fillWidth: true; Layout.fillHeight: true; spacing: 9; clip: true
+								visible: rootWindow.filteredNetworkLibraryEntries().length > 0
+								model: rootWindow.filteredNetworkLibraryEntries()
+								ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+								delegate: Rectangle {
+									objectName: "networkLibraryEntry_" + modelData.category.replace(/[^A-Za-z0-9]/g, "") + "_" + index
+									width: ListView.view.width; height: 132; radius: 8; color: rootWindow.colorPanel; border.color: rootWindow.colorLine
+									RowLayout {
+										anchors.fill: parent; anchors.margins: 10; spacing: 12
+										Canvas {
+											objectName: "networkLibraryPreview_" + index
+											Layout.preferredWidth: 150; Layout.fillHeight: true
+											property var networkEntry: modelData
+											onPaint: {
+												var ctx = getContext("2d"), buses = networkEntry.previewBuses || [], lines = (networkEntry.previewLines || []).concat(networkEntry.previewTransformers || [])
+												ctx.clearRect(0, 0, width, height); ctx.strokeStyle = rootWindow.colorLine; ctx.lineWidth = 1.5
+												var positions = []
+												for (var i = 0; i < buses.length; i++) {
+													var bus = buses[i], x = Number(bus.x), y = Number(bus.y)
+													if (!isFinite(x) || !isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) { var angle = 2 * Math.PI * i / Math.max(1, buses.length); x = 0.5 + 0.42 * Math.cos(angle); y = 0.5 + 0.42 * Math.sin(angle) }
+													positions.push({id: bus.id, x: 9 + x * (width - 18), y: 9 + y * (height - 18)})
+												}
+												var edgeCount = 0
+												for (var j = 0; j < lines.length; j++) {
+													var edge = lines[j], from = edge.from || (edge.connections || [])[0], to = edge.to || (edge.connections || [])[1], a = -1, b = -1
+													for (var k = 0; k < positions.length; k++) { if (positions[k].id === from) a = k; if (positions[k].id === to) b = k }
+													if (a < 0 || b < 0) continue
+													ctx.beginPath(); ctx.moveTo(positions[a].x, positions[a].y); ctx.lineTo(positions[b].x, positions[b].y); ctx.stroke(); edgeCount++
+												}
+												if (edgeCount === 0 && positions.length > 1) for (var p = 0; p < positions.length - 1; p++) { ctx.beginPath(); ctx.moveTo(positions[p].x, positions[p].y); ctx.lineTo(positions[p + 1].x, positions[p + 1].y); ctx.stroke() }
+												ctx.fillStyle = rootWindow.colorAccent
+												for (var n = 0; n < positions.length; n++) { ctx.beginPath(); ctx.arc(positions[n].x, positions[n].y, buses.length > 60 ? 2 : 3.2, 0, 2 * Math.PI); ctx.fill() }
+											}
+											Component.onCompleted: requestPaint()
+											Connections { target: rootWindow; function onNetworkLibraryModelChanged() { parent.requestPaint() } }
+										}
+									ColumnLayout {
+										Layout.fillWidth: true; Layout.fillHeight: true; spacing: 5
+										RowLayout { Layout.fillWidth: true; Label { Layout.fillWidth: true; text: modelData.name; color: rootWindow.colorText; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight } Label { text: modelData.category === "Examples" ? "EXAMPLE" : (modelData.category === "Imported Networks" ? "IMPORTED" : "SAVED"); color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold } }
+										Label { Layout.fillWidth: true; text: modelData.description || ""; color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideMiddle }
+										Label { Layout.fillWidth: true; text: modelData.busCount + " buses · " + modelData.componentCount + " components · available: " + (modelData.availableModes || []).join(" / "); color: rootWindow.colorText; font.pixelSize: 10; elide: Text.ElideRight }
+										Label { Layout.fillWidth: true; text: "Validated: " + ((modelData.validatedModes || []).length ? modelData.validatedModes.join(" / ") : "—") + "   Last status: " + (modelData.validationStatus || "Not run"); color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideRight }
+									}
+									Button { text: modelData.current ? "Open" : "Open"; enabled: !modelData.current; highlighted: !modelData.current; onClicked: rootWindow.openNetworkLibraryEntry(modelData) }
+									}
+								}
+							}
+						}
+					}
+					RowLayout {
+						Layout.fillWidth: true
+						Label { Layout.fillWidth: true; text: "Saved projects are indexed locally from .sim files you open or save. Imported networks remain editable and can be saved as portable .sim projects."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap }
+						Button { text: "Close"; onClicked: networkLibraryWindow.hide() }
+					}
+				}
+			}
+
+			Window {
+				objectName: "parameterTableDock"
+				title: "DPsim · Parameter Overview"
+				visible: rootWindow.parameterTableExpanded
+				width: Math.min(1600, Screen.width)
+				height: Math.min(850, Screen.height)
+				minimumWidth: Math.min(900, Screen.width)
+				minimumHeight: Math.min(560, Screen.height)
+				transientParent: rootWindow
+				modality: Qt.NonModal
+				onClosing: rootWindow.parameterTableExpanded = false
+				color: rootWindow.colorPanel
+				ColumnLayout {
+					anchors.fill: parent; anchors.margins: 10; spacing: 6
+					RowLayout {
+						Label { text: "COMPONENT PARAMETERS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+						TextField {
+							objectName: "parameterTableSearch"
+							Layout.preferredWidth: 190; implicitHeight: 30
+							placeholderText: "Search components"
+							text: rootWindow.parameterTableSearch
+						onTextEdited: rootWindow.parameterTableSearch = text
+						}
+						Item { Layout.fillWidth: true }
+						Label { text: rootWindow.selectedParameterTableRows().length + " selected"; color: rootWindow.colorMuted; font.pixelSize: 10 }
+						Button {
+							objectName: "bulkParameterEditButton"
+							text: "Bulk edit…"; enabled: rootWindow.selectedParameterTableRows().length > 0 && !rootWindow.isGenericCxxExample()
+							onClicked: { rootWindow.parameterBulkError = ""; parameterBulkDialog.open() }
+						}
+							ToolButton { text: "×"; Accessible.name: "Close parameter overview"; onClicked: rootWindow.parameterTableExpanded = false }
+					}
+					TabBar {
+						id: parameterTableTabs
+						Layout.fillWidth: true
+						currentIndex: rootWindow.parameterTableTabIndex
+						onCurrentIndexChanged: if (rootWindow.parameterTableTabIndex !== currentIndex) { rootWindow.parameterTableTabIndex = currentIndex; rootWindow.parameterTableSelection = ({}) }
+						Repeater {
+							model: ["Buses", "Transformers", "Lines", "Loads", "Generators", "Converters", "Switches", "Other"]
+							TabButton { text: modelData; font.pixelSize: 10 }
+						}
+					}
+					Label { text: "Rounded for display · hover over a value to see its exact stored value"; color: rootWindow.colorMuted; font.pixelSize: 11 }
+						ScrollView {
+							id: parameterTableScrollView
+						objectName: "parameterTableScrollView"
+						Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+							contentWidth: availableWidth
+						ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+						ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
+						ColumnLayout {
+								width: parameterTableScrollView.availableWidth; height: parameterTableScrollView.availableHeight; spacing: 0
+							Rectangle {
+								Layout.fillWidth: true; implicitHeight: 44; color: rootWindow.colorRaised
+								RowLayout {
+									anchors.fill: parent; spacing: 0
+									Item { Layout.preferredWidth: 32 }
+									Repeater {
+										model: [{key:"name", label:"Name"}, {key:"id", label:"Stable ID"}, {key:"kind", label:"Model"}, {key:"connected", label:"Connected to"}]
+										delegate: RowLayout {
+											Layout.preferredWidth: rootWindow.parameterTableMetadataWidth(modelData.key); spacing: 0
+											Button {
+												Layout.fillWidth: true; implicitHeight: 36; flat: true; font.pixelSize: 10
+												text: modelData.label + (rootWindow.parameterTableSortKey === modelData.key ? (rootWindow.parameterTableSortAscending ? " ↑" : " ↓") : "")
+												onClicked: { if (rootWindow.parameterTableSortKey === modelData.key) rootWindow.parameterTableSortAscending = !rootWindow.parameterTableSortAscending; else { rootWindow.parameterTableSortKey = modelData.key; rootWindow.parameterTableSortAscending = true } }
+											}
+											Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: rootWindow.colorLine }
+										}
+									}
+									Repeater {
+										model: rootWindow.parameterTableColumns()
+										delegate: RowLayout {
+											Layout.preferredWidth: rootWindow.parameterTableNumericColumnWidth(); spacing: 0
+											Label {
+												objectName: "parameterTableColumnLabel_" + modelData.key
+												Layout.fillWidth: true; Layout.fillHeight: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap
+													text: modelData.label; color: rootWindow.colorText; font.pixelSize: 9; font.weight: Font.DemiBold
+												ToolTip.text: modelData.label; ToolTip.visible: columnHeaderHover.hovered
+												HoverHandler { id: columnHeaderHover }
+											}
+											Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: rootWindow.colorLine }
+										}
+									}
+								}
+							}
+							ListView {
+								objectName: "parameterTableRowsRepeater"
+								Layout.fillWidth: true; Layout.fillHeight: true
+								clip: true; reuseItems: true
+								ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+								model: rootWindow.parameterTableRows()
+								delegate: Rectangle {
+									id: parameterRowDelegate
+									property var rowModel: modelData
+									objectName: "parameterTableRow_" + modelData.id
+									width: ListView.view.width; height: 48
+									color: index % 2 ? rootWindow.colorRaised : rootWindow.colorPanel
+									RowLayout {
+										anchors.fill: parent; spacing: 0
+										CheckBox {
+											Layout.preferredWidth: 32
+							enabled: !rootWindow.isGenericCxxExample()
+											checked: !!rootWindow.parameterTableSelection[modelData.id]
+											onToggled: rootWindow.toggleParameterTableSelection(modelData.id, checked)
+										}
+										Item {
+										Layout.preferredWidth: rootWindow.parameterTableMetadataWidth("name"); Layout.fillHeight: true
+											TextField {
+												objectName: "parameterTableName_" + modelData.id
+											anchors.fill: parent; anchors.margins: 3; font.pixelSize: 11
+								readOnly: rootWindow.isGenericCxxExample()
+												text: modelData.name; property string editStartText: ""; property string fullNameTooltipText: modelData.name
+												onActiveFocusChanged: if (activeFocus) editStartText = text
+												Keys.onEscapePressed: function(event) { event.accepted = true; text = Qt.binding(function() { return parameterRowDelegate.rowModel.name }); focus = false }
+												ToolTip.text: fullNameTooltipText; ToolTip.visible: hovered
+												onEditingFinished: guiController.setComponentName(modelData.id, text)
+											}
+										}
+										Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: rootWindow.colorLine }
+										Label {
+											text: modelData.id; Layout.preferredWidth: rootWindow.parameterTableMetadataWidth("id"); Layout.fillHeight: true; verticalAlignment: Text.AlignVCenter; leftPadding: 5; color: rootWindow.colorMuted; font.pixelSize: 9; elide: Text.ElideRight
+											ToolTip.text: modelData.id; ToolTip.visible: stableIdHover.hovered
+											HoverHandler { id: stableIdHover }
+									}
+										Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: rootWindow.colorLine }
+										Label {
+										text: modelData.modelLabel || rootWindow.parameterModelLabel(modelData.kind); Layout.preferredWidth: rootWindow.parameterTableMetadataWidth("kind"); Layout.fillHeight: true; verticalAlignment: Text.AlignVCenter; leftPadding: 5; color: rootWindow.colorText; font.pixelSize: 9; elide: Text.ElideRight
+										ToolTip.text: modelData.modelLabel || modelData.kind; ToolTip.visible: modelKindHover.hovered
+											HoverHandler { id: modelKindHover }
+									}
+										Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: rootWindow.colorLine }
+										Label {
+											text: modelData.connected || "—"; Layout.preferredWidth: rootWindow.parameterTableMetadataWidth("connected"); Layout.fillHeight: true; verticalAlignment: Text.AlignVCenter; leftPadding: 5; color: rootWindow.colorMuted; font.pixelSize: 9; elide: Text.ElideRight
+											ToolTip.text: modelData.connected || "—"; ToolTip.visible: connectedBusesHover.hovered
+											HoverHandler { id: connectedBusesHover }
+									}
+										Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: rootWindow.colorLine }
+										Repeater {
+											model: rootWindow.parameterTableColumns()
+											delegate: Item {
+												id: parameterCell
+												objectName: "parameterTableCell_" + parameterRowDelegate.rowModel.id + "_" + modelData.key
+												property var parameterValue: rootWindow.parameterTableColumnValue(parameterRowDelegate.rowModel, modelData.key)
+									property bool editing: false
+													Layout.preferredWidth: rootWindow.parameterTableNumericColumnWidth(); Layout.fillHeight: true
+									Label {
+										objectName: "parameterTableDisplay_" + parameterRowDelegate.rowModel.id + "_" + modelData.key
+														anchors.fill: parent; anchors.margins: 3
+										visible: parameterCell.parameterValue !== null && !parameterCell.editing
+										text: {
+											if (!parameterCell.parameterValue) return ""
+											var raw = parameterCell.parameterValue.value
+											return typeof raw === "number" ? rootWindow.parameterTableDisplayValue(raw * Number(modelData.factor)) : String(raw)
+										}
+														color: rootWindow.colorText; font.pixelSize: 11; font.family: "monospace"
+										fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10
+										padding: 4; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+										ToolTip.text: parameterCell.parameterValue ? modelData.label + ": " + text + " [exact: " + String(parameterCell.parameterValue.value) + "]" : ""
+										ToolTip.visible: displayHover.hovered
+										HoverHandler { id: displayHover }
+										MouseArea {
+											anchors.fill: parent; enabled: !!parameterCell.parameterValue && parameterCell.parameterValue.editable !== false; acceptedButtons: Qt.LeftButton; cursorShape: enabled ? Qt.IBeamCursor : Qt.ArrowCursor
+											onDoubleClicked: {
+												if (!parameterCell.parameterValue || parameterCell.parameterValue.editable === false) return
+												parameterCell.editing = true
+												valueEditor.forceActiveFocus()
+												valueEditor.selectAll()
+											}
+										}
+									}
+									TextField {
+										id: valueEditor
+													objectName: "parameterTableValue_" + parameterRowDelegate.rowModel.id + "_" + modelData.key
+										anchors.fill: parent; anchors.margins: 5; visible: parameterCell.parameterValue !== null && parameterCell.parameterValue.editable !== false && parameterCell.editing; font.pixelSize: 13; font.family: "monospace"; horizontalAlignment: TextInput.AlignRight; selectByMouse: true
+													text: parameterCell.parameterValue ? Number((Number(parameterCell.parameterValue.value) * Number(modelData.factor)).toPrecision(5)).toString() : ""
+													property string editStartText: ""
+													property string fullValueTooltipText: parameterCell.parameterValue ? modelData.label + ": " + text + " [exact: " + String(parameterCell.parameterValue.value) + "]" : ""
+													onActiveFocusChanged: if (activeFocus) editStartText = text
+													validator: DoubleValidator { bottom: modelData.key === "susceptanceS" ? -1e12 : 0; top: 1e12; decimals: 9 }
+													ToolTip.text: fullValueTooltipText; ToolTip.visible: hovered
+										background: Rectangle { color: rootWindow.colorCanvas; border.color: rootWindow.colorAccent; radius: 3 }
+													onEditingFinished: {
+														if (parameterCell.parameterValue && text !== editStartText)
+															rootWindow.applyComponentValue(parameterRowDelegate.rowModel.kind, parameterRowDelegate.rowModel.id, modelData.key, Number(text) / Number(modelData.factor || 1))
+														var storedValue = rootWindow.parameterTableValueForComponent(parameterRowDelegate.rowModel.id, modelData.key)
+														if (storedValue !== undefined)
+															text = Number((Number(storedValue) * Number(modelData.factor || 1)).toPrecision(5)).toString()
+										parameterCell.editing = false
+													}
+									Keys.onEscapePressed: function(event) { event.accepted = true; text = Number((Number(parameterCell.parameterValue.value) * Number(modelData.factor || 1)).toPrecision(5)).toString(); parameterCell.editing = false; focus = false }
+												}
+												Label {
+													anchors.fill: parent; anchors.margins: 8
+													visible: parameterCell.parameterValue === null
+													text: "—"; color: rootWindow.colorMuted; font.pixelSize: 12
+													horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+												}
+												Rectangle { anchors.right: parent.right; width: 2; height: parent.height; color: rootWindow.colorLine }
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 
 			// Results / logs dock
 			Rectangle {
@@ -3533,28 +4887,53 @@ ApplicationWindow {
 						Label { visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots(); text: "Voltage"; color: rootWindow.colorText; font.pixelSize: 10 }
 						Label { visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots(); text: "Plot 1"; color: rootWindow.colorText; font.pixelSize: 10 }
 						ComboBox {
+							id: genericPrimarySignalPicker
+							objectName: "genericPrimarySignalPicker"
 							visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 190; Layout.preferredHeight: 30
-							model: rootWindow.genericSeriesLabels()
-							currentIndex: Math.min(rootWindow.genericPrimaryIndex, Math.max(0, model.length - 1))
-							onActivated: rootWindow.genericPrimaryIndex = currentIndex
+							model: rootWindow.signalPickerModel(rootWindow.genericSeriesList())
+							textRole: "label"
+							currentIndex: rootWindow.signalPickerIndex(model, rootWindow.genericPrimaryIndex)
+							displayText: rootWindow.genericSeries(rootWindow.genericPrimaryIndex).name + (rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit ? " (" + rootWindow.genericSeries(rootWindow.genericPrimaryIndex).unit + ")" : "")
+							delegate: ItemDelegate {
+								required property var modelData
+								width: genericPrimarySignalPicker.width
+								enabled: modelData.kind === "signal"
+								text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
+								font.pixelSize: modelData.kind === "category" ? 11 : 10
+								font.bold: modelData.kind !== "signal"
+							}
+							onActivated: function(selected) { var signalIndex = rootWindow.pickerSignalIndex(model, selected); if (signalIndex >= 0) rootWindow.genericPrimaryIndex = signalIndex }
 						}
 						Label { visible: rootWindow.resultsExpanded && !rootWindow.compact && !rootWindow.usesLoggedSignalPlots(); text: "Second plot"; color: rootWindow.colorMuted; font.pixelSize: 9 }
 						ComboBox {
 							visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 145; Layout.preferredHeight: 30
-							model: guiController.mode === "PF" ? ["Active power", "Reactive power", "Load consumption"] : ["Current", "Active power", "Reactive power", "Frequency"]
+							objectName: "secondaryMetricPicker"
+							model: guiController.mode === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : ["Current", "Active power", "Reactive power", "Frequency"]
 							currentIndex: Math.max(0, model.indexOf(rootWindow.resultMetric))
 							onModelChanged: if (model.indexOf(rootWindow.resultMetric) < 0) rootWindow.resultMetric = guiController.mode === "PF" ? "Active power" : "Current"
 							onActivated: rootWindow.resultMetric = currentText
 						}
 						Label { visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots(); text: "Plot 2"; color: rootWindow.colorMuted; font.pixelSize: 9 }
 						ComboBox {
+							id: genericSecondarySignalPicker
+							objectName: "genericSecondarySignalPicker"
 							visible: rootWindow.resultsExpanded && rootWindow.usesLoggedSignalPlots()
 							Layout.preferredWidth: rootWindow.compact ? 120 : 190; Layout.preferredHeight: 30
-							model: rootWindow.genericSeriesLabels()
-							currentIndex: Math.min(rootWindow.genericSecondaryIndex, Math.max(0, model.length - 1))
-							onActivated: rootWindow.genericSecondaryIndex = currentIndex
+							model: rootWindow.signalPickerModel(rootWindow.genericSeriesList())
+							textRole: "label"
+							currentIndex: rootWindow.signalPickerIndex(model, rootWindow.genericSecondaryIndex)
+							displayText: rootWindow.genericSeries(rootWindow.genericSecondaryIndex).name + (rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit ? " (" + rootWindow.genericSeries(rootWindow.genericSecondaryIndex).unit + ")" : "")
+							delegate: ItemDelegate {
+								required property var modelData
+								width: genericSecondarySignalPicker.width
+								enabled: modelData.kind === "signal"
+								text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
+								font.pixelSize: modelData.kind === "category" ? 11 : 10
+								font.bold: modelData.kind !== "signal"
+							}
+							onActivated: function(selected) { var signalIndex = rootWindow.pickerSignalIndex(model, selected); if (signalIndex >= 0) rootWindow.genericSecondaryIndex = signalIndex }
 						}
 						ComboBox {
 							visible: rootWindow.resultsExpanded && !rootWindow.usesLoggedSignalPlots() && guiController.mode !== "PF" && rootWindow.resultMetric === "Current"
@@ -3564,7 +4943,7 @@ ApplicationWindow {
 							currentIndex: {
 								var choices = rootWindow.lineChoices()
 								for (var i = 0; i < choices.length; i++)
-									if (choices[i].id === guiController.configuration.plotLine) return i
+									if (choices[i].id === rootWindow.networkConfiguration.plotLine) return i
 								return choices.length ? 0 : -1
 							}
 							enabled: !guiController.running && model.length > 0
@@ -3691,11 +5070,11 @@ ApplicationWindow {
 				Label { visible: !rootWindow.eventSupportAvailable(); text: "Load steps and switch actions are supported on editable networks. EMT supports P/Q setpoint steps on VSI average dq inverters and mechanical-power steps on dynamic synchronous generators in canvas cases. Standalone C++ examples keep their authored setup."; color: rootWindow.colorWarning; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 				Label { visible: rootWindow.eventSupportAvailable() && guiController.mode === "PF"; text: "Scheduled events run in DP or EMT mode."; color: rootWindow.colorWarning }
 			}
-			Label { visible: rootWindow.eventSupportAvailable() && (guiController.configuration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
+			Label { visible: rootWindow.eventSupportAvailable() && (rootWindow.networkConfiguration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: rootWindow.colorMuted }
 			ListView {
 				visible: rootWindow.eventSupportAvailable()
 				Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8
-				model: guiController.configuration.events || []
+				model: rootWindow.networkConfiguration.events || []
 				ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 				delegate: Rectangle {
 					width: ListView.view.width; height: 64; radius: 7; color: rootWindow.colorRaised; border.color: rootWindow.colorLine
@@ -3705,19 +5084,29 @@ ApplicationWindow {
 					RowLayout {
 						anchors.fill: parent; anchors.margins: 8; spacing: 6
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
-						TextField { Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "timeSeconds", Number(text))
-							onEditingFinished: rootWindow.applyCanvasEvent(index, "timeSeconds", Number(text))
+						TextField { objectName: "canvasEventTime_" + index; Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
+							onEditingFinished: {
+								rootWindow.applyCanvasEvent(index, "timeSeconds", Number(text))
+								var currentTime = rootWindow.canvasEventValue(index, "timeSeconds")
+								if (currentTime !== undefined) text = String(currentTime)
+							}
 							onAccepted: focus = false }
-						ComboBox { Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
+						ComboBox { objectName: "canvasEventTarget_" + index; Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
 							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
-						ComboBox { visible: eventType !== "switch"; Layout.preferredWidth: 190; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : rootWindow.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
+						ComboBox { objectName: "canvasEventParameter_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 190; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : rootWindow.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
 							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
-						TextField { visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
-							onTextEdited: if (acceptableInput) rootWindow.scheduleCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))
-							onEditingFinished: rootWindow.applyCanvasEvent(index, "value", Number(text) / (eventValueView ? eventValueView.factor : 1))
+						TextField { objectName: "canvasEventValue_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
+							onEditingFinished: {
+								var requested = Number(text) / (eventValueView ? eventValueView.factor : 1)
+								rootWindow.applyCanvasEvent(index, "value", requested)
+								var currentValue = rootWindow.canvasEventValue(index, "value")
+								if (currentValue !== undefined) {
+									var currentView = rootWindow.engineeringParameterView(modelData.parameter, Number(currentValue), eventValueView ? eventValueView.label : "Value")
+									text = String(currentView.value)
+								}
+							}
 							onAccepted: focus = false }
-						CheckBox { visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: guiController.updateCanvasEvent(index, "value", checked) }
+						CheckBox { objectName: "canvasEventSwitch_" + index; visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: guiController.updateCanvasEvent(index, "value", checked) }
 						Item { Layout.fillWidth: true }
 						Button { text: "Remove"; onClicked: guiController.removeCanvasEvent(index) }
 					}
@@ -3827,12 +5216,26 @@ ApplicationWindow {
 								}
 								Label { text: "Signal"; color: rootWindow.colorMuted; font.pixelSize: 10 }
 								ComboBox {
+									id: workspaceSignalPicker
+									objectName: "workspaceSignalPicker_" + index
 									Layout.fillWidth: true
-									model: workspaceTile.tileSignals.map(function(signal) { return signal.name + (signal.unit ? " (" + signal.unit + ")" : "") })
-									currentIndex: workspaceTile.tileSignals.length ? Math.max(0, Math.min(workspaceTile.tileConfig.signal, workspaceTile.tileSignals.length - 1)) : -1
-									enabled: model.length > 0
+									model: rootWindow.workspaceSignalPickerModel(workspaceTile.tileConfig.run)
+									textRole: "label"
+									currentIndex: rootWindow.signalPickerIndex(model, workspaceTile.tileConfig.signal)
+									displayText: workspaceTile.tileSignal.name + (workspaceTile.tileSignal.unit ? " (" + workspaceTile.tileSignal.unit + ")" : "")
+									enabled: workspaceTile.tileSignals.length > 0
+									delegate: ItemDelegate {
+										required property var modelData
+										width: workspaceSignalPicker.width
+										enabled: modelData.kind === "signal"
+										text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
+										font.pixelSize: modelData.kind === "category" ? 11 : 10
+										font.bold: modelData.kind !== "signal"
+									}
 									onActivated: function(selected) {
-										rootWindow.setTileConfiguration(index, "signal", selected)
+										var signalIndex = rootWindow.pickerSignalIndex(model, selected)
+										if (signalIndex < 0) return
+										rootWindow.setTileConfiguration(index, "signal", signalIndex)
 										rootWindow.clearTileTimeRange(index, workspaceChart)
 										workspaceTile.timeRangeError = ""
 									}
@@ -3850,21 +5253,29 @@ ApplicationWindow {
 								ComboBox {
 									id: overlaySignalPicker
 									Layout.fillWidth: true
-									model: rootWindow.tileOverlayOptions(index).map(function(option) {
-										var signals = workspaceTile.tileSignals || []
-										var signal = signals[option.index]
-										return option.name + (signal && signal.unit ? " (" + signal.unit + ")" : "")
-									})
+									objectName: "workspaceOverlaySignalPicker_" + index
+									model: rootWindow.workspaceOverlayPickerModel(index)
+									textRole: "label"
+									currentIndex: rootWindow.firstSignalPickerIndex(model)
+									displayText: "Select signal…"
 									enabled: model.length > 0
+									delegate: ItemDelegate {
+										required property var modelData
+										width: overlaySignalPicker.width
+										enabled: modelData.kind === "signal"
+										text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
+										font.pixelSize: modelData.kind === "category" ? 11 : 10
+										font.bold: modelData.kind !== "signal"
+									}
 									Accessible.name: "Choose another signal to overlay"
 								}
 								Button {
 									text: "Add"
 									enabled: overlaySignalPicker.enabled && overlaySignalPicker.currentIndex >= 0
 									onClicked: {
-										var options = rootWindow.tileOverlayOptions(index)
-										if (overlaySignalPicker.currentIndex < options.length)
-											rootWindow.addTileOverlay(index, options[overlaySignalPicker.currentIndex].index)
+										var signalIndex = rootWindow.pickerSignalIndex(overlaySignalPicker.model, overlaySignalPicker.currentIndex)
+										if (signalIndex >= 0)
+											rootWindow.addTileOverlay(index, signalIndex)
 									}
 								}
 								Label { text: "Compare"; color: rootWindow.colorMuted; font.pixelSize: 10 }
@@ -4060,6 +5471,54 @@ ApplicationWindow {
 		}
 	}
 
+	Dialog {
+		id: parameterBulkDialog
+		objectName: "parameterBulkEditDialog"
+		title: "Bulk parameter edit"
+		modal: true
+		anchors.centerIn: Overlay.overlay
+		width: Math.min(460, rootWindow.width - 32)
+		standardButtons: Dialog.NoButton
+		ColumnLayout {
+			width: parent.width; spacing: 10
+			Label { Layout.fillWidth: true; text: "Apply one validated change to " + rootWindow.selectedParameterTableRows().length + " selected components. Preview the resulting values before applying."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
+			RowLayout {
+				Label { text: "Parameter"; color: rootWindow.colorText }
+				ComboBox { id: bulkParameterBox; Layout.fillWidth: true; model: rootWindow.selectedParameterBulkKeys(); currentIndex: 0 }
+			}
+			RowLayout {
+				Label { text: "Change"; color: rootWindow.colorText }
+				ComboBox { id: bulkOperationBox; model: ["Set value", "Increase by %", "Add value"]; currentIndex: 0 }
+				TextField { id: bulkAmountField; objectName: "bulkParameterAmount"; Layout.preferredWidth: 135; placeholderText: "Value"; text: "10"; validator: DoubleValidator { bottom: -1e12; top: 1e12; decimals: 8 } }
+			}
+			Label {
+				objectName: "bulkParameterPreview"
+				Layout.fillWidth: true; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap
+				text: {
+					var key = bulkParameterBox.currentText, operation = bulkOperationBox.currentText, amount = Number(bulkAmountField.text), rows = rootWindow.selectedParameterTableRows(), preview = []
+					if (!key || !isFinite(amount)) return "Enter a valid numeric value to preview the change."
+					for (var i = 0; i < rows.length && i < 5; i++) {
+						var parameter = rows[i].editable.find(function(candidate) { return candidate.key === key })
+						if (!parameter) continue
+						var current = Number(parameter.value), next = operation === "Increase by %" ? current * (1 + amount / 100) : (operation === "Add value" ? current + amount : amount)
+						preview.push(rows[i].name + ": " + current + " → " + next)
+					}
+					return preview.length ? "Preview\n" + preview.join("\n") + (rows.length > preview.length ? "\n…and " + (rows.length - preview.length) + " more" : "") : "No compatible parameter is shared by the selected components."
+				}
+			}
+			Label { visible: rootWindow.parameterBulkError !== ""; Layout.fillWidth: true; text: rootWindow.parameterBulkError; color: rootWindow.colorError; wrapMode: Text.WordWrap }
+			RowLayout {
+				Item { Layout.fillWidth: true }
+				Button { text: "Cancel"; onClicked: parameterBulkDialog.close() }
+				Button {
+					objectName: "applyBulkParameterEdit"
+					text: "Apply"; highlighted: true; enabled: bulkParameterBox.currentText !== "" && bulkAmountField.acceptableInput
+					onClicked: if (rootWindow.applyParameterBulk(bulkParameterBox.currentText, bulkOperationBox.currentText, Number(bulkAmountField.text))) parameterBulkDialog.close()
+				}
+			}
+		}
+	}
+
 	Item {
 		id: dragLayer
 		anchors.fill: parent
@@ -4083,9 +5542,9 @@ ApplicationWindow {
 
 	FileDialog {
 		id: openCaseDialog
-		title: "Open DPsim case"
+		title: "Open DPsim project"
 		fileMode: FileDialog.OpenFile
-		nameFilters: ["DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
+		nameFilters: ["DPsim projects (*.sim)", "Legacy DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
 		onAccepted: {
 			if (guiController.modified) {
 				rootWindow.pendingDocumentAction = "open"
@@ -4106,6 +5565,21 @@ ApplicationWindow {
 		onAccepted: rootWindow.requestCimImport(selectedFiles)
 	}
 	FileDialog {
+		id: importDpsimCppDialog
+		title: "Import DPsim C++ example"
+		fileMode: FileDialog.OpenFile
+		nameFilters: ["C++ source files (*.cpp)", "All files (*)"]
+		onAccepted: rootWindow.requestDpsimCppImport(selectedFile)
+	}
+	FileDialog {
+		id: exportCppDialog
+		title: "Export to DPsim C++"
+		fileMode: FileDialog.SaveFile
+		defaultSuffix: "cpp"
+		nameFilters: ["DPsim C++ source (*.cpp)"]
+		onAccepted: guiController.exportCpp(selectedFile)
+	}
+	FileDialog {
 		id: exportCimDialog
 		title: "Export current network as CIM RDF/XML"
 		fileMode: FileDialog.SaveFile
@@ -4115,10 +5589,10 @@ ApplicationWindow {
 	}
 	FileDialog {
 		id: saveCaseDialog
-		title: "Save DPsim case"
+		title: "Save DPsim project"
 		fileMode: FileDialog.SaveFile
-		defaultSuffix: "dpsim.json"
-		nameFilters: ["DPsim case (*.dpsim.json)"]
+		defaultSuffix: "sim"
+		nameFilters: ["DPsim project (*.sim)", "Legacy DPsim case (*.dpsim.json)"]
 		onAccepted: {
 			if (guiController.saveCase(selectedFile) && rootWindow.pendingDocumentAction.length > 0)
 				Qt.callLater(rootWindow.continuePendingDocumentAction)
@@ -4215,14 +5689,8 @@ ApplicationWindow {
 		}
 		MenuItem { text: "Show component palette"; onTriggered: rootWindow.leftPanelExpanded = true }
 		MenuSeparator {}
-		Menu {
-			title: "Layout"
-			objectName: "canvasLayoutMenu"
-			MenuItem { objectName: "canvasLayoutQuadratic"; text: "Quadratic"; checkable: true; checked: rootWindow.layoutMode === "Quadratic"; onTriggered: rootWindow.selectTopologyLayout("Quadratic") }
-			MenuItem { objectName: "canvasLayoutLeftToRight"; text: "Left to right"; checkable: true; checked: rootWindow.layoutMode === "Left to right"; onTriggered: rootWindow.selectTopologyLayout("Left to right") }
-			MenuItem { objectName: "canvasLayoutTopToBottom"; text: "Top to bottom"; checkable: true; checked: rootWindow.layoutMode === "Top to bottom"; onTriggered: rootWindow.selectTopologyLayout("Top to bottom") }
-		}
 		MenuItem {
+			objectName: "canvasAutoLayoutAction"
 			text: "Auto layout"
 			enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample())
 			onTriggered: rootWindow.performAutoLayout()
@@ -4235,6 +5703,7 @@ ApplicationWindow {
 		objectName: "unsavedChangesDialog"
 		title: "Save changes?"
 		modal: true
+		closePolicy: Popup.NoAutoClose
 		anchors.centerIn: parent
 		width: Math.min(420, rootWindow.width - 40)
 		standardButtons: Dialog.NoButton
@@ -4270,6 +5739,7 @@ ApplicationWindow {
 				Button {
 					text: "Don't Save"
 					onClicked: {
+						guiController.discardRecoverySnapshot()
 						unsavedChangesDialog.close()
 						rootWindow.continuePendingDocumentAction()
 					}
@@ -4280,6 +5750,47 @@ ApplicationWindow {
 					onClicked: {
 						unsavedChangesDialog.close()
 						rootWindow.saveAndContinue()
+					}
+				}
+			}
+		}
+	}
+	Dialog {
+		id: recoveryDialog
+		objectName: "recoveryDialog"
+		title: "Recover unsaved work?"
+		modal: true
+		closePolicy: Popup.NoAutoClose
+		anchors.centerIn: parent
+		width: Math.min(440, rootWindow.width - 40)
+		standardButtons: Dialog.NoButton
+		contentItem: ColumnLayout {
+			spacing: 14
+			Label {
+				Layout.fillWidth: true
+				text: "An autosaved draft from an earlier session is available. Restore it as an unsaved project, or discard the recovery copy."
+				wrapMode: Text.WordWrap
+				color: rootWindow.colorText
+			}
+			RowLayout {
+				Layout.fillWidth: true
+				Item { Layout.fillWidth: true }
+				Button {
+					text: "Discard recovery"
+					onClicked: {
+						guiController.discardRecoverySnapshot()
+						recoveryDialog.close()
+					}
+				}
+				Button {
+					text: "Restore draft"
+					highlighted: true
+					onClicked: {
+						if (guiController.restoreRecoverySnapshot()) {
+							rootWindow.selectedComponentId = ""
+							rootWindow.selectedBusId = ""
+							recoveryDialog.close()
+						}
 					}
 				}
 			}
@@ -4314,6 +5825,19 @@ ApplicationWindow {
 				TextArea { id: errorDetailsText; objectName: "simulationErrorDetails"; readOnly: true; wrapMode: TextEdit.Wrap; selectByMouse: true; text: guiController.errorDetails; color: rootWindow.colorText; background: Rectangle { color: rootWindow.colorCanvas; radius: 4 } }
 			}
 			Label { Layout.fillWidth: true; text: "The full error was also added to Activity in Results & Logs."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap }
+		}
+	}
+	Rectangle {
+		anchors.fill: parent
+		z: 1000
+		visible: rootWindow.caseLoading
+		color: rootWindow.dark ? "#b810151d" : "#b8edf1f5"
+		Column {
+			anchors.centerIn: parent
+			spacing: 12
+			BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: rootWindow.caseLoading; width: 48; height: 48 }
+			Label { text: "Loading " + rootWindow.caseLoadingName + " grid…"; color: rootWindow.colorText; font.pixelSize: 16; font.weight: Font.DemiBold }
+			Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Preparing the network canvas"; color: rootWindow.colorMuted; font.pixelSize: 12 }
 		}
 	}
 }

@@ -146,6 +146,9 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
     CPS::Math::ScopedZeroSkipping zeroSkippingScope(false);
     for (auto varElem : mMNAIntfVariableComps)
       varElem->mnaApplySystemMatrixStamp(mVariableSystemMatrix);
+    for (UInt i = 0; i < mSwitches.size(); ++i)
+      mSwitches[i]->mnaApplySwitchSystemMatrixStamp(
+          mCurrentSwitchStatus[i], mVariableSystemMatrix, 0);
   }
 
   // Keep structural slots for entries that can change later, even if their
@@ -222,6 +225,12 @@ void MnaSolverDirect<VarType>::solveWithSystemMatrixRecomputation(
 #else
   mVariableComponentChanged = hasVariableComponentChanged();
 #endif
+  const auto previousSwitchStatus = mCurrentSwitchStatus;
+  if (!mIsInInitialization)
+    MnaSolver<VarType>::updateSwitchStatus();
+  mVariableComponentChanged =
+      mVariableComponentChanged ||
+      (mCurrentSwitchStatus != previousSwitchStatus);
   profileEnd = std::chrono::steady_clock::now();
   if (Solver::mLogSolveTimes)
     recordProfileMeasurement("variable_change_detection", profileStart,
@@ -333,6 +342,9 @@ void MnaSolverDirect<VarType>::recomputeSystemMatrix(Real time) {
   // Now stamp variable elements and switches into matrix
   for (auto comp : mMNAIntfVariableComps)
     comp->mnaApplySystemMatrixStamp(mVariableSystemMatrix);
+  for (UInt i = 0; i < mSwitches.size(); ++i)
+    mSwitches[i]->mnaApplySwitchSystemMatrixStamp(
+        mCurrentSwitchStatus[i], mVariableSystemMatrix, 0);
   const auto profileEnd = std::chrono::steady_clock::now();
   if (Solver::mLogSolveTimes)
     recordProfileMeasurement("matrix_reset_and_variable_stamping", profileStart,

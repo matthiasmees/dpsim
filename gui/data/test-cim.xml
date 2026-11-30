@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cim="http://iec.ch/TC57/CIM100#">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cim="http://iec.ch/TC57/CIM100#" xmlns:md="http://iec.ch/TC57/61970-552/ModelDescription/1#">
+  <md:FullModel rdf:about="urn:uuid:dpsim-gui-cgmes-profile-fixture">
+    <md:Model.profile>http://iec.ch/TC57/ns/CIM/CoreEquipment-EU/3.0</md:Model.profile>
+    <md:Model.version>1</md:Model.version>
+  </md:FullModel>
   <cim:BaseVoltage rdf:ID="base_20kv">
     <cim:IdentifiedObject.name>20 kV</cim:IdentifiedObject.name>
     <cim:BaseVoltage.nominalVoltage>20</cim:BaseVoltage.nominalVoltage>
@@ -41,6 +45,13 @@
     <cim:EnergyConsumer.pfixed>5</cim:EnergyConsumer.pfixed>
     <cim:EnergyConsumer.qfixed>1</cim:EnergyConsumer.qfixed>
   </cim:EnergyConsumer>
+  <cim:LinearShuntCompensator rdf:ID="shunt_load_bus">
+    <cim:IdentifiedObject.name>Load bus capacitor</cim:IdentifiedObject.name>
+    <cim:ShuntCompensator.normalSections>1</cim:ShuntCompensator.normalSections>
+    <cim:ShuntCompensator.sections>1</cim:ShuntCompensator.sections>
+    <cim:LinearShuntCompensator.gPerSection>0</cim:LinearShuntCompensator.gPerSection>
+    <cim:LinearShuntCompensator.bPerSection>0.00002</cim:LinearShuntCompensator.bPerSection>
+  </cim:LinearShuntCompensator>
   <cim:Terminal rdf:ID="terminal_source">
     <cim:Terminal.ConductingEquipment rdf:resource="#generator_grid"/>
     <cim:Terminal.ConnectivityNode rdf:resource="#node_grid"/>
@@ -61,4 +72,16 @@
     <cim:Terminal.ConductingEquipment rdf:resource="#load_1"/>
     <cim:Terminal.ConnectivityNode rdf:resource="#node_load"/>
   </cim:Terminal>
+  <cim:Terminal rdf:ID="terminal_shunt_load_bus">
+    <cim:Terminal.ConductingEquipment rdf:resource="#shunt_load_bus"/>
+    <cim:Terminal.ConnectivityNode rdf:resource="#node_load"/>
+  </cim:Terminal>
+  <md:FullModel rdf:about="urn:uuid:dpsim-gui-cgmes-topology-fixture">
+    <md:Model.profile>http://iec.ch/TC57/ns/CIM/Topology-EU/3.0</md:Model.profile>
+    <md:Model.version>1</md:Model.version>
+  </md:FullModel>
+  <md:FullModel rdf:about="urn:uuid:dpsim-gui-cgmes-ssh-fixture">
+    <md:Model.profile>http://iec.ch/TC57/ns/CIM/SteadyStateHypothesis-EU/3.0</md:Model.profile>
+    <md:Model.version>1</md:Model.version>
+  </md:FullModel>
 </rdf:RDF>

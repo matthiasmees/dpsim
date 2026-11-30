@@ -54,7 +54,7 @@ inline GfmPhysicalParameters scaleGfmParameters(const QVariantMap &parameters,
   const double inertiaConstantSeconds =
       parameters.value(QStringLiteral("virtualInertia"), 0.2).toDouble();
   result.virtualInertiaKgM2 =
-      2.0 * inertiaConstantSeconds * ratedPowerVA / omega;
+      2.0 * inertiaConstantSeconds * ratedPowerVA / (omega * omega);
   result.dampingCoefficient =
       parameters.value(QStringLiteral("dampingCoefficient"), 25.0).toDouble() *
       (ratedPowerVA / referencePowerVA) * std::pow(referenceOmega / omega, 2);
