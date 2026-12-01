@@ -386,6 +386,10 @@ void runInverter(const SystemTopology &systemPF, const std::string &mode,
   for (int id : {1, 10, 20, 30, 31, 39})
     logger->logAttribute("N" + std::to_string(id) + ".V",
                          nodes.at(id - 1)->attribute("v"));
+  if (eventBus != 1 && eventBus != 10 && eventBus != 20 && eventBus != 30 &&
+      eventBus != 31 && eventBus != 39)
+    logger->logAttribute("N" + std::to_string(eventBus) + ".V",
+                         nodes.at(eventBus - 1)->attribute("v"));
   logger->logAttribute("inverter.v", inverter->attribute("v_intf"));
   logger->logAttribute("inverter.i", inverter->attribute("i_intf"));
   if (eventShunt)

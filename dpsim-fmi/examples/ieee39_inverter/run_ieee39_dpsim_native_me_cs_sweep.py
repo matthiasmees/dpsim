@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run and compare native DPsim, FMI ME, and FMI CS IEEE39 inverter cases."""
+"""Compare native, FMI ME, single-pass CS, and rollback/Newton CS in IEEE39."""
 from __future__ import annotations
 import argparse, csv, json, math, subprocess, time
 from collections import deque
@@ -14,6 +14,8 @@ OUT = BUILD / "ieee39-inverter" / "dpsim-native-me-cs-10s-nosubcomponents"
 DEFAULT_STEPS = (10, 25, 50, 100, 500, 1000, 5000)
 STOP = 10.0
 EVENT = 5.0
+EVENT_BUS = 39
+LOAD_MW = 100.0
 ROLL = 0.1
 MAX_POINTS = 12000
 
@@ -24,7 +26,8 @@ def run(mode: int | str, step_us: int, out: Path) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     p = subprocess.run(
-        [str(EXE), str(mode), str(FMU), str(STOP), str(dt), str(EVENT)],
+        [str(EXE), str(mode), str(FMU), str(STOP), str(dt), str(EVENT),
+         str(EVENT_BUS), "load", str(LOAD_MW)],
         cwd=directory,
         text=True,
         stdout=subprocess.PIPE,
@@ -78,6 +81,8 @@ def run(mode: int | str, step_us: int, out: Path) -> dict:
         "step_s": dt,
         "duration_s": STOP,
         "load_step_s": EVENT,
+        "load_step_bus": EVENT_BUS,
+        "load_step_MW": LOAD_MW,
         "samples_expected": sample_count,
         "initialization": "same IEEE39 load-flow initialization; native inverter filter state set to the FMU initial P/Q current",
         "process_wall_s": wall,
@@ -93,7 +98,7 @@ def run(mode: int | str, step_us: int, out: Path) -> dict:
 def vals(row):
     return [float(row[f"N30.V_{j}"]) for j in range(3)] + [
         float(row[f"inverter.i_{j}"]) for j in range(3)
-    ]
+    ] + [float(row[f"N{EVENT_BUS}.V_{j}"]) for j in range(3)]
 
 
 def compare(reference: dict, candidate: dict, mode: str) -> dict:
@@ -106,9 +111,11 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
     window = max(1, round(ROLL / dt))
     ring = deque()
     sv = si = rv = ri = 0.0
-    full = {"ve": 0.0, "vr": 0.0, "ie": 0.0, "ir": 0.0, "n": 0}
+    full = {"ve": 0.0, "vr": 0.0, "ie": 0.0, "ir": 0.0,
+            "bve": 0.0, "bvr": 0.0, "n": 0}
     sections = {
-        k: {"ve": 0.0, "vr": 0.0, "ie": 0.0, "ir": 0.0, "n": 0}
+        k: {"ve": 0.0, "vr": 0.0, "ie": 0.0, "ir": 0.0,
+            "bve": 0.0, "bvr": 0.0, "n": 0}
         for k in ("pre_load_step", "post_load_step")
     }
     first = None
@@ -152,6 +159,9 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
                 "current_a_A",
                 "current_b_A",
                 "current_c_A",
+                "event_bus_v_a_V",
+                "event_bus_v_b_V",
+                "event_bus_v_c_V",
             ]
         )
         if write_native:
@@ -164,10 +174,15 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
                     "current_a_A",
                     "current_b_A",
                     "current_c_A",
+                    "event_bus_v_a_V",
+                    "event_bus_v_b_V",
+                    "event_bus_v_c_V",
                 ]
             )
         zw.writerow(
-            ["time_s", "native_v_a_V", "native_i_a_A", f"{mode}_v_a_V", f"{mode}_i_a_A"]
+            ["time_s", "native_v_a_V", "native_i_a_A", f"{mode}_v_a_V",
+             f"{mode}_i_a_A", "native_event_bus_v_a_V",
+             f"{mode}_event_bus_v_a_V"]
         )
         for idx, (r, c) in enumerate(zip(rr, cr)):
             t = float(c["time"])
@@ -181,14 +196,18 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
             if first is None:
                 first = {
                     "native_v_abc_V": a[:3],
-                    "native_i_abc_A": a[3:],
+                    "native_i_abc_A": a[3:6],
                     "candidate_v_abc_V": b[:3],
-                    "candidate_i_abc_A": b[3:],
+                    "candidate_i_abc_A": b[3:6],
+                    "native_event_bus_v_abc_V": a[6:9],
+                    "candidate_event_bus_v_abc_V": b[6:9],
                 }
             ve = sum((b[j] - a[j]) ** 2 for j in range(3))
             vr = sum(a[j] ** 2 for j in range(3))
             ie = sum((b[j + 3] - a[j + 3]) ** 2 for j in range(3))
             ir = sum(a[j + 3] ** 2 for j in range(3))
+            bve = sum((b[j + 6] - a[j + 6]) ** 2 for j in range(3))
+            bvr = sum(a[j + 6] ** 2 for j in range(3))
             for d in (
                 full,
                 sections["pre_load_step" if t < EVENT else "post_load_step"],
@@ -197,6 +216,8 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
                 d["vr"] += vr
                 d["ie"] += ie
                 d["ir"] += ir
+                d["bve"] += bve
+                d["bvr"] += bvr
                 d["n"] += 1
             ring.append((ve, vr, ie, ir))
             sv += ve
@@ -221,7 +242,7 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
                 if write_native:
                     nw.writerow([t, *a])
             if abs(t - EVENT) <= 0.025 and idx % max(1, round(0.0001 / dt)) == 0:
-                zw.writerow([t, a[0], a[3], b[0], b[3]])
+                zw.writerow([t, a[0], a[3], b[0], b[3], a[6], b[6]])
             count += 1
     if count != n:
         raise ValueError(f'{mode} {candidate["step_us"]}us has {count}, expected {n}')
@@ -236,6 +257,10 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
             "current_rms_error_A": math.sqrt(d["ie"] / (3 * d["n"])),
             "current_rms_error_percent": (
                 100 * math.sqrt(d["ie"] / d["ir"]) if d["ir"] else None
+            ),
+            "event_bus_voltage_rms_error_V": math.sqrt(d["bve"] / (3 * d["n"])),
+            "event_bus_voltage_rms_error_percent": (
+                100 * math.sqrt(d["bve"] / d["bvr"]) if d["bvr"] else None
             ),
         }
 
@@ -252,17 +277,26 @@ def compare(reference: dict, candidate: dict, mode: str) -> dict:
 
 
 def main():
-    global STOP, EVENT
+    global STOP, EVENT, EVENT_BUS, LOAD_MW, BUILD, EXE, FMU, OUT
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--steps-us", type=int, nargs="+", default=list(DEFAULT_STEPS))
     ap.add_argument("--duration-s", type=float, default=STOP)
     ap.add_argument("--load-step-s", type=float, default=EVENT)
+    ap.add_argument("--event-bus", type=int, default=EVENT_BUS)
+    ap.add_argument("--load-step-mw", type=float, default=LOAD_MW)
     ap.add_argument("--output-name", default=OUT.name)
+    ap.add_argument("--build-dir", type=Path, default=BUILD)
     ap.add_argument("--resume", action="store_true")
     args = ap.parse_args()
-    STOP, EVENT = args.duration_s, args.load_step_s
-    if STOP <= 0 or EVENT <= 0 or EVENT >= STOP:
-        ap.error("duration and load-step times must satisfy 0 < load-step < duration")
+    STOP, EVENT, EVENT_BUS, LOAD_MW = (
+        args.duration_s, args.load_step_s, args.event_bus, args.load_step_mw
+    )
+    BUILD = args.build_dir if args.build_dir.is_absolute() else ROOT / args.build_dir
+    EXE = BUILD / "dpsim-fmi" / "FMI_IEEE39_AvgInverter"
+    FMU = BUILD / "ieee39-inverter-fmu" / "IEEE39AvgInverter.fmu"
+    OUT = BUILD / "ieee39-inverter" / args.output_name
+    if STOP <= 0 or EVENT <= 0 or EVENT >= STOP or not 1 <= EVENT_BUS <= 39 or LOAD_MW <= 0:
+        ap.error("require 0 < load-step < duration, event bus 1..39, and positive load MW")
     out = BUILD / "ieee39-inverter" / args.output_name
     out.mkdir(parents=True, exist_ok=True)
     if not EXE.is_file():
@@ -290,13 +324,14 @@ def main():
             "dynamic_network_components": "Conventional PiLines, RX loads, and transformers with subcomponents disabled; conventional VBR SG4 generators",
             "duration_s": STOP,
             "load_step_s": EVENT,
-            "load_step_MW": 100,
+            "load_step_bus": EVENT_BUS,
+            "load_step_MW": LOAD_MW,
             "steps_us": args.steps_us,
-            "methods": ["native", "me", "cs"],
+            "methods": ["native", "me", "cs", "cs-explicit"],
             "initialization": "same solved IEEE39 powerflow; native and FMU initial inverter current match at t=0",
             "rolling_error_window_s": ROLL,
             "error_reference": "native DPsim at matching timestep",
-            "CS_coupling": "FMI state rollback/Newton with four midpoint voltage replay substeps",
+            "CS_coupling": {"cs": "FMI state rollback/Newton with four midpoint voltage replay substeps", "cs-explicit": "single-pass explicit coupling without FMU rollback or master-side Newton"},
             "ME_newton_stopping": "residual-based; current source default ceiling 20",
         },
         "cases": {},
@@ -305,65 +340,62 @@ def main():
     if args.resume and metrics_path.is_file():
         prior = json.loads(metrics_path.read_text())
         result["configuration"] = prior.get("configuration", result["configuration"])
+        result["configuration"]["methods"] = ["native", "me", "cs", "cs-explicit"]
+        result["configuration"]["CS_coupling"] = {
+            "cs": "FMI state rollback/Newton with four midpoint voltage replay substeps",
+            "cs-explicit": "single-pass explicit coupling without FMU rollback or master-side Newton",
+        }
         result["cases"].update(prior.get("cases", {}))
     for us in args.steps_us:
         print(f"\n=== IEEE39 {us} us ===", flush=True)
         folder = out / f"dt_{us}us"
         folder.mkdir(parents=True, exist_ok=True)
+        previous = result["cases"].get(str(us), {}) if args.resume else {}
+        if "cs-explicit" in previous.get("comparisons", {}):
+            print(f"{us} us: explicit CS comparison already present; reusing", flush=True)
+            continue
+
+        # --resume appends explicit CS to an existing native/ME/rollback-CS
+        # sweep. The native trace must be rerun because the old full trace is
+        # intentionally removed after its comparisons to keep storage bounded.
+        modes = ("native", "cs-explicit") if previous else ("native", "me", "cs", "cs-explicit")
         case = {}
-        if args.resume and str(us) in result["cases"]:
-            done = result["cases"][str(us)]["comparisons"]
-            if all(
-                Path(done[m][key]).is_file()
-                for m in ("me", "cs")
-                for key in (
-                    "rolling_error_trace",
-                    "compact_trace",
-                    "load_step_zoom_trace",
-                )
-            ):
-                print(
-                    f"{us} us: reusing completed metrics and compact traces", flush=True
-                )
-                continue
-        for mode in ("native", "me", "cs"):
-            recfile = folder / mode / "run.json"
-            if args.resume and recfile.is_file():
-                rec = json.loads(recfile.read_text())
-                if Path(rec["raw_path"]).is_file():
-                    with Path(rec["raw_path"]).open("r", encoding="utf-8") as stream:
-                        rec["samples_expected"] = sum(1 for _ in stream) - 1
-                    case[mode] = rec
-                    print(
-                        f'{mode}: reusing completed raw trace ({rec["samples_expected"]:,} samples)',
-                        flush=True,
-                    )
-                    continue
+        for mode in modes:
             rec = run(mode, us, out)
-            recfile.write_text(json.dumps(rec, indent=2) + "\n")
+            (folder / mode / "run.json").write_text(json.dumps(rec, indent=2) + "\n")
             case[mode] = rec
             print(
-                f"{mode:6} {rec['samples_expected']:,} samples; solve {rec['solver_wall_s']:.2f}s; process {rec['process_wall_s']:.2f}s",
+                f"{mode:11} {rec['samples_expected']:,} samples; solve {rec['solver_wall_s']:.2f}s; process {rec['process_wall_s']:.2f}s",
                 flush=True,
             )
-        comparisons = {}
-        for mode in ("me", "cs"):
-            comparisons[mode] = compare(case["native"], case[mode], mode)
-            s = comparisons[mode]["full_run"]
-            print(
-                f"{mode.upper()} vs native: V {s['voltage_rms_error_percent']:.5g}% RMS; I {s['current_rms_error_percent']:.5g}% RMS",
-                flush=True,
-            )
-            Path(case[mode]["raw_path"]).unlink(missing_ok=True)
-        Path(case["native"]["raw_path"]).unlink(missing_ok=True)
-        result["cases"][str(us)] = {
-            "runtimes": {
-                m: {k: v for k, v in case[m].items() if k not in ("raw_path",)}
-                for m in case
-            },
-            "comparisons": comparisons,
-        }
-        (out / "metrics.json").write_text(json.dumps(result, indent=2) + "\n")
+
+        comparisons = dict(previous.get("comparisons", {}))
+        failed = {}
+        compare_modes = ("cs-explicit",) if previous else ("me", "cs", "cs-explicit")
+        for mode in compare_modes:
+            try:
+                comparisons[mode] = compare(case["native"], case[mode], mode)
+                score = comparisons[mode]["full_run"]
+                print(
+                    f"{mode.upper()} vs native: V {score['voltage_rms_error_percent']:.5g}% RMS; I {score['current_rms_error_percent']:.5g}% RMS",
+                    flush=True,
+                )
+            except (RuntimeError, ValueError, OSError) as exc:
+                failed[mode] = str(exc)
+                print(f"{mode} comparison failed: {exc}", flush=True)
+            if mode in case:
+                Path(case[mode]["raw_path"]).unlink(missing_ok=True)
+        if "native" in case:
+            Path(case["native"]["raw_path"]).unlink(missing_ok=True)
+
+        runtimes = dict(previous.get("runtimes", {}))
+        runtimes.update({m: {k: v for k, v in rec.items() if k != "raw_path"}
+                         for m, rec in case.items()})
+        case_result = {"runtimes": runtimes, "comparisons": comparisons}
+        if failed:
+            case_result["failures"] = failed
+        result["cases"][str(us)] = case_result
+        metrics_path.write_text(json.dumps(result, indent=2) + "\n")
     print(f"\nMetrics: {out}/metrics.json", flush=True)
 
 

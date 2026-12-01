@@ -1,0 +1,82 @@
+{
+  "repository_base_revision": "a41277808ef1f0df4bcb1290be65c66224863e40",
+  "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "compiler": "Apple clang version 17.0.0 (clang-1700.0.13.5)",
+  "ieee39_sweep": {
+    "path": "build-macos-fmi/ieee39-inverter/ieee39-inverter-macos-bus4-1000MW-5s-timestep-sweep",
+    "duration_s": 5,
+    "event_s": 2.5,
+    "event_bus": 4,
+    "event": "1000-MW constant-impedance shunt",
+    "steps_us": [
+      10,
+      25,
+      50,
+      100,
+      250,
+      500,
+      1000,
+      2500
+    ],
+    "methods": [
+      "native",
+      "me",
+      "cs-explicit",
+      "cs"
+    ],
+    "cs_policies": {
+      "cs-explicit": "SinglePassExplicit; no rollback or master-side Newton",
+      "cs": "RollbackNewton; state replay with four midpoint voltage samples"
+    },
+    "explicit_cs_vs_native_current_rms_error_pct": {
+      "10": 0.19016993316002465,
+      "25": 0.47547773903859586,
+      "50": 0.9511405618077652,
+      "100": 1.9030861873629572,
+      "250": 4.765071970179468,
+      "500": 9.563407905969466,
+      "1000": 19.326518641105885,
+      "2500": 51.31682209891243
+    },
+    "rollback_newton_cs_vs_native_current_rms_error_pct": {
+      "10": 0.00022254327399018193,
+      "25": 0.001390876830668543,
+      "50": 0.005563630080122313,
+      "100": 0.02225676066187967,
+      "250": 0.13920927737353678,
+      "500": 0.5583713878272679,
+      "1000": 2.2586248549460075,
+      "2500": 15.32837056736499
+    }
+  },
+  "rl_sweep": {
+    "path": "build-macos-fmi/dual-interface-rl/results",
+    "duration_s": 0.08,
+    "steps_us": [
+      20,
+      50,
+      100,
+      250,
+      500,
+      1000,
+      2500,
+      5000,
+      10000
+    ],
+    "criterion": "finite values; peak branch current <=150 A; peak PCC phase voltage <=920 V"
+  },
+  "fmu_sha256": {
+    "ieee39": "a7e7a4f94f578832479f66ae33ecab5b6b17c9fcbccafcba0359982f37b0c7a0",
+    "three_phase_rl": "cc0836f596b2dbd360374f21b2f58a798d442558a90ebfb2d2c4f2b43a4e99bf"
+  },
+  "source_and_executable_sha256": {
+    "IEEE39_AvgInverter.cpp": "4df7923d2f80b3863b625c97b2d31c30768890b74af3d1ec5f43bba2b3785dea",
+    "run_ieee39_dpsim_native_me_cs_sweep.py": "1975c6b7d4d0ddc7aa2d9ec0a10e95c6c9da0b31204333fd3e7e29ebae630c0a",
+    "FMI_EMT_Ph3_DualInterfaceRL.cpp": "a207ca3c52e18b5c80598f22582c7bba20bbeab160581f05f5b146115d61cc1d",
+    "ThreePhaseRL.cpp": "b10feb1b0792618bed4a933f4a238466dc904ae1b7cec30cbf5d3e0b91c40338",
+    "FMI_IEEE39_AvgInverter executable": "d5ef2c1d9726728a1801cd4c7dc262243abdc842655be55296b12546817487ec",
+    "FMI_EMT_Ph3_DualInterfaceRL executable": "955ef1e93dce9fc6dc18cbe9eeab5f143d04c931da61adcdd4d24c2e5b3d20a5"
+  },
+  "plot_data_generator": "prepare_figures.py; topology edges parsed from IEEE39_AvgInverter.cpp"
+}

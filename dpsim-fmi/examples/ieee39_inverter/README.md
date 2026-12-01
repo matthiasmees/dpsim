@@ -4,7 +4,7 @@ This case compares one FMI 3 averaged inverter model in DPsim Model Exchange (ME
 
 ## Grid and event
 
-The network uses the hardcoded three-phase IEEE 39 bus data already used by the DPsim `IEEE39_Ph3` example: 39 buses, 46 branches, 10 synchronous generators, 60 Hz. The inverter is placed at bus 30. To preserve the standard pre-event active and reactive power at bus 30, generator 30 remains at half of its published (P/Q) operating point and the FMI inverter supplies the other half: 125 MW and 80.881 Mvar. All other generators, loads, and lines remain unchanged. A balanced 100 MW load is switched onto bus 39 at 2.5 s, the midpoint of the run.
+The network uses the hardcoded three-phase IEEE 39 bus data already used by the DPsim `IEEE39_Ph3` example: 39 buses, 46 branches, 10 synchronous generators, 60 Hz. The inverter is placed at bus 30. To preserve the standard pre-event active and reactive power at bus 30, generator 30 remains at half of its published (P/Q) operating point and the FMI inverter supplies the other half: 125 MW and 80.881 Mvar. All other generators, loads, and lines remain unchanged. For the 5 s timestep sweep, a 1000 MW resistive shunt is switched onto loaded PQ bus 4 at 2.5 s. Bus 39 is also a generator bus and showed little local voltage movement in the earlier load-step experiment, so bus 4 is used for the visible disturbance response.
 
 Runs use a 50 µs EMT network step for 5 s (100,000 network steps). The average converter uses an instantaneous (P/Q) current reference in the stationary αβ frame, a 5 ms first-order current response, and a 1.2 pu peak-current limit. FMI output current follows the passive sign convention. It is an averaged grid-following model, not the switched MathWorks inverter model.
 
@@ -28,8 +28,39 @@ The generated `ieee39_metrics.json` and `ieee39_metrics.csv` contain current and
 
 ## Reproduce
 
-For a same-network comparison of **native DPsim, FMI Model Exchange, and FMI
-Co-Simulation**, run:
+### macOS 5 s ME/CS timestep sweep
+
+The dual-interface FMI 3 inverter FMU can be built for Apple Silicon and run
+in DPsim ME and rollback/Newton CS. The existing native IEEE39 averaged
+inverter is run at the same timestep as the reference for each pair. On a
+configured native macOS build, run:
+
+```sh
+cmake --build build-macos-fmi --target FMI_IEEE39_AvgInverter -j4
+bash dpsim-fmi/examples/ieee39_inverter/sources/build_fmu.sh \
+  build-macos-fmi/ieee39-inverter-fmu
+python3 -u dpsim-fmi/examples/ieee39_inverter/run_ieee39_dpsim_native_me_cs_sweep.py \
+  --steps-us 10 25 50 100 250 500 1000 2500 --duration-s 5 --load-step-s 2.5 \
+  --event-bus 4 --load-step-mw 1000 --build-dir build-macos-fmi \
+  --output-name ieee39-inverter-macos-bus4-1000MW-5s-timestep-sweep
+```
+
+The macOS FMU is stored under `build-macos-fmi/ieee39-inverter-fmu/`, keeping
+the checked-in Linux FMU intact. `IEEE39_Inverter_ME_CS_5s_TimestepSweep.ipynb`
+plots matched-step native/ME/single-pass-CS/rollback-Newton-CS errors, runtimes,
+bus-4 and bus-30 voltages, inverter current, the load-step response, full-run
+waveforms, and rolling errors. Results are written under
+`build-macos-fmi/ieee39-inverter/ieee39-inverter-macos-bus4-1000MW-5s-timestep-sweep/`.
+
+The load is modeled as a resistive shunt sized for the requested MW at the
+solved bus-4 voltage, not as a constant-power load. In the 50 µs run, the
+trailing one-cycle phase-a RMS decreases from about 200.0 kV just before the
+event to 191.5 kV 10 ms afterward. The notebook plots bus 4 at the event
+location and bus 30 at the inverter PCC.
+
+The requested eight-step bus-4 comparison contains 32 unique native/ME/single-pass-CS/rollback-Newton-CS method-step cases. All completed with finite values. ME matched native DPsim to reported numerical precision; it used two Newton iterations per step through 1000 µs and three at 2500 µs (maximum scaled residual 0.982529). Rollback/Newton CS full-run inverter-current RMS errors versus native were 0.000223%, 0.001391%, 0.005564%, 0.022257%, 0.139209%, 0.558371%, 2.258625%, and 15.328371% at 10, 25, 50, 100, 250, 500, 1000, and 2500 µs. Single-pass explicit CS errors at the same steps were 0.190170%, 0.475478%, 0.951141%, 1.903086%, 4.765072%, 9.563408%, 19.326519%, and 51.316822%. Both CS errors rise with timestep, and the explicit case is larger at every tested step. These accuracy comparisons do not establish numerical instability.
+
+For a same-network comparison of **native DPsim, FMI Model Exchange, single-pass explicit FMI CS, and rollback/Newton FMI CS**, run:
 
 ```sh
 python3 -u dpsim-fmi/examples/ieee39_inverter/run_ieee39_dpsim_native_me_cs_sweep.py

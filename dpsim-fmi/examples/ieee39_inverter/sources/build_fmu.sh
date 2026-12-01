@@ -17,7 +17,11 @@ build_dir="$(cd "$build_dir" && pwd)"
 staging="$build_dir/IEEE39AvgInverter.fmutmp"
 rm -rf "$staging"
 if [[ "$(uname -s)" == "Darwin" ]]; then
-  platform_dir="aarch64-darwin"
+  case "$(uname -m)" in
+    arm64|aarch64) platform_dir="aarch64-darwin" ;;
+    x86_64) platform_dir="x86_64-darwin" ;;
+    *) echo "Unsupported macOS architecture: $(uname -m)" >&2; exit 1 ;;
+  esac
   binary_name="IEEE39AvgInverter.dylib"
   linker_flags=(-dynamiclib)
 else
@@ -32,6 +36,9 @@ c++ -std=c++17 -O2 "${linker_flags[@]}" -I"$repo/dpsim-fmi/third_party/fmi3" \
   -o "$staging/binaries/$platform_dir/$binary_name"
 rm -f "$build_dir/IEEE39AvgInverter.fmu"
 (cd "$staging" && zip -qr "$build_dir/IEEE39AvgInverter.fmu" .)
+rm -rf "$staging"
 printf '%s\n' "$build_dir/IEEE39AvgInverter.fmu"
-cp "$build_dir/IEEE39AvgInverter.fmu" "$case_dir/IEEE39AvgInverter.fmu"
-printf '%s\n' "$case_dir/IEEE39AvgInverter.fmu"
+if [[ "${COPY_FMU_TO_SOURCES:-0}" == "1" ]]; then
+  cp "$build_dir/IEEE39AvgInverter.fmu" "$case_dir/IEEE39AvgInverter.fmu"
+  printf '%s\n' "$case_dir/IEEE39AvgInverter.fmu"
+fi
