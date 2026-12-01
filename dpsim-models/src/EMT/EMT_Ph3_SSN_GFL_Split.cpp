@@ -28,6 +28,12 @@ EMT::Ph3::SSN_GFL_Split::SSN_GFL_Split(String uid, String name,
       mVInvRefA(mAttributes->create<Real>("vinv_ref_a")),
       mVInvRefB(mAttributes->create<Real>("vinv_ref_b")),
       mVInvRefC(mAttributes->create<Real>("vinv_ref_c")) {
+  for (const String &stateName :
+       {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
+        "active_power_integrator", "reactive_power_integrator",
+        "voltage_d_integrator", "voltage_q_integrator"})
+    mControllerStateAttributes.push_back(
+        mAttributes->create<Real>("state_" + stateName));
   **mIntfVoltage = Matrix::Zero(mTerminalInputSize, 1);
   **mIntfCurrent = Matrix::Zero(mOutputSize, 1);
 
@@ -516,6 +522,9 @@ void EMT::Ph3::SSN_GFL_Split::updateLogAttributes(const Matrix &u) const {
   **mVInvRefA = mControllerOutput(0, 0);
   **mVInvRefB = mControllerOutput(1, 0);
   **mVInvRefC = mControllerOutput(2, 0);
+  for (Int state = 0; state < mControllerStateSize; ++state)
+    **mControllerStateAttributes[static_cast<std::size_t>(state)] =
+        mControllerState(state, 0);
 }
 
 void EMT::Ph3::SSN_GFL_Split::initializeFromNodesAndTerminals(Real frequency) {

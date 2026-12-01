@@ -28,6 +28,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(QVariantList emt3Components READ emt3Components CONSTANT)
   Q_PROPERTY(
       QVariantMap configuration READ configuration NOTIFY configurationChanged)
+  Q_PROPERTY(QVariantMap loggingOptions READ loggingOptions NOTIFY
+                 loggingOptionsChanged)
   Q_PROPERTY(QVariantMap workspaceState READ workspaceState NOTIFY
                  workspaceStateChanged)
   Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
@@ -49,7 +51,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
   Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
   Q_PROPERTY(QString projectPath READ projectPath NOTIFY projectPathChanged)
-  Q_PROPERTY(bool recoveryAvailable READ recoveryAvailable NOTIFY recoveryChanged)
+  Q_PROPERTY(
+      bool recoveryAvailable READ recoveryAvailable NOTIFY recoveryChanged)
   Q_PROPERTY(QStringList validationComponentIds READ validationComponentIds
                  NOTIFY validationChanged)
   Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
@@ -69,6 +72,7 @@ public:
   Q_INVOKABLE QVariantList networkLibraryEntries() const;
   QVariantList emt3Components() const { return emt3ComponentCatalog(); }
   QVariantMap configuration() const { return m_configuration; }
+  QVariantMap loggingOptions() const { return m_loggingOptions; }
   QVariantMap workspaceState() const { return m_workspaceState; }
   QString theme() const { return m_theme; }
   void setTheme(const QString &theme);
@@ -107,6 +111,8 @@ public:
   Q_INVOKABLE void setCanvasFontScale(double value);
   Q_INVOKABLE void setBlockSizeScale(double value);
   Q_INVOKABLE void setSymbolStyle(const QString &style);
+  Q_INVOKABLE bool loggingOptionEnabled(const QString &key) const;
+  Q_INVOKABLE void setLoggingOption(const QString &key, bool enabled);
   Q_INVOKABLE void setConfigurationString(const QString &key,
                                           const QString &value);
   Q_INVOKABLE void setComponentValue(const QString &kind,
@@ -189,6 +195,7 @@ signals:
   void workspaceStateChanged();
   void themeChanged();
   void canvasAppearanceChanged();
+  void loggingOptionsChanged();
   void runningChanged();
   void previewingChanged();
   void layoutingChanged();
@@ -228,6 +235,7 @@ private:
   double m_canvasFontScale = 1.0;
   double m_blockSizeScale = 1.0;
   QString m_symbolStyle = QStringLiteral("IEC");
+  QVariantMap m_loggingOptions;
   QString m_status = QStringLiteral("Ready · EMT simulation");
   QString m_errorTitle;
   QString m_errorDetails;

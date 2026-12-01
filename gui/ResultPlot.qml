@@ -14,8 +14,8 @@ Rectangle {
 	property color plotColor: "#087e70"
 	property color textColor: "#687687"
 	property color gridColor: "#dce3e9"
-	property color backgroundColor: "#f8fafc"
-	property color tooltipBackgroundColor: "#ffffff"
+	property color backgroundColor: "#f2f1ec"
+	property color tooltipBackgroundColor: "#efeee9"
 	property string mode: "PF"
 	property string emptyMessage: "Run a case to calculate results"
 	property real hoverX: -1

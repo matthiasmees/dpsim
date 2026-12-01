@@ -331,6 +331,11 @@ foreach(SOURCE
 	target_compile_options(${TARGET} PUBLIC ${DPSIM_CXX_FLAGS})
 endforeach()
 
+if(APPLE AND DPSIM_BUILD_GUI AND DPSIM_GUI_BUNDLE_SHARED_DPSIM)
+	set_target_properties(${DPSIM_GUI_CXX_TARGETS} PROPERTIES
+		INSTALL_RPATH "@executable_path/../../Frameworks")
+endif()
+
 # Keep the GUI's example picker aligned with the actual C++ executable
 # targets. The GUI consumes this manifest and uses the common process runner;
 # individual examples do not need GUI-specific wrapper classes.
@@ -356,11 +361,28 @@ file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 	CONTENT "${DPSIM_GUI_CXX_MANIFEST}")
 
 if(DPSIM_BUILD_GUI)
-	install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
-		RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/dpsim/examples)
-	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
-		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
-		RENAME dpsim-cxx-examples.json)
+	if(APPLE)
+		# Keep standalone C++ examples inside the app bundle so the packaged GUI
+		# works independently of the install prefix and Homebrew paths.
+		set(DPSIM_GUI_CXX_EXAMPLES_DESTINATION
+			dpsim-gui.app/Contents/Helpers/cxx-examples)
+		set(DPSIM_GUI_CXX_MANIFEST_DESTINATION
+			dpsim-gui.app/Contents/Resources)
+		install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
+			RUNTIME DESTINATION ${DPSIM_GUI_CXX_EXAMPLES_DESTINATION}
+			COMPONENT DPsimGUI)
+		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+			DESTINATION ${DPSIM_GUI_CXX_MANIFEST_DESTINATION}
+			RENAME dpsim-cxx-examples.json
+			COMPONENT DPsimGUI)
+		add_custom_target(dpsim-cxx-examples DEPENDS ${DPSIM_GUI_CXX_TARGETS})
+	else()
+		install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
+			RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/dpsim/examples)
+		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+			DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
+			RENAME dpsim-cxx-examples.json)
+	endif()
 endif()
 
 foreach(TEST_SOURCE ${TEST_SOURCES})

@@ -159,8 +159,10 @@ void doSim(String &name, SystemTopology &sys, Int threads, Real ts,
   sim.doSplitSubnets(true);
   sim.doInitFromNodesAndTerminals(true);
   sim.addLogger(logger);
+#ifdef WITH_OPENMP
   if (threads > 0)
     sim.setScheduler(std::make_shared<OpenMPLevelScheduler>(threads));
+#endif
 
   sim.run();
   sim.logStepTimes(name + "_step_times");

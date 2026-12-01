@@ -35,7 +35,21 @@ ApplicationWindow {
 	onResultsExpandedChanged: rootWindow.persistProjectWorkspaceState()
 	onParameterTableExpandedChanged: {
 		rootWindow.persistProjectWorkspaceState()
-		if (parameterTableExpanded) rootWindow.refreshParameterTableData()
+		if (parameterTableExpanded) {
+			rootWindow.refreshParameterTableData()
+			if (!parameterTableWindow)
+				parameterTableWindow = parameterTableWindowComponent.createObject(rootWindow)
+			if (parameterTableWindow) {
+				parameterTableWindow.showMaximized()
+				parameterTableWindow.raise()
+				parameterTableWindow.requestActivate()
+			}
+		} else if (parameterTableWindow) {
+			var closingWindow = parameterTableWindow
+			parameterTableWindow = null
+			closingWindow.hide()
+			Qt.callLater(function() { closingWindow.destroy() })
+		}
 	}
 	onParameterTableTabIndexChanged: {
 		rootWindow.persistProjectWorkspaceState()
@@ -52,6 +66,8 @@ ApplicationWindow {
 	property bool settingsPanelOpen: false
 	property bool showAdvancedModelVariants: false
 	property bool parameterTableExpanded: false
+	property var parameterTableWindow: null
+	property var parameterTableScrollView: null
 	property int parameterTableTabIndex: 0
 	property string parameterTableSearch: ""
 	property string parameterTableSortKey: "name"
@@ -74,19 +90,19 @@ ApplicationWindow {
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
 	property var networkConfiguration: guiController.configuration
-	property color colorWindow: dark ? "#10151d" : "#edf1f5"
-	property color colorPanel: dark ? "#171e28" : "#ffffff"
-	property color colorRaised: dark ? "#202a36" : "#f5f7f9"
-	property color colorCanvas: dark ? "#111923" : "#f8fafc"
-	property color colorLine: dark ? "#2b3745" : "#d8dfe7"
-	property color colorText: dark ? "#e7edf4" : "#202a35"
-	property color colorMuted: dark ? "#92a0af" : "#687687"
+	property color colorWindow: dark ? "#10151d" : "#e5e3de"
+	property color colorPanel: dark ? "#171e28" : "#efeee9"
+	property color colorRaised: dark ? "#202a36" : "#e7e5df"
+	property color colorCanvas: dark ? "#111923" : "#f2f1ec"
+	property color colorLine: dark ? "#2b3745" : "#d0cec6"
+	property color colorText: dark ? "#e7edf4" : "#252b32"
+	property color colorMuted: dark ? "#92a0af" : "#626b74"
 	property color colorAccent: dark ? "#54c8b0" : "#087e70"
 	property color colorAccentSoft: dark ? "#1b403e" : "#dff2ed"
 	property color colorBlue: dark ? "#7eb8ff" : "#286bb4"
 	property color colorWarning: dark ? "#e8bd69" : "#98701d"
 	property color colorError: dark ? "#ff7777" : "#a32127"
-	property color colorInput: dark ? "#111923" : "#ffffff"
+	property color colorInput: dark ? "#111923" : "#f4f3ee"
 	color: rootWindow.colorWindow
 	palette.window: rootWindow.colorPanel
 	palette.windowText: rootWindow.colorText
@@ -1804,7 +1820,6 @@ ApplicationWindow {
 		}
 	}
 	function refreshParameterTableView() {
-		if (!parameterTableExpanded) return
 		if (parameterTableDataDirty) {
 			parameterTableAllRows = buildParameterTableRows()
 			parameterTableDataDirty = false
@@ -1816,6 +1831,13 @@ ApplicationWindow {
 		})
 		var key = parameterTableSortKey, ascending = parameterTableSortAscending
 		rows.sort(function(a, b) {
+			if (query) {
+				var aExact = String(a.id || "").toLowerCase() === query ||
+					String(a.name || "").toLowerCase() === query
+				var bExact = String(b.id || "").toLowerCase() === query ||
+					String(b.name || "").toLowerCase() === query
+				if (aExact !== bExact) return aExact ? -1 : 1
+			}
 			var av = String(a[key] || "").toLowerCase(), bv = String(b[key] || "").toLowerCase()
 			return (av < bv ? -1 : (av > bv ? 1 : 0)) * (ascending ? 1 : -1)
 		})
@@ -1862,11 +1884,11 @@ ApplicationWindow {
 		return null
 	}
 	function parameterTableContentWidth() {
-		return Math.max(0, parameterTableScrollView.availableWidth)
+		return Math.max(0, parameterTableScrollView ? parameterTableScrollView.availableWidth : 0)
 	}
 	function parameterTableColumnUnit() {
 		var columns = parameterTableColumns().length
-		var available = Math.max(0, parameterTableScrollView.availableWidth - 36 - columns)
+		var available = Math.max(0, (parameterTableScrollView ? parameterTableScrollView.availableWidth : 0) - 36 - columns)
 		return available / (3.9 + columns)
 	}
 	function parameterTableMetadataWidth(key) {
@@ -2033,11 +2055,18 @@ ApplicationWindow {
 		return "Other"
 	}
 	function signalGroup(signal) {
-		var parts = String(signal.name || "").split(" · ")
+		var signalName = String(signal.name || "")
+		if (/^Voltage RMS · pu · Node \d+$/.test(signalName)) return "RMS voltages (pu)"
+		var parts = signalName.split(" · ")
 		if (parts.length > 1) return parts.slice(1).join(" · ").trim() || "Network"
 		var name = String(signal.name || "").trim()
 		var atIndex = name.lastIndexOf(" @ ")
 		return atIndex >= 0 ? name.slice(atIndex + 3).trim() : "Network"
+	}
+	function signalPickerLabel(signal) {
+		var name = String(signal.name || "")
+		var match = name.match(/^Voltage RMS · pu · Node (\d+)$/)
+		return match ? "Node " + match[1] : name
 	}
 	function signalPickerModel(signals, allowedIndices) {
 		var source = signals || [], categories = ["Voltages", "Currents", "Active Power", "Reactive Power", "Frequency & Dynamics", "Other"]
@@ -2063,10 +2092,16 @@ ApplicationWindow {
 				var groupName = groupNames[gi]
 				result.push({kind:"group", label:groupName})
 				var entries = groups[groupName]
+				if (groupName === "RMS voltages (pu)")
+					entries.sort(function(a, b) {
+						var an = Number((String(a.signal.name).match(/Node (\d+)$/) || [0, 0])[1])
+						var bn = Number((String(b.signal.name).match(/Node (\d+)$/) || [0, 0])[1])
+						return an - bn
+					})
 				for (var ei = 0; ei < entries.length; ei++) {
 					var entry = entries[ei], signal = entry.signal
 					result.push({kind:"signal", signalIndex:entry.signalIndex,
-						label:String(signal.name || ("Signal " + (entry.signalIndex + 1))),
+						label:rootWindow.signalPickerLabel(signal) || ("Signal " + (entry.signalIndex + 1)),
 						unit:String(signal.unit || "")})
 				}
 			}
@@ -2099,9 +2134,12 @@ ApplicationWindow {
 	function recordPlotRun() {
 		var result = guiController.results || {}
 		var runId = result.runId || ""
-		if (!runId || (!((result.plotSeries || []).length) && !((result.voltagePu || []).length)) ||
+		var initResult = result.powerFlowInitialization || {}
+		if (!runId || (!((result.plotSeries || []).length) && !((result.voltagePu || []).length) &&
+			!((initResult.voltagePu || []).length)) ||
 			(plotRuns.length > 0 && plotRuns[0].runId === runId)) return
 		var previousRuns = plotRuns.slice(0)
+		var previousAssets = workspaceRunAssetsFor(previousRuns)
 		var resultReference = guiController.archivePlotRunSnapshot(runId, result)
 		var updated = [{runId: runId, sequence: result.runSequence || 0,
 			mode: guiController.mode, templateId: guiController.templateId,
@@ -2116,6 +2154,7 @@ ApplicationWindow {
 					loaded: false, result: {}})
 			} else updated.push(previous)
 		}
+		var updatedAssets = workspaceRunAssetsFor(updated)
 		var remappedConfigurations = plotTileConfigurations.slice(0)
 		for (var ci = 0; ci < remappedConfigurations.length; ci++) {
 			if (!remappedConfigurations[ci]) continue
@@ -2126,9 +2165,15 @@ ApplicationWindow {
 				if (remapped[runKey] === undefined) continue
 				var oldIndex = Number(remapped[runKey])
 				if (oldIndex < 0 || oldIndex >= previousRuns.length) continue
-				var previousRunId = previousRuns[oldIndex].runId, newIndex = -1
-				for (var ui = 0; ui < updated.length; ui++)
-					if (updated[ui].runId === previousRunId) { newIndex = ui; break }
+				var oldAsset = previousAssets[oldIndex], newIndex = -1
+				if (oldAsset) {
+					var previousRunId = previousRuns[oldAsset.runIndex].runId
+					for (var ui = 0; ui < updatedAssets.length; ui++) {
+						var candidate = updatedAssets[ui]
+						if (candidate.kind === oldAsset.kind &&
+							updated[candidate.runIndex].runId === previousRunId) { newIndex = ui; break }
+					}
+				}
 				remapped[runKey] = newIndex >= 0 ? newIndex : (runKey === "compareRun" ? -1 : 0)
 			}
 			remappedConfigurations[ci] = remapped
@@ -2147,6 +2192,7 @@ ApplicationWindow {
 		}
 		return {rows: plotWorkspaceRows, columns: plotWorkspaceColumns,
 			tiles: plotTileConfigurations, syncX: plotWorkspaceSyncX,
+			plotAssetLayoutVersion: 2,
 			plotRuns: savedRuns,
 			maximizedTile: plotWorkspaceMaximizedTile,
 			leftPanelExpanded: leftPanelExpanded, rightPanelExpanded: rightPanelExpanded,
@@ -2164,6 +2210,9 @@ ApplicationWindow {
 	}
 	function restoreProjectWorkspaceState() {
 		var state = guiController.workspaceState || {}
+		// The parameter overview is an auxiliary window, not a restored app
+		// window. Always start each workspace restore with it closed.
+		parameterTableExpanded = false
 		fitCanvasViewActive = false
 		applyingWorkspaceState = true
 		var existingRuns = plotRuns, restoredRuns = [], restoredLoadingIds = ({})
@@ -2193,14 +2242,34 @@ ApplicationWindow {
 		var rows = Number(state.rows), columns = Number(state.columns)
 		if (state.rows !== undefined && isFinite(rows)) plotWorkspaceRows = Math.max(1, Math.min(6, rows))
 		if (state.columns !== undefined && isFinite(columns)) plotWorkspaceColumns = Math.max(1, Math.min(6, columns))
-		if (state.tiles instanceof Array) plotTileConfigurations = state.tiles
+		if (state.tiles instanceof Array) {
+			plotTileConfigurations = state.tiles
+			if (Number(state.plotAssetLayoutVersion || 1) < 2) {
+				var migratedTiles = plotTileConfigurations.slice(0)
+				var assets = workspaceRunAssets()
+				for (var ti = 0; ti < migratedTiles.length; ti++) {
+					if (!migratedTiles[ti]) continue
+					var migrated = {}, oldConfig = migratedTiles[ti]
+					for (var oldKey in oldConfig) migrated[oldKey] = oldConfig[oldKey]
+					for (var ri = 0; ri < 2; ri++) {
+						var key = ri === 0 ? "run" : "compareRun"
+						if (migrated[key] === undefined || Number(migrated[key]) < 0) continue
+						var oldRunIndex = Number(migrated[key]), mapped = -1
+						for (var ai = 0; ai < assets.length; ai++)
+							if (assets[ai].runIndex === oldRunIndex && assets[ai].kind === "main") { mapped = ai; break }
+						migrated[key] = mapped >= 0 ? mapped : (key === "compareRun" ? -1 : 0)
+					}
+					migratedTiles[ti] = migrated
+				}
+				plotTileConfigurations = migratedTiles
+			}
+		}
 		if (state.syncX !== undefined) plotWorkspaceSyncX = !!state.syncX
 		if (state.maximizedTile !== undefined && isFinite(Number(state.maximizedTile)))
 			plotWorkspaceMaximizedTile = Math.max(-1, Math.min(plotWorkspaceRows * plotWorkspaceColumns - 1, Number(state.maximizedTile)))
 		if (state.leftPanelExpanded !== undefined) leftPanelExpanded = !!state.leftPanelExpanded
 		if (state.rightPanelExpanded !== undefined) rightPanelExpanded = !!state.rightPanelExpanded
 		if (state.resultsExpanded !== undefined) resultsExpanded = !!state.resultsExpanded
-		if (state.parameterTableExpanded !== undefined) parameterTableExpanded = !!state.parameterTableExpanded
 		if (state.parameterTableTabIndex !== undefined && isFinite(Number(state.parameterTableTabIndex)))
 			parameterTableTabIndex = Math.max(0, Math.min(7, Number(state.parameterTableTabIndex)))
 		Qt.callLater(function() {
@@ -2212,14 +2281,26 @@ ApplicationWindow {
 		})
 	}
 	function workspaceRunLabels() {
-		var labels = []
-		for (var i = 0; i < plotRuns.length; i++)
-			labels.push("Run " + plotRuns[i].sequence + " · " + plotRuns[i].mode)
+		var labels = [], assets = workspaceRunAssets()
+		for (var i = 0; i < assets.length; i++) labels.push(assets[i].label)
 		return labels
 	}
+	function workspaceRunAssetsFor(runs) {
+		var assets = []
+		for (var i = 0; i < runs.length; i++) {
+			var run = runs[i], prefix = "Run " + run.sequence
+			if (run.mode === "DP" || run.mode === "EMT")
+				assets.push({runIndex:i, kind:"pf-init", mode:"PF", label:prefix + " - PF Init"})
+			assets.push({runIndex:i, kind:"main", mode:run.mode,
+				label:prefix + " - " + run.mode})
+		}
+		return assets
+	}
+	function workspaceRunAssets() { return workspaceRunAssetsFor(plotRuns) }
 	function workspaceRunResult(index) {
-		if (index >= 0 && index < plotRuns.length) {
-			var run = plotRuns[index]
+		var assets = workspaceRunAssets()
+		if (index >= 0 && index < assets.length) {
+			var asset = assets[index], run = plotRuns[asset.runIndex]
 			if (run.loaded) return run.result || {}
 			if (plotWorkspaceVisible && run.available && run.resultReference &&
 				!loadingPlotRunIds[run.runId]) {
@@ -2257,10 +2338,14 @@ ApplicationWindow {
 			guiController.appendLog("Archived plot data for run " + runId + " did not match its saved run ID.")
 	}
 	function workspaceRunMode(index) {
-		return index >= 0 && index < plotRuns.length ? plotRuns[index].mode : guiController.mode
+		var assets = workspaceRunAssets()
+		return index >= 0 && index < assets.length ? assets[index].mode : guiController.mode
 	}
 	function workspaceSignals(index) {
 		var result = workspaceRunResult(index), mode = workspaceRunMode(index), list = []
+		var assets = workspaceRunAssets()
+		if (index >= 0 && index < assets.length && assets[index].kind === "pf-init")
+			result = result.powerFlowInitialization || {}
 		if (mode === "PF") {
 			var labels = result.labels || []
 			function add(name, unit, key, bars) {
@@ -2393,11 +2478,14 @@ ApplicationWindow {
 		chart.resetView()
 	}
 	function tileEmptyMessage(index) {
-		if (!plotRuns.length) return "Run a simulation to populate the workspace"
+		var assets = workspaceRunAssets()
+		if (!assets.length) return "Run a simulation to populate the workspace"
 		var runIndex = tileConfiguration(index).run
-		if (runIndex >= 0 && runIndex < plotRuns.length && !plotRuns[runIndex].available)
+		var asset = runIndex >= 0 && runIndex < assets.length ? assets[runIndex] : null
+		var run = asset ? plotRuns[asset.runIndex] : null
+		if (run && !run.available)
 			return "Archived results are unavailable. Run the simulation again."
-		if (runIndex >= 0 && runIndex < plotRuns.length && !plotRuns[runIndex].loaded)
+		if (run && !run.loaded)
 			return "Loading saved run…"
 		return "No data for this signal"
 	}
@@ -2424,12 +2512,12 @@ ApplicationWindow {
 				labels: overlaySignal.labels || [], runIndex: config.run,
 				color: plotColorValue(colorName)})
 		}
-		if (config.compareRun >= 0 && config.compareRun < plotRuns.length &&
+		if (config.compareRun >= 0 && config.compareRun < workspaceRunAssets().length &&
 			!primary.barProfile && config.compareRun !== config.run) {
 			var compareSignals = workspaceSignals(config.compareRun), match = -1
 			for (var i = 0; i < compareSignals.length; i++)
 				if (compareSignals[i].name === primary.name && compareSignals[i].unit === primary.unit) { match = i; break }
-			if (match >= 0) overlays.push({name: "Run " + plotRuns[config.compareRun].sequence,
+			if (match >= 0) overlays.push({name: workspaceRunLabels()[config.compareRun],
 				unit: compareSignals[match].unit, values: compareSignals[match].values,
 				times: compareSignals[match].times, labels: compareSignals[match].labels || [],
 				runIndex: config.compareRun,
@@ -2581,17 +2669,40 @@ ApplicationWindow {
 		var targets = eventTargets(type)
 		for (var i = 0; i < targets.length; i++) {
 			if (targets[i].id !== targetId) continue
-			if (targets[i].kind === "generator") return [{key:"activePowerW", label:"Mechanical power setpoint · W"}]
-			if (targets[i].kind === "inverter") return [{key:"activePowerW", label:"Active power · W"},{key:"reactivePowerVar", label:"Reactive power · var"}]
+			if (targets[i].kind === "generator") return [{key:"activePowerW", label:"Final mechanical power after event"}]
+			if (targets[i].kind === "inverter") return [{key:"activePowerW", label:"Final active power after event"},{key:"reactivePowerVar", label:"Final reactive power after event"}]
 		}
-		return [{key:"activePowerW",label:"Active power · W"},{key:"reactivePowerVar",label:"Reactive power · var"}]
+		return [{key:"activePowerW",label:"Final active power after step"},{key:"reactivePowerVar",label:"Final reactive power after step"}]
 	}
 	function eventValueLabel(type, targetId, parameter) {
-		if (parameter === "voltageV") return "Voltage setpoint · V"
 		var options = eventParameters(type, targetId)
 		for (var i = 0; i < options.length; i++)
 			if (options[i].key === parameter) return options[i].label
-		return parameter === "reactivePowerVar" ? "Reactive power · var" : "Active power · W"
+		if (parameter === "voltageV") return "Final voltage setpoint after event"
+		return parameter === "reactivePowerVar" ? "Final reactive power after event" : "Final active power after event"
+	}
+	function eventUnits(parameter) {
+		if (parameter === "reactivePowerVar") return [{key:"var",label:"var"},{key:"kvar",label:"kvar"},{key:"Mvar",label:"Mvar"}]
+		if (parameter === "voltageV") return [{key:"V",label:"V"}]
+		return [{key:"W",label:"W"},{key:"kW",label:"kW"},{key:"MW",label:"MW"}]
+	}
+	function eventUnitFactor(unit) {
+		return ({W:1,kW:1e3,MW:1e6,var:1,kvar:1e3,Mvar:1e6,V:1})[String(unit)] || 1
+	}
+	function eventDisplayUnit(parameter, value, storedUnit) {
+		var units = eventUnits(parameter)
+		for (var i = 0; i < units.length; i++)
+			if (units[i].key === storedUnit) return storedUnit
+		var magnitude = Math.abs(Number(value))
+		var base = parameter === "reactivePowerVar" ? ["var","kvar","Mvar"] : ["W","kW","MW"]
+		return magnitude >= 1e6 ? base[2] : (magnitude >= 1e3 ? base[1] : base[0])
+	}
+	function eventValueDisplay(type, targetId, parameter, value, storedUnit) {
+		var unit = eventDisplayUnit(parameter, value, storedUnit)
+		var factor = eventUnitFactor(unit)
+		var shown = Number(value) / factor
+		return {unit:unit, factor:factor, value:Number(shown.toPrecision(6)).toString(),
+			label:eventValueLabel(type, targetId, parameter) + " · " + unit}
 	}
 	function chooseDefaultGenericPlots() {
 		var signals = genericSeriesList(), voltage = -1, current = -1
@@ -2686,8 +2797,9 @@ ApplicationWindow {
 						MenuItem { text: "Export current network as CIM…"; onTriggered: exportCimDialog.open() }
 					}
 				}
-				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); eventsPopup.open() } } }
-				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: rootWindow.settingsPanelOpen; onClicked: { if (settingsPopup.visible) settingsPopup.close(); else { eventsPopup.close(); settingsPopup.open() } } }
+				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); loggingPopup.close(); eventsPopup.open() } } }
+				Button { objectName: "loggingMenuButton"; text: "Logging ▾"; highlighted: loggingPopup.visible; onClicked: { if (loggingPopup.visible) loggingPopup.close(); else { settingsPopup.close(); eventsPopup.close(); loggingPopup.open() } } }
+				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: rootWindow.settingsPanelOpen; onClicked: { if (settingsPopup.visible) settingsPopup.close(); else { eventsPopup.close(); loggingPopup.close(); settingsPopup.open() } } }
 				Button { objectName: "parameterTableButton"; text: "Parameters"; highlighted: rootWindow.parameterTableExpanded; onClicked: rootWindow.parameterTableExpanded = !rootWindow.parameterTableExpanded }
 				ComboBox {
 					id: modeBox
@@ -3010,7 +3122,7 @@ ApplicationWindow {
 											if (viewportTiled) ctx.scale(scale, scale)
 											var gridStep = 10 * Math.max(1, Math.ceil(8 / (10 * scale)))
 											ctx.setLineDash([1 / scale, 9 / scale]); ctx.lineWidth = 0.75 / scale
-											ctx.strokeStyle = rootWindow.dark ? "#273442" : "#e4e9ef"
+											ctx.strokeStyle = rootWindow.dark ? "#273442" : "#dedcd5"
 							var firstX = Math.ceil((viewOriginX + 0.001) / gridStep) * gridStep
 							var firstY = Math.ceil((viewOriginY + 0.001) / gridStep) * gridStep
 											var tileWidth = viewportTiled ? canvasViewport.width / scale : width
@@ -4660,10 +4772,12 @@ ApplicationWindow {
 				}
 			}
 
-			Window {
+			Component {
+				id: parameterTableWindowComponent
+				Window {
 				objectName: "parameterTableDock"
 				title: "DPsim · Parameter Overview"
-				visible: rootWindow.parameterTableExpanded
+				visibility: Window.Maximized
 				width: Math.min(1600, Screen.width)
 				height: Math.min(850, Screen.height)
 				minimumWidth: Math.min(900, Screen.width)
@@ -4672,6 +4786,11 @@ ApplicationWindow {
 				modality: Qt.NonModal
 				onClosing: rootWindow.parameterTableExpanded = false
 				color: rootWindow.colorPanel
+				Component.onCompleted: rootWindow.parameterTableScrollView = parameterTableScrollView
+				Component.onDestruction: {
+					if (rootWindow.parameterTableScrollView === parameterTableScrollView)
+						rootWindow.parameterTableScrollView = null
+				}
 				ColumnLayout {
 					anchors.fill: parent; anchors.margins: 10; spacing: 6
 					RowLayout {
@@ -4866,6 +4985,7 @@ ApplicationWindow {
 						}
 					}
 				}
+			}
 			}
 
 			// Results / logs dock
@@ -5063,7 +5183,7 @@ ApplicationWindow {
 				Item { Layout.fillWidth: true }
 				Button { text: "Close"; onClicked: eventsPopup.close() }
 			}
-			Label { Layout.fillWidth: true; text: "Add and edit timed actions while keeping the network canvas in view."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
+			Label { Layout.fillWidth: true; text: "Add and edit timed actions while keeping the network canvas in view. Power values are the final values after the event time, not the amount of the change."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
 			RowLayout {
 				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
 				Button { text: "+ Add event"; enabled: rootWindow.eventSupportAvailable(); onClicked: guiController.addCanvasEvent(newEventType.currentText) }
@@ -5079,8 +5199,8 @@ ApplicationWindow {
 				delegate: Rectangle {
 					width: ListView.view.width; height: 64; radius: 7; color: rootWindow.colorRaised; border.color: rootWindow.colorLine
 					property string eventType: modelData.type
-					property var eventValueView: rootWindow.engineeringParameterView(modelData.parameter,
-						Number(modelData.value), rootWindow.eventValueLabel(eventType, modelData.target, modelData.parameter))
+					property var eventValueView: rootWindow.eventValueDisplay(eventType, modelData.target,
+						modelData.parameter, Number(modelData.value), modelData.displayUnit || "")
 					RowLayout {
 						anchors.fill: parent; anchors.margins: 8; spacing: 6
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
@@ -5093,15 +5213,21 @@ ApplicationWindow {
 							onAccepted: focus = false }
 						ComboBox { objectName: "canvasEventTarget_" + index; Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
 							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
-						ComboBox { objectName: "canvasEventParameter_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 190; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Voltage setpoint · V"}] : rootWindow.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
-							onActivated: guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key) }
-						TextField { objectName: "canvasEventValue_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
+						ComboBox { objectName: "canvasEventParameter_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 205; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Final voltage setpoint after event"}] : rootWindow.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
+							onActivated: {
+							guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key)
+							var unit = rootWindow.eventDisplayUnit(model[currentIndex].key, Number(modelData.value), "")
+							guiController.updateCanvasEvent(index, "displayUnit", unit)
+							} }
+						ComboBox { objectName: "canvasEventUnit_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 68; model: rootWindow.eventUnits(modelData.parameter); textRole: "label"; currentIndex: { var a = model; var unit = eventValueView ? eventValueView.unit : ""; for (var i = 0; i < a.length; i++) if (a[i].key === unit) return i; return 0 }
+							onActivated: guiController.updateCanvasEvent(index, "displayUnit", model[currentIndex].key) }
+						TextField { objectName: "canvasEventValue_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Final value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
 							onEditingFinished: {
-								var requested = Number(text) / (eventValueView ? eventValueView.factor : 1)
+								var requested = Number(text) * (eventValueView ? eventValueView.factor : 1)
 								rootWindow.applyCanvasEvent(index, "value", requested)
 								var currentValue = rootWindow.canvasEventValue(index, "value")
 								if (currentValue !== undefined) {
-									var currentView = rootWindow.engineeringParameterView(modelData.parameter, Number(currentValue), eventValueView ? eventValueView.label : "Value")
+									var currentView = rootWindow.eventValueDisplay(eventType, modelData.target, modelData.parameter, Number(currentValue), modelData.displayUnit || "")
 									text = String(currentView.value)
 								}
 							}
@@ -5157,7 +5283,7 @@ ApplicationWindow {
 				Button { text: "Delete"; enabled: rootWindow.selectedPlotWorkspaceLayout.length > 0; onClicked: rootWindow.removeSelectedPlotWorkspaceLayout() }
 				Button {
 					text: "Export…"
-					enabled: rootWindow.plotRuns.length > 0 || rootWindow.genericSeriesList().length > 0
+					enabled: rootWindow.workspaceRunAssets().length > 0 || rootWindow.genericSeriesList().length > 0
 					ToolTip.text: "PNG, PDF and SVG snapshots; CSV exports selected plot data. PDF/SVG are raster snapshots."
 					ToolTip.visible: hovered
 					onClicked: plotWorkspaceExportDialog.open()
@@ -5166,7 +5292,7 @@ ApplicationWindow {
 			}
 			Label {
 				Layout.fillWidth: true
-				text: rootWindow.plotRuns.length > 1
+				text: rootWindow.workspaceRunAssets().length > 1
 					? "Choose a signal for each subplot; select another run to compare it as an overlay. The newest 10 runs are retained."
 					: "Choose a signal for each subplot. Run another case to add run comparisons; the newest 10 runs are retained."
 				color: rootWindow.colorMuted; wrapMode: Text.WordWrap
@@ -5283,7 +5409,7 @@ ApplicationWindow {
 									Layout.preferredWidth: 135
 									model: ["None"].concat(rootWindow.workspaceRunLabels())
 									currentIndex: workspaceTile.tileConfig.compareRun < 0 ? 0 : Math.min(workspaceTile.tileConfig.compareRun + 1, model.length - 1)
-									enabled: !workspaceTile.tileSignal.barProfile && rootWindow.plotRuns.length > 1
+									enabled: !workspaceTile.tileSignal.barProfile && rootWindow.workspaceRunAssets().length > 1
 									onActivated: function(selected) { rootWindow.setTileConfiguration(index, "compareRun", selected - 1) }
 								}
 								TextField {
@@ -5430,6 +5556,88 @@ ApplicationWindow {
 					path += "." + suffix
 				}
 				rootWindow.exportPlotWorkspace(path)
+			}
+		}
+	}
+
+	Popup {
+		id: loggingPopup
+		objectName: "loggingPopup"
+		parent: rootWindow.contentItem
+		x: Math.max(12, rootWindow.width - width - 16)
+		y: 68
+		width: Math.min(360, rootWindow.width - 24)
+		height: Math.min(460, rootWindow.height - 100)
+		padding: 16
+		modal: false
+		focus: true
+		closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+		background: Rectangle { color: rootWindow.colorPanel; border.color: rootWindow.colorLine; radius: 8 }
+		ColumnLayout {
+			anchors.fill: parent; spacing: 8
+			RowLayout { Label { text: "Simulation logging"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: loggingPopup.close() } }
+			Label { Layout.fillWidth: true; text: "Choose which time-series signals to record on the next DP or EMT run. Power-flow initialization results are always saved. In EMT, choose RMS magnitudes, individual phases, or both."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
+			CheckBox {
+				objectName: "logBusVoltagesCheckBox"
+				text: "Bus voltages"
+				checked: guiController.loggingOptionEnabled("busVoltages")
+				onToggled: guiController.setLoggingOption("busVoltages", checked)
+			}
+			CheckBox {
+				objectName: "logVoltageRmsCheckBox"
+				leftPadding: 28
+				text: "Three-phase RMS voltage magnitudes"
+				checked: guiController.loggingOptionEnabled("voltageRms")
+				enabled: guiController.loggingOptionEnabled("busVoltages")
+				onToggled: guiController.setLoggingOption("voltageRms", checked)
+			}
+			CheckBox {
+				objectName: "logVoltagePhasesCheckBox"
+				leftPadding: 28
+				text: "Individual voltage phases"
+				checked: guiController.loggingOptionEnabled("voltagePhases")
+				enabled: guiController.loggingOptionEnabled("busVoltages")
+				onToggled: guiController.setLoggingOption("voltagePhases", checked)
+			}
+			CheckBox {
+				objectName: "logComponentCurrentsCheckBox"
+				text: "Component currents"
+				checked: guiController.loggingOptionEnabled("componentCurrents")
+				onToggled: guiController.setLoggingOption("componentCurrents", checked)
+			}
+			CheckBox {
+				objectName: "logCurrentRmsCheckBox"
+				leftPadding: 28
+				text: "Three-phase RMS current magnitudes"
+				checked: guiController.loggingOptionEnabled("currentRms")
+				enabled: guiController.loggingOptionEnabled("componentCurrents")
+				onToggled: guiController.setLoggingOption("currentRms", checked)
+			}
+			CheckBox {
+				objectName: "logCurrentPhasesCheckBox"
+				leftPadding: 28
+				text: "Individual current phases"
+				checked: guiController.loggingOptionEnabled("currentPhases")
+				enabled: guiController.loggingOptionEnabled("componentCurrents")
+				onToggled: guiController.setLoggingOption("currentPhases", checked)
+			}
+			CheckBox {
+				objectName: "logPowerCheckBox"
+				text: "Active and reactive power"
+				checked: guiController.loggingOptionEnabled("power")
+				onToggled: guiController.setLoggingOption("power", checked)
+			}
+			CheckBox {
+				objectName: "logDeviceStateCheckBox"
+				text: "Frequency and device state"
+				checked: guiController.loggingOptionEnabled("deviceState")
+				onToggled: guiController.setLoggingOption("deviceState", checked)
+			}
+			CheckBox {
+				objectName: "logControllerStatesCheckBox"
+				text: "GFM/GFL controller states"
+				checked: guiController.loggingOptionEnabled("controllerStates")
+				onToggled: guiController.setLoggingOption("controllerStates", checked)
 			}
 		}
 	}

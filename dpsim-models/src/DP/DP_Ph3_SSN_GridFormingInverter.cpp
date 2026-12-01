@@ -21,8 +21,7 @@ bool finiteParameter(Real value) {
   static_assert(std::numeric_limits<Real>::is_iec559);
   std::uint64_t bits = 0;
   std::memcpy(&bits, &value, sizeof(bits));
-  return (bits & UINT64_C(0x7ff0000000000000)) !=
-         UINT64_C(0x7ff0000000000000);
+  return (bits & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
 }
 
 Complex positiveSequence(const MatrixComp &phases) {
@@ -43,6 +42,13 @@ DP::Ph3::SSN::GridFormingInverter::GridFormingInverter(String uid, String name,
           mAttributes->create<Real>("reactive_power_filtered")),
       mAngleDeviation(mAttributes->create<Real>("angle_deviation")),
       mVoltageMagnitude(mAttributes->create<Real>("voltage_magnitude")) {
+  for (const String &stateName :
+       {"p_filtered_W", "q_filtered_var", "omega_rad_per_s", "theta_rad",
+        "voltage_magnitude_V", "voltage_integrator_d_Vs",
+        "voltage_integrator_q_Vs", "current_integrator_d_As",
+        "current_integrator_q_As", "delay_voltage_d_V", "delay_voltage_q_V"})
+    mControllerStateAttributes.push_back(
+        mAttributes->create<Real>("state_" + stateName));
   **mX = Matrix::Zero(StateCount, 1);
   **mActivePower = **mReactivePower = **mGridFrequency = 0.0;
   **mActivePowerFiltered = **mReactivePowerFiltered = **mAngleDeviation =
@@ -83,10 +89,10 @@ void DP::Ph3::SSN::GridFormingInverter::setParameters(
       lf <= 0.0 || cf <= 0.0 || rf < 0.0 || rc <= 0.0 ||
       nominalVoltagePeakPhase <= 0.0 || nominalFrequencyHz <= 0.0 ||
       virtualInertia <= 0.0 || dampingCoefficient < 0.0 ||
-      voltageDroopGain < 0.0 ||
-      reactiveIntegralGain < 0.0 || kpVoltage < 0.0 || kiVoltage <= 0.0 ||
-      kpCurrent < 0.0 || kiCurrent <= 0.0 || activeDampingGain < 0.0 ||
-      powerFilterCutoff <= 0.0 || delayBandwidth <= 0.0)
+      voltageDroopGain < 0.0 || reactiveIntegralGain < 0.0 || kpVoltage < 0.0 ||
+      kiVoltage <= 0.0 || kpCurrent < 0.0 || kiCurrent <= 0.0 ||
+      activeDampingGain < 0.0 || powerFilterCutoff <= 0.0 ||
+      delayBandwidth <= 0.0)
     throw std::invalid_argument("Invalid three-phase DP SSN GFM parameters.");
   mLf = lf;
   mCf = cf;
@@ -317,6 +323,9 @@ void DP::Ph3::SSN::GridFormingInverter::updateLogAttributes(
   **mReactivePowerFiltered = (**mX)(QFiltered, 0);
   **mAngleDeviation = (**mX)(Delta, 0);
   **mVoltageMagnitude = (**mX)(VoltageMagnitude, 0);
+  for (Int state = 0; state < RealStateCount; ++state)
+    **mControllerStateAttributes[static_cast<std::size_t>(state)] =
+        (**mX)(state, 0);
 }
 
 void DP::Ph3::SSN::GridFormingInverter::initializeFromNodesAndTerminals(

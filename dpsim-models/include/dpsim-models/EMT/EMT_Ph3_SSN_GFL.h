@@ -97,6 +97,7 @@ private:
   const Attribute<Real>::Ptr mQInst;
   const Attribute<Real>::Ptr mOmegaPLL;
   const Attribute<Real>::Ptr mFrequencyHz;
+  std::vector<Attribute<Real>::Ptr> mControllerStateAttributes;
 
   MatrixFixedSize<2, 3> getParkTransformMatrix(Real theta) const;
   MatrixFixedSize<3, 2> getInverseParkTransformMatrix(Real theta) const;

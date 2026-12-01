@@ -23,11 +23,17 @@ Complex positiveSequence(const MatrixComp &phases) {
 
 DP::Ph3::SSN::GridFollowingInverter::GridFollowingInverter(
     String uid, String name, Logger::Level logLevel)
-    : MixedVTypeVariableSSNComp(uid, name, RealStateCount,
-                                ComplexStateCount, logLevel),
+    : MixedVTypeVariableSSNComp(uid, name, RealStateCount, ComplexStateCount,
+                                logLevel),
       mActivePower(mAttributes->create<Real>("active_power")),
       mReactivePower(mAttributes->create<Real>("reactive_power")),
       mGridFrequency(mAttributes->create<Real>("grid_frequency")) {
+  for (const String &stateName :
+       {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
+        "active_power_integrator", "reactive_power_integrator",
+        "current_d_integrator", "current_q_integrator"})
+    mControllerStateAttributes.push_back(
+        mAttributes->create<Real>("state_" + stateName));
   **mX = Matrix::Zero(StateCount, 1);
   **mActivePower = **mReactivePower = **mGridFrequency = 0.0;
   MixedVTypeVariableSSNComp::setParameters(
@@ -81,31 +87,34 @@ void DP::Ph3::SSN::GridFollowingInverter::setParameters(
 void DP::Ph3::SSN::GridFollowingInverter::setActivePowerReference(
     Real reference) {
   if (!std::isfinite(reference))
-    throw std::invalid_argument("DP SSN GFL active-power reference must be finite.");
+    throw std::invalid_argument(
+        "DP SSN GFL active-power reference must be finite.");
   mPReference = reference;
 }
 
 void DP::Ph3::SSN::GridFollowingInverter::setReactivePowerReference(
     Real reference) {
   if (!std::isfinite(reference))
-    throw std::invalid_argument("DP SSN GFL reactive-power reference must be finite.");
+    throw std::invalid_argument(
+        "DP SSN GFL reactive-power reference must be finite.");
   mQReference = reference;
 }
 
-MatrixComp DP::Ph3::SSN::GridFollowingInverter::unpackPhaseInput(
-    const Matrix &u) const {
+MatrixComp
+DP::Ph3::SSN::GridFollowingInverter::unpackPhaseInput(const Matrix &u) const {
   if (u.rows() != 6 || u.cols() != 1)
     throw std::invalid_argument("DP SSN GFL input vector has invalid size.");
   return unpackComplex(u);
 }
 
-Matrix DP::Ph3::SSN::GridFollowingInverter::packPhaseOutput(
-    const MatrixComp &y) {
+Matrix
+DP::Ph3::SSN::GridFollowingInverter::packPhaseOutput(const MatrixComp &y) {
   return packComplex(y);
 }
 
-void DP::Ph3::SSN::GridFollowingInverter::evaluate(
-    const Matrix &x, const Matrix &u, Matrix &f, Matrix &y) const {
+void DP::Ph3::SSN::GridFollowingInverter::evaluate(const Matrix &x,
+                                                   const Matrix &u, Matrix &f,
+                                                   Matrix &y) const {
   if (x.rows() != StateCount || x.cols() != 1 || u.rows() != 6 || u.cols() != 1)
     throw std::invalid_argument("DP SSN GFL state or input size is invalid.");
   f.setZero(StateCount, 1);
@@ -129,14 +138,11 @@ void DP::Ph3::SSN::GridFollowingInverter::evaluate(
 
   f(Delta, 0) = mKpPll * vcQ + mKiPll * x(PllIntegrator, 0);
   f(PllIntegrator, 0) = vcQ;
-  f(ActivePowerFiltered, 0) =
-      mOmegaCutoff * (p - x(ActivePowerFiltered, 0));
+  f(ActivePowerFiltered, 0) = mOmegaCutoff * (p - x(ActivePowerFiltered, 0));
   f(ReactivePowerFiltered, 0) =
       mOmegaCutoff * (q - x(ReactivePowerFiltered, 0));
-  f(ActivePowerIntegrator, 0) =
-      mPReference - x(ActivePowerFiltered, 0);
-  f(ReactivePowerIntegrator, 0) =
-      x(ReactivePowerFiltered, 0) - mQReference;
+  f(ActivePowerIntegrator, 0) = mPReference - x(ActivePowerFiltered, 0);
+  f(ReactivePowerIntegrator, 0) = x(ReactivePowerFiltered, 0) - mQReference;
 
   const Real currentReferenceD =
       mKpPower * (mPReference - x(ActivePowerFiltered, 0)) +
@@ -175,9 +181,10 @@ void DP::Ph3::SSN::GridFollowingInverter::evaluate(
   y = packPhaseOutput(output);
 }
 
-void DP::Ph3::SSN::GridFollowingInverter::linearize(
-    const Matrix &x, const Matrix &u, Matrix &a, Matrix &b, Matrix &c,
-    Matrix &d) const {
+void DP::Ph3::SSN::GridFollowingInverter::linearize(const Matrix &x,
+                                                    const Matrix &u, Matrix &a,
+                                                    Matrix &b, Matrix &c,
+                                                    Matrix &d) const {
   a.resize(StateCount, StateCount);
   b.resize(StateCount, 6);
   c.resize(6, StateCount);
@@ -230,8 +237,10 @@ void DP::Ph3::SSN::GridFollowingInverter::updateLogAttributes(
   const Complex power = kThreeHalves * voltage * std::conj(injectionCurrent);
   **mActivePower = power.real();
   **mReactivePower = power.imag();
-  **mGridFrequency =
-      (mOmegaNominal + derivative(Delta, 0)) / (2.0 * PI);
+  **mGridFrequency = (mOmegaNominal + derivative(Delta, 0)) / (2.0 * PI);
+  for (Int state = 0; state < RealStateCount; ++state)
+    **mControllerStateAttributes[static_cast<std::size_t>(state)] =
+        (**mX)(state, 0);
 }
 
 void DP::Ph3::SSN::GridFollowingInverter::initializeFromNodesAndTerminals(

@@ -116,6 +116,13 @@ target_compile_definitions(dpsim-gui PRIVATE
 target_link_libraries(dpsim-gui PRIVATE
 	Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Network
 	Qt6::Svg ZLIB::ZLIB dpsim ${DPSIM_GUI_GRAPHVIZ_LIBRARIES})
+if(APPLE)
+	set_target_properties(dpsim-gui PROPERTIES
+		INSTALL_RPATH "@executable_path/../Frameworks")
+	if(DPSIM_GUI_BUNDLE_SHARED_DPSIM)
+		set_target_properties(dpsim PROPERTIES INSTALL_RPATH "@loader_path")
+	endif()
+endif()
 if(WIN32)
 	# Build this as a desktop GUI application so launching it does not open a
 	# second console window alongside the Qt window.
@@ -248,10 +255,17 @@ if(UNIX AND NOT APPLE)
 		COMPONENT DPsimGUI)
 endif()
 if(NOT DPSIM_BUILD_EXAMPLES)
-	install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
-		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
-		RENAME dpsim-cxx-examples.json
-		COMPONENT DPsimGUI)
+	if(APPLE)
+		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+			DESTINATION dpsim-gui.app/Contents/Resources
+			RENAME dpsim-cxx-examples.json
+			COMPONENT DPsimGUI)
+	else()
+		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
+			DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
+			RENAME dpsim-cxx-examples.json
+			COMPONENT DPsimGUI)
+	endif()
 endif()
 
 if(DPSIM_GUI_ENABLE_QML_TESTS)

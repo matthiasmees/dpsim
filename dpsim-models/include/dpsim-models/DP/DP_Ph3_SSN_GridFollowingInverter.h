@@ -4,6 +4,7 @@
 #pragma once
 
 #include <dpsim-models/DP/DP_Ph3_MixedVTypeVariableSSNComp.h>
+#include <vector>
 
 namespace CPS::DP::Ph3::SSN {
 
@@ -12,14 +13,16 @@ namespace CPS::DP::Ph3::SSN {
 /// PLL, power filters, and cascaded controller integrators are real states;
 /// filter capacitor voltage and inductor current are complex envelopes at the
 /// configured carrier frequency.
-class GridFollowingInverter final : public MixedVTypeVariableSSNComp,
-                                    public SharedFactory<GridFollowingInverter> {
+class GridFollowingInverter final
+    : public MixedVTypeVariableSSNComp,
+      public SharedFactory<GridFollowingInverter> {
 public:
   using SharedFactory<GridFollowingInverter>::make;
 
   GridFollowingInverter(String uid, String name,
                         Logger::Level logLevel = Logger::Level::off);
-  GridFollowingInverter(String name, Logger::Level logLevel = Logger::Level::off)
+  GridFollowingInverter(String name,
+                        Logger::Level logLevel = Logger::Level::off)
       : GridFollowingInverter(name, name, logLevel) {}
 
   void setParameters(Real filterInductance, Real filterCapacitance,
@@ -85,6 +88,7 @@ private:
   const Attribute<Real>::Ptr mActivePower;
   const Attribute<Real>::Ptr mReactivePower;
   const Attribute<Real>::Ptr mGridFrequency;
+  std::vector<Attribute<Real>::Ptr> mControllerStateAttributes;
 };
 
 } // namespace CPS::DP::Ph3::SSN

@@ -29,14 +29,16 @@ cmake -S "${repo_root}" -B "${build_dir}" \
 	-DCMAKE_OSX_SYSROOT="${macos_sdk}" \
 	-DCMAKE_PREFIX_PATH="$(brew --prefix)" \
 	-DDPSIM_BUILD_GUI=ON \
+	-DDPSIM_GUI_BUNDLE_SHARED_DPSIM=ON \
 	-DDPSIM_GUI_ENABLE_QML_TESTS=ON \
 	-DDPSIM_BUILD_DOC=OFF \
-	-DDPSIM_BUILD_EXAMPLES=OFF \
+	-DDPSIM_BUILD_EXAMPLES=ON \
 	-DFETCH_GRID_DATA=OFF \
 	-DFETCH_EIGEN=ON \
 	-DWITH_SUNDIALS=OFF
 
-cmake --build "${build_dir}" --target dpsim-gui --parallel "${build_jobs}"
+cmake --build "${build_dir}" --target dpsim-gui dpsim-cxx-examples \
+	--parallel "${build_jobs}"
 
 cmake --install "${build_dir}" \
 	--prefix "${install_dir}" \

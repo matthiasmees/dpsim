@@ -296,9 +296,11 @@ void EMT_VS_CS_R4_Sw_Diakoptics() {
   sim.addLogger(logger);
   sim.addEvent(swEvent1);
   sim.doSystemMatrixRecomputation(true);
-  Int threads = 3;
+#ifdef WITH_OPENMP
+  const Int threads = 3;
   if (threads > 0)
     sim.setScheduler(std::make_shared<OpenMPLevelScheduler>(threads));
+#endif
   sim.run();
 }
 

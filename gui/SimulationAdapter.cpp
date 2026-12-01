@@ -35,6 +35,12 @@
 namespace {
 QString installedExamplesManifestPath() {
   const QDir applicationDirectory(QCoreApplication::applicationDirPath());
+#ifdef Q_OS_MACOS
+  const QString bundledManifest = QDir::cleanPath(applicationDirectory.filePath(
+      QStringLiteral("../Resources/dpsim-cxx-examples.json")));
+  if (QFileInfo::exists(bundledManifest))
+    return bundledManifest;
+#endif
   return QDir::cleanPath(applicationDirectory.filePath(
       QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
       QStringLiteral("/dpsim-cxx-examples.json")));
@@ -83,6 +89,14 @@ QString installedExecutablePath(const QVariantMap &entry) {
       entry.value(QStringLiteral("installedExecutable")).toString();
   if (relativePath.isEmpty())
     return {};
+#ifdef Q_OS_MACOS
+  const QString bundledExecutable =
+      QDir(QCoreApplication::applicationDirPath())
+          .absoluteFilePath(QStringLiteral("../Helpers/cxx-examples/") +
+                            QFileInfo(relativePath).fileName());
+  if (QFileInfo::exists(bundledExecutable))
+    return bundledExecutable;
+#endif
   const QString prefix = QDir(QCoreApplication::applicationDirPath())
                              .absoluteFilePath(QStringLiteral(
                                  DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR));
@@ -488,27 +502,33 @@ QVariantMap DpsimSimulationAdapter::run(
     const QVariantMap &configuration,
     const std::shared_ptr<std::atomic_bool> &stopRequested,
     const ProgressCallback &progress) {
+  const auto withLoggingOptions = [&configuration](QVariantMap network) {
+    if (network.isEmpty())
+      return network;
+    if (configuration.contains(QStringLiteral("guiLoggingOptions")))
+      network.insert(QStringLiteral("guiLoggingOptions"),
+                     configuration.value(QStringLiteral("guiLoggingOptions")));
+    return network;
+  };
   if (templateId == QStringLiteral("emt3-canvas")) {
     if (mode == QStringLiteral("PF") || mode == QStringLiteral("DP")) {
-      const QVariantMap networkConfiguration =
+      const QVariantMap networkConfiguration = withLoggingOptions(
           configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
-              .toMap();
+              .toMap());
       if (networkConfiguration.isEmpty())
         throw std::invalid_argument("PF/DP canvas translation is missing.");
       return DpsimNetworkRunner{}.run(mode, networkConfiguration, stopRequested,
                                       progress);
     }
     QVariantMap inProcessNetwork =
-        configuration
-            .value(QStringLiteral("_inProcessEmtNetworkConfiguration"))
+        configuration.value(QStringLiteral("_inProcessEmtNetworkConfiguration"))
             .toMap();
     QVariantMap inProcessTranslation;
     if (inProcessNetwork.isEmpty()) {
       inProcessTranslation =
           DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
-      inProcessNetwork = inProcessTranslation
-                             .value(QStringLiteral("configuration"))
-                             .toMap();
+      inProcessNetwork =
+          inProcessTranslation.value(QStringLiteral("configuration")).toMap();
     }
     const QStringList inProcessErrors =
         inProcessTranslation.value(QStringLiteral("errors")).toStringList();
@@ -521,7 +541,7 @@ QVariantMap DpsimSimulationAdapter::run(
 #endif
     if (inProcessErrors.isEmpty() && !forceGeneratedForVerification)
       return DpsimNetworkRunner{}.run(
-          mode, inProcessNetwork, stopRequested, progress);
+          mode, withLoggingOptions(inProcessNetwork), stopRequested, progress);
     if (!forceGeneratedForVerification)
       throw std::invalid_argument(
           inProcessErrors.join(QLatin1Char('\n')).toStdString());
@@ -802,8 +822,10 @@ QVariantMap DpsimSimulationAdapter::run(
         child.setArguments({QStringLiteral("-o"), QStringLiteral("gen=2"),
                             QStringLiteral("-o"), QStringLiteral("threads=0"),
                             QStringLiteral("-o"), QStringLiteral("seq=0")});
-      else if (target == QStringLiteral("DP_Inverter_Grid_Parallel_FreqSplit") ||
-               target == QStringLiteral("DP_Inverter_Grid_Sequential_FreqSplit"))
+      else if (target ==
+                   QStringLiteral("DP_Inverter_Grid_Parallel_FreqSplit") ||
+               target ==
+                   QStringLiteral("DP_Inverter_Grid_Sequential_FreqSplit"))
         child.setArguments({QStringLiteral("-o"), QStringLiteral("threads=0"),
                             QStringLiteral("-o"), QStringLiteral("seq=0")});
     }
@@ -935,9 +957,9 @@ QVariantMap DpsimSimulationAdapter::run(
     return completed;
   }
   if (templateId == QStringLiteral("ieee9-pf")) {
-    const QVariantMap canvasNetwork =
+    const QVariantMap canvasNetwork = withLoggingOptions(
         configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
-            .toMap();
+            .toMap());
     if (!canvasNetwork.isEmpty())
       return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
                                       progress);
@@ -962,9 +984,9 @@ QVariantMap DpsimSimulationAdapter::run(
   if (templateId == QStringLiteral("ieee39") ||
       templateId == QStringLiteral("ieee118") ||
       templateId == QStringLiteral("cim-import")) {
-    const QVariantMap canvasNetwork =
+    const QVariantMap canvasNetwork = withLoggingOptions(
         configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
-            .toMap();
+            .toMap());
     if (!canvasNetwork.isEmpty())
       return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
                                       progress);

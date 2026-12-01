@@ -193,6 +193,15 @@ unavailable; their archived plot samples remain available. Individual
 attachments are limited to 128 MiB, total attachments to 256 MiB, and `.sim`
 files to 512 MiB.
 
+## Simulation logging
+
+Open **Logging** in the top toolbar to choose which time-series groups are
+recorded for subsequent native DP/EMT network runs: bus voltages, component
+currents, active/reactive power, and frequency/device state. These preferences
+are saved for the current app user and do not modify the network project. The
+selected voltage and current plot signals are always retained so the standard
+result charts continue to work; the checkboxes control the additional signals.
+
 ## Network Library
 
 Open **File → Network Library** for a separate searchable window with three

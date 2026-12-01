@@ -22,6 +22,12 @@ EMT::Ph3::SSN_GFL::SSN_GFL(String uid, String name, Logger::Level logLevel)
       mQInst(mAttributes->create<Real>("q_inst")),
       mOmegaPLL(mAttributes->create<Real>("omega_pll")),
       mFrequencyHz(mAttributes->create<Real>("frequency_hz")) {
+  for (const String &stateName :
+       {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
+        "active_power_integrator", "reactive_power_integrator",
+        "voltage_d_integrator", "voltage_q_integrator"})
+    mControllerStateAttributes.push_back(
+        mAttributes->create<Real>("state_" + stateName));
   **mIntfVoltage = Matrix::Zero(mInputSize, 1);
   **mIntfCurrent = Matrix::Zero(mOutputSize, 1);
 
@@ -519,6 +525,8 @@ void EMT::Ph3::SSN_GFL::updateLogAttributes(const Matrix &u) const {
 
   **mOmegaPLL = mOmegaN + mKpPLL * **mVcQ + mKiPLL * x(PhiPLL, 0);
   **mFrequencyHz = **mOmegaPLL / (2.0 * PI);
+  for (Int state = 0; state < 8; ++state)
+    **mControllerStateAttributes[static_cast<std::size_t>(state)] = x(state, 0);
 }
 
 void EMT::Ph3::SSN_GFL::initializeFromNodesAndTerminals(Real frequency) {

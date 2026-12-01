@@ -6,9 +6,18 @@ foreach(deploy_libpath IN ITEMS @DPSIM_GUI_MACOS_DEPLOY_LIBPATHS@)
 	list(APPEND deploy_libpaths "${deploy_libpath}")
 endforeach()
 
+set(deploy_helper_dir "${deploy_app}/Contents/Helpers/cxx-examples")
+file(GLOB deploy_example_executables LIST_DIRECTORIES false
+	"${deploy_helper_dir}/*")
+set(deploy_helper_arguments)
+foreach(deploy_example_executable IN LISTS deploy_example_executables)
+	list(APPEND deploy_helper_arguments
+		"-executable=${deploy_example_executable}")
+endforeach()
+
 execute_process(
 	COMMAND "@DPSIM_GUI_MACDEPLOYQT@" "${deploy_app}"
-		-no-plugins ${deploy_libpaths}
+		-no-plugins ${deploy_libpaths} ${deploy_helper_arguments}
 		-always-overwrite
 	RESULT_VARIABLE deploy_result)
 if(NOT deploy_result EQUAL 0)
@@ -55,6 +64,109 @@ if(NOT deploy_result EQUAL 0)
 	message(FATAL_ERROR "Could not bundle the DPsim macOS QML runtime dependencies")
 endif()
 
+# C++ helpers live below Contents/Helpers and load libdpsim from Frameworks.
+# Make dylib-to-dylib references relative to the dylib itself. macdeployqt
+# normally rewrites these as @executable_path/../Frameworks, which only works
+# when the app's main executable is loading them.
+file(GLOB deploy_framework_libraries
+	"${deploy_app}/Contents/Frameworks/*.dylib")
+foreach(deploy_framework_library IN LISTS deploy_framework_libraries)
+	execute_process(
+		COMMAND /usr/bin/otool -L "${deploy_framework_library}"
+		OUTPUT_VARIABLE deploy_linked_libraries
+		RESULT_VARIABLE deploy_result)
+	if(NOT deploy_result EQUAL 0)
+		message(FATAL_ERROR "Could not inspect bundled dylib dependencies")
+	endif()
+	string(REGEX MATCHALL
+		"@executable_path/\\.\\./Frameworks/[^ \t\r\n]+"
+		deploy_executable_path_dependencies "${deploy_linked_libraries}")
+	foreach(deploy_dependency IN LISTS deploy_executable_path_dependencies)
+		string(REGEX REPLACE
+			"^@executable_path/\\.\\./Frameworks/" ""
+			deploy_dependency_name "${deploy_dependency}")
+		execute_process(
+			COMMAND "@CMAKE_INSTALL_NAME_TOOL@"
+				-change "${deploy_dependency}"
+				"@loader_path/${deploy_dependency_name}"
+				"${deploy_framework_library}"
+			RESULT_VARIABLE deploy_result)
+		if(NOT deploy_result EQUAL 0)
+			message(FATAL_ERROR "Could not make bundled dylib dependencies helper-safe")
+		endif()
+	endforeach()
+	string(REGEX MATCHALL
+		"@rpath/[^ \t\r\n]+"
+		deploy_rpath_dependencies "${deploy_linked_libraries}")
+	foreach(deploy_dependency IN LISTS deploy_rpath_dependencies)
+		string(REGEX REPLACE "^@rpath/" ""
+			deploy_dependency_name "${deploy_dependency}")
+		if(EXISTS
+			"${deploy_app}/Contents/Frameworks/${deploy_dependency_name}")
+			execute_process(
+				COMMAND "@CMAKE_INSTALL_NAME_TOOL@"
+					-change "${deploy_dependency}"
+					"@loader_path/${deploy_dependency_name}"
+					"${deploy_framework_library}"
+				RESULT_VARIABLE deploy_result)
+			if(NOT deploy_result EQUAL 0)
+				message(FATAL_ERROR "Could not make bundled @rpath dependencies helper-safe")
+			endif()
+		endif()
+	endforeach()
+endforeach()
+
+# Graphviz loads its plugins with dlopen. They are nested one level below
+# Contents/PlugIns, so their references need to walk back to Contents before
+# entering Frameworks; @executable_path only works for the app's main process.
+file(GLOB deploy_graphviz_plugin_libraries
+	"${deploy_app}/Contents/PlugIns/graphviz/*.dylib")
+foreach(deploy_graphviz_plugin_library IN LISTS deploy_graphviz_plugin_libraries)
+	execute_process(
+		COMMAND /usr/bin/otool -L "${deploy_graphviz_plugin_library}"
+		OUTPUT_VARIABLE deploy_linked_libraries
+		RESULT_VARIABLE deploy_result)
+	if(NOT deploy_result EQUAL 0)
+		message(FATAL_ERROR "Could not inspect bundled Graphviz plugin dependencies")
+	endif()
+	string(REGEX MATCHALL
+		"@executable_path/\\.\\./Frameworks/[^ \t\r\n]+"
+		deploy_executable_path_dependencies "${deploy_linked_libraries}")
+	foreach(deploy_dependency IN LISTS deploy_executable_path_dependencies)
+		string(REGEX REPLACE
+			"^@executable_path/\\.\\./Frameworks/" ""
+			deploy_dependency_name "${deploy_dependency}")
+		execute_process(
+			COMMAND "@CMAKE_INSTALL_NAME_TOOL@"
+				-change "${deploy_dependency}"
+				"@loader_path/../../Frameworks/${deploy_dependency_name}"
+				"${deploy_graphviz_plugin_library}"
+			RESULT_VARIABLE deploy_result)
+		if(NOT deploy_result EQUAL 0)
+			message(FATAL_ERROR "Could not rebase Graphviz plugin dependencies")
+		endif()
+	endforeach()
+	string(REGEX MATCHALL
+		"@rpath/[^ \t\r\n]+"
+		deploy_rpath_dependencies "${deploy_linked_libraries}")
+	foreach(deploy_dependency IN LISTS deploy_rpath_dependencies)
+		string(REGEX REPLACE "^@rpath/" ""
+			deploy_dependency_name "${deploy_dependency}")
+		if(EXISTS
+			"${deploy_app}/Contents/Frameworks/${deploy_dependency_name}")
+			execute_process(
+				COMMAND "@CMAKE_INSTALL_NAME_TOOL@"
+					-change "${deploy_dependency}"
+					"@loader_path/../../Frameworks/${deploy_dependency_name}"
+					"${deploy_graphviz_plugin_library}"
+				RESULT_VARIABLE deploy_result)
+			if(NOT deploy_result EQUAL 0)
+				message(FATAL_ERROR "Could not rebase Graphviz plugin rpath dependencies")
+			endif()
+		endif()
+	endforeach()
+endforeach()
+
 # Resolve QML resource symlinks into the bundle so it runs without Homebrew.
 set(deploy_qml_root "${deploy_app}/Contents/Resources/qml")
 file(GLOB_RECURSE deploy_qml_entries LIST_DIRECTORIES false
@@ -84,13 +196,14 @@ if(@WITH_GRAPHVIZ@)
 		file(CHMOD "${deploy_graphviz_config_destination}"
 			PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 	endforeach()
-	# macdeployqt signs before this runtime config is added. Re-sign the finished
-	# app with an ad-hoc signature so the bundle remains internally consistent.
-	execute_process(
-		COMMAND /usr/bin/codesign --force --deep --sign - --timestamp=none
-			"${deploy_app}"
-		RESULT_VARIABLE deploy_result)
-	if(NOT deploy_result EQUAL 0)
-		message(FATAL_ERROR "Could not sign the completed DPsim macOS app bundle")
-	endif()
+endif()
+
+# macdeployqt signs before optional plugins are fully deployed. Re-sign the
+# finished app so all bundle contents are consistent.
+execute_process(
+	COMMAND /usr/bin/codesign --force --deep --sign - --timestamp=none
+		"${deploy_app}"
+	RESULT_VARIABLE deploy_result)
+if(NOT deploy_result EQUAL 0)
+	message(FATAL_ERROR "Could not sign the completed DPsim macOS app bundle")
 endif()

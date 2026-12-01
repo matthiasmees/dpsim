@@ -113,6 +113,7 @@ private:
   const Attribute<Real>::Ptr mVInvRefA;
   const Attribute<Real>::Ptr mVInvRefB;
   const Attribute<Real>::Ptr mVInvRefC;
+  std::vector<Attribute<Real>::Ptr> mControllerStateAttributes;
 
   // -------------------------------------------------------------------------
   // Transformations

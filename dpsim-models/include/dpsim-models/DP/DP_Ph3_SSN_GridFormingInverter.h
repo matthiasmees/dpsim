@@ -5,6 +5,7 @@
 #pragma once
 
 #include <dpsim-models/DP/DP_Ph3_MixedVTypeVariableSSNComp.h>
+#include <vector>
 
 namespace CPS::DP::Ph3::SSN {
 
@@ -95,6 +96,7 @@ private:
   const Attribute<Real>::Ptr mReactivePowerFiltered;
   const Attribute<Real>::Ptr mAngleDeviation;
   const Attribute<Real>::Ptr mVoltageMagnitude;
+  std::vector<Attribute<Real>::Ptr> mControllerStateAttributes;
 };
 
 } // namespace CPS::DP::Ph3::SSN
