@@ -12013,6 +12013,30 @@ int main(int argc, char *argv[]) {
     return EXIT_SUCCESS;
   }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  if (app.arguments().contains(
+          QStringLiteral("--verify-brand-icon-theme"))) {
+    QObject *root = engine.rootObjects().first();
+    QObject *icon = root->findChild<QObject *>(
+        QStringLiteral("dpsimBrandIcon"));
+    const QString originalTheme = controller.theme();
+    controller.setTheme(QStringLiteral("Light"));
+    QCoreApplication::processEvents();
+    const QString lightSource =
+        icon ? icon->property("source").toUrl().toString() : QString{};
+    controller.setTheme(QStringLiteral("Dark"));
+    QCoreApplication::processEvents();
+    const QString darkSource =
+        icon ? icon->property("source").toUrl().toString() : QString{};
+    controller.setTheme(originalTheme);
+    const bool passed = lightSource.endsWith(
+                            QStringLiteral("dpsim_icon_light.png")) &&
+                        darkSource.endsWith(
+                            QStringLiteral("dpsim_icon_dark.png"));
+    QTextStream(stdout) << "DPsim brand icon switches with Light/Dark theme: "
+                        << (passed ? "passed" : "failed") << " (light="
+                        << lightSource << ", dark=" << darkSource << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (app.arguments().contains(QStringLiteral("--verify-theme-consistency"))) {
     QObject *root = engine.rootObjects().first();
     const QString originalTheme = controller.theme();
@@ -13534,6 +13558,102 @@ int main(int argc, char *argv[]) {
         << controller.errorDetails() << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
+  if (app.arguments().contains(QStringLiteral("--verify-cpp-import-path"))) {
+    const QString sourcePath = qEnvironmentVariable("DPSIM_GUI_TEST_CPP_PATH");
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    controller.importDpsimCpp(QUrl::fromLocalFile(sourcePath));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const auto previewDeadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (controller.previewing() &&
+           std::chrono::steady_clock::now() < previewDeadline) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const QVariantMap topology = controller.configuration()
+                                     .value(QStringLiteral("genericTopology"))
+                                     .toMap();
+    const int buses = topology.value(QStringLiteral("buses")).toList().size();
+    const int components =
+        topology.value(QStringLiteral("components")).toList().size();
+    QQuickItem *networkCanvas =
+        window ? findVisualItem(window->contentItem(),
+                               QStringLiteral("networkCanvas"))
+               : nullptr;
+    const bool tiledCanvas =
+        networkCanvas && networkCanvas->property("viewportTiled").toBool() &&
+        networkCanvas->width() < networkCanvas->property("sceneWidth").toDouble() &&
+        networkCanvas->height() < networkCanvas->property("sceneHeight").toDouble();
+    const double zoomBefore =
+        networkCanvas ? networkCanvas->property("scaleFactor").toDouble() : 0.0;
+    QElapsedTimer zoomTimer;
+    zoomTimer.start();
+    const bool invokedZoom =
+        window && QMetaObject::invokeMethod(
+                      window, "zoomCanvas", Qt::DirectConnection,
+                      Q_ARG(QVariant, QVariant(1.2)));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    if (window)
+      window->grabWindow();
+    const qint64 zoomLatencyMs = zoomTimer.elapsed();
+    const double zoomAfter = networkCanvas
+                                 ? networkCanvas->property("scaleFactor").toDouble()
+                                 : 0.0;
+    const bool zoomResponsive = invokedZoom && zoomAfter > zoomBefore;
+    const bool passed = !sourcePath.isEmpty() &&
+                        controller.errorTitle().isEmpty() && buses > 0 &&
+                        components > 0 && tiledCanvas && zoomResponsive &&
+                        zoomLatencyMs < 1200;
+    QTextStream(stdout)
+        << "DPsim C++ import " << (passed ? "passed" : "failed")
+        << " (source=" << sourcePath << ", template="
+        << controller.templateId() << ", buses/components=" << buses << "/"
+        << components << ", tiled canvas=" << tiledCanvas
+        << ", zoom changed=" << zoomResponsive
+        << ", zoom render ms=" << zoomLatencyMs << ", error="
+        << controller.errorTitle() << ": "
+        << controller.errorDetails() << ", activity="
+        << controller.logs().join(QStringLiteral(" | ")) << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-error-dismissal-on-cim-import"))) {
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QObject *errorDialog = window ? window->findChild<QObject *>(
+                                       QStringLiteral("simulationErrorDialog"))
+                                  : nullptr;
+    controller.reportError(QStringLiteral("Preview failed"),
+                           QStringLiteral("Test-only previous operation failure."),
+                           QStringLiteral("Dismiss this message."));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const bool shown = errorDialog &&
+                       errorDialog->property("visible").toBool();
+    const bool closed = shown &&
+                        QMetaObject::invokeMethod(errorDialog, "close");
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const bool cleared = controller.errorTitle().isEmpty() &&
+                         controller.errorDetails().isEmpty();
+    controller.loadCimDemo(QStringLiteral("ieee39"));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const bool imported =
+        controller.templateId() == QStringLiteral("cim-import") &&
+        controller.configuration()
+                .value(QStringLiteral("buses"))
+                .toList()
+                .size() == 39 &&
+        controller.errorTitle().isEmpty() && errorDialog &&
+        !errorDialog->property("visible").toBool();
+    const bool passed = shown && closed && cleared && imported;
+    QTextStream(stdout)
+        << "Error dismissal followed by successful IEEE39 CIM import "
+        << (passed ? "passed" : "failed") << " (shown=" << shown
+        << ", closed=" << closed << ", cleared=" << cleared
+        << ", imported=" << imported << ", template="
+        << controller.templateId() << ", buses="
+        << controller.configuration().value(QStringLiteral("buses")).toList().size()
+        << ", error=" << controller.errorTitle() << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (app.arguments().contains(
           QStringLiteral("--verify-ieee9-cpp-roundtrip"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -13597,6 +13717,37 @@ int main(int argc, char *argv[]) {
         << ", activity=" << controller.logs().join(QStringLiteral(" | "))
         << ")\n";
     Q_UNUSED(window);
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-busbar-bend"))) {
+    controller.setSymbolStyle(QStringLiteral("IEC"));
+    QObject *root = engine.rootObjects().first();
+    const auto bendFor = [root](int rotation, QPointF busPoint,
+                                QPointF nextPoint) {
+      const QVariantMap fixture{
+          {QStringLiteral("id"), QStringLiteral("testBus")},
+          {QStringLiteral("rotationDeg"), rotation}};
+      QVariant result;
+      if (!QMetaObject::invokeMethod(
+              root, "busConnectionBend", Q_RETURN_ARG(QVariant, result),
+              Q_ARG(QVariant, QVariant::fromValue(fixture)),
+              Q_ARG(QVariant, QVariant::fromValue(busPoint)),
+              Q_ARG(QVariant, QVariant::fromValue(nextPoint))))
+          return QPointF{};
+      return result.toPointF();
+    };
+    const QPointF horizontalBend =
+        bendFor(0, QPointF(100.0, 104.0), QPointF(132.0, 250.0));
+    const QPointF verticalBend =
+        bendFor(90, QPointF(104.0, 100.0), QPointF(250.0, 132.0));
+    const bool passed = horizontalBend == QPointF(100.0, 250.0) &&
+                        verticalBend == QPointF(250.0, 100.0);
+    QTextStream(stdout)
+        << "Busbar connections leave the midpoint perpendicularly: "
+        << (passed ? "passed" : "failed") << " (horizontal="
+        << horizontalBend.x() << "," << horizontalBend.y()
+        << "; vertical=" << verticalBend.x() << "," << verticalBend.y()
+        << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-power-flow-roles"))) {
@@ -14217,6 +14368,26 @@ int main(int argc, char *argv[]) {
         return QString{};
       return result.toString();
     };
+    const auto busConnectionBendFor = [window](int rotation, QPointF busPoint,
+                                                QPointF nextPoint) {
+      const QVariantMap fixture{
+          {QStringLiteral("id"), QStringLiteral("testBus")},
+          {QStringLiteral("rotationDeg"), rotation}};
+      QVariant result;
+      if (!window ||
+          !QMetaObject::invokeMethod(
+              window, "busConnectionBend", Q_RETURN_ARG(QVariant, result),
+              Q_ARG(QVariant, QVariant::fromValue(fixture)),
+              Q_ARG(QVariant, QVariant::fromValue(busPoint)),
+              Q_ARG(QVariant, QVariant::fromValue(nextPoint))))
+        return QPointF{};
+      return result.toPointF();
+    };
+    const bool busApproachIsPerpendicularAndCentered =
+        busConnectionBendFor(0, QPointF(100.0, 104.0),
+                             QPointF(132.0, 250.0)) == QPointF(100.0, 250.0) &&
+        busConnectionBendFor(90, QPointF(104.0, 100.0),
+                             QPointF(250.0, 132.0)) == QPointF(250.0, 100.0);
     const bool longSideBusPortsCorrect =
         busPortsForRotation(0) == QVariantList{2, 3} &&
         busPortsForRotation(90) == QVariantList{0, 1} &&
@@ -14228,7 +14399,8 @@ int main(int argc, char *argv[]) {
         busPortOffsetFor(90, 0) == QPointF(-4.0 * guiBlockSizeScale, 0.0) &&
         busPortOffsetFor(90, 1) == QPointF(4.0 * guiBlockSizeScale, 0.0) &&
         busSymbolForRotation(0) == QStringLiteral("iec_busbar_vertical") &&
-        busSymbolForRotation(90) == QStringLiteral("iec_busbar_horizontal");
+        busSymbolForRotation(90) == QStringLiteral("iec_busbar_horizontal") &&
+        busApproachIsPerpendicularAndCentered;
     if (!longSideBusPortsCorrect)
       failures.push_back(QStringLiteral(
           "IEC bus ports must attach at the long-side midpoint and rotate "

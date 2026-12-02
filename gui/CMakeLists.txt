@@ -49,6 +49,8 @@ qt_add_qml_module(dpsim-gui
 		ResultPlot.qml
 	RESOURCES
 		assets/README.md
+		assets/dpsim_icon_dark.png
+		assets/dpsim_icon_light.png
 		assets/symbols.json
 		assets/ac_source_horizontal.svg
 		assets/ac_source_vertical.svg
@@ -133,7 +135,11 @@ elseif(APPLE)
 		MACOSX_BUNDLE TRUE
 		MACOSX_BUNDLE_BUNDLE_NAME "DPsim Power System Studio"
 		MACOSX_BUNDLE_GUI_IDENTIFIER "org.dpsim.PowerSystemStudio"
+		MACOSX_BUNDLE_ICON_FILE "dpsim-gui.icns"
 	)
+	set_source_files_properties(dpsim-gui.icns PROPERTIES
+		MACOSX_PACKAGE_LOCATION Resources)
+	target_sources(dpsim-gui PRIVATE dpsim-gui.icns)
 endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_executable(dpsim-gui-zip-archive-tests
@@ -258,8 +264,8 @@ if(UNIX AND NOT APPLE)
 	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/dpsim-gui.desktop
 		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
 		COMPONENT DPsimGUI)
-	install(FILES ${PROJECT_SOURCE_DIR}/docs/images/dpsim.png
-		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/400x400/apps
+	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/dpsim_icon_light.png
+		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/1024x1024/apps
 		RENAME dpsim.png
 		COMPONENT DPsimGUI)
 endif()

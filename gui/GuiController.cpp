@@ -5415,6 +5415,7 @@ void GuiController::loadCimDemo(const QString &demoId) {
   if (!errorTitle().isEmpty()) {
     blockSignals(signalsWereBlocked);
     if (!signalsWereBlocked) {
+      emit errorChanged();
       emit configurationChanged();
       emit templateChanged();
       emit modeChanged();
@@ -8176,5 +8177,16 @@ void GuiController::reportError(const QString &title, const QString &details,
   m_errorGuidance = guidance;
   appendActivityLog(QStringLiteral("%1: %2").arg(title, details),
                     QStringLiteral("error"));
+  emit errorChanged();
   emit errorRaised();
+}
+
+void GuiController::clearError() {
+  if (m_errorTitle.isEmpty() && m_errorDetails.isEmpty() &&
+      m_errorGuidance.isEmpty())
+    return;
+  m_errorTitle.clear();
+  m_errorDetails.clear();
+  m_errorGuidance.clear();
+  emit errorChanged();
 }

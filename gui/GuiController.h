@@ -45,9 +45,9 @@ class GuiController final : public QObject {
   Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
-  Q_PROPERTY(QString errorTitle READ errorTitle NOTIFY errorRaised)
-  Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorRaised)
-  Q_PROPERTY(QString errorGuidance READ errorGuidance NOTIFY errorRaised)
+  Q_PROPERTY(QString errorTitle READ errorTitle NOTIFY errorChanged)
+  Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorChanged)
+  Q_PROPERTY(QString errorGuidance READ errorGuidance NOTIFY errorChanged)
   Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
   Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
   Q_PROPERTY(QString projectPath READ projectPath NOTIFY projectPathChanged)
@@ -191,6 +191,7 @@ public:
   Q_INVOKABLE void appendLog(const QString &message);
   Q_INVOKABLE void reportError(const QString &title, const QString &details,
                                const QString &guidance);
+  Q_INVOKABLE void clearError();
   Q_INVOKABLE int addCanvasEvent(const QString &type);
   Q_INVOKABLE void updateCanvasEvent(int index, const QString &key,
                                      const QVariant &value);
@@ -211,6 +212,7 @@ signals:
   void statusChanged();
   void resultsChanged();
   void errorRaised();
+  void errorChanged();
   void modifiedChanged();
   void projectPathChanged();
   void recoveryChanged();

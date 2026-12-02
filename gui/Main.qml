@@ -370,6 +370,15 @@ ApplicationWindow {
 		return side === 2 ? height * 0.46 : height * 0.54
 	}
 
+	function busConnectionBend(bus, busPoint, nextPoint) {
+		// Start perpendicular to the busbar, at the midpoint of its long side.
+		// Horizontal bars approach vertically; vertical bars approach horizontally.
+		if (!isIecSymbolStyle()) return Qt.point(nextPoint.x, busPoint.y)
+		return busRotationSteps(bus) % 2
+			? Qt.point(nextPoint.x, busPoint.y)
+			: Qt.point(busPoint.x, nextPoint.y)
+	}
+
 	function busPortIndices(bus) {
 		if (!isIecSymbolStyle()) return [0, 1, 2, 3]
 		// Connections attach at the midpoint of the long edge: a vertical bar
@@ -549,7 +558,11 @@ ApplicationWindow {
 	}
 	function largeNetworkView() {
 		var id = guiController.templateId
-		return (rootWindow.diagramBuses().length > 40 ||
+		var busCount = rootWindow.diagramBuses().length
+		var topology = rootWindow.networkConfiguration.genericTopology || {}
+		var sceneWidth = Number(rootWindow.networkConfiguration.diagramCanvasWidth || topology.canvasWidth || 0)
+		var sceneHeight = Number(rootWindow.networkConfiguration.diagramCanvasHeight || topology.canvasHeight || 0)
+		return (busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
 			(!rootWindow.isGenericCxxExample() && (id === "ieee39" || id === "ieee118")))
 	}
 	function canvasGlyphScale() {
@@ -2749,6 +2762,16 @@ ApplicationWindow {
 				anchors.leftMargin: 18
 				anchors.rightMargin: 16
 				spacing: rootWindow.compact ? 5 : 12
+				Image {
+					objectName: "dpsimBrandIcon"
+					Layout.preferredWidth: rootWindow.compact ? 28 : 36
+					Layout.preferredHeight: rootWindow.compact ? 28 : 36
+					source: rootWindow.dark ? "assets/dpsim_icon_dark.png" : "assets/dpsim_icon_light.png"
+					sourceSize.width: 72
+					sourceSize.height: 72
+					smooth: true
+					antialiasing: true
+				}
 				ColumnLayout {
 					spacing: 1
 					Label { text: "DPsim"; color: rootWindow.colorText; font.pixelSize: rootWindow.compact ? 14 : 18; font.weight: Font.DemiBold }
@@ -3342,46 +3365,42 @@ ApplicationWindow {
 										return null
 									}
 					function cable(a, b, color, route, bus, block, terminal) {
-										if (!a || !b) return
+						if (!a || !b) return
 						if (route && route.length >= 2) {
-			// Keep the stored orthogonal bends, but resolve both endpoints from
-			// the router's exact IEC port coordinates. Re-selecting a port from
-			// the nearest-side heuristic can move an endpoint across the busbar
-			// body, making a wire appear to pass through the SVG. Auto-layout
-			// routes already store the chosen bus edge and component terminal.
-			var firstPoint = route[0]
-			var firstX = firstPoint.x * sceneWidth
-			var firstY = firstPoint.y * sceneHeight
-			a = {x:firstX, y:firstY}
-			var finalPoint = route[route.length - 1]
-			b = {x:finalPoint.x * sceneWidth,
-				y:finalPoint.y * sceneHeight}
+							// Keep stored orthogonal bends, but use the router's exact endpoints.
+							var firstPoint = route[0]
+							a = {x:firstPoint.x * sceneWidth, y:firstPoint.y * sceneHeight}
+							var finalPoint = route[route.length - 1]
+							b = {x:finalPoint.x * sceneWidth, y:finalPoint.y * sceneHeight}
 						}
-										ctx.beginPath(); ctx.moveTo(a.x, a.y)
+						ctx.beginPath(); ctx.moveTo(a.x, a.y)
 						if (route && route.length >= 2) {
-			for (var ri = 1; ri < route.length - 1; ri++)
+							var routeIndex = 1
+							if (rootWindow.isIecSymbolStyle() && bus && route.length > 2) {
+								var firstRoutePoint = {x:route[1].x * sceneWidth, y:route[1].y * sceneHeight}
+								var busBend = rootWindow.busConnectionBend(bus, a, firstRoutePoint)
+								ctx.lineTo(busBend.x, busBend.y)
+								ctx.lineTo(firstRoutePoint.x, firstRoutePoint.y)
+								routeIndex = 2
+							}
+							for (var ri = routeIndex; ri < route.length - 1; ri++)
 								ctx.lineTo(route[ri].x * sceneWidth, route[ri].y * sceneHeight)
-										} else {
-											var dx = b.x - a.x, dy = b.y - a.y
+						} else {
+							var dx = b.x - a.x, dy = b.y - a.y
 							if (rootWindow.isIecSymbolStyle() && bus) {
-									var glyphScale = rootWindow.canvasGlyphScale()
-								if (rootWindow.busRotationSteps(bus) % 2) {
-									var edgeY = a.y + (a.side === 2 ? -12 : 12) * glyphScale * rootWindow.blockSizeScale
-									ctx.lineTo(a.x, edgeY); ctx.lineTo(b.x, edgeY); ctx.lineTo(b.x, b.y)
-								} else {
-									var edgeX = a.x + (a.side === 0 ? -12 : 12) * glyphScale * rootWindow.blockSizeScale
-									ctx.lineTo(edgeX, a.y); ctx.lineTo(edgeX, b.y); ctx.lineTo(b.x, b.y)
-								}
+								var bend = rootWindow.busConnectionBend(bus, a, b)
+								ctx.lineTo(bend.x, bend.y)
 							} else if (Math.abs(dx) >= Math.abs(dy)) {
-												var mx = (a.x + b.x) / 2
-												ctx.lineTo(mx, a.y); ctx.lineTo(mx, b.y)
-											} else {
-												var my = (a.y + b.y) / 2
-												ctx.lineTo(a.x, my); ctx.lineTo(b.x, my)
-											}
-										}
-										ctx.lineTo(b.x, b.y); ctx.strokeStyle = color; ctx.stroke()
-									}
+								var mx = (a.x + b.x) / 2
+								ctx.lineTo(mx, a.y); ctx.lineTo(mx, b.y)
+							} else {
+								var my = (a.y + b.y) / 2
+								ctx.lineTo(a.x, my); ctx.lineTo(b.x, my)
+							}
+						}
+						ctx.lineTo(b.x, b.y); ctx.strokeStyle = color; ctx.stroke()
+					}
+
 					function componentPort(block, terminal) {
 						var offset = rootWindow.componentPortOffset(block, terminal, rootWindow.canvasGlyphScale())
 									return {x:block.x * sceneWidth + offset.x, y:block.y * sceneHeight + offset.y}
@@ -6150,6 +6169,7 @@ ApplicationWindow {
 		property bool errorDetailsExpanded: false
 		anchors.centerIn: parent
 		standardButtons: Dialog.Ok
+		onClosed: guiController.clearError()
 		contentItem: ColumnLayout {
 			spacing: 10
 			Label { Layout.fillWidth: true; text: guiController.errorGuidance; wrapMode: Text.WordWrap; color: rootWindow.colorText }
