@@ -157,15 +157,19 @@ if(WIN32)
 	set_target_properties(dpsim-gui PROPERTIES WIN32_EXECUTABLE TRUE)
 elseif(APPLE)
 	# Give macOS a conventional application bundle instead of a bare binary.
+	enable_language(OBJCXX)
+	find_library(DPSIM_GUI_APPKIT_FRAMEWORK AppKit REQUIRED)
+	target_sources(dpsim-gui PRIVATE MacDockIcon.mm)
+	target_link_libraries(dpsim-gui PRIVATE ${DPSIM_GUI_APPKIT_FRAMEWORK})
 	set_target_properties(dpsim-gui PROPERTIES
 		MACOSX_BUNDLE TRUE
 		MACOSX_BUNDLE_BUNDLE_NAME "DPsim Power System Studio"
 		MACOSX_BUNDLE_GUI_IDENTIFIER "org.dpsim.PowerSystemStudio"
-		MACOSX_BUNDLE_ICON_FILE "dpsim-gui.icns"
+		MACOSX_BUNDLE_ICON_FILE "dpsim-dock-v2.icns"
 	)
-	set_source_files_properties(dpsim-gui.icns PROPERTIES
+	set_source_files_properties(dpsim-dock-v2.icns PROPERTIES
 		MACOSX_PACKAGE_LOCATION Resources)
-	target_sources(dpsim-gui PRIVATE dpsim-gui.icns)
+	target_sources(dpsim-gui PRIVATE dpsim-dock-v2.icns)
 endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_executable(dpsim-gui-zip-archive-tests
@@ -282,6 +286,9 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
 if(APPLE)
 	# Keep built-in network demos and layout caches with the app so moving the
 	# bundle does not make the example picker depend on a sibling share folder.
+	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/dpsim_icon_dark.png
+		DESTINATION dpsim-gui.app/Contents/Resources
+		COMPONENT DPsimGUI)
 	install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
 		DESTINATION dpsim-gui.app/Contents/Resources/gui-data
 		COMPONENT DPsimGUI)

@@ -70,12 +70,12 @@ set(deploy_info_plist "${deploy_app}/Contents/Info.plist")
 file(CHMOD "${deploy_info_plist}"
 	PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 execute_process(
-	COMMAND /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile dpsim-gui.icns"
+	COMMAND /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile dpsim-dock-v2.icns"
 		"${deploy_info_plist}"
 	RESULT_VARIABLE deploy_plist_result)
 if(NOT deploy_plist_result EQUAL 0)
 	execute_process(
-		COMMAND /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string dpsim-gui.icns"
+		COMMAND /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string dpsim-dock-v2.icns"
 			"${deploy_info_plist}"
 		RESULT_VARIABLE deploy_plist_result)
 endif()
