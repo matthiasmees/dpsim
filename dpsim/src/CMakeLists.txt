@@ -22,6 +22,7 @@ set(DPSIM_SOURCES
 	DiakopticsSolver.cpp
 	Interface.cpp
 	InterfaceQueued.cpp
+	Visualization/SystemTopologyRenderer.cpp
 )
 
 list(APPEND DPSIM_LIBRARIES

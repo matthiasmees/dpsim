@@ -3,7 +3,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <typeindex>
@@ -16,6 +20,7 @@
 #include <dpsim/PFSolverPowerPolarSparse.h>
 #include <dpsim/SequentialScheduler.h>
 #include <dpsim/Simulation.h>
+#include <dpsim/SystemTopologyRenderer.h>
 #include <dpsim/Utils.h>
 
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -32,6 +37,36 @@
 
 using namespace CPS;
 using namespace DPsim;
+
+void Simulation::setSystem(const CPS::SystemTopology &system) {
+  mSystem = system;
+
+  // Optional topology output used by the GUI's imported C++ preview.
+  const char *svgPath = std::getenv("DPSIM_GUI_TOPOLOGY_SVG");
+  if (svgPath == nullptr || *svgPath == '\0')
+    return;
+
+  try {
+    std::filesystem::path symbols;
+    if (const char *symbolDirectory = std::getenv("DPSIM_GUI_SYMBOL_DIR")) {
+      if (std::filesystem::is_directory(symbolDirectory))
+        symbols = symbolDirectory;
+    }
+    if (symbols.empty())
+      symbols = std::filesystem::current_path();
+    CPS::SystemTopologyRenderer::Options options;
+    options.layout = CPS::SystemTopologyRenderer::Layout::Quadratic;
+    CPS::SystemTopologyRenderer(mSystem, symbols, options)
+        .renderSvg(std::filesystem::path(svgPath));
+  } catch (const std::exception &error) {
+    std::cerr << "DPsim topology preview failed: " << error.what() << '\n';
+  }
+
+  if (const char *readyPath = std::getenv("DPSIM_GUI_TOPOLOGY_READY")) {
+    std::ofstream ready(readyPath, std::ios::binary);
+    ready << "ready\n";
+  }
+}
 
 Simulation::Simulation(String name, Logger::Level logLevel)
     : mName(AttributeStatic<String>::make(name)),

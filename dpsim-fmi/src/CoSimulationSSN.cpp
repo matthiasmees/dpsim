@@ -28,7 +28,7 @@ CoSimulationSSN::CoSimulationSSN(String name, CoSimulation::Ptr model,
     throw std::invalid_argument("CoSimulationSSN requires an imported FMU");
   if (mSign != 1 && mSign != -1)
     throw std::invalid_argument("Current sign must be +1 or -1");
-  if (mNewtonSettings.maxIterations < 1 ||
+  if (mNewtonSettings.maxIterations < 0 ||
       !std::isfinite(mNewtonSettings.absoluteCurrentTolerance) ||
       mNewtonSettings.absoluteCurrentTolerance <= 0 ||
       !std::isfinite(mNewtonSettings.relativeCurrentTolerance) ||
@@ -36,6 +36,9 @@ CoSimulationSSN::CoSimulationSSN(String name, CoSimulation::Ptr model,
       !std::isfinite(mNewtonSettings.relativeJacobianPerturbation) ||
       mNewtonSettings.relativeJacobianPerturbation <= 0)
     throw std::invalid_argument("Invalid Co-Simulation Newton settings");
+  if (mNewtonSettings.voltageInputSubsteps < 1)
+    throw std::invalid_argument(
+        "Co-Simulation voltage input substeps must be positive");
   if (mCouplingMode == CoSimulationCouplingMode::RollbackNewton &&
       !mModel->supportsRollback())
     throw std::invalid_argument(
@@ -202,12 +205,32 @@ void CoSimulationSSN::setInputFunction(const std::string &name,
   mInputEvents[index] = std::move(events);
 }
 
+void CoSimulationSSN::setVoltageDiscontinuities(std::vector<double> events) {
+  std::sort(events.begin(), events.end());
+  if (std::adjacent_find(events.begin(), events.end()) != events.end())
+    throw std::invalid_argument("voltage discontinuity times must be unique");
+  for (double event : events)
+    if (!std::isfinite(event) || event <= 0)
+      throw std::invalid_argument(
+          "voltage discontinuity times must be finite and positive");
+  mVoltageDiscontinuities = std::move(events);
+}
+
+void CoSimulationSSN::setVoltageDerivativeFunction(
+    std::function<Matrix(double, const Matrix &, const Matrix &)> function) {
+  mVoltageDerivativeFunction = std::move(function);
+}
+
 void CoSimulationSSN::mnaCompInitialize(Real, Real step,
                                         Attribute<Matrix>::Ptr) {
   validateTerminals();
   if (!std::isfinite(step) || step <= 0)
     throw std::invalid_argument("Co-Simulation communication step is invalid");
   mTimeStep = step;
+  if (mCouplingMode == CoSimulationCouplingMode::RollbackNewton &&
+      mNewtonSettings.voltageInterpolation ==
+          CoSimulationVoltageInterpolation::ImplicitCubicHermite)
+    recordAcceptedVoltage(**mIntfVoltage, **mIntfCurrent, 0.0);
   for (const auto &events : mInputEvents)
     for (double event : events)
       if (std::abs(event / step - std::round(event / step)) > 1e-7)
@@ -276,26 +299,161 @@ Matrix CoSimulationSSN::inputsAt(const Matrix &voltage,
   return values;
 }
 
+Matrix CoSimulationSSN::voltageAtFraction(const Matrix &endVoltage,
+                                          double fraction) const {
+  if (mNewtonSettings.voltageInterpolation !=
+          CoSimulationVoltageInterpolation::CubicHermite ||
+      mAcceptedVoltageSlopeHistory.empty())
+    return mStepStartVoltage + fraction * (endVoltage - mStepStartVoltage);
+
+  const Matrix &startSlope = mAcceptedVoltageSlopeHistory.back();
+  const Matrix endSlope =
+      mAcceptedVoltageSlopeHistory.size() > 1
+          ? 2 * startSlope - mAcceptedVoltageSlopeHistory
+                                 [mAcceptedVoltageSlopeHistory.size() - 2]
+          : startSlope;
+  const double s2 = fraction * fraction;
+  const double s3 = s2 * fraction;
+  const double h00 = 2 * s3 - 3 * s2 + 1;
+  const double h10 = s3 - 2 * s2 + fraction;
+  const double h01 = -2 * s3 + 3 * s2;
+  const double h11 = s3 - s2;
+  return h00 * mStepStartVoltage + h10 * mTimeStep * startSlope +
+         h01 * endVoltage + h11 * mTimeStep * endSlope;
+}
+
+CPS::Matrix CoSimulationSSN::extrapolatedVoltageAt(double time) const {
+  if (mAcceptedVoltageHistory.empty())
+    throw std::logic_error(
+        "cubic extrapolation has no accepted voltage support");
+  const Matrix &uK = mAcceptedVoltageHistory.back();
+  const double tK = mAcceptedVoltageTimes.back();
+  if (mAcceptedVoltageHistory.size() < 2 ||
+      mAcceptedVoltageSlopeHistory.size() < 2)
+    return uK + (time - tK) * mAcceptedVoltageSlopeHistory.back();
+
+  const Matrix &uKm1 =
+      mAcceptedVoltageHistory[mAcceptedVoltageHistory.size() - 2];
+  const Matrix &duK = mAcceptedVoltageSlopeHistory.back();
+  const Matrix &duKm1 =
+      mAcceptedVoltageSlopeHistory[mAcceptedVoltageSlopeHistory.size() - 2];
+  const double h = tK - mAcceptedVoltageTimes[mAcceptedVoltageTimes.size() - 2];
+  const double tau = time - tK;
+  const double tau2 = tau * tau;
+  const Matrix c2 = (h * duK - uK + uKm1) / (h * h);
+  const Matrix c3 = (h * (duK + duKm1) + 2 * uKm1 - 2 * uK) / (h * h * h);
+  return uK + tau * duK + tau2 * c2 + tau2 * (tau + h) * c3;
+}
+
+Matrix CoSimulationSSN::voltageDerivativeAt(double time, const Matrix &voltage,
+                                            const Matrix &current) const {
+  if (mVoltageDerivativeFunction) {
+    Matrix derivative = mVoltageDerivativeFunction(time, voltage, current);
+    if (derivative.rows() != voltage.rows() || derivative.cols() != 1 ||
+        !derivative.allFinite())
+      throw std::runtime_error(
+          "terminal-voltage derivative function returned invalid values");
+    return derivative;
+  }
+  const auto count = mAcceptedVoltageHistory.size();
+  if (count >= 3) {
+    const Matrix &u1 = mAcceptedVoltageHistory[count - 1];
+    const Matrix &u2 = mAcceptedVoltageHistory[count - 2];
+    const Matrix &u3 = mAcceptedVoltageHistory[count - 3];
+    return (11 * voltage - 18 * u1 + 9 * u2 - 2 * u3) / (6 * mTimeStep);
+  }
+  if (count >= 2) {
+    const Matrix &u1 = mAcceptedVoltageHistory[count - 1];
+    const Matrix &u2 = mAcceptedVoltageHistory[count - 2];
+    return (3 * voltage - 4 * u1 + u2) / (2 * mTimeStep);
+  }
+  if (count == 1)
+    return (voltage - mAcceptedVoltageHistory.back()) / mTimeStep;
+  return Matrix::Zero(voltage.rows(), 1);
+}
+
+void CoSimulationSSN::recordAcceptedVoltage(const Matrix &voltage,
+                                            const Matrix &current,
+                                            double time) {
+  if (mNewtonSettings.voltageInterpolation !=
+      CoSimulationVoltageInterpolation::ImplicitCubicHermite)
+    return;
+  const Matrix slope = voltageDerivativeAt(time, voltage, current);
+  if (!mAcceptedVoltageHistory.empty() &&
+      std::abs(time - mAcceptedVoltageTimes.back()) <=
+          1e-10 * std::max(1.0, std::abs(time))) {
+    mAcceptedVoltageHistory.back() = voltage;
+    mAcceptedVoltageSlopeHistory.back() = slope;
+    return;
+  }
+  mAcceptedVoltageHistory.push_back(voltage);
+  mAcceptedVoltageSlopeHistory.push_back(slope);
+  mAcceptedVoltageTimes.push_back(time);
+  while (mAcceptedVoltageSlopeHistory.size() > 5)
+    mAcceptedVoltageSlopeHistory.pop_front();
+  while (mAcceptedVoltageHistory.size() > 5)
+    mAcceptedVoltageHistory.pop_front();
+  while (mAcceptedVoltageTimes.size() > 5)
+    mAcceptedVoltageTimes.pop_front();
+}
+
 Matrix CoSimulationSSN::replayAtVoltage(const Matrix &voltage) {
   if (!mRollbackStep)
     throw std::logic_error(
         "CS interval replay requested outside RollbackNewton");
   mModel->restoreCheckpoint();
   const double startTime = mCurrentTime - mTimeStep;
-  // FMI Co-Simulation holds inputs during each doStep. Replay the interval
-  // with linearly interpolated terminal-voltage samples so the FMU sees the
-  // network waveform across the DPsim interval rather than a full-step jump
-  // to the candidate endpoint. The FMU retains its own integrator.
-  constexpr int voltageInputSubsteps = 4;
-  const double substep = mTimeStep / voltageInputSubsteps;
-  for (int index = 0; index < voltageInputSubsteps; ++index) {
+  const bool implicitCubic =
+      mNewtonSettings.voltageInterpolation ==
+      CoSimulationVoltageInterpolation::ImplicitCubicHermite;
+  const auto voltageAtTime = [this, &voltage, startTime,
+                              implicitCubic](double time) {
+    if (implicitCubic)
+      return extrapolatedVoltageAt(time);
     const double fraction =
-        (static_cast<double>(index) + 0.5) / voltageInputSubsteps;
-    const Matrix sampleVoltage =
-        mStepStartVoltage + fraction * (voltage - mStepStartVoltage);
-    mTrialInputs = inputsAt(sampleVoltage, mControlTime + fraction * mTimeStep);
+        std::clamp((time - startTime) / mTimeStep, 0.0, 1.0);
+    return voltageAtFraction(voltage, fraction);
+  };
+  const int voltageInputSubsteps = mNewtonSettings.voltageInputSubsteps;
+  if ((mNewtonSettings.voltageInterpolation ==
+           CoSimulationVoltageInterpolation::CubicHermite ||
+       implicitCubic) &&
+      mModel->supportsIntermediateInputUpdates()) {
+    mTrialInputs = inputsAt(voltageAtTime(startTime), mControlTime);
     mModel->setInputs(mTrialInputs);
-    mModel->doStep(startTime + index * substep, substep);
+    mModel->doStepInterpolated(
+        startTime, mTimeStep, [this, &voltage, startTime](double time) {
+          const double fraction =
+              std::clamp((time - startTime) / mTimeStep, 0.0, 1.0);
+          const Matrix sampleVoltage =
+              mNewtonSettings.voltageInterpolation ==
+                      CoSimulationVoltageInterpolation::ImplicitCubicHermite
+                  ? extrapolatedVoltageAt(time)
+                  : voltageAtFraction(voltage, fraction);
+          mTrialInputs =
+              inputsAt(sampleVoltage, mControlTime + fraction * mTimeStep);
+          return mTrialInputs;
+        });
+  } else {
+    const double substep = mTimeStep / voltageInputSubsteps;
+    for (int index = 0; index < voltageInputSubsteps; ++index) {
+      const double fraction =
+          (static_cast<double>(index) + 0.5) / voltageInputSubsteps;
+      const Matrix sampleVoltage =
+          voltageAtTime(startTime + fraction * mTimeStep);
+      mTrialInputs =
+          inputsAt(sampleVoltage, mControlTime + fraction * mTimeStep);
+      mModel->setInputs(mTrialInputs);
+      mModel->doStep(startTime + index * substep, substep);
+    }
+  }
+  // The extrapolated input drives the FMU state over the macrostep. For an
+  // implicit coupling, evaluate its endpoint output with the current network
+  // iterate, as in y_{k+1} = C x_{k+1} + D y_{k+1} (Acosta et al., (9)).
+  // This is what lets the rollback/Newton loop account for direct feedthrough.
+  if (implicitCubic) {
+    mTrialInputs = inputsAt(voltage, mControlTime + mTimeStep);
+    mModel->setInputs(mTrialInputs);
   }
   mTrialOutputs = mModel->outputs();
   mTrialCurrent = currents(mTrialOutputs);
@@ -383,6 +541,16 @@ void CoSimulationSSN::mnaCompPreStep(Real time, Int) {
     mStepStartVoltage = **mIntfVoltage;
     mTrialVoltage = mStepStartVoltage;
     mControlTime = std::max(0.0, mCurrentTime - mTimeStep);
+    if (mCurrentTime <= 1e-12 && mAcceptedVoltageHistory.empty())
+      recordAcceptedVoltage(mStepStartVoltage, **mIntfCurrent, 0.0);
+    const double intervalStart = mControlTime;
+    if (std::binary_search(mVoltageDiscontinuities.begin(),
+                           mVoltageDiscontinuities.end(), intervalStart)) {
+      mAcceptedVoltageHistory.clear();
+      mAcceptedVoltageSlopeHistory.clear();
+      mAcceptedVoltageTimes.clear();
+      recordAcceptedVoltage(mStepStartVoltage, **mIntfCurrent, intervalStart);
+    }
     if (mCurrentTime <= 1e-12) {
       mTrialInputs = inputsAt(mTrialVoltage, mCurrentTime);
       mModel->setInputs(mTrialInputs);
@@ -469,10 +637,12 @@ void CoSimulationSSN::mnaCompPostStep(Real, Int,
     **mInternalStepAttribute = 1;
     **mIterationAttribute = static_cast<Real>(mIterations);
     **mResidualAttribute = mCurrentResidual;
+    recordAcceptedVoltage(**mIntfVoltage, **mIntfCurrent, mCurrentTime);
     mRollbackStep = false;
     return;
   }
   updateTerminalVoltage(**solution);
+  recordAcceptedVoltage(**mIntfVoltage, **mIntfCurrent, mCurrentTime);
 }
 
 bool CoSimulationSSN::mnaCheckNonlinearConvergence(const Matrix &solution) {
@@ -496,7 +666,8 @@ bool CoSimulationSSN::mnaCheckNonlinearConvergence(const Matrix &solution) {
     throw std::runtime_error("Nonfinite Co-Simulation Newton residual");
   if (mCurrentResidual <= 1)
     return true;
-  if (mIterations >= mNewtonSettings.maxIterations)
+  if (mNewtonSettings.maxIterations > 0 &&
+      mIterations >= mNewtonSettings.maxIterations)
     throw std::runtime_error(
         "Co-Simulation Newton convergence limit at t=" +
         std::to_string(mCurrentTime) +

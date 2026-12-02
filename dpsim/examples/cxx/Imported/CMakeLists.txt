@@ -1,0 +1,25 @@
+# C++ examples exported from DPsim Power System Studio.
+# DPsim GUI imported target: Imported_ieee9_roundtrip
+add_executable(Imported_ieee9_roundtrip "ieee9_roundtrip.cpp")
+target_link_libraries(Imported_ieee9_roundtrip PRIVATE dpsim)
+target_include_directories(Imported_ieee9_roundtrip PRIVATE ${DPSIM_INCLUDE_DIRS})
+target_compile_options(Imported_ieee9_roundtrip PRIVATE ${DPSIM_CXX_FLAGS})
+set_property(TARGET Imported_ieee9_roundtrip PROPERTY DPSIM_GUI_SOURCE "Imported/ieee9_roundtrip.cpp")
+list(APPEND DPSIM_GUI_CXX_TARGETS Imported_ieee9_roundtrip)
+set(DPSIM_GUI_CXX_TARGETS ${DPSIM_GUI_CXX_TARGETS} PARENT_SCOPE)
+# DPsim GUI imported target: Imported_ieeetest_cp
+add_executable(Imported_ieeetest_cp "ieeetest.cp.cpp")
+target_link_libraries(Imported_ieeetest_cp PRIVATE dpsim)
+target_include_directories(Imported_ieeetest_cp PRIVATE ${DPSIM_INCLUDE_DIRS})
+target_compile_options(Imported_ieeetest_cp PRIVATE ${DPSIM_CXX_FLAGS})
+set_property(TARGET Imported_ieeetest_cp PROPERTY DPSIM_GUI_SOURCE "Imported/ieeetest.cp.cpp")
+list(APPEND DPSIM_GUI_CXX_TARGETS Imported_ieeetest_cp)
+set(DPSIM_GUI_CXX_TARGETS ${DPSIM_GUI_CXX_TARGETS} PARENT_SCOPE)
+# DPsim GUI imported target: Imported_ieee118_cp
+add_executable(Imported_ieee118_cp "ieee118.cp.cpp")
+target_link_libraries(Imported_ieee118_cp PRIVATE dpsim)
+target_include_directories(Imported_ieee118_cp PRIVATE ${DPSIM_INCLUDE_DIRS})
+target_compile_options(Imported_ieee118_cp PRIVATE ${DPSIM_CXX_FLAGS})
+set_property(TARGET Imported_ieee118_cp PROPERTY DPSIM_GUI_SOURCE "Imported/ieee118.cp.cpp")
+list(APPEND DPSIM_GUI_CXX_TARGETS Imported_ieee118_cp)
+set(DPSIM_GUI_CXX_TARGETS ${DPSIM_GUI_CXX_TARGETS} PARENT_SCOPE)

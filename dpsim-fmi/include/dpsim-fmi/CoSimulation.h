@@ -2,6 +2,7 @@
 #pragma once
 
 #include <dpsim-fmi/ModelExchange.h>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,6 +60,8 @@ public:
   void discardCheckpoint();
   void setInputs(const CPS::Matrix &inputs);
   void setInput(const std::string &name, double value);
+  /// Whether this FMI 3 FMU declares every input for intermediate updates.
+  bool supportsIntermediateInputUpdates() const;
   /// Reset and re-enter FMI initialization mode with a new vector of inputs.
   /// This is intended for network-derived initial conditions before stepping.
   void reinitializeFromInputs(const CPS::Matrix &inputs);
@@ -66,6 +69,13 @@ public:
   /// next output vector is returned in modelDescription output order.
   const CPS::Matrix &doStep(double currentCommunicationPoint,
                             double communicationStepSize);
+  /// Advance one communication step while evaluating and setting all inputs
+  /// at FMI intermediate-update times. The FMU must declare the inputs with
+  /// intermediateUpdate="true" and provide intermediate updates.
+  const CPS::Matrix &
+  doStepInterpolated(double currentCommunicationPoint,
+                     double communicationStepSize,
+                     std::function<CPS::Matrix(double)> inputAtTime);
 };
 
 } // namespace DPsim::FMI

@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <random>
@@ -202,6 +204,11 @@ public:
   virtual void setInputs(const Matrix &) = 0;
   virtual void reinitializeFromInputs(const Matrix &) = 0;
   virtual void doStep(double, double) = 0;
+  virtual bool supportsIntermediateInputUpdates() const { return false; }
+  virtual void doStepInterpolated(double, double,
+                                  std::function<Matrix(double)>) {
+    fail("FMU does not support FMI intermediate input updates");
+  }
   virtual double time() const = 0;
 };
 
@@ -217,9 +224,13 @@ class Fmi3CoSimulation final : public CoSimulation::Backend {
   bool mValid = true;
   bool mTerminated = false;
   bool mEventModeUsed = false;
+  bool mProvidesIntermediateUpdate = false;
   bool mLoggingOn = false;
   double mTime = 0;
   std::string mLastMessage;
+  std::vector<fmi3ValueReference> mIntermediateInputReferences;
+  std::function<Matrix(double)> mInputAtTime;
+  std::exception_ptr mIntermediateCallbackException;
 
 #define FMI3_FUNCTION(name) fmi3##name##TYPE *name = nullptr
   FMI3_FUNCTION(InstantiateCoSimulation);
@@ -267,6 +278,33 @@ class Fmi3CoSimulation final : public CoSimulation::Backend {
       static_cast<Fmi3CoSimulation *>(environment)->mLastMessage =
           message ? message : "";
     } catch (...) {
+    }
+  }
+  static void intermediateUpdate(fmi3InstanceEnvironment environment,
+                                 fmi3Float64 time, fmi3Boolean setRequested,
+                                 fmi3Boolean, fmi3Boolean, fmi3Boolean,
+                                 fmi3Boolean *earlyReturnRequested,
+                                 fmi3Float64 *) noexcept {
+    auto *self = static_cast<Fmi3CoSimulation *>(environment);
+    if (earlyReturnRequested)
+      *earlyReturnRequested = fmi3False;
+    if (!self || !setRequested || !self->mInputAtTime)
+      return;
+    try {
+      const Matrix values = self->mInputAtTime(time);
+      if (values.rows() !=
+              static_cast<Eigen::Index>(self->inputReferences.size()) ||
+          values.cols() != 1 || !values.allFinite())
+        fail("intermediate input evaluator returned invalid values");
+      if (!self->inputReferences.empty())
+        self->check(self->SetFloat64(self->mInstance,
+                                     self->inputReferences.data(),
+                                     self->inputReferences.size(),
+                                     values.data(), values.size()),
+                    "set intermediate Co-Simulation inputs");
+      self->inputs = values;
+    } catch (...) {
+      self->mIntermediateCallbackException = std::current_exception();
     }
   }
   void close() noexcept {
@@ -347,6 +385,7 @@ public:
       fail("requires an FMI 3.0 model description");
     auto cs = child(root, "CoSimulation");
     mEventModeUsed = flag(cs, "eventModeUsed");
+    mProvidesIntermediateUpdate = flag(cs, "providesIntermediateUpdate");
     model.canGetAndSetFMUState = flag(cs, "canGetAndSetFMUState");
     model.canSerializeFMUState = flag(cs, "canSerializeFMUState");
     model.canBeInstantiatedOnlyOncePerProcess =
@@ -383,6 +422,7 @@ public:
       mapped.emplace(inputNames[i], i);
     std::vector<bool> found(inputNames.size(), false);
     std::vector<double> starts;
+    std::set<std::string> intermediateInputNames;
     std::set<std::string> variableNames;
     auto variables = child(root, "ModelVariables");
     for (auto variable = variables->children; variable;
@@ -404,6 +444,10 @@ public:
         fail("requires scalar Float64 Co-Simulation inputs and outputs");
       const auto ref = reference(property(variable, "valueReference"));
       if (causality == "input") {
+        const bool intermediate =
+            property(variable, "intermediateUpdate") == "true";
+        if (intermediate)
+          intermediateInputNames.insert(name);
         if (automaticInputs) {
           inputNames.push_back(name);
           inputReferences.push_back(ref);
@@ -432,6 +476,15 @@ public:
     }
     if (inputReferences.size() != inputNames.size())
       fail("all mapped input variables must exist exactly once");
+    const bool allInputsSupportIntermediateUpdate =
+        mProvidesIntermediateUpdate &&
+        std::all_of(inputNames.begin(), inputNames.end(),
+                    [&](const std::string &name) {
+                      return intermediateInputNames.count(name) != 0;
+                    });
+    if (allInputsSupportIntermediateUpdate)
+      for (std::size_t i = 0; i < inputNames.size(); ++i)
+        mIntermediateInputReferences.push_back(inputReferences[i]);
     if (!automaticInputs &&
         std::find(found.begin(), found.end(), false) != found.end())
       fail("mapped input does not exist");
@@ -492,8 +545,12 @@ public:
         model.modelName.c_str(), token.c_str(),
         fs::is_directory(resources) ? resourcePath.c_str() : nullptr, fmi3False,
         mLoggingOn ? fmi3True : fmi3False,
-        mEventModeUsed ? fmi3True : fmi3False, fmi3False, nullptr, 0, this, log,
-        nullptr);
+        mEventModeUsed ? fmi3True : fmi3False, fmi3False,
+        mIntermediateInputReferences.empty()
+            ? nullptr
+            : mIntermediateInputReferences.data(),
+        mIntermediateInputReferences.size(), this, log,
+        supportsIntermediateInputUpdates() ? intermediateUpdate : nullptr);
     if (!mInstance)
       fail("instantiation failed: " + mLastMessage);
     initializeInstance(model.initialInputs);
@@ -592,6 +649,33 @@ public:
           "read outputs after doStep");
     if (!outputs.allFinite())
       fail("output vector contains non-finite values");
+    if (mIntermediateCallbackException) {
+      auto exception = std::exchange(mIntermediateCallbackException, nullptr);
+      std::rethrow_exception(exception);
+    }
+  }
+  bool supportsIntermediateInputUpdates() const override {
+    return mProvidesIntermediateUpdate &&
+           !mIntermediateInputReferences.empty() &&
+           mIntermediateInputReferences.size() == inputReferences.size();
+  }
+  void doStepInterpolated(double currentTime, double stepSize,
+                          std::function<Matrix(double)> inputAtTime) override {
+    if (!supportsIntermediateInputUpdates())
+      fail("FMU does not declare all inputs for intermediate updates");
+    if (!inputAtTime)
+      fail("intermediate input evaluator is empty");
+    if (mInputAtTime)
+      fail("an intermediate input step is already active");
+    mInputAtTime = std::move(inputAtTime);
+    try {
+      doStep(currentTime, stepSize);
+      mInputAtTime = {};
+    } catch (...) {
+      mInputAtTime = {};
+      mIntermediateCallbackException = nullptr;
+      throw;
+    }
   }
   void reinitializeFromInputs(const Matrix &initialInputs) override {
     if (!Reset)
@@ -1013,9 +1097,20 @@ void CoSimulation::setInput(const std::string &name, double value) {
       value;
   mImpl->setInputs(next);
 }
+bool CoSimulation::supportsIntermediateInputUpdates() const {
+  return mImpl->supportsIntermediateInputUpdates();
+}
 const Matrix &CoSimulation::doStep(double currentCommunicationPoint,
                                    double communicationStepSize) {
   mImpl->doStep(currentCommunicationPoint, communicationStepSize);
+  return mImpl->outputs;
+}
+const Matrix &
+CoSimulation::doStepInterpolated(double currentCommunicationPoint,
+                                 double communicationStepSize,
+                                 std::function<Matrix(double)> inputAtTime) {
+  mImpl->doStepInterpolated(currentCommunicationPoint, communicationStepSize,
+                            std::move(inputAtTime));
   return mImpl->outputs;
 }
 } // namespace DPsim::FMI
