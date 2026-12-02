@@ -88,6 +88,25 @@ qt_add_qml_module(dpsim-gui
 )
 
 target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
+foreach(dpsim_gui_build_field IN ITEMS
+	DPSIM_VERSION DPSIM_GIT_REV DPSIM_GIT_BRANCH DPSIM_VARIANT DPSIM_BUILD_DATE)
+	if("${${dpsim_gui_build_field}}" STREQUAL "")
+		set(${dpsim_gui_build_field} "unknown")
+	endif()
+endforeach()
+execute_process(
+	COMMAND git status --porcelain --untracked-files=normal -- gui
+	WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+	OUTPUT_VARIABLE DPSIM_GUI_SOURCE_STATUS
+	OUTPUT_STRIP_TRAILING_WHITESPACE
+	ERROR_QUIET)
+if(DPSIM_GUI_SOURCE_STATUS STREQUAL "")
+	set(DPSIM_GUI_BUILD_MARKER "")
+	set(DPSIM_GUI_SOURCE_STATE "clean")
+else()
+	set(DPSIM_GUI_BUILD_MARKER "*")
+	set(DPSIM_GUI_SOURCE_STATE "modified")
+endif()
 if(WITH_GRAPHVIZ)
 	target_include_directories(dpsim-gui PRIVATE ${GRAPHVIZ_INCLUDE_DIRS})
 	list(APPEND DPSIM_GUI_GRAPHVIZ_LIBRARIES ${GRAPHVIZ_LIBRARIES})
@@ -106,6 +125,13 @@ else()
 		"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/dpsim")
 endif()
 target_compile_definitions(dpsim-gui PRIVATE
+	DPSIM_GUI_VERSION="${DPSIM_VERSION}"
+	DPSIM_GUI_BUILD_MARKER="${DPSIM_GUI_BUILD_MARKER}"
+	DPSIM_GUI_SOURCE_STATE="${DPSIM_GUI_SOURCE_STATE}"
+	DPSIM_BUILD_REVISION="${DPSIM_GIT_REV}"
+	DPSIM_BUILD_BRANCH="${DPSIM_GIT_BRANCH}"
+	DPSIM_BUILD_VARIANT="${DPSIM_VARIANT}"
+	DPSIM_BUILD_DATE="${DPSIM_BUILD_DATE}"
 	DPSIM_GUI_SYMBOL_DIR="${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals"
 	DPSIM_GUI_CXX_MANIFEST="${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 	DPSIM_GUI_BUILD_DIR="${PROJECT_BINARY_DIR}"

@@ -64,6 +64,27 @@ if(NOT deploy_result EQUAL 0)
 	message(FATAL_ERROR "Could not bundle the DPsim macOS QML runtime dependencies")
 endif()
 
+# macdeployqt rewrites Info.plist and can clear CFBundleIconFile. Restore the
+# icon reference after its final pass so Finder and the Dock use our app icon.
+set(deploy_info_plist "${deploy_app}/Contents/Info.plist")
+file(CHMOD "${deploy_info_plist}"
+	PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+execute_process(
+	COMMAND /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile dpsim-gui.icns"
+		"${deploy_info_plist}"
+	RESULT_VARIABLE deploy_plist_result)
+if(NOT deploy_plist_result EQUAL 0)
+	execute_process(
+		COMMAND /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string dpsim-gui.icns"
+			"${deploy_info_plist}"
+		RESULT_VARIABLE deploy_plist_result)
+endif()
+if(NOT deploy_plist_result EQUAL 0)
+	message(FATAL_ERROR "Could not set the DPsim macOS app icon metadata")
+endif()
+file(CHMOD "${deploy_info_plist}"
+	PERMISSIONS OWNER_READ GROUP_READ WORLD_READ)
+
 # C++ helpers live below Contents/Helpers and load libdpsim from Frameworks.
 # Make dylib-to-dylib references relative to the dylib itself. macdeployqt
 # normally rewrites these as @executable_path/../Frameworks, which only works

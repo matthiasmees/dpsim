@@ -2924,11 +2924,21 @@ ApplicationWindow {
 				Item { visible: !rootWindow.compact; Layout.fillWidth: true }
 				Rectangle {
 					visible: !rootWindow.compact
-					Layout.preferredWidth: 120; Layout.preferredHeight: 28; radius: 6
+					Layout.preferredWidth: 190; Layout.preferredHeight: 28; radius: 6
 					color: rootWindow.colorAccentSoft
+					ToolTip.visible: buildStatusHover.hovered
+					ToolTip.text: guiController.buildDetails
+					ToolTip.delay: 350
+					HoverHandler { id: buildStatusHover }
 					RowLayout { anchors.centerIn: parent; spacing: 6
 						Rectangle { width: 6; height: 6; radius: 3; color: rootWindow.colorAccent }
-							Label { text: "DPSIM"; color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+						Label {
+							text: guiController.buildLabel
+							color: rootWindow.colorAccent
+							font.pixelSize: 9
+							font.weight: Font.Bold
+							elide: Text.ElideRight
+						}
 					}
 				}
 			}

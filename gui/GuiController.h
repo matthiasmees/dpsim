@@ -45,6 +45,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(QString buildLabel READ buildLabel CONSTANT)
+  Q_PROPERTY(QString buildDetails READ buildDetails CONSTANT)
   Q_PROPERTY(QString errorTitle READ errorTitle NOTIFY errorChanged)
   Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorChanged)
   Q_PROPERTY(QString errorGuidance READ errorGuidance NOTIFY errorChanged)
@@ -89,6 +91,25 @@ public:
   QStringList logs() const { return m_logs; }
   QVariantList logEntries() const { return m_logEntries; }
   QString status() const { return m_status; }
+  QString buildLabel() const {
+    return QStringLiteral("GUI %1 · %2%3")
+        .arg(QStringLiteral(DPSIM_GUI_VERSION),
+             QStringLiteral(DPSIM_BUILD_REVISION),
+             QStringLiteral(DPSIM_GUI_BUILD_MARKER));
+  }
+  QString buildDetails() const {
+    return QStringLiteral(
+               "DPsim Power System Studio (GUI)\n"
+               "Version: %1\nRevision: %2\nBranch: %3\nSource: %6\n"
+               "Build: %4 (%5)\n\n"
+               "DPsim Core binary\nVersion: %1\nRevision: %2")
+        .arg(QStringLiteral(DPSIM_GUI_VERSION),
+             QStringLiteral(DPSIM_BUILD_REVISION),
+             QStringLiteral(DPSIM_BUILD_BRANCH),
+             QStringLiteral(DPSIM_BUILD_VARIANT),
+             QStringLiteral(DPSIM_BUILD_DATE),
+             QStringLiteral(DPSIM_GUI_SOURCE_STATE));
+  }
   QString errorTitle() const { return m_errorTitle; }
   QString errorDetails() const { return m_errorDetails; }
   QString errorGuidance() const { return m_errorGuidance; }
