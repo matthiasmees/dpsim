@@ -8568,6 +8568,52 @@ int main(int argc, char *argv[]) {
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
   canvasZoomShortcutFilter.setWindow(engine.rootObjects().first());
+  if (app.arguments().contains(QStringLiteral("--verify-logging-checkbox"))) {
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QObject *loggingPopup = window ? window->findChild<QObject *>(
+                                        QStringLiteral("loggingPopup"))
+                                   : nullptr;
+    QObject *currentPhases = window ? window->findChild<QObject *>(
+                                          QStringLiteral("logCurrentPhasesCheckBox"))
+                                    : nullptr;
+    const QVariantMap originalOptions = controller.loggingOptions();
+    if (loggingPopup)
+      QMetaObject::invokeMethod(loggingPopup, "open");
+    controller.setLoggingOption(QStringLiteral("componentCurrents"), false);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    const bool disabledLooksClear =
+        currentPhases && !currentPhases->property("enabled").toBool() &&
+        !currentPhases->property("checked").toBool();
+    controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
+    controller.setLoggingOption(QStringLiteral("currentPhases"), true);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    const bool canTurnOn =
+        currentPhases && currentPhases->property("enabled").toBool() &&
+        currentPhases->property("checked").toBool();
+    controller.setLoggingOption(QStringLiteral("currentPhases"), false);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    const bool canTurnOff =
+        currentPhases && !currentPhases->property("checked").toBool();
+    const bool restoreCurrents =
+        originalOptions.value(QStringLiteral("componentCurrents"), true)
+            .toBool();
+    controller.setLoggingOption(QStringLiteral("componentCurrents"),
+                                restoreCurrents);
+    controller.setLoggingOption(
+        QStringLiteral("currentPhases"),
+        restoreCurrents &&
+            originalOptions.value(QStringLiteral("currentPhases"), false)
+                .toBool());
+    if (loggingPopup)
+      QMetaObject::invokeMethod(loggingPopup, "close");
+    const bool passed = disabledLooksClear && canTurnOn && canTurnOff;
+    QTextStream(stdout)
+        << "Current phase logging checkbox " << (passed ? "passed" : "failed")
+        << " (disabled appears clear=" << disabledLooksClear
+        << ", can turn on=" << canTurnOn
+        << ", can turn off=" << canTurnOff << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   const int simRerunIndex =
       app.arguments().indexOf(QStringLiteral("--verify-sim-rerun"));
   if (simRerunIndex >= 0) {
@@ -11510,7 +11556,8 @@ int main(int argc, char *argv[]) {
           QStringLiteral("--verify-inprocess-emt-canvas"))) {
     const auto runCase = [](const QString &sourceKind, const QString &loadKind,
                             bool withLoadStep,
-                            const QVariantMap &loggingOptions = {}) {
+                            const QVariantMap &loggingOptions = {},
+                            const QString &mode = QStringLiteral("EMT")) {
       QVariantMap sourceParameters{{QStringLiteral("voltageV"), 400.0}};
       if (sourceKind == QStringLiteral("voltage-source-norton"))
         sourceParameters.insert(QStringLiteral("resistanceOhm"), 0.2);
@@ -11560,8 +11607,12 @@ int main(int argc, char *argv[]) {
                 {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
                 {QStringLiteral("timeSeconds"), 0.01},
                 {QStringLiteral("value"), 50e3}}});
+      if (mode == QStringLiteral("PF") || mode == QStringLiteral("DP"))
+        config.insert(
+            QStringLiteral("_canvasNetworkConfiguration"),
+            DpsimEmt3CaseGenerator::toNetworkConfiguration(config));
       return DpsimSimulationAdapter{}.run(
-          QStringLiteral("EMT"), QStringLiteral("emt3-canvas"), config,
+          mode, QStringLiteral("emt3-canvas"), config,
           std::make_shared<std::atomic_bool>(false));
     };
     try {
@@ -11577,7 +11628,58 @@ int main(int argc, char *argv[]) {
           {{QStringLiteral("busVoltages"), false},
            {QStringLiteral("componentCurrents"), false},
            {QStringLiteral("power"), false},
-           {QStringLiteral("deviceState"), false}});
+           {QStringLiteral("deviceState"), false},
+           {QStringLiteral("controllerStates"), false},
+           {QStringLiteral("voltageRms"), false},
+           {QStringLiteral("voltagePhases"), false},
+           {QStringLiteral("currentRms"), false},
+           {QStringLiteral("currentPhases"), false}});
+      const QVariantMap rmsOnlyResult = runCase(
+          QStringLiteral("network-injection"), QStringLiteral("pq-load"), false,
+          {{QStringLiteral("busVoltages"), true},
+           {QStringLiteral("componentCurrents"), true},
+           {QStringLiteral("power"), false},
+           {QStringLiteral("deviceState"), false},
+           {QStringLiteral("controllerStates"), false},
+           {QStringLiteral("voltageRms"), true},
+           {QStringLiteral("voltagePhases"), false},
+           {QStringLiteral("currentRms"), true},
+           {QStringLiteral("currentPhases"), false}});
+      const QVariantMap phaseOnlyResult = runCase(
+          QStringLiteral("network-injection"), QStringLiteral("pq-load"), false,
+          {{QStringLiteral("busVoltages"), true},
+           {QStringLiteral("componentCurrents"), true},
+           {QStringLiteral("power"), false},
+           {QStringLiteral("deviceState"), false},
+           {QStringLiteral("controllerStates"), false},
+           {QStringLiteral("voltageRms"), false},
+           {QStringLiteral("voltagePhases"), true},
+           {QStringLiteral("currentRms"), false},
+           {QStringLiteral("currentPhases"), true}});
+      const QVariantMap dpPhasesOnResult = runCase(
+          QStringLiteral("network-injection"), QStringLiteral("pq-load"), false,
+          {{QStringLiteral("busVoltages"), true},
+           {QStringLiteral("componentCurrents"), true},
+           {QStringLiteral("power"), false},
+           {QStringLiteral("deviceState"), false},
+           {QStringLiteral("controllerStates"), false},
+           {QStringLiteral("voltageRms"), false},
+           {QStringLiteral("voltagePhases"), true},
+           {QStringLiteral("currentRms"), false},
+           {QStringLiteral("currentPhases"), true}},
+          QStringLiteral("DP"));
+      const QVariantMap dpPhasesOffResult = runCase(
+          QStringLiteral("network-injection"), QStringLiteral("pq-load"), false,
+          {{QStringLiteral("busVoltages"), true},
+           {QStringLiteral("componentCurrents"), true},
+           {QStringLiteral("power"), false},
+           {QStringLiteral("deviceState"), false},
+           {QStringLiteral("controllerStates"), false},
+           {QStringLiteral("voltageRms"), false},
+           {QStringLiteral("voltagePhases"), false},
+           {QStringLiteral("currentRms"), false},
+           {QStringLiteral("currentPhases"), false}},
+          QStringLiteral("DP"));
       const auto samples = [](const QVariantMap &result) {
         return result.value(QStringLiteral("sampleCount")).toInt();
       };
@@ -11644,8 +11746,75 @@ int main(int argc, char *argv[]) {
             "Disabling bus-voltage and component-current logging still "
             "exposed those signals: " +
             reducedLoggingNames.join(QStringLiteral(", ")).toStdString());
+      if (!reducedLoggingSeries.isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("voltage")).toList().isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("current")).toList().isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("activePower")).toList().isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("frequency")).toList().isEmpty())
+        throw std::runtime_error(
+            "Disabling every logging option still produced optional signal data.");
       QTextStream(stdout) << "Disabled EMT voltage/current logging removes "
                              "those signals: passed\n";
+      const auto countNamed = [](const QVariantMap &result,
+                                 const QString &prefix) {
+        const QVariantList series =
+            result.value(QStringLiteral("plotSeries")).toList();
+        return std::count_if(
+            series.cbegin(), series.cend(),
+            [&prefix](const QVariant &entry) {
+              return entry.toMap().value(QStringLiteral("name")).toString()
+                  .startsWith(prefix);
+            });
+      };
+      const auto containsPhase = [](const QVariantMap &result) {
+        const QVariantList series =
+            result.value(QStringLiteral("plotSeries")).toList();
+        return std::any_of(
+            series.cbegin(), series.cend(),
+            [](const QVariant &entry) {
+              const QString name =
+                  entry.toMap().value(QStringLiteral("name")).toString();
+              return !name.startsWith(QStringLiteral("Voltage RMS ")) &&
+                     !name.startsWith(QStringLiteral("Current RMS ")) &&
+                     name.contains(QStringLiteral(" · phase "));
+            });
+      };
+      const auto seriesNames = [](const QVariantMap &result) {
+        QStringList names;
+        for (const QVariant &entry :
+             result.value(QStringLiteral("plotSeries")).toList())
+          names.push_back(
+              entry.toMap().value(QStringLiteral("name")).toString());
+        return names;
+      };
+      if (countNamed(rmsOnlyResult, QStringLiteral("Voltage RMS ")) == 0 ||
+          countNamed(rmsOnlyResult, QStringLiteral("Current RMS ")) == 0 ||
+          containsPhase(rmsOnlyResult) ||
+          countNamed(phaseOnlyResult, QStringLiteral("Voltage RMS ")) != 0 ||
+          countNamed(phaseOnlyResult, QStringLiteral("Current RMS ")) != 0 ||
+          !containsPhase(phaseOnlyResult))
+        throw std::runtime_error(
+            QStringLiteral(
+                "EMT RMS-only and phase-only logging settings were not honored "
+                "(RMS: %1; phases: %2).")
+                .arg(seriesNames(rmsOnlyResult).join(QStringLiteral(", ")),
+                     seriesNames(phaseOnlyResult)
+                         .join(QStringLiteral(", ")))
+                .toStdString());
+      if (!containsPhase(dpPhasesOnResult) ||
+          containsPhase(dpPhasesOffResult))
+        throw std::runtime_error(
+            QStringLiteral(
+                "DP complex phase logging settings were not honored (on: %1; "
+                "off: %2).")
+                .arg(seriesNames(dpPhasesOnResult)
+                         .join(QStringLiteral(", ")),
+                     seriesNames(dpPhasesOffResult)
+                         .join(QStringLiteral(", ")))
+                .toStdString());
+      QTextStream(stdout)
+          << "EMT all-off, RMS-only, phase-only and DP complex-phase logging "
+             "combinations: passed\n";
 
       const auto changedPower = [](const QVariantMap &result) {
         const QVariantList power =
@@ -13179,6 +13348,314 @@ int main(int argc, char *argv[]) {
                                .toStringList()
                                .join(QStringLiteral("; "))))
         << "\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-cpp-readonly-import"))) {
+    QTemporaryDir directory;
+    if (!directory.isValid())
+      return EXIT_FAILURE;
+    const QString inputPath = directory.filePath(QStringLiteral("standalone.cpp"));
+    QFile input(inputPath);
+    const QByteArray source =
+        "#include <dpsim/Simulation.h>\nint main() { return 0; }\n";
+    if (!input.open(QIODevice::WriteOnly) || input.write(source) != source.size())
+      return EXIT_FAILURE;
+    input.close();
+    controller.importDpsimCpp(QUrl::fromLocalFile(inputPath));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QObject *sourceView = window ? window->findChild<QObject *>(
+                                       QStringLiteral("readOnlyCppSourceView"))
+                                 : nullptr;
+    const QVariantMap configuration = controller.configuration();
+    const bool openedReadOnly =
+        controller.templateId() == QStringLiteral("cpp-readonly") &&
+        configuration.value(QStringLiteral("readOnlyCpp")).toBool() &&
+        configuration.value(QStringLiteral("cppSourceText")).toString() ==
+            QString::fromUtf8(source) &&
+        sourceView && sourceView->property("readOnly").toBool() &&
+        sourceView->property("visible").toBool() &&
+        controller.errorTitle().isEmpty();
+    const QString exportPath = directory.filePath(QStringLiteral("round-trip.cpp"));
+    const bool exported = controller.exportCpp(QUrl::fromLocalFile(exportPath));
+    QFile output(exportPath);
+    const bool roundTripped = exported && output.open(QIODevice::ReadOnly) &&
+                             output.readAll() == source;
+    controller.createStarterModel();
+    const QString selfExportPath =
+        directory.filePath(QStringLiteral("self-export.cpp"));
+    const bool selfExported =
+        controller.exportCpp(QUrl::fromLocalFile(selfExportPath));
+    controller.importDpsimCpp(QUrl::fromLocalFile(selfExportPath));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    QFile selfExport(selfExportPath);
+    const bool selfExportOpenedReadOnly =
+        selfExported && controller.templateId() == QStringLiteral("cpp-readonly") &&
+        controller.configuration().value(QStringLiteral("readOnlyCpp")).toBool() &&
+        selfExport.open(QIODevice::ReadOnly) &&
+        controller.configuration().value(QStringLiteral("cppSourceText"))
+                .toString()
+                .toUtf8() == selfExport.readAll();
+    const bool passed = openedReadOnly && roundTripped && selfExportOpenedReadOnly;
+    QTextStream(stdout)
+        << "DPsim C++ source without SystemTopology "
+        << (passed ? "opened read-only and round-tripped" : "failed")
+        << " (self-export reimport=" << selfExportOpenedReadOnly << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-cim-cpp-export"))) {
+    QTemporaryDir directory;
+    if (!directory.isValid())
+      return EXIT_FAILURE;
+    controller.loadCimDemo(QStringLiteral("ieee39"));
+    const QString outputPath = directory.filePath(QStringLiteral("ieee39.cpp"));
+    const bool exported =
+        controller.templateId() == QStringLiteral("cim-import") &&
+        controller.exportCpp(QUrl::fromLocalFile(outputPath));
+    QFile output(outputPath);
+    const QByteArray source =
+        output.open(QIODevice::ReadOnly) ? output.readAll() : QByteArray{};
+    const bool runnableShape =
+        source.contains("#include <DPsim.h>") &&
+        source.contains("SystemTopology") &&
+        source.contains("systemPF") &&
+        source.contains("PowerflowBusType::VD") &&
+        source.contains("systemEMT") &&
+        source.contains("sim.setSystem(systemEMT)");
+    const bool passed = exported && runnableShape &&
+                        controller.errorTitle().isEmpty();
+    QTextStream(stdout)
+        << "Loaded IEEE 39 CIM network C++ export "
+        << (passed ? "passed" : "failed") << " (exported=" << exported
+        << ", source bytes=" << source.size()
+        << ", runnable generated topology=" << runnableShape
+        << " [include=" << source.contains("#include <DPsim.h>")
+        << ", topology=" << source.contains("SystemTopology")
+        << ", PF=" << source.contains("systemPF")
+        << ", VD=" << source.contains("PowerflowBusType::VD")
+        << ", EMT=" << source.contains("systemEMT")
+        << ", setSystem=" << source.contains("sim.setSystem(systemEMT)")
+        << "]"
+        << ", error=" << controller.errorDetails() << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(QStringLiteral("--verify-power-flow-roles"))) {
+    controller.createNewModel();
+    const QString originalSymbolStyle = controller.symbolStyle();
+    controller.setSymbolStyle(QStringLiteral("IEC"));
+    const QString generatorId = controller.createComponent(
+        QStringLiteral("synchronous-generator-ideal"), 0.5, 0.5);
+    const QString transformerId =
+        controller.createComponent(QStringLiteral("transformer"), 0.35, 0.5);
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    QVariant blocksValue;
+    const bool blocksRead = window && QMetaObject::invokeMethod(
+        window, "componentBlocks", Q_RETURN_ARG(QVariant, blocksValue));
+    QVariantMap generatorBlock;
+    for (const QVariant &entry : blocksValue.toList()) {
+      const QVariantMap block = entry.toMap();
+      if (block.value(QStringLiteral("id")).toString() == generatorId)
+        generatorBlock = block;
+    }
+    QObject *roleAction = window ? window->findChild<QObject *>(
+                                       QStringLiteral("contextPowerFlowVDAction"))
+                                 : nullptr;
+    QObject *contextMenu = window ? window->findChild<QObject *>(
+                                        QStringLiteral("componentContextMenu"))
+                                  : nullptr;
+    QObject *rotateAction = window ? window->findChild<QObject *>(
+                                         QStringLiteral("contextRotateComponentAction"))
+                                   : nullptr;
+    QQuickItem *canvas = window ? findVisualItem(
+                                      window->contentItem(),
+                                      QStringLiteral("networkCanvas"))
+                                : nullptr;
+    bool menuOpened = false;
+    if (blocksRead && !generatorBlock.isEmpty() && roleAction && canvas) {
+      const QVariant canvasObject =
+          QVariant::fromValue(static_cast<QObject *>(canvas));
+      QMetaObject::invokeMethod(
+          window, "openComponentContextMenu",
+          Q_ARG(QVariant, QVariant(generatorBlock)), Q_ARG(QVariant, canvasObject),
+          Q_ARG(QVariant, QVariant(0.0)), Q_ARG(QVariant, QVariant(0.0)));
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      menuOpened = contextMenu && contextMenu->property("visible").toBool() &&
+                   roleAction->property("visible").toBool();
+    }
+    bool allRolesAssigned = !generatorId.isEmpty() && menuOpened;
+    const QStringList roles{QStringLiteral("PQ"), QStringLiteral("PV"),
+                            QStringLiteral("VD")};
+    const QStringList actionNames{
+        QStringLiteral("contextPowerFlowPQAction"),
+        QStringLiteral("contextPowerFlowPVAction"),
+        QStringLiteral("contextPowerFlowVDAction")};
+    for (qsizetype i = 0; i < roles.size(); ++i) {
+      const QString &role = roles[i];
+      QObject *action = window->findChild<QObject *>(actionNames[i]);
+      const QVariant canvasObject =
+          QVariant::fromValue(static_cast<QObject *>(canvas));
+      const bool menuReopened = QMetaObject::invokeMethod(
+          window, "openComponentContextMenu",
+          Q_ARG(QVariant, QVariant(generatorBlock)),
+          Q_ARG(QVariant, canvasObject), Q_ARG(QVariant, QVariant(0.0)),
+          Q_ARG(QVariant, QVariant(0.0)));
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+      const bool triggered =
+          menuReopened && action && action->property("visible").toBool() &&
+          QMetaObject::invokeMethod(action, "triggered");
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+      bool assigned = false;
+      for (const QVariant &entry : controller.configuration()
+                                       .value(QStringLiteral("emt3Components"))
+                                       .toList()) {
+        const QVariantMap component = entry.toMap();
+        if (component.value(QStringLiteral("id")).toString() == generatorId)
+          assigned = component.value(QStringLiteral("parameters"))
+                         .toMap()
+                         .value(QStringLiteral("powerFlowRole"))
+                         .toString() == role;
+      }
+      allRolesAssigned = allRolesAssigned && triggered && assigned;
+    }
+    const bool passed = menuOpened && allRolesAssigned && rotateAction;
+    QVariantMap transformerBefore;
+    for (const QVariant &entry : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == transformerId)
+        transformerBefore = component;
+    }
+    QVariant beforeSide;
+    QVariantMap transformerAfter;
+    const bool queriedBefore =
+        window && QMetaObject::invokeMethod(
+                      window, "componentPortSide",
+                      Q_RETURN_ARG(QVariant, beforeSide),
+                      Q_ARG(QVariant, QVariant::fromValue(transformerBefore)),
+                      Q_ARG(QVariant, 0));
+    controller.rotateComponent(transformerId);
+    for (const QVariant &entry : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == transformerId)
+        transformerAfter = component;
+    }
+    QVariant afterSide;
+    const bool queriedAfter =
+        window && QMetaObject::invokeMethod(
+                      window, "componentPortSide",
+                      Q_RETURN_ARG(QVariant, afterSide),
+                      Q_ARG(QVariant, QVariant::fromValue(transformerAfter)),
+                      Q_ARG(QVariant, 0));
+    const int sideMap[] = {2, 3, 1, 0};
+    const int originalSide = beforeSide.toInt();
+    const auto symbolUrl = [window](const QVariantMap &component) {
+      QVariant result;
+      const bool queried =
+          window && QMetaObject::invokeMethod(
+                        window, "componentSymbolUrl",
+                        Q_RETURN_ARG(QVariant, result),
+                        Q_ARG(QVariant, component.value(QStringLiteral("kind"))),
+                        Q_ARG(QVariant, component.value(QStringLiteral("title"))),
+                        Q_ARG(QVariant,
+                              component.value(QStringLiteral("symbolKind"))),
+                        Q_ARG(QVariant,
+                              component.value(QStringLiteral("rotationDeg"))),
+                        Q_ARG(QVariant, QVariant::fromValue(component)));
+      return queried ? result.toString() : QString{};
+    };
+    const QString symbolBefore = symbolUrl(transformerBefore);
+    const QString symbolAfter = symbolUrl(transformerAfter);
+    const bool rotatedSymbolAligned =
+        symbolBefore.endsWith(QStringLiteral("_horizontal")) &&
+        symbolAfter.endsWith(QStringLiteral("_vertical"));
+    const bool rotationAlignedPorts =
+        queriedBefore && queriedAfter && originalSide >= 0 && originalSide < 4 &&
+        transformerAfter.value(QStringLiteral("rotationDeg")).toInt() == 90 &&
+        afterSide.toInt() == sideMap[originalSide] && rotatedSymbolAligned;
+    const QVariantMap generatorConfiguration{
+        {QStringLiteral("frequencyHz"), 50.0},
+        {QStringLiteral("timeStepSeconds"), 5e-5},
+        {QStringLiteral("simulationTimeSeconds"), 1e-3},
+        {QStringLiteral("buses"),
+         QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")},
+                                  {QStringLiteral("nominalVoltageV"), 400.0}}}},
+        {QStringLiteral("emt3Components"),
+         QVariantList{QVariantMap{
+             {QStringLiteral("id"), QStringLiteral("generator1")},
+             {QStringLiteral("kind"),
+              QStringLiteral("synchronous-generator-ideal")},
+             {QStringLiteral("terminalCount"), 1},
+             {QStringLiteral("connections"),
+              QVariantList{QStringLiteral("bus1")}},
+             {QStringLiteral("parameters"),
+              QVariantMap{{QStringLiteral("ratedApparentPowerVA"), 100000.0},
+                          {QStringLiteral("activePowerW"), 30000.0},
+                          {QStringLiteral("voltageV"), 400.0},
+                          {QStringLiteral("powerFlowRole"),
+                           QStringLiteral("VD")}}}}}}};
+    const QVariantMap generatorInitialization =
+        DpsimEmt3CaseGenerator::generate(generatorConfiguration);
+    const QString generatedGeneratorCode =
+        generatorInitialization.value(QStringLiteral("source")).toString();
+    const bool generatorCanAnchorWithoutInjection =
+        generatorInitialization.value(QStringLiteral("errors")).toStringList().isEmpty() &&
+        generatedGeneratorCode.contains(QStringLiteral("PowerflowBusType::VD")) &&
+        !generatedGeneratorCode.contains(QStringLiteral("NetworkInjection::make"));
+    controller.setSymbolStyle(originalSymbolStyle);
+    const bool complete = passed && rotationAlignedPorts &&
+                          generatorCanAnchorWithoutInjection;
+    QTextStream(stdout)
+        << "Generator context menu exposes power-flow roles and rotation "
+        << (complete ? "passed" : "failed") << " (menu=" << menuOpened
+        << ", PQ/PV/VD=" << allRolesAssigned
+        << ", generator VD without injection="
+        << generatorCanAnchorWithoutInjection
+        << ", rotated ports aligned=" << rotationAlignedPorts << ")\n";
+    return complete ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-built-in-cpp-export"))) {
+    QTemporaryDir directory;
+    if (!directory.isValid())
+      return EXIT_FAILURE;
+    int exampleCount = 0;
+    int exportedCount = 0;
+    QStringList failures;
+    const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                              .absoluteFilePath(QStringLiteral("../..")));
+    for (const QVariant &value : controller.templates()) {
+      const QVariantMap entry = value.toMap();
+      const QString id = entry.value(QStringLiteral("id")).toString();
+      if (!id.startsWith(QStringLiteral("cpp-")))
+        continue;
+      ++exampleCount;
+      const QString sourcePath =
+          QFileInfo(sourceRoot.absoluteFilePath(
+                        entry.value(QStringLiteral("source")).toString()))
+              .canonicalFilePath();
+      QFile source(sourcePath);
+      const QString outputPath = directory.filePath(id + QStringLiteral(".cpp"));
+      controller.setTemplateId(id);
+      const bool exported = controller.exportCpp(QUrl::fromLocalFile(outputPath));
+      QFile output(outputPath);
+      const bool sameSource =
+          !sourcePath.isEmpty() && source.open(QIODevice::ReadOnly) && exported &&
+          output.open(QIODevice::ReadOnly) &&
+          output.readAll() == source.readAll();
+      if (sameSource)
+        ++exportedCount;
+      else
+        failures << id;
+    }
+    const bool passed = exampleCount > 0 && exportedCount == exampleCount;
+    QTextStream(stdout)
+        << "Built-in C++ example export " << (passed ? "passed" : "failed")
+        << " (" << exportedCount << "/" << exampleCount
+        << ", failures=" << failures.join(QStringLiteral(", ")) << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-cpp-import-export"))) {

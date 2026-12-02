@@ -1900,6 +1900,12 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
   const Component *slackGenerator = nullptr;
   if (sources.empty()) {
     for (const Component &generator : pvGenerators) {
+      const QString role = generator.parameters
+                               .value(QStringLiteral("powerFlowRole"),
+                                      QStringLiteral("PV"))
+                               .toString();
+      if (role == QStringLiteral("PQ"))
+        continue;
       const double rated =
           generator.parameters
               .value(
@@ -1925,7 +1931,17 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
                                 .toDouble()))
                     .toDouble()
               : -1.0;
-      if (!slackGenerator || rated > previousRating)
+      const bool explicitReference = role == QStringLiteral("VD");
+      const bool previousIsExplicitReference =
+          slackGenerator &&
+          slackGenerator->parameters
+                  .value(QStringLiteral("powerFlowRole"),
+                         QStringLiteral("PV"))
+                  .toString() == QStringLiteral("VD");
+      if (!slackGenerator ||
+          (explicitReference && !previousIsExplicitReference) ||
+          (explicitReference == previousIsExplicitReference &&
+           rated > previousRating))
         slackGenerator = &generator;
     }
   }
@@ -2161,10 +2177,16 @@ int main() {
             .toDouble();
     const double busVoltage =
         busNominalVoltages.at(generator.connections.front());
+    const QString requestedRole = generator.parameters
+                                      .value(QStringLiteral("powerFlowRole"),
+                                             QStringLiteral("PV"))
+                                      .toString();
     const QString generatorBusType =
         slackGenerator && generator.id == slackGenerator->id
             ? QStringLiteral("VD")
-            : QStringLiteral("PV");
+            : (requestedRole == QStringLiteral("PQ")
+                   ? QStringLiteral("PQ")
+                   : QStringLiteral("PV"));
     const double voltage =
         generator.parameters.value(QStringLiteral("voltageV"), busVoltage)
             .toDouble();

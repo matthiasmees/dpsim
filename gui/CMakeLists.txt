@@ -219,16 +219,18 @@ elseif(APPLE)
 			"-libpath=${DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR}")
 	endif()
 	foreach(target spdlog::spdlog fmt::fmt)
-		foreach(configuration RELEASE RELWITHDEBINFO DEBUG NOCONFIG)
-			get_target_property(library "${target}"
-				"IMPORTED_LOCATION_${configuration}")
-			if(library)
-				get_filename_component(library_directory "${library}" DIRECTORY)
-				list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
-					"-libpath=${library_directory}")
-				break()
-			endif()
-		endforeach()
+		if(TARGET "${target}")
+			foreach(configuration RELEASE RELWITHDEBINFO DEBUG NOCONFIG)
+				get_target_property(library "${target}"
+					"IMPORTED_LOCATION_${configuration}")
+				if(library)
+					get_filename_component(library_directory "${library}" DIRECTORY)
+					list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
+						"-libpath=${library_directory}")
+					break()
+				endif()
+			endforeach()
+		endif()
 	endforeach()
 	list(REMOVE_DUPLICATES DPSIM_GUI_MACOS_DEPLOY_LIBPATHS)
 	set(DPSIM_GUI_MACOS_DEPLOY_SCRIPT
@@ -245,6 +247,13 @@ endif()
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
 	DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim/gui-data
 	COMPONENT DPsimGUI)
+if(APPLE)
+	# Keep built-in network demos and layout caches with the app so moving the
+	# bundle does not make the example picker depend on a sibling share folder.
+	install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
+		DESTINATION dpsim-gui.app/Contents/Resources/gui-data
+		COMPONENT DPsimGUI)
+endif()
 if(UNIX AND NOT APPLE)
 	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/dpsim-gui.desktop
 		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications

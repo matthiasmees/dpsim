@@ -149,6 +149,8 @@ public:
   Q_INVOKABLE QString duplicateComponent(const QString &componentId, double x,
                                          double y);
   Q_INVOKABLE void rotateComponent(const QString &componentId);
+  Q_INVOKABLE void setComponentPowerFlowRole(const QString &componentId,
+                                             const QString &role);
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE bool autosaveRecoverySnapshot();

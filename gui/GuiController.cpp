@@ -55,6 +55,262 @@ constexpr quint64 MaximumEmbeddedProjectBytes = 256ull * 1024ull * 1024ull;
 constexpr qint64 MaximumProjectFileBytes = 512ll * 1024ll * 1024ll;
 const QString ProjectFormatId = QStringLiteral("org.dpsim.gui.project");
 
+QString cppExampleSourcePath(const QString &relativeSource) {
+  const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                            .absoluteFilePath(QStringLiteral("../..")));
+  const QString buildPath =
+      QFileInfo(sourceRoot.absoluteFilePath(relativeSource)).canonicalFilePath();
+  if (!buildPath.isEmpty())
+    return buildPath;
+
+  const QString sourcePrefix = QStringLiteral("dpsim/examples/cxx/");
+  if (!relativeSource.startsWith(sourcePrefix))
+    return {};
+  const QString sourceSuffix = relativeSource.mid(sourcePrefix.size());
+#ifdef Q_OS_MACOS
+  const QDir installedRoot(
+      QDir(QCoreApplication::applicationDirPath())
+          .absoluteFilePath(QStringLiteral("../Resources/dpsim/cxx")));
+#else
+  const QDir installedRoot(
+      QDir(QCoreApplication::applicationDirPath())
+          .absoluteFilePath(QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
+                            QStringLiteral("/cxx")));
+#endif
+  return QFileInfo(installedRoot.absoluteFilePath(sourceSuffix))
+      .canonicalFilePath();
+}
+
+QVariantMap canvasConfigurationForNetworkCppExport(
+    const QVariantMap &network) {
+  QVariantMap canvas;
+  QVariantList buses = network.value(QStringLiteral("buses")).toList();
+  if (buses.isEmpty())
+    buses = network.value(QStringLiteral("layoutBuses")).toList();
+  if (buses.isEmpty())
+    return {};
+  canvas.insert(QStringLiteral("buses"), buses);
+  canvas.insert(QStringLiteral("frequencyHz"),
+                 network.value(QStringLiteral("frequencyHz"), 50.0));
+  canvas.insert(QStringLiteral("timeStepSeconds"),
+                 network.value(QStringLiteral("timeStepSeconds"), 50e-6));
+  canvas.insert(QStringLiteral("simulationTimeSeconds"),
+                 network.value(QStringLiteral("simulationTimeSeconds"), 0.1));
+  double nominalVoltage = 400.0;
+  if (!buses.isEmpty())
+    nominalVoltage = buses.first().toMap()
+                         .value(QStringLiteral("nominalVoltageV"), nominalVoltage)
+                         .toDouble();
+  canvas.insert(QStringLiteral("nominalVoltageV"), nominalVoltage);
+
+  QString sourceBus = network.value(QStringLiteral("sourceBus")).toString();
+  double sourceVoltage =
+      network.value(QStringLiteral("sourceVoltageKv"), nominalVoltage / 1000.0)
+          .toDouble() *
+      1000.0;
+  const QVariantList baseComponents =
+      network.value(QStringLiteral("baseComponents")).toList();
+  if (sourceBus.isEmpty()) {
+    for (const QVariant &value : baseComponents) {
+      const QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("kind")).toString() !=
+              QStringLiteral("source") ||
+          component.value(QStringLiteral("busType")).toString() !=
+              QStringLiteral("Slack"))
+        continue;
+      sourceBus = component.value(QStringLiteral("bus")).toString();
+      sourceVoltage = component.value(QStringLiteral("voltageV"),
+                                      sourceVoltage).toDouble();
+      break;
+    }
+  }
+  if (!sourceBus.isEmpty()) {
+    for (const QVariant &value : buses) {
+      const QVariantMap bus = value.toMap();
+      if (bus.value(QStringLiteral("id")).toString() != sourceBus)
+        continue;
+      // The C++ generator uses the VD voltage to establish bus voltage bases.
+      // CIM carries the solved slack magnitude separately, so export the
+      // nominal base here and retain the operating point in the imported CIM
+      // data rather than creating inconsistent transformer bases.
+      sourceVoltage = bus.value(QStringLiteral("nominalVoltageV"),
+                                sourceVoltage)
+                          .toDouble();
+      break;
+    }
+  }
+
+  QVariantList components;
+  const auto appendComponent = [&components](const QString &id,
+                                              const QString &kind,
+                                              const QVariantList &connections,
+                                              const QVariantMap &parameters) {
+    if (id.isEmpty())
+      return;
+    components.push_back(QVariantMap{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("kind"), kind},
+        {QStringLiteral("terminalCount"), connections.size()},
+        {QStringLiteral("connections"), connections},
+        {QStringLiteral("parameters"), parameters}});
+  };
+  if (!sourceBus.isEmpty()) {
+    appendComponent(QStringLiteral("grid_reference"),
+                    QStringLiteral("network-injection"),
+                    QVariantList{sourceBus},
+                    {{QStringLiteral("voltageV"), sourceVoltage}});
+  }
+
+  QHash<QString, double> busVoltageById;
+  for (const QVariant &value : buses) {
+    const QVariantMap bus = value.toMap();
+    busVoltageById.insert(bus.value(QStringLiteral("id")).toString(),
+                          bus.value(QStringLiteral("nominalVoltageV"),
+                                    nominalVoltage)
+                              .toDouble());
+  }
+  const auto branchComponents = [&appendComponent, &busVoltageById](
+                                    const QVariantList &branches,
+                                    const QString &kind) {
+    for (const QVariant &value : branches) {
+      const QVariantMap branch = value.toMap();
+      QVariantMap parameters;
+      for (const QString &key :
+           {QStringLiteral("resistanceOhm"), QStringLiteral("inductanceH"),
+            QStringLiteral("capacitanceF"),
+            QStringLiteral("nominalVoltagePrimaryV"),
+            QStringLiteral("nominalVoltageSecondaryV"),
+            QStringLiteral("ratedPowerVA"), QStringLiteral("ratioAbs"),
+            QStringLiteral("phaseShiftRad"),
+            QStringLiteral("noLoadCurrentPu"),
+            QStringLiteral("noLoadLossPu")})
+        if (branch.contains(key))
+          parameters.insert(key, branch.value(key));
+      if (kind == QStringLiteral("transformer")) {
+        const QString fromBus = branch.value(QStringLiteral("from")).toString();
+        const QString toBus = branch.value(QStringLiteral("to")).toString();
+        const double primary = busVoltageById.value(
+            fromBus, branch.value(QStringLiteral("nominalVoltagePrimaryV"),
+                                  0.0)
+                         .toDouble());
+        const double secondary = busVoltageById.value(
+            toBus, branch.value(QStringLiteral("nominalVoltageSecondaryV"),
+                                primary)
+                           .toDouble());
+        if (primary > 0.0 && secondary > 0.0) {
+          parameters.insert(QStringLiteral("nominalVoltagePrimaryV"), primary);
+          parameters.insert(QStringLiteral("nominalVoltageSecondaryV"),
+                            secondary);
+          parameters.insert(QStringLiteral("ratioAbs"), primary / secondary);
+        }
+      }
+      appendComponent(
+          branch.value(QStringLiteral("id")).toString(), kind,
+          QVariantList{branch.value(QStringLiteral("from")),
+                       branch.value(QStringLiteral("to"))},
+          parameters);
+    }
+  };
+  branchComponents(network.value(QStringLiteral("lines")).toList(),
+                   QStringLiteral("pi-line"));
+  branchComponents(network.value(QStringLiteral("transformers")).toList(),
+                   QStringLiteral("transformer"));
+
+  QVariantList loads = network.value(QStringLiteral("loads")).toList();
+  for (const QVariant &value : baseComponents) {
+    const QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("kind")).toString() ==
+            QStringLiteral("load") &&
+        !component.value(QStringLiteral("bus")).toString().isEmpty())
+      loads.push_back(component);
+  }
+  for (const QVariant &value : loads) {
+    const QVariantMap load = value.toMap();
+    const double activePowerW =
+        load.value(QStringLiteral("activePowerW"),
+                   load.value(QStringLiteral("activePowerKw"),
+                              load.value(QStringLiteral("activePowerMw"), 0.0)
+                                         .toDouble() *
+                                     1000.0))
+            .toDouble() *
+        (load.contains(QStringLiteral("activePowerW")) ? 1.0 : 1000.0);
+    const double reactivePowerVar =
+        load.value(QStringLiteral("reactivePowerVar"),
+                   load.value(QStringLiteral("reactivePowerKvar"),
+                              load.value(QStringLiteral("reactivePowerMvar"),
+                                         0.0)
+                                      .toDouble() *
+                                  1000.0))
+            .toDouble() *
+        (load.contains(QStringLiteral("reactivePowerVar")) ? 1.0 : 1000.0);
+    appendComponent(
+        load.value(QStringLiteral("id")).toString(),
+        QStringLiteral("pq-load"),
+        QVariantList{load.value(QStringLiteral("bus"))},
+        {{QStringLiteral("activePowerW"), activePowerW},
+         {QStringLiteral("reactivePowerVar"), reactivePowerVar}});
+  }
+
+  QVariantList generators = network.value(QStringLiteral("generators")).toList();
+  for (const QVariant &value : baseComponents) {
+    const QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("kind")).toString() ==
+            QStringLiteral("source") &&
+        component.value(QStringLiteral("busType")).toString() !=
+            QStringLiteral("Slack"))
+      generators.push_back(component);
+  }
+  for (const QVariant &value : generators) {
+    const QVariantMap generator = value.toMap();
+    const double ratedPowerVA =
+        generator.value(QStringLiteral("ratedPowerVA"),
+                        generator.value(QStringLiteral("ratedPowerKVA"),
+                                        100000.0)
+                                .toDouble() *
+                            1000.0)
+            .toDouble();
+    const double activePowerW =
+        generator.value(QStringLiteral("activePowerW"),
+                        generator.value(QStringLiteral("activePowerKw"), 0.0)
+                            .toDouble() *
+                            1000.0)
+            .toDouble();
+    const double reactivePowerVar =
+        generator.value(QStringLiteral("reactivePowerVar"),
+                        generator.value(QStringLiteral("reactivePowerKvar"), 0.0)
+                            .toDouble() *
+                            1000.0)
+            .toDouble();
+    QVariantMap parameters{
+        {QStringLiteral("ratedApparentPowerVA"), ratedPowerVA},
+        {QStringLiteral("activePowerW"), activePowerW},
+        {QStringLiteral("reactivePowerVar"), reactivePowerVar},
+        {QStringLiteral("voltageV"),
+         generator.value(QStringLiteral("voltageV"), nominalVoltage)},
+        {QStringLiteral("powerFlowRole"), QStringLiteral("PV")}};
+    appendComponent(generator.value(QStringLiteral("id")).toString(),
+                    QStringLiteral("synchronous-generator-ideal"),
+                    QVariantList{generator.value(QStringLiteral("bus"))},
+                    parameters);
+  }
+
+  for (const QVariant &value : network.value(QStringLiteral("shunts")).toList()) {
+    const QVariantMap shunt = value.toMap();
+    appendComponent(
+        shunt.value(QStringLiteral("id")).toString(), QStringLiteral("shunt"),
+        QVariantList{shunt.value(QStringLiteral("bus"))},
+        {{QStringLiteral("conductanceS"),
+          shunt.value(QStringLiteral("conductanceS"), 0.0)},
+         {QStringLiteral("susceptanceS"),
+          shunt.value(QStringLiteral("susceptanceS"), 0.0)}});
+  }
+  if (components.isEmpty() || sourceBus.isEmpty())
+    return {};
+  canvas.insert(QStringLiteral("emt3Components"), components);
+  canvas.insert(QStringLiteral("events"), network.value(QStringLiteral("events")));
+  return canvas;
+}
+
 QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   QVariantMap signature = configuration;
   for (const QString &key :
@@ -764,7 +1020,21 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
       {QStringLiteral("currentRms"),
        settings.value(QStringLiteral("logging/currentRms"), false)},
       {QStringLiteral("currentPhases"),
-       settings.value(QStringLiteral("logging/currentPhases"), true)}};
+       settings.value(QStringLiteral("logging/currentPhases"), false)}};
+  for (const auto &parentAndChildren :
+       {qMakePair(QStringLiteral("busVoltages"),
+                  QStringList{QStringLiteral("voltageRms"),
+                              QStringLiteral("voltagePhases")}),
+        qMakePair(QStringLiteral("componentCurrents"),
+                  QStringList{QStringLiteral("currentRms"),
+                              QStringLiteral("currentPhases")})}) {
+    if (m_loggingOptions.value(parentAndChildren.first).toBool())
+      continue;
+    for (const QString &child : parentAndChildren.second) {
+      m_loggingOptions.insert(child, false);
+      settings.setValue(QStringLiteral("logging/") + child, false);
+    }
+  }
   const double storedFontScale =
       settings.value(QStringLiteral("canvas/fontScale"), 1.0).toDouble();
   const double storedBlockScale =
@@ -1174,6 +1444,20 @@ void GuiController::setLoggingOption(const QString &key, bool enabled) {
     return;
   m_loggingOptions.insert(key, enabled);
   QSettings().setValue(QStringLiteral("logging/") + key, enabled);
+  if (!enabled &&
+      (key == QStringLiteral("busVoltages") ||
+       key == QStringLiteral("componentCurrents"))) {
+    const QStringList children =
+        key == QStringLiteral("busVoltages")
+            ? QStringList{QStringLiteral("voltageRms"),
+                          QStringLiteral("voltagePhases")}
+            : QStringList{QStringLiteral("currentRms"),
+                          QStringLiteral("currentPhases")};
+    for (const QString &child : children) {
+      m_loggingOptions.insert(child, false);
+      QSettings().setValue(QStringLiteral("logging/") + child, false);
+    }
+  }
   emit loggingOptionsChanged();
 }
 
@@ -3714,6 +3998,40 @@ void GuiController::rotateComponent(const QString &componentId) {
   }
 }
 
+void GuiController::setComponentPowerFlowRole(const QString &componentId,
+                                              const QString &role) {
+  static const QSet<QString> roles{QStringLiteral("PQ"), QStringLiteral("PV"),
+                                   QStringLiteral("VD")};
+  if (!roles.contains(role))
+    return;
+  QVariantList components =
+      m_configuration.value(QStringLiteral("emt3Components")).toList();
+  for (QVariant &value : components) {
+    QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("id")).toString() != componentId)
+      continue;
+    const QString kind = component.value(QStringLiteral("kind")).toString();
+    if (!kind.startsWith(QStringLiteral("synchronous-generator")) &&
+        kind != QStringLiteral("ssn-synchronous-generator") &&
+        kind != QStringLiteral("ssn-gfm"))
+      return;
+    QVariantMap parameters =
+        component.value(QStringLiteral("parameters")).toMap();
+    if (parameters.value(QStringLiteral("powerFlowRole"),
+                          QStringLiteral("PV")).toString() == role)
+      return;
+    parameters.insert(QStringLiteral("powerFlowRole"), role);
+    component.insert(QStringLiteral("parameters"), parameters);
+    value = component;
+    m_configuration.insert(QStringLiteral("emt3Components"), components);
+    invalidateResults();
+    emit configurationChanged();
+    appendLog(QStringLiteral("Assigned %1 as the %2 power-flow node.")
+                  .arg(componentId, role));
+    return;
+  }
+}
+
 bool GuiController::saveCase(const QUrl &fileUrl) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
@@ -4947,19 +5265,90 @@ bool GuiController::exportCpp(const QUrl &fileUrl) {
     appendLog(QStringLiteral("C++ export canceled: choose an output file."));
     return false;
   }
-  if (m_templateId != QStringLiteral("emt3-canvas")) {
+  if (m_templateId == QStringLiteral("cpp-readonly")) {
+    const QByteArray source =
+        m_configuration.value(QStringLiteral("cppSourceText")).toString().toUtf8();
+    QString outputPath = path;
+    if (QFileInfo(outputPath).suffix().compare(QStringLiteral("cpp"),
+                                                Qt::CaseInsensitive) != 0)
+      outputPath += QStringLiteral(".cpp");
+    QSaveFile output(outputPath);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
+        output.write(source) != source.size() || !output.commit()) {
+      reportError(QStringLiteral("Could not save DPsim C++ source"),
+                  output.errorString(),
+                  QStringLiteral("Choose another writable location and try again."));
+      return false;
+    }
+    appendLog(QStringLiteral("Exported read-only DPsim source to %1.")
+                  .arg(QFileInfo(outputPath).fileName()));
+    return true;
+  }
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    QVariantMap entry;
+    for (const QVariant &candidate : m_adapter.templates()) {
+      const QVariantMap map = candidate.toMap();
+      if (map.value(QStringLiteral("id")).toString() == m_templateId) {
+        entry = map;
+        break;
+      }
+    }
+    const QString relativeSource = entry.value(QStringLiteral("source")).toString();
+    const QString sourcePath = cppExampleSourcePath(relativeSource);
+    QFile input(sourcePath);
+    if (entry.isEmpty() || sourcePath.isEmpty() || !input.open(QIODevice::ReadOnly)) {
+      reportError(QStringLiteral("Could not export built-in C++ example"),
+                  QStringLiteral("The original example source is not available in this installation."),
+                  QStringLiteral("Use a development build that includes the C++ example sources."));
+      return false;
+    }
+    const QByteArray source = input.readAll();
+    QString outputPath = path;
+    if (QFileInfo(outputPath).suffix().compare(QStringLiteral("cpp"),
+                                                Qt::CaseInsensitive) != 0)
+      outputPath += QStringLiteral(".cpp");
+    QSaveFile output(outputPath);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
+        output.write(source) != source.size() || !output.commit()) {
+      reportError(QStringLiteral("Could not save DPsim C++ source"),
+                  output.errorString(),
+                  QStringLiteral("Choose another writable location and try again."));
+      return false;
+    }
+    appendLog(QStringLiteral("Exported built-in example %1 to %2.")
+                  .arg(entry.value(QStringLiteral("name")).toString(),
+                       QFileInfo(outputPath).fileName()));
+    return true;
+  }
+  QVariantMap exportConfiguration = m_configuration;
+  if (m_templateId == QStringLiteral("cim-import") ||
+      m_templateId == QStringLiteral("ieee39") ||
+      m_templateId == QStringLiteral("ieee118") ||
+      m_templateId == QStringLiteral("ieee9-pf")) {
+    exportConfiguration =
+        canvasConfigurationForNetworkCppExport(m_configuration);
+    if (exportConfiguration.isEmpty()) {
+      reportError(
+          QStringLiteral("Could not export this network as C++"),
+          QStringLiteral("The loaded network does not contain a connected bus "
+                         "model with a reference source."),
+          QStringLiteral("Load a complete CIM grid with a reference machine "
+                         "or choose a supported built-in grid."));
+      return false;
+    }
+  } else if (m_templateId != QStringLiteral("emt3-canvas")) {
     reportError(
         QStringLiteral("Could not export this model as C++"),
         QStringLiteral(
-            "C++ export currently supports editable three-phase "
-            "canvas models. Imported source examples run as authored."),
-        QStringLiteral("Open or create an editable three-phase canvas model, "
-                       "then use File → Export to C++."));
+            "C++ export supports editable three-phase canvas models, loaded "
+            "CIM networks, and registered C++ examples."),
+        QStringLiteral("Load a supported grid or create an editable three-phase "
+                       "canvas model, then use File → Export to C++."));
     return false;
   }
 
   const QVariantMap generated =
-      DpsimEmt3CaseGenerator::generate(m_configuration);
+      DpsimEmt3CaseGenerator::generate(exportConfiguration);
   const QStringList errors =
       generated.value(QStringLiteral("errors")).toStringList();
   if (!generated.value(QStringLiteral("runnable")).toBool() ||
@@ -4990,8 +5379,11 @@ bool GuiController::exportCpp(const QUrl &fileUrl) {
         QStringLiteral("Choose another writable location and try again."));
     return false;
   }
-  appendLog(QStringLiteral("Exported the editable canvas as %1.")
-                .arg(QFileInfo(outputPath).fileName()));
+  appendLog(QStringLiteral("Exported the %1 network as DPsim C++ to %2.")
+                .arg(m_templateId == QStringLiteral("emt3-canvas")
+                         ? QStringLiteral("editable canvas")
+                         : QStringLiteral("loaded grid"),
+                     QFileInfo(outputPath).fileName()));
   return true;
 }
 
@@ -5522,8 +5914,9 @@ void GuiController::importCim(const QUrl &fileUrl) {
 }
 
 void GuiController::importDpsimCpp(const QUrl &fileUrl) {
-  const QString selectedPath =
-      QFileInfo(fileUrl.toLocalFile()).canonicalFilePath();
+  QString selectedPath = QFileInfo(fileUrl.toLocalFile()).canonicalFilePath();
+  if (selectedPath.isEmpty())
+    selectedPath = QFileInfo(fileUrl.toString()).canonicalFilePath();
   if (selectedPath.isEmpty() ||
       QFileInfo(selectedPath)
               .suffix()
@@ -5536,8 +5929,6 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
     return;
   }
 
-  const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                            .absoluteFilePath(QStringLiteral("../..")));
   QString matchingTemplate;
   for (const QVariant &value : m_adapter.templates()) {
     const QVariantMap entry = value.toMap();
@@ -5548,22 +5939,61 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
       continue;
     const QString relativeSource =
         entry.value(QStringLiteral("source")).toString();
-    const QString registeredPath =
-        QFileInfo(sourceRoot.absoluteFilePath(relativeSource))
-            .canonicalFilePath();
+    const QString registeredPath = cppExampleSourcePath(relativeSource);
     if (!registeredPath.isEmpty() && registeredPath == selectedPath) {
       matchingTemplate = entry.value(QStringLiteral("id")).toString();
       break;
     }
   }
   if (matchingTemplate.isEmpty()) {
-    reportError(
-        QStringLiteral("DPsim C++ example is not importable"),
-        QStringLiteral("This source is not in the built example catalog, or "
-                       "it does not expose a DPsim SystemTopology."),
-        QStringLiteral(
-            "Choose a catalogued example from "
-            "dpsim/examples/cxx with a renderable system topology."));
+    QFile input(selectedPath);
+    constexpr qint64 maxSourceBytes = 8 * 1024 * 1024;
+    if (!input.open(QIODevice::ReadOnly) || input.size() > maxSourceBytes) {
+      reportError(QStringLiteral("Could not import DPsim C++ source"),
+                  QStringLiteral("The source file could not be read or is larger than 8 MiB."),
+                  QStringLiteral("Choose a readable DPsim C++ source file."));
+      return;
+    }
+    const QByteArray source = input.readAll();
+    const QString sourceText = QString::fromUtf8(source);
+    const bool looksLikeDpsim =
+        sourceText.contains(QStringLiteral("#include")) &&
+        (sourceText.contains(QStringLiteral("DPsim"), Qt::CaseInsensitive) ||
+         sourceText.contains(QStringLiteral("SystemTopology")) ||
+         sourceText.contains(QStringLiteral("setSystem(")));
+    if (!looksLikeDpsim) {
+      reportError(QStringLiteral("Could not import DPsim C++ source"),
+                  QStringLiteral("The selected source does not look like a DPsim C++ program."),
+                  QStringLiteral("Choose a DPsim source file with DPsim headers or simulation setup."));
+      return;
+    }
+    setProjectSaved(QString{});
+    m_templateId = QStringLiteral("cpp-readonly");
+    m_mode = QStringLiteral("EMT");
+    m_configuration = {
+        {QStringLiteral("demoName"), QFileInfo(selectedPath).fileName()},
+        {QStringLiteral("cppSourcePath"), selectedPath},
+        {QStringLiteral("cppSourceText"), sourceText},
+        {QStringLiteral("readOnlyCpp"), true},
+        {QStringLiteral("buses"), QVariantList{}},
+        {QStringLiteral("layoutBuses"), QVariantList{}},
+        {QStringLiteral("emt3Components"), QVariantList{}},
+        {QStringLiteral("loads"), QVariantList{}},
+        {QStringLiteral("lines"), QVariantList{}},
+        {QStringLiteral("generators"), QVariantList{}},
+        {QStringLiteral("transformers"), QVariantList{}},
+        {QStringLiteral("extraLoads"), QVariantList{}},
+        {QStringLiteral("extraLines"), QVariantList{}},
+        {QStringLiteral("extraTransformers"), QVariantList{}},
+        {QStringLiteral("events"), QVariantList{}}};
+    m_results.clear();
+    invalidateResults();
+    emit configurationChanged();
+    emit templateChanged();
+    emit modeChanged();
+    emit statusChanged();
+    appendLog(QStringLiteral("Opened DPsim C++ source %1 read-only because it cannot be represented as an editable GUI model.")
+                  .arg(QFileInfo(selectedPath).fileName()));
     return;
   }
 

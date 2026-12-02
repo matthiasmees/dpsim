@@ -1388,16 +1388,16 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
           : (columnIndex(QStringLiteral("current_0")) < headers.size()
                  ? columnIndex(QStringLiteral("current_0"))
                  : columnIndex(QStringLiteral("current.re")));
-  if (timeIndex >= headers.size() || voltageIndex >= headers.size())
-    throw std::runtime_error("DPsim result CSV is missing the time or bus "
-                             "voltage signal.");
+  if (timeIndex >= headers.size())
+    throw std::runtime_error("DPsim result CSV is missing the time signal.");
 
   qsizetype rowCount = 0;
   while (std::getline(input, line)) {
     const auto cells = split(line);
     if (cells.size() == headers.size() &&
         std::isfinite(number(cells[timeIndex])) &&
-        std::isfinite(number(cells[voltageIndex])) &&
+        (voltageIndex >= headers.size() ||
+         std::isfinite(number(cells[voltageIndex]))) &&
         (currentIndex >= headers.size() ||
          std::isfinite(number(cells[currentIndex]))))
       ++rowCount;
@@ -1420,9 +1420,13 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
     if ((voltageValue && !spec.logBusVoltages) ||
         (currentValue && !spec.logComponentCurrents))
       continue;
-    const bool phaseValue = name.endsWith(QStringLiteral("_0")) ||
-                            name.endsWith(QStringLiteral("_1")) ||
-                            name.endsWith(QStringLiteral("_2"));
+    QString phaseStem = name;
+    if (phaseStem.endsWith(QStringLiteral(".re")) ||
+        phaseStem.endsWith(QStringLiteral(".im")))
+      phaseStem.chop(3);
+    const bool phaseValue = phaseStem.endsWith(QStringLiteral("_0")) ||
+                            phaseStem.endsWith(QStringLiteral("_1")) ||
+                            phaseStem.endsWith(QStringLiteral("_2"));
     const bool voltagePhaseValue =
         phaseValue && (name.startsWith(QStringLiteral("v_")) ||
                        name.startsWith(QStringLiteral("voltage_")));
@@ -1431,6 +1435,27 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
                        name.startsWith(QStringLiteral("current_")));
     if (phaseValue && ((voltagePhaseValue && !spec.logVoltagePhases) ||
                        (currentPhaseValue && !spec.logCurrentPhases)))
+      continue;
+    const bool powerValue = name.startsWith(QStringLiteral("p_")) ||
+                            name.startsWith(QStringLiteral("q_")) ||
+                            name.startsWith(QStringLiteral("active_power")) ||
+                            name.startsWith(QStringLiteral("reactive_power"));
+    if (powerValue && !spec.logPower)
+      continue;
+    const bool controllerStateValue =
+        name.startsWith(QStringLiteral("controller_")) ||
+        name.startsWith(QStringLiteral("state_"));
+    if (controllerStateValue && !spec.logControllerStates)
+      continue;
+    const bool deviceStateValue =
+        name.startsWith(QStringLiteral("frequency_")) ||
+        name.startsWith(QStringLiteral("rotor_")) ||
+        name.startsWith(QStringLiteral("mechanical_speed_")) ||
+        name.startsWith(QStringLiteral("slip_")) ||
+        name.startsWith(QStringLiteral("omega_")) ||
+        name.startsWith(QStringLiteral("angle_")) ||
+        name.startsWith(QStringLiteral("voltage_magnitude_"));
+    if (deviceStateValue && !spec.logDeviceState)
       continue;
     QString label = name;
     QString unit;
@@ -1661,28 +1686,31 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
     for (std::size_t column = 0; column < cells.size(); ++column)
       row[column] = number(cells[column]);
     const double time = row[timeIndex];
-    if (!std::isfinite(time) || !std::isfinite(row[voltageIndex]) ||
+    if (!std::isfinite(time) ||
+        (voltageIndex < headers.size() &&
+         !std::isfinite(row[voltageIndex])) ||
         (currentIndex < headers.size() && !std::isfinite(row[currentIndex])))
       continue;
 
     result.time.push_back(time);
-    double voltage = row[voltageIndex];
+    double voltage = voltageIndex < headers.size() ? row[voltageIndex] : 0.0;
     double current = currentIndex < headers.size() ? row[currentIndex] : 0.0;
     if (mode == QStringLiteral("DP")) {
-      if (voltageImaginaryIndex < headers.size())
+      if (voltageIndex < headers.size() && voltageImaginaryIndex < headers.size())
         voltage = std::hypot(voltage, row[voltageImaginaryIndex]);
       if (currentIndex < headers.size() &&
           currentImaginaryIndex < headers.size())
         current = std::hypot(current, row[currentImaginaryIndex]);
     }
-    result.voltage.push_back(voltage);
+    if (voltageIndex < headers.size())
+      result.voltage.push_back(voltage);
     if (currentIndex < headers.size())
       result.current.push_back(current);
     if (!pIndices.empty())
       result.activePower.push_back(sumColumns(row, pIndices) / 1e6);
     if (!qIndices.empty())
       result.reactivePower.push_back(sumColumns(row, qIndices) / 1e6);
-    if (frequencyIndex < headers.size())
+    if (spec.logDeviceState && frequencyIndex < headers.size())
       result.frequency.push_back(row[frequencyIndex]);
 
     for (auto &signal : loggedSignals) {
@@ -2670,7 +2698,8 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
   system.initWithPowerflow(pfSystem, Domain::DP);
   auto logger = DataLogger::make(name.toStdString());
   const std::size_t plotIndex = indexFor(spec, spec.plotBus);
-  logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+  if (spec.logBusVoltages)
+    logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
   if (spec.logBusVoltages)
     for (std::size_t i = 0; i < nodes.size(); ++i)
       logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
@@ -3436,7 +3465,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     system.initWithPowerflow(pfSystem, Domain::EMT);
     auto logger = DataLogger::make(name.toStdString());
     const auto plotIndex = indexFor(spec, spec.plotBus);
-    logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+    if (spec.logBusVoltages)
+      logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
     if (spec.logBusVoltages)
       for (std::size_t i = 0; i < nodes.size(); ++i)
         logger->logAttribute("v_" + spec.buses[i].id.toStdString(),

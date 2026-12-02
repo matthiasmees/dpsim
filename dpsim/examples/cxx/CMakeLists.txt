@@ -383,6 +383,18 @@ if(DPSIM_BUILD_GUI)
 			DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
 			RENAME dpsim-cxx-examples.json)
 	endif()
+	foreach(TARGET IN LISTS DPSIM_GUI_CXX_TARGETS)
+		get_target_property(SOURCE ${TARGET} DPSIM_GUI_SOURCE)
+		get_filename_component(SOURCE_DIRECTORY "${SOURCE}" DIRECTORY)
+		if(APPLE)
+			install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
+				DESTINATION "dpsim-gui.app/Contents/Resources/dpsim/cxx/${SOURCE_DIRECTORY}"
+				COMPONENT DPsimGUI)
+		else()
+			install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
+				DESTINATION "${CMAKE_INSTALL_DATADIR}/dpsim/cxx/${SOURCE_DIRECTORY}")
+		endif()
+	endforeach()
 endif()
 
 foreach(TEST_SOURCE ${TEST_SOURCES})

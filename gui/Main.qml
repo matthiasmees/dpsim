@@ -522,6 +522,24 @@ ApplicationWindow {
 		var entry = currentTemplate()
 		return entry && entry.executionKind === "standalone-cxx"
 	}
+	function isCppReadonly() { return guiController.templateId === "cpp-readonly" }
+	function paletteTitleForKind(kind) {
+		var names = {bus:"Bus", line:"PiLine", "pi-line":"PiLine", "network-injection":"Network injection",
+			"voltage-source":"Voltage source", "controlled-voltage-source":"Controlled voltage source",
+			"synchronous-generator-ideal":"Ideal synchronous generator", "ssn-synchronous-generator":"SSN synchronous generator",
+			"synchronous-generator-transient-stability":"Transient-stability generator", "ssn-gfm":"Grid-forming inverter",
+			load:"PQ Load", "pq-load":"PQ Load", transformer:"Transformer", "rx-line":"RX line",
+			resistor:"Resistor", capacitor:"Capacitor", inductor:"Inductor", "current-source":"Current source"}
+		if (names[kind]) return names[kind]
+		var items = paletteComponents()
+		for (var i = 0; i < items.length; i++) if (items[i].kind === kind) return items[i].title || kind
+		return kind || "Component"
+	}
+	function contextComponentCanSetPowerFlowRole() {
+		if (!contextComponent) return false
+		var kind = String(contextComponent.kind || "")
+		return kind.indexOf("synchronous-generator") === 0 || kind === "ssn-synchronous-generator" || kind === "ssn-gfm"
+	}
 
 	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
 	function hasValidationIssue(id) { return guiController.validationComponentIds.indexOf(id) >= 0 }
@@ -1122,6 +1140,7 @@ ApplicationWindow {
 
 	function canRunCase() {
 		if (guiController.running || guiController.previewing || guiController.layouting) return false
+		if (rootWindow.isCppReadonly()) return false
 		if (rootWindow.isGenericCxxExample()) return true
 		var config = rootWindow.networkConfiguration
 		if (rootWindow.isEmtCanvas()) {
@@ -2906,7 +2925,7 @@ ApplicationWindow {
 
 				// Component library
 				Rectangle {
-					visible: rootWindow.leftPanelExpanded
+					visible: rootWindow.leftPanelExpanded && !rootWindow.isCppReadonly()
 					SplitView.preferredWidth: rootWindow.compact ? 150 : 218; SplitView.minimumWidth: rootWindow.compact ? 130 : 170; SplitView.maximumWidth: rootWindow.compact ? 180 : 330
 					color: rootWindow.colorPanel
 					ColumnLayout {
@@ -3469,6 +3488,35 @@ ApplicationWindow {
 									Label { width: parent.width; text: "The GUI will draw its buses, component blocks and connections natively. Examples without a SystemTopology will show no network."; color: rootWindow.colorMuted; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
 								}
 							}
+							Rectangle {
+								x: networkCanvas.x; y: networkCanvas.y
+								width: networkCanvas.width; height: networkCanvas.height
+								z: 7
+								visible: rootWindow.isCppReadonly()
+								color: rootWindow.colorCanvas
+								ColumnLayout {
+									anchors.fill: parent; anchors.margins: 18; spacing: 8
+									Label {
+										Layout.fillWidth: true
+										text: (rootWindow.networkConfiguration.demoName || "DPsim C++ source") + " · read-only"
+										color: rootWindow.colorText; font.pixelSize: 14; font.weight: Font.DemiBold
+									}
+									Label {
+										Layout.fillWidth: true
+										text: rootWindow.networkConfiguration.cppSourcePath || ""
+										color: rootWindow.colorMuted; font.pixelSize: 10; elide: Text.ElideMiddle
+									}
+									ScrollView {
+										Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+										TextArea {
+											objectName: "readOnlyCppSourceView"
+											text: rootWindow.networkConfiguration.cppSourceText || ""
+											readOnly: true; selectByMouse: true; wrapMode: TextEdit.NoWrap
+											font.family: "monospace"; font.pixelSize: 11; color: rootWindow.colorText
+										}
+									}
+								}
+							}
 								Connections {
 									target: rootWindow
 									function onDarkChanged() { gridCanvas.requestPaint(); networkCanvas.requestPaint() }
@@ -3489,6 +3537,12 @@ ApplicationWindow {
 										rootWindow.selectedComponentId = ""
 										rootWindow.selectedComponentKind = ""
 										rootWindow.pendingWire = null
+										if (rootWindow.isCppReadonly()) {
+											rootWindow.selectedBusId = ""
+											rootWindow.selectedName = rootWindow.networkConfiguration.demoName || "DPsim C++ source"
+											networkCanvas.requestPaint()
+											return
+										}
 										if (rootWindow.isGenericCxxExample()) {
 											rootWindow.selectedBusId = ""
 											rootWindow.selectedName = rootWindow.currentTemplate().name
@@ -3827,7 +3881,7 @@ ApplicationWindow {
 
 				// Properties editor
 				Rectangle {
-					visible: rootWindow.rightPanelExpanded
+					visible: rootWindow.rightPanelExpanded && !rootWindow.isCppReadonly()
 					SplitView.preferredWidth: rootWindow.compact ? 200 : 246; SplitView.minimumWidth: rootWindow.compact ? 180 : 190; SplitView.maximumWidth: 360
 					color: rootWindow.colorPanel
 					ScrollView {
@@ -5580,63 +5634,63 @@ ApplicationWindow {
 			CheckBox {
 				objectName: "logBusVoltagesCheckBox"
 				text: "Bus voltages"
-				checked: guiController.loggingOptionEnabled("busVoltages")
+				checked: guiController.loggingOptions.busVoltages
 				onToggled: guiController.setLoggingOption("busVoltages", checked)
 			}
 			CheckBox {
 				objectName: "logVoltageRmsCheckBox"
 				leftPadding: 28
 				text: "Three-phase RMS voltage magnitudes"
-				checked: guiController.loggingOptionEnabled("voltageRms")
-				enabled: guiController.loggingOptionEnabled("busVoltages")
+				checked: guiController.loggingOptions.voltageRms
+				enabled: guiController.loggingOptions.busVoltages
 				onToggled: guiController.setLoggingOption("voltageRms", checked)
 			}
 			CheckBox {
 				objectName: "logVoltagePhasesCheckBox"
 				leftPadding: 28
 				text: "Individual voltage phases"
-				checked: guiController.loggingOptionEnabled("voltagePhases")
-				enabled: guiController.loggingOptionEnabled("busVoltages")
+				checked: guiController.loggingOptions.voltagePhases
+				enabled: guiController.loggingOptions.busVoltages
 				onToggled: guiController.setLoggingOption("voltagePhases", checked)
 			}
 			CheckBox {
 				objectName: "logComponentCurrentsCheckBox"
 				text: "Component currents"
-				checked: guiController.loggingOptionEnabled("componentCurrents")
+				checked: guiController.loggingOptions.componentCurrents
 				onToggled: guiController.setLoggingOption("componentCurrents", checked)
 			}
 			CheckBox {
 				objectName: "logCurrentRmsCheckBox"
 				leftPadding: 28
 				text: "Three-phase RMS current magnitudes"
-				checked: guiController.loggingOptionEnabled("currentRms")
-				enabled: guiController.loggingOptionEnabled("componentCurrents")
+				checked: guiController.loggingOptions.currentRms
+				enabled: guiController.loggingOptions.componentCurrents
 				onToggled: guiController.setLoggingOption("currentRms", checked)
 			}
 			CheckBox {
 				objectName: "logCurrentPhasesCheckBox"
 				leftPadding: 28
 				text: "Individual current phases"
-				checked: guiController.loggingOptionEnabled("currentPhases")
-				enabled: guiController.loggingOptionEnabled("componentCurrents")
+				checked: guiController.loggingOptions.currentPhases
+				enabled: guiController.loggingOptions.componentCurrents
 				onToggled: guiController.setLoggingOption("currentPhases", checked)
 			}
 			CheckBox {
 				objectName: "logPowerCheckBox"
 				text: "Active and reactive power"
-				checked: guiController.loggingOptionEnabled("power")
+				checked: guiController.loggingOptions.power
 				onToggled: guiController.setLoggingOption("power", checked)
 			}
 			CheckBox {
 				objectName: "logDeviceStateCheckBox"
 				text: "Frequency and device state"
-				checked: guiController.loggingOptionEnabled("deviceState")
+				checked: guiController.loggingOptions.deviceState
 				onToggled: guiController.setLoggingOption("deviceState", checked)
 			}
 			CheckBox {
 				objectName: "logControllerStatesCheckBox"
 				text: "GFM/GFL controller states"
-				checked: guiController.loggingOptionEnabled("controllerStates")
+				checked: guiController.loggingOptions.controllerStates
 				onToggled: guiController.setLoggingOption("controllerStates", checked)
 			}
 		}
@@ -5742,7 +5796,7 @@ ApplicationWindow {
 			border.width: 2; border.color: rootWindow.colorAccent
 			Label {
 				anchors.centerIn: parent
-				text: rootWindow.paletteDragKind === "bus" ? "Bus" : (rootWindow.paletteDragKind === "line" ? "PiLine" : (rootWindow.paletteDragKind === "load" ? "PQ Load" : "Transformer"))
+			text: rootWindow.paletteTitleForKind(rootWindow.paletteDragKind)
 				color: rootWindow.colorText; font.pixelSize: 10; font.weight: Font.DemiBold
 			}
 		}
@@ -5845,7 +5899,11 @@ ApplicationWindow {
 				for (var i = 0; i < blocks.length; ++i) if (blocks[i].id === copyId) rootWindow.selectComponent(blocks[i])
 			}
 		}
+		MenuItem { objectName: "contextPowerFlowPQAction"; text: "Set as PQ node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "PQ") }
+		MenuItem { objectName: "contextPowerFlowPVAction"; text: "Set as PV node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "PV") }
+		MenuItem { objectName: "contextPowerFlowVDAction"; text: "Set as VD / reference node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "VD") }
 		MenuItem {
+			objectName: "contextRotateComponentAction"
 			text: "Rotate 90°"
 			enabled: rootWindow.contextComponent && rootWindow.contextComponent.removable && rootWindow.contextComponent.emt3
 			onTriggered: guiController.rotateComponent(rootWindow.contextComponent.id)
