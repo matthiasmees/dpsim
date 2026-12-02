@@ -13457,6 +13457,12 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(
           QStringLiteral("--verify-ieee9-cpp-integration"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QString sourceRootPath = qEnvironmentVariable("DPSIM_GUI_TEST_SOURCE_ROOT");
+    if (sourceRootPath.isEmpty())
+      sourceRootPath =
+          QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+              .absoluteFilePath(QStringLiteral("../.."));
+    controller.setDpsimSourceRoot(sourceRootPath);
     QObject *optionsDialog = window ? window->findChild<QObject *>(
                                          QStringLiteral("exportCppOptionsDialog"))
                                     : nullptr;
@@ -13479,8 +13485,7 @@ int main(int argc, char *argv[]) {
         QStringLiteral("ieee9_roundtrip.cpp"));
     const bool exported = checked && controller.exportCpp(
                                          QUrl::fromLocalFile(outputPath), checked);
-    const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                              .absoluteFilePath(QStringLiteral("../..")));
+    const QDir sourceRoot(controller.dpsimSourceRoot());
     const QString integratedPath = sourceRoot.filePath(
         QStringLiteral("dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"));
     const QString importedCmakePath = sourceRoot.filePath(
@@ -13494,20 +13499,49 @@ int main(int argc, char *argv[]) {
         exportedFile.readAll() == integratedFile.readAll() &&
         importedCmake.open(QIODevice::ReadOnly) &&
         importedCmake.readAll().contains("Imported_ieee9_roundtrip");
+    if (integrated)
+      controller.importDpsimCpp(QUrl::fromLocalFile(integratedPath));
+    const bool importedInSameSession =
+        controller.templateId() ==
+            QStringLiteral("cpp-Imported_ieee9_roundtrip") &&
+        controller.errorTitle().isEmpty();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const auto previewDeadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (controller.previewing() &&
+           std::chrono::steady_clock::now() < previewDeadline) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const QVariantMap importedTopology =
+        controller.configuration().value(QStringLiteral("genericTopology")).toMap();
+    const bool topologyRendered =
+        !importedTopology.value(QStringLiteral("buses")).toList().isEmpty() &&
+        !importedTopology.value(QStringLiteral("components")).toList().isEmpty();
     const bool passed = checkboxVisible && checked && integrated &&
+                        importedInSameSession && topologyRendered &&
                         controller.errorTitle().isEmpty();
     QTextStream(stdout)
         << "IEEE9 C++ integration option " << (passed ? "passed" : "failed")
         << " (checkbox visible=" << checkboxVisible << ", checked=" << checked
-        << ", source and CMake registered=" << integrated << ", error="
+        << ", source and CMake registered=" << integrated
+        << ", immediate import=" << importedInSameSession
+        << ", topology buses/components="
+        << importedTopology.value(QStringLiteral("buses")).toList().size()
+        << "/"
+        << importedTopology.value(QStringLiteral("components")).toList().size()
+        << ", error="
         << controller.errorDetails() << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-ieee9-cpp-roundtrip"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                              .absoluteFilePath(QStringLiteral("../..")));
+    QString sourceRootPath = qEnvironmentVariable("DPSIM_GUI_TEST_SOURCE_ROOT");
+    if (sourceRootPath.isEmpty())
+      sourceRootPath = controller.dpsimSourceRoot();
+    controller.setDpsimSourceRoot(sourceRootPath);
+    const QDir sourceRoot(controller.dpsimSourceRoot());
     const QString importedPath = sourceRoot.filePath(
         QStringLiteral("dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"));
     controller.importDpsimCpp(QUrl::fromLocalFile(importedPath));
@@ -13540,14 +13574,28 @@ int main(int argc, char *argv[]) {
         !results.value(QStringLiteral("cancelled")).toBool() &&
         controller.status().contains(QStringLiteral("completed"),
                                      Qt::CaseInsensitive);
-    const bool passed = openedAsRunnableExample && simulated;
+    const QVariantMap topology = controller.configuration()
+                                     .value(QStringLiteral("genericTopology"))
+                                     .toMap();
+    const bool topologyRendered =
+        !topology.value(QStringLiteral("buses")).toList().isEmpty() &&
+        !topology.value(QStringLiteral("components")).toList().isEmpty();
+    const bool passed = openedAsRunnableExample && topologyRendered && simulated;
     QTextStream(stdout)
         << "IEEE9 C++ import and GUI simulation "
         << (passed ? "passed" : "failed") << " (registered as "
         << importedTemplate << ", opened=" << openedAsRunnableExample
+        << ", topology buses/components="
+        << topology.value(QStringLiteral("buses")).toList().size() << "/"
+        << topology.value(QStringLiteral("components")).toList().size()
         << ", simulated=" << simulated << ", samples="
         << results.value(QStringLiteral("sampleCount")).toInt()
-        << ", status=" << controller.status() << ")\n";
+        << ", status=" << controller.status()
+        << ", error=" << controller.errorDetails()
+        << ", external log="
+        << results.value(QStringLiteral("externalLog")).toString()
+        << ", activity=" << controller.logs().join(QStringLiteral(" | "))
+        << ")\n";
     Q_UNUSED(window);
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }

@@ -81,6 +81,104 @@ QString cppExampleSourcePath(const QString &relativeSource) {
       .canonicalFilePath();
 }
 
+bool isDpsimSourceRoot(const QString &path) {
+  const QDir root(path);
+  return QFileInfo(root.filePath(QStringLiteral("CMakeLists.txt"))).isFile() &&
+         QFileInfo(root.filePath(
+                       QStringLiteral("dpsim/examples/cxx/CMakeLists.txt")))
+             .isFile();
+}
+
+QString findDpsimBuildDirectory(const QString &sourceRootPath) {
+  const QString canonicalRoot = QFileInfo(sourceRootPath).canonicalFilePath();
+  if (canonicalRoot.isEmpty())
+    return {};
+  QStringList candidates;
+  const QString compiledBuild = QStringLiteral(DPSIM_GUI_BUILD_DIR);
+  if (QFileInfo(QDir(compiledBuild).filePath(QStringLiteral("CMakeCache.txt")))
+          .isFile())
+    candidates.push_back(compiledBuild);
+  const QDir root(canonicalRoot);
+  for (const QString &directoryName :
+       root.entryList(QStringList{QStringLiteral("build*")}, QDir::Dirs,
+                      QDir::Name))
+    candidates.push_back(root.filePath(directoryName));
+  candidates.removeDuplicates();
+  std::stable_sort(candidates.begin(), candidates.end(),
+                   [](const QString &left, const QString &right) {
+                     const bool leftPreferred =
+                         left.endsWith(QStringLiteral("build-macos-gui"));
+                     const bool rightPreferred =
+                         right.endsWith(QStringLiteral("build-macos-gui"));
+                     return leftPreferred && !rightPreferred;
+                   });
+  const QRegularExpression sourceDirectoryExpression(
+      QStringLiteral("CMAKE_HOME_DIRECTORY:[^=]*=(.+)"));
+  for (const QString &candidate : candidates) {
+    QFile cache(QDir(candidate).filePath(QStringLiteral("CMakeCache.txt")));
+    if (!cache.open(QIODevice::ReadOnly | QIODevice::Text))
+      continue;
+    const QByteArray contents = cache.readAll();
+    const QRegularExpressionMatch sourceMatch =
+        sourceDirectoryExpression.match(QString::fromUtf8(contents));
+    if (!sourceMatch.hasMatch() ||
+        QFileInfo(sourceMatch.captured(1).trimmed()).canonicalFilePath() !=
+            canonicalRoot ||
+        !QRegularExpression(QStringLiteral(
+                                "DPSIM_BUILD_EXAMPLES:(BOOL|UNINITIALIZED)=ON"))
+             .match(QString::fromUtf8(contents))
+             .hasMatch())
+      continue;
+    return QFileInfo(candidate).canonicalFilePath();
+  }
+  return {};
+}
+
+QVariantMap importedCppRegistration(const QString &sourceRootPath,
+                                    const QString &sourcePath,
+                                    const QString &originalSourcePath = {}) {
+  const QFileInfo sourceInfo(sourcePath);
+  const QString buildDirectory =
+      findDpsimBuildDirectory(sourceRootPath);
+  if (!sourceInfo.isFile() || buildDirectory.isEmpty())
+    return {};
+  QString targetSuffix = sourceInfo.completeBaseName();
+  targetSuffix.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_]+")),
+                       QStringLiteral("_"));
+  targetSuffix.remove(QRegularExpression(QStringLiteral("^_+|_+$")));
+  if (targetSuffix.isEmpty())
+    targetSuffix = QStringLiteral("Example");
+  const QString targetName = QStringLiteral("Imported_%1").arg(targetSuffix);
+  QFile sourceFile(sourcePath);
+  if (!sourceFile.open(QIODevice::ReadOnly))
+    return {};
+  const QByteArray source = sourceFile.readAll();
+  const bool hasTopology =
+      QRegularExpression(QStringLiteral("(\\.|->)\\s*setSystem\\s*\\("))
+          .match(QString::fromUtf8(source))
+          .hasMatch();
+  if (!hasTopology)
+    return {};
+  const QString fileName = sourceInfo.fileName();
+  return {{QStringLiteral("id"), QStringLiteral("cpp-%1").arg(targetName)},
+          {QStringLiteral("name"), targetName},
+          {QStringLiteral("target"), targetName},
+          {QStringLiteral("source"),
+           QStringLiteral("dpsim/examples/cxx/Imported/") + fileName},
+          {QStringLiteral("sourcePath"), sourceInfo.canonicalFilePath()},
+          {QStringLiteral("originalSourcePath"), originalSourcePath},
+          {QStringLiteral("sourceRoot"),
+           QFileInfo(sourceRootPath).canonicalFilePath()},
+          {QStringLiteral("buildDirectory"), buildDirectory},
+          {QStringLiteral("executable"),
+           QDir(buildDirectory).filePath(
+               QStringLiteral("dpsim/examples/cxx/Imported/") + targetName)},
+          {QStringLiteral("hasSystemTopology"), true},
+          {QStringLiteral("modes"), QStringList{QStringLiteral("As authored")}},
+          {QStringLiteral("pickerVisible"), false},
+          {QStringLiteral("executionKind"), QStringLiteral("standalone-cxx")}};
+}
+
 bool writeTextFileAtomically(const QString &path, const QByteArray &contents,
                              QString *error) {
   QSaveFile file(path);
@@ -93,10 +191,11 @@ bool writeTextFileAtomically(const QString &path, const QByteArray &contents,
   return true;
 }
 
-bool integrateCppExportIntoDpsim(const QString &exportPath,
-                                 const QByteArray &source, QString *error) {
-  const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                            .absoluteFilePath(QStringLiteral("../..")));
+bool integrateCppExportIntoDpsim(const QString &sourceRootPath,
+                                 const QString &exportPath,
+                                 const QByteArray &source,
+                                 QVariantMap *registration, QString *error) {
+  const QDir sourceRoot(sourceRootPath);
   const QString cxxDirectory =
       sourceRoot.absoluteFilePath(QStringLiteral("dpsim/examples/cxx"));
   const QString parentCmakePath =
@@ -106,6 +205,15 @@ bool integrateCppExportIntoDpsim(const QString &exportPath,
     if (error)
       *error = QStringLiteral("DPsim source examples were not found at %1.")
                    .arg(cxxDirectory);
+    return false;
+  }
+  const QString buildDirectory =
+      findDpsimBuildDirectory(sourceRoot.absolutePath());
+  if (buildDirectory.isEmpty()) {
+    if (error)
+      *error = QStringLiteral(
+          "No configured DPsim build with examples enabled was found for %1.")
+                   .arg(sourceRoot.absolutePath());
     return false;
   }
   QByteArray parentContents = parentCmake.readAll();
@@ -185,14 +293,18 @@ bool integrateCppExportIntoDpsim(const QString &exportPath,
   if (!parentContents.contains(QByteArrayLiteral("add_subdirectory(Imported)"))) {
     const QByteArray anchor = QByteArrayLiteral("add_subdirectory(signals)");
     const int anchorPosition = parentContents.indexOf(anchor);
-    if (anchorPosition < 0) {
-      if (error)
-        *error = QStringLiteral("Could not locate the C++ examples CMake insertion point.");
-      return false;
+    if (anchorPosition >= 0) {
+      const int lineEnd = parentContents.indexOf('\n', anchorPosition);
+      parentContents.insert(lineEnd < 0 ? parentContents.size() : lineEnd + 1,
+                            QByteArrayLiteral("add_subdirectory(Imported)\n"));
+    } else {
+      // Older DPsim branches do not have a signals subdirectory. Add the
+      // imported examples after the existing C++ targets so integration
+      // works across the supported source tree layouts.
+      if (!parentContents.isEmpty() && !parentContents.endsWith('\n'))
+        parentContents.append('\n');
+      parentContents.append(QByteArrayLiteral("\nadd_subdirectory(Imported)\n"));
     }
-    const int lineEnd = parentContents.indexOf('\n', anchorPosition);
-    parentContents.insert(lineEnd < 0 ? parentContents.size() : lineEnd + 1,
-                          QByteArrayLiteral("add_subdirectory(Imported)\n"));
   }
 
   QString writeError;
@@ -204,6 +316,9 @@ bool integrateCppExportIntoDpsim(const QString &exportPath,
                    .arg(writeError);
     return false;
   }
+  if (registration)
+    *registration = importedCppRegistration(sourceRootPath,
+                                            importedSourcePath, exportPath);
   return true;
 }
 
@@ -1128,6 +1243,21 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   m_recoveryAvailable = QFileInfo::exists(m_recoverySnapshotPath);
   m_recoveryDecisionMade = !m_recoveryAvailable;
   QSettings settings;
+  QString sourceRootPath =
+      settings.value(QStringLiteral("integration/dpsimSourceRoot")).toString();
+  if (sourceRootPath.isEmpty())
+    sourceRootPath = qEnvironmentVariable("DPSIM_SOURCE_DIR");
+  if (sourceRootPath.isEmpty())
+    sourceRootPath =
+        QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+            .absoluteFilePath(QStringLiteral("../.."));
+  if (!isDpsimSourceRoot(sourceRootPath))
+    sourceRootPath =
+        QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+            .absoluteFilePath(QStringLiteral("../.."));
+  m_dpsimSourceRoot = QFileInfo(sourceRootPath).canonicalFilePath();
+  if (!m_dpsimSourceRoot.isEmpty())
+    loadIntegratedCppExamples();
   m_loggingOptions = {
       {QStringLiteral("busVoltages"),
        settings.value(QStringLiteral("logging/busVoltages"), true)},
@@ -5407,13 +5537,16 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
       return false;
     }
     if (integrateToDpsim) {
+      QVariantMap registration;
       QString integrationError;
-      if (!integrateCppExportIntoDpsim(outputPath, source, &integrationError)) {
+      if (!integrateCppExportIntoDpsim(m_dpsimSourceRoot, outputPath, source,
+                                       &registration, &integrationError)) {
         reportError(QStringLiteral("Could not integrate DPsim C++ example"),
                     integrationError,
-                    QStringLiteral("Check that the DPsim source checkout exists and choose a unique, valid .cpp filename."));
+                    QStringLiteral("Select the DPsim source checkout with a configured examples build, then choose a unique .cpp filename."));
         return false;
       }
+      m_adapter.registerCppExample(registration);
     }
     appendLog(QStringLiteral("Exported read-only DPsim source to %1.")
                   .arg(QFileInfo(outputPath).fileName()));
@@ -5451,13 +5584,16 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
       return false;
     }
     if (integrateToDpsim) {
+      QVariantMap registration;
       QString integrationError;
-      if (!integrateCppExportIntoDpsim(outputPath, source, &integrationError)) {
+      if (!integrateCppExportIntoDpsim(m_dpsimSourceRoot, outputPath, source,
+                                       &registration, &integrationError)) {
         reportError(QStringLiteral("Could not integrate DPsim C++ example"),
                     integrationError,
-                    QStringLiteral("Check that the DPsim source checkout exists and choose a unique, valid .cpp filename."));
+                    QStringLiteral("Select the DPsim source checkout with a configured examples build, then choose a unique .cpp filename."));
         return false;
       }
+      m_adapter.registerCppExample(registration);
     }
     appendLog(QStringLiteral("Exported built-in example %1 to %2.")
                   .arg(entry.value(QStringLiteral("name")).toString(),
@@ -5524,13 +5660,16 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
     return false;
   }
   if (integrateToDpsim) {
+    QVariantMap registration;
     QString integrationError;
-    if (!integrateCppExportIntoDpsim(outputPath, source, &integrationError)) {
+    if (!integrateCppExportIntoDpsim(m_dpsimSourceRoot, outputPath, source,
+                                     &registration, &integrationError)) {
       reportError(QStringLiteral("Could not integrate DPsim C++ example"),
                   integrationError,
-                  QStringLiteral("Check that the DPsim source checkout exists and choose a unique, valid .cpp filename."));
+                  QStringLiteral("Select the DPsim source checkout with a configured examples build, then choose a unique .cpp filename."));
       return false;
     }
+    m_adapter.registerCppExample(registration);
   }
   appendLog(QStringLiteral("Exported the %1 network as DPsim C++ to %2.")
                 .arg(m_templateId == QStringLiteral("emt3-canvas")
@@ -6092,10 +6231,29 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
       continue;
     const QString relativeSource =
         entry.value(QStringLiteral("source")).toString();
-    const QString registeredPath = cppExampleSourcePath(relativeSource);
-    if (!registeredPath.isEmpty() && registeredPath == selectedPath) {
+    QStringList registeredPaths{
+        cppExampleSourcePath(relativeSource),
+        QFileInfo(entry.value(QStringLiteral("sourcePath")).toString())
+            .canonicalFilePath(),
+        QFileInfo(entry.value(QStringLiteral("originalSourcePath")).toString())
+            .canonicalFilePath()};
+    registeredPaths.removeAll(QString{});
+    if (registeredPaths.contains(selectedPath)) {
       matchingTemplate = entry.value(QStringLiteral("id")).toString();
       break;
+    }
+  }
+  if (matchingTemplate.isEmpty() && !m_dpsimSourceRoot.isEmpty()) {
+    const QString importedSource = QDir(m_dpsimSourceRoot).filePath(
+        QStringLiteral("dpsim/examples/cxx/Imported/") +
+        QFileInfo(selectedPath).fileName());
+    const QVariantMap entry = importedCppRegistration(
+        m_dpsimSourceRoot,
+        QFileInfo::exists(importedSource) ? importedSource : selectedPath,
+        selectedPath);
+    if (!entry.isEmpty()) {
+      m_adapter.registerCppExample(entry);
+      matchingTemplate = entry.value(QStringLiteral("id")).toString();
     }
   }
   if (matchingTemplate.isEmpty()) {
@@ -7253,6 +7411,39 @@ void GuiController::setTheme(const QString &theme) {
     return;
   m_theme = theme;
   emit themeChanged();
+}
+
+void GuiController::setDpsimSourceRoot(const QString &path) {
+  const QString canonical = QFileInfo(path).canonicalFilePath();
+  if (canonical.isEmpty() || !isDpsimSourceRoot(canonical)) {
+    reportError(QStringLiteral("Could not select DPsim source checkout"),
+                QStringLiteral("The selected folder does not contain dpsim/examples/cxx/CMakeLists.txt."),
+                QStringLiteral("Choose the root folder of a DPsim source checkout."));
+    return;
+  }
+  if (m_dpsimSourceRoot == canonical)
+    return;
+  m_dpsimSourceRoot = canonical;
+  QSettings().setValue(QStringLiteral("integration/dpsimSourceRoot"),
+                       m_dpsimSourceRoot);
+  loadIntegratedCppExamples();
+  emit dpsimSourceRootChanged();
+}
+
+void GuiController::loadIntegratedCppExamples() {
+  m_adapter.clearRegisteredCppExamples();
+  const QDir importedDirectory(
+      QDir(m_dpsimSourceRoot)
+          .absoluteFilePath(QStringLiteral("dpsim/examples/cxx/Imported")));
+  if (!importedDirectory.exists())
+    return;
+  for (const QString &fileName : importedDirectory.entryList(
+           QStringList{QStringLiteral("*.cpp")}, QDir::Files, QDir::Name)) {
+    const QVariantMap entry = importedCppRegistration(
+        m_dpsimSourceRoot, importedDirectory.filePath(fileName));
+    if (!entry.isEmpty())
+      m_adapter.registerCppExample(entry);
+  }
 }
 
 void GuiController::runSimulation() {

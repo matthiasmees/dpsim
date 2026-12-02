@@ -130,6 +130,30 @@ QString resolveSymbolDirectory() {
                                                : buildDirectory;
 }
 
+QString graphvizPluginDirectory(const QString &buildDirectory) {
+  QFile cache(QDir(buildDirectory).filePath(QStringLiteral("CMakeCache.txt")));
+  if (!cache.open(QIODevice::ReadOnly | QIODevice::Text))
+    return {};
+  const QRegularExpression libraryExpression(
+      QStringLiteral("^GVC_LIBRARY:[^=]*=(.+)$"),
+      QRegularExpression::MultilineOption);
+  const QRegularExpressionMatch libraryMatch =
+      libraryExpression.match(QString::fromUtf8(cache.readAll()));
+  if (!libraryMatch.hasMatch())
+    return {};
+  const QString libraryPath =
+      QFileInfo(libraryMatch.captured(1).trimmed()).canonicalFilePath();
+  if (libraryPath.isEmpty())
+    return {};
+  const QString pluginDirectory =
+      QDir(QFileInfo(libraryPath).absolutePath())
+          .absoluteFilePath(QStringLiteral("graphviz"));
+  return QFileInfo(QDir(pluginDirectory).filePath(QStringLiteral("config8")))
+                 .isFile()
+             ? pluginDirectory
+             : QString{};
+}
+
 struct CsvSamples {
   QVariantList times;
   QVariantList series;
@@ -494,7 +518,39 @@ QVariantList DpsimSimulationAdapter::templates() const {
     }
     return result;
   }();
-  return cached;
+  QVariantList result = cached;
+  for (const QVariant &dynamicValue : m_registeredCppExamples) {
+    const QVariantMap dynamic = dynamicValue.toMap();
+    const QString id = dynamic.value(QStringLiteral("id")).toString();
+    bool replaced = false;
+    for (QVariant &value : result) {
+      if (value.toMap().value(QStringLiteral("id")).toString() != id)
+        continue;
+      value = dynamic;
+      replaced = true;
+      break;
+    }
+    if (!replaced)
+      result.push_back(dynamic);
+  }
+  return result;
+}
+
+void DpsimSimulationAdapter::registerCppExample(const QVariantMap &entry) {
+  const QString id = entry.value(QStringLiteral("id")).toString();
+  if (id.isEmpty())
+    return;
+  for (QVariant &value : m_registeredCppExamples) {
+    if (value.toMap().value(QStringLiteral("id")).toString() != id)
+      continue;
+    value = entry;
+    return;
+  }
+  m_registeredCppExamples.push_back(entry);
+}
+
+void DpsimSimulationAdapter::clearRegisteredCppExamples() {
+  m_registeredCppExamples.clear();
 }
 
 QVariantMap DpsimSimulationAdapter::run(
@@ -710,14 +766,22 @@ QVariantMap DpsimSimulationAdapter::run(
     if (executable.isEmpty() && target.isEmpty())
       throw std::invalid_argument(
           "C++ example catalog entry has no executable or build target.");
+    QString buildDirectory =
+        entry.value(QStringLiteral("buildDirectory")).toString();
+    if (buildDirectory.isEmpty() && runningFromBuildTree())
+      buildDirectory = QStringLiteral(DPSIM_GUI_BUILD_DIR);
+    const bool canBuildFromRegisteredSource =
+        !entry.value(QStringLiteral("sourceRoot")).toString().isEmpty() &&
+        !buildDirectory.isEmpty();
     const bool canBuildInDevelopmentTree =
-        runningFromBuildTree() && !target.isEmpty();
+        (runningFromBuildTree() || canBuildFromRegisteredSource) &&
+        !target.isEmpty();
     // The build tree already carries one executable per catalog entry. Avoid
     // invoking `cmake --build` for every import: even an up-to-date build
     // performs substantial CMake work, which makes large catalogs feel frozen.
     // Build on demand only when this target has not been built yet.
     if (canBuildInDevelopmentTree && !QFileInfo::exists(executable)) {
-      if (!QFileInfo::exists(QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
+      if (!QFileInfo::exists(QDir(buildDirectory)
                                  .filePath(QStringLiteral("CMakeCache.txt"))))
         throw std::runtime_error(
             QStringLiteral("C++ example %1 is not installed and no development "
@@ -727,13 +791,13 @@ QVariantMap DpsimSimulationAdapter::run(
       QProcess builder;
       builder.setProgram(QStringLiteral(DPSIM_GUI_CMAKE_COMMAND));
       QStringList buildArguments{QStringLiteral("--build"),
-                                 QStringLiteral(DPSIM_GUI_BUILD_DIR),
+                                 buildDirectory,
                                  QStringLiteral("--target"), target};
       const QString buildConfig = QStringLiteral(DPSIM_GUI_BUILD_CONFIG);
       if (!buildConfig.isEmpty())
         buildArguments << QStringLiteral("--config") << buildConfig;
       builder.setArguments(buildArguments);
-      builder.setWorkingDirectory(QStringLiteral(DPSIM_GUI_BUILD_DIR));
+      builder.setWorkingDirectory(buildDirectory);
       builder.setProcessChannelMode(QProcess::MergedChannels);
       builder.start();
       if (!builder.waitForStarted(10000))
@@ -780,10 +844,20 @@ QVariantMap DpsimSimulationAdapter::run(
           "Could not create a temporary topology output directory.");
     const QString svgPath =
         topologyTemporaryDirectory.filePath(QStringLiteral("topology.svg"));
-    environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"), svgPath);
     const QString readyPath = svgPath + QStringLiteral(".ready");
-    if (previewOnly)
+    if (previewOnly) {
+      environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"), svgPath);
       environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_READY"), readyPath);
+      const QString graphvizDirectory =
+          graphvizPluginDirectory(buildDirectory);
+      if (!graphvizDirectory.isEmpty())
+        environment.insert(QStringLiteral("GVBINDIR"), graphvizDirectory);
+    } else {
+      // Topology rendering is only needed for the import preview. Keep normal
+      // authored simulations independent of Graphviz/plugin setup.
+      environment.remove(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"));
+      environment.remove(QStringLiteral("DPSIM_GUI_TOPOLOGY_READY"));
+    }
     const QString runRoot = previewOnly ? QStringLiteral("cxx-previews")
                                         : QStringLiteral("cxx-runs");
     const QString runDirectory =

@@ -60,6 +60,8 @@ class GuiController final : public QObject {
                  progressChanged)
   Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoStateChanged)
   Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoStateChanged)
+  Q_PROPERTY(QString dpsimSourceRoot READ dpsimSourceRoot WRITE
+                 setDpsimSourceRoot NOTIFY dpsimSourceRootChanged)
 
 public:
   explicit GuiController(QObject *parent = nullptr);
@@ -79,6 +81,8 @@ public:
   double canvasFontScale() const { return m_canvasFontScale; }
   double blockSizeScale() const { return m_blockSizeScale; }
   QString symbolStyle() const { return m_symbolStyle; }
+  QString dpsimSourceRoot() const { return m_dpsimSourceRoot; }
+  void setDpsimSourceRoot(const QString &path);
   bool running() const { return m_running; }
   bool previewing() const { return m_previewing; }
   bool layouting() const { return m_layouting; }
@@ -156,6 +160,7 @@ public:
   Q_INVOKABLE bool autosaveRecoverySnapshot();
   Q_INVOKABLE bool restoreRecoverySnapshot();
   Q_INVOKABLE void discardRecoverySnapshot();
+  void loadIntegratedCppExamples();
   Q_INVOKABLE void setWorkspaceState(const QVariantMap &state);
   Q_INVOKABLE QString archivePlotRunSnapshot(const QString &runId,
                                              const QVariantMap &result);
@@ -212,6 +217,7 @@ signals:
   void validationChanged();
   void progressChanged();
   void undoStateChanged();
+  void dpsimSourceRootChanged();
   void plotRunSnapshotLoaded(const QString &runId, const QVariantMap &result,
                              const QString &error);
 
@@ -235,6 +241,7 @@ private:
   // an already active template and skipped by setTemplateId().
   QString m_templateId;
   QString m_theme = QStringLiteral("System");
+  QString m_dpsimSourceRoot;
   double m_canvasFontScale = 1.0;
   double m_blockSizeScale = 1.0;
   QString m_symbolStyle = QStringLiteral("IEC");

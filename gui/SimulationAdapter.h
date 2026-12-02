@@ -17,6 +17,7 @@ public:
   using ProgressCallback = std::function<void(double)>;
   virtual ~SimulationAdapter() = default;
   virtual QVariantList templates() const = 0;
+  virtual void registerCppExample(const QVariantMap &entry) = 0;
   virtual QVariantMap
   run(const QString &mode, const QString &templateId,
       const QVariantMap &configuration = {},
@@ -30,8 +31,13 @@ public:
                                               const QVector<double> &values,
                                               qsizetype maxPoints = 10000);
   QVariantList templates() const override;
+  void registerCppExample(const QVariantMap &entry) override;
+  void clearRegisteredCppExamples();
   QVariantMap run(const QString &mode, const QString &templateId,
                   const QVariantMap &configuration = {},
                   const std::shared_ptr<std::atomic_bool> &stopRequested = {},
                   const ProgressCallback &progress = {}) override;
+
+private:
+  QVariantList m_registeredCppExamples;
 };

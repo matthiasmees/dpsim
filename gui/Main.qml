@@ -5865,10 +5865,28 @@ ApplicationWindow {
 				checked: rootWindow.integrateCppExport
 				onToggled: rootWindow.integrateCppExport = checked
 			}
+			RowLayout {
+				Layout.fillWidth: true
+				visible: integrateCppExportCheckBox.checked
+				Label { text: "DPsim source:"; color: rootWindow.colorMuted }
+				TextField {
+					id: dpsimSourceRootField
+					objectName: "dpsimSourceRootField"
+					Layout.fillWidth: true
+					readOnly: true
+					text: guiController.dpsimSourceRoot
+					selectByMouse: true
+				}
+				Button {
+					objectName: "chooseDpsimSourceRootButton"
+					text: "Browse…"
+					onClicked: dpsimSourceRootDialog.open()
+				}
+			}
 			Label {
 				Layout.fillWidth: true
 				visible: integrateCppExportCheckBox.checked
-				text: "Adds the source to dpsim/examples/cxx/Imported and registers a build target."
+				text: "Adds the source to the selected checkout’s dpsim/examples/cxx/Imported folder and registers a build target."
 				wrapMode: Text.WordWrap
 				color: rootWindow.colorMuted
 			}
@@ -5890,6 +5908,11 @@ ApplicationWindow {
 			exportCppOptionsDialog.close()
 			exportCppDialog.open()
 		}
+	}
+	FolderDialog {
+		id: dpsimSourceRootDialog
+		title: "Choose DPsim source checkout"
+		onAccepted: guiController.setDpsimSourceRoot(selectedFolder.toLocalFile())
 	}
 	FileDialog {
 		id: exportCimDialog
