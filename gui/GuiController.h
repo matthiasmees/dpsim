@@ -180,7 +180,8 @@ public:
   Q_INVOKABLE void importDpsimCpp(const QUrl &fileUrl);
   Q_INVOKABLE void loadCimDemo(const QString &demoId);
   Q_INVOKABLE void exportCim(const QUrl &fileUrl);
-  Q_INVOKABLE bool exportCpp(const QUrl &fileUrl);
+  Q_INVOKABLE bool exportCpp(const QUrl &fileUrl,
+                             bool integrateToDpsim = false);
   Q_INVOKABLE void stopPreview();
   Q_INVOKABLE void appendLog(const QString &message);
   Q_INVOKABLE void reportError(const QString &title, const QString &details,

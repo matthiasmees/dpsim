@@ -13422,13 +13422,28 @@ int main(int argc, char *argv[]) {
         source.contains("PowerflowBusType::VD") &&
         source.contains("systemEMT") &&
         source.contains("sim.setSystem(systemEMT)");
-    const bool passed = exported && runnableShape &&
+    const QString generatedSource = QString::fromUtf8(source);
+    const bool readableNames =
+        generatedSource.contains(QStringLiteral("\"node1\"")) &&
+        generatedSource.contains(QStringLiteral("\"node39\"")) &&
+        generatedSource.contains(QStringLiteral("generator1")) &&
+        generatedSource.contains(QStringLiteral("line1")) &&
+        generatedSource.contains(QStringLiteral("transformer1")) &&
+        generatedSource.contains(QStringLiteral("load1")) &&
+        !QRegularExpression(QStringLiteral(
+                                "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
+                                "[0-9a-f]{4}-[0-9a-f]{12}"),
+                            QRegularExpression::CaseInsensitiveOption)
+             .match(generatedSource)
+             .hasMatch();
+    const bool passed = exported && runnableShape && readableNames &&
                         controller.errorTitle().isEmpty();
     QTextStream(stdout)
         << "Loaded IEEE 39 CIM network C++ export "
         << (passed ? "passed" : "failed") << " (exported=" << exported
         << ", source bytes=" << source.size()
         << ", runnable generated topology=" << runnableShape
+        << ", readable names=" << readableNames
         << " [include=" << source.contains("#include <DPsim.h>")
         << ", topology=" << source.contains("SystemTopology")
         << ", PF=" << source.contains("systemPF")
@@ -13437,6 +13452,103 @@ int main(int argc, char *argv[]) {
         << ", setSystem=" << source.contains("sim.setSystem(systemEMT)")
         << "]"
         << ", error=" << controller.errorDetails() << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-ieee9-cpp-integration"))) {
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QObject *optionsDialog = window ? window->findChild<QObject *>(
+                                         QStringLiteral("exportCppOptionsDialog"))
+                                    : nullptr;
+    QObject *integrateCheckBox = window ? window->findChild<QObject *>(
+                                              QStringLiteral("integrateCppExportCheckBox"))
+                                         : nullptr;
+    const bool opened = optionsDialog && QMetaObject::invokeMethod(
+                                             optionsDialog, "open");
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const bool checkboxVisible =
+        opened && optionsDialog->property("visible").toBool() &&
+        integrateCheckBox && integrateCheckBox->property("visible").toBool();
+    const bool toggled = checkboxVisible &&
+                         QMetaObject::invokeMethod(integrateCheckBox, "toggle");
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    const bool checked = toggled &&
+                         integrateCheckBox->property("checked").toBool();
+    controller.loadCimDemo(QStringLiteral("ieee9"));
+    const QString outputPath = QDir::temp().filePath(
+        QStringLiteral("ieee9_roundtrip.cpp"));
+    const bool exported = checked && controller.exportCpp(
+                                         QUrl::fromLocalFile(outputPath), checked);
+    const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                              .absoluteFilePath(QStringLiteral("../..")));
+    const QString integratedPath = sourceRoot.filePath(
+        QStringLiteral("dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"));
+    const QString importedCmakePath = sourceRoot.filePath(
+        QStringLiteral("dpsim/examples/cxx/Imported/CMakeLists.txt"));
+    QFile exportedFile(outputPath);
+    QFile integratedFile(integratedPath);
+    QFile importedCmake(importedCmakePath);
+    const bool integrated =
+        exported && exportedFile.open(QIODevice::ReadOnly) &&
+        integratedFile.open(QIODevice::ReadOnly) &&
+        exportedFile.readAll() == integratedFile.readAll() &&
+        importedCmake.open(QIODevice::ReadOnly) &&
+        importedCmake.readAll().contains("Imported_ieee9_roundtrip");
+    const bool passed = checkboxVisible && checked && integrated &&
+                        controller.errorTitle().isEmpty();
+    QTextStream(stdout)
+        << "IEEE9 C++ integration option " << (passed ? "passed" : "failed")
+        << " (checkbox visible=" << checkboxVisible << ", checked=" << checked
+        << ", source and CMake registered=" << integrated << ", error="
+        << controller.errorDetails() << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (app.arguments().contains(
+          QStringLiteral("--verify-ieee9-cpp-roundtrip"))) {
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                              .absoluteFilePath(QStringLiteral("../..")));
+    const QString importedPath = sourceRoot.filePath(
+        QStringLiteral("dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"));
+    controller.importDpsimCpp(QUrl::fromLocalFile(importedPath));
+    const QString importedTemplate = controller.templateId();
+    const bool openedAsRunnableExample =
+        importedTemplate == QStringLiteral("cpp-Imported_ieee9_roundtrip") &&
+        controller.errorTitle().isEmpty();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const auto previewDeadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(40);
+    while (controller.previewing() &&
+           std::chrono::steady_clock::now() < previewDeadline) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    controller.setMode(QStringLiteral("EMT"));
+    controller.runSimulation();
+    const auto runDeadline =
+        std::chrono::steady_clock::now() + std::chrono::minutes(3);
+    while (controller.running() &&
+           std::chrono::steady_clock::now() < runDeadline) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const QVariantMap results = controller.results();
+    const bool simulated =
+        !controller.running() &&
+        results.value(QStringLiteral("executionKind")).toString() ==
+            QStringLiteral("standalone-cxx") &&
+        !results.value(QStringLiteral("cancelled")).toBool() &&
+        controller.status().contains(QStringLiteral("completed"),
+                                     Qt::CaseInsensitive);
+    const bool passed = openedAsRunnableExample && simulated;
+    QTextStream(stdout)
+        << "IEEE9 C++ import and GUI simulation "
+        << (passed ? "passed" : "failed") << " (registered as "
+        << importedTemplate << ", opened=" << openedAsRunnableExample
+        << ", simulated=" << simulated << ", samples="
+        << results.value(QStringLiteral("sampleCount")).toInt()
+        << ", status=" << controller.status() << ")\n";
+    Q_UNUSED(window);
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-power-flow-roles"))) {

@@ -1119,7 +1119,7 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
       errors << QStringLiteral("Bus identifiers must be non-empty and unique.");
       continue;
     }
-    const QString variable = safeId(id);
+    const QString variable = QStringLiteral("node%1").arg(buses.size() + 1);
     busVariables[id] = variable;
     buses.push_back({id, variable});
   }
@@ -2113,6 +2113,36 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
     return {{QStringLiteral("runnable"), false},
             {QStringLiteral("errors"), errors},
             {QStringLiteral("warnings"), warnings}};
+
+  // Keep the generated example readable even when its source model uses UUIDs
+  // (as CIM imports commonly do). These names are only applied to the emitted
+  // C++ text; the original IDs remain the keys for connections and events.
+  std::map<QString, QString> generatedComponentNames;
+  std::map<QString, int> generatedNameCounts;
+  const auto nameComponent = [&](const Component &component,
+                                 const QString &prefix) {
+    const int index = ++generatedNameCounts[prefix];
+    generatedComponentNames[component.id] = prefix + QString::number(index);
+  };
+  const auto nameComponents = [&](const std::vector<Component> &items,
+                                  const QString &prefix) {
+    for (const Component &component : items)
+      nameComponent(component, prefix);
+  };
+  nameComponents(sources, QStringLiteral("source"));
+  nameComponents(pvGenerators, QStringLiteral("generator"));
+  nameComponents(pqInverters, QStringLiteral("inverter"));
+  for (const Component &line : lines)
+    nameComponent(line, isTransformerKind(line.kind)
+                            ? QStringLiteral("transformer")
+                            : QStringLiteral("line"));
+  nameComponents(loads, QStringLiteral("load"));
+  nameComponents(shunts, QStringLiteral("shunt"));
+  nameComponents(piecewiseInductors, QStringLiteral("inductor"));
+  for (const Component &passive : ssnPassives)
+    nameComponent(passive, passive.kind == QStringLiteral("ssn-capacitor")
+                               ? QStringLiteral("capacitor")
+                               : QStringLiteral("inductor"));
 
   QString code = QString::fromUtf8(
                      R"CPP(// Generated from the DPsim blank 3-phase EMT canvas.
@@ -3859,6 +3889,47 @@ int main() {
       "  sim.stop();\n"
       "  std::cout << \"DPsimGUI_PROGRESS=100\" << std::endl;\n"
       "  return 0;\n}\n");
+
+  // Rename generated symbols and runtime component/node names in one pass so
+  // aliases cannot cascade into one another (for example node1/node10).
+  std::vector<std::pair<QString, QString>> replacements;
+  replacements.reserve((buses.size() + generatedComponentNames.size()) * 2);
+  const auto addCppStringAliases =
+      [&replacements](const QString &id, const QString &name,
+                      const QStringList &prefixes) {
+        const QStringList suffixes{QString{}, QStringLiteral("_PF"),
+                                   QStringLiteral("_EMT"),
+                                   QStringLiteral("_A"),
+                                   QStringLiteral("_B")};
+        for (const QString &suffix : suffixes) {
+          replacements.emplace_back(cppString(id + suffix),
+                                    cppString(name + suffix));
+          for (const QString &prefix : prefixes)
+            replacements.emplace_back(cppString(prefix + id + suffix),
+                                      cppString(prefix + name + suffix));
+        }
+      };
+  for (const Bus &bus : buses) {
+    replacements.emplace_back(safeId(bus.id), bus.variable);
+    addCppStringAliases(bus.id, bus.variable,
+                        {QStringLiteral("v_"), QStringLiteral("i_")});
+  }
+  for (const auto &entry : generatedComponentNames) {
+    replacements.emplace_back(safeId(entry.first), entry.second);
+    addCppStringAliases(entry.first, entry.second,
+                        {QStringLiteral("i_"), QStringLiteral("p_"),
+                         QStringLiteral("state_")});
+  }
+  std::sort(replacements.begin(), replacements.end(),
+            [](const auto &left, const auto &right) {
+              return left.first.size() > right.first.size();
+            });
+  for (std::size_t i = 0; i < replacements.size(); ++i)
+    code.replace(replacements[i].first,
+                 QStringLiteral("__DPSIM_GENERATED_NAME_%1__").arg(i));
+  for (std::size_t i = 0; i < replacements.size(); ++i)
+    code.replace(QStringLiteral("__DPSIM_GENERATED_NAME_%1__").arg(i),
+                 replacements[i].second);
 
   return {{QStringLiteral("runnable"), true},
           {QStringLiteral("source"), code},

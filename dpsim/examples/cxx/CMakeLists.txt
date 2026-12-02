@@ -331,6 +331,12 @@ foreach(SOURCE
 	target_compile_options(${TARGET} PUBLIC ${DPSIM_CXX_FLAGS})
 endforeach()
 
+# Imported C++ examples are appended before the GUI catalog and install rules
+# are generated, so the GUI can reopen and run a just-exported source file.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Imported/CMakeLists.txt")
+	add_subdirectory(Imported)
+endif()
+
 if(APPLE AND DPSIM_BUILD_GUI AND DPSIM_GUI_BUNDLE_SHARED_DPSIM)
 	set_target_properties(${DPSIM_GUI_CXX_TARGETS} PROPERTIES
 		INSTALL_RPATH "@executable_path/../../Frameworks")

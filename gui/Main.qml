@@ -65,6 +65,7 @@ ApplicationWindow {
 	property bool eventsPanelOpen: false
 	property bool settingsPanelOpen: false
 	property bool showAdvancedModelVariants: false
+	property bool integrateCppExport: false
 	property bool parameterTableExpanded: false
 	property var parameterTableWindow: null
 	property var parameterTableScrollView: null
@@ -2769,7 +2770,7 @@ ApplicationWindow {
 						MenuItem { text: "Save"; onTriggered: rootWindow.saveAndContinue() }
 						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
 						MenuSeparator {}
-						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: exportCppDialog.open() }
+						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: exportCppOptionsDialog.open() }
 					}
 				}
 				ToolButton {
@@ -5839,7 +5840,56 @@ ApplicationWindow {
 		fileMode: FileDialog.SaveFile
 		defaultSuffix: "cpp"
 		nameFilters: ["DPsim C++ source (*.cpp)"]
-		onAccepted: guiController.exportCpp(selectedFile)
+		onAccepted: guiController.exportCpp(selectedFile, rootWindow.integrateCppExport)
+	}
+	Dialog {
+		id: exportCppOptionsDialog
+		objectName: "exportCppOptionsDialog"
+		title: "Export to DPsim C++"
+		modal: true
+		anchors.centerIn: parent
+		width: Math.min(440, rootWindow.width - 40)
+		standardButtons: Dialog.NoButton
+		contentItem: ColumnLayout {
+			spacing: 12
+			Label {
+				Layout.fillWidth: true
+				text: "Export this model as a standalone DPsim C++ example."
+				wrapMode: Text.WordWrap
+				color: rootWindow.colorText
+			}
+			CheckBox {
+				id: integrateCppExportCheckBox
+				objectName: "integrateCppExportCheckBox"
+				text: "Integrate to DPsim"
+				checked: rootWindow.integrateCppExport
+				onToggled: rootWindow.integrateCppExport = checked
+			}
+			Label {
+				Layout.fillWidth: true
+				visible: integrateCppExportCheckBox.checked
+				text: "Adds the source to dpsim/examples/cxx/Imported and registers a build target."
+				wrapMode: Text.WordWrap
+				color: rootWindow.colorMuted
+			}
+		}
+		footer: DialogButtonBox {
+			alignment: Qt.AlignRight
+			Button {
+				text: "Cancel"
+				DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+			}
+			Button {
+				objectName: "exportCppChooseFileButton"
+				text: "Choose file…"
+				DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+			}
+		}
+		onRejected: exportCppOptionsDialog.close()
+		onAccepted: {
+			exportCppOptionsDialog.close()
+			exportCppDialog.open()
+		}
 	}
 	FileDialog {
 		id: exportCimDialog
