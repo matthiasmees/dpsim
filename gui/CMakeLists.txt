@@ -39,6 +39,11 @@ qt_add_executable(dpsim-gui
 	ComponentModelRegistry.h
 	SimulationAdapter.h
 )
+if(DPSIM_GUI_ENABLE_QML_TESTS)
+	target_sources(dpsim-gui PRIVATE
+		LayoutZoomStressVerifier.cpp
+		LayoutZoomStressVerifier.h)
+endif()
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui
 	VERSION 1.0

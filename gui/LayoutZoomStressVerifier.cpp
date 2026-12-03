@@ -1,0 +1,346 @@
+#include "LayoutZoomStressVerifier.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QQuickItem>
+#include <QTemporaryDir>
+#include <QTextStream>
+#include <QTimer>
+#include <QUrl>
+#include <QtTest/QTest>
+
+#include <algorithm>
+#include <chrono>
+
+namespace {
+QQuickItem *findStressVisualItem(QQuickItem *parent, const QString &name) {
+  if (!parent)
+    return nullptr;
+  if (parent->objectName() == name)
+    return parent;
+  for (QQuickItem *child : parent->childItems())
+    if (QQuickItem *match = findStressVisualItem(child, name))
+      return match;
+  return nullptr;
+}
+} // namespace
+
+int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
+  if (!window) {
+    QTextStream(stderr) << "Layout/zoom stress test has no GUI window.\n";
+    return EXIT_FAILURE;
+  }
+  auto *networkCanvas = findStressVisualItem(window->contentItem(),
+                                             QStringLiteral("networkCanvas"));
+  if (!networkCanvas) {
+    QTextStream(stderr) << "Layout/zoom stress test has no canvas item.\n";
+    return EXIT_FAILURE;
+  }
+  networkCanvas->setProperty("profileStressPaint", true);
+  window->show();
+  const QList<QPair<QString, qsizetype>> fixtures{
+      {QStringLiteral("ieee9-pf"), 9},
+      {QStringLiteral("ieee39"), 39},
+      {QStringLiteral("ieee118"), 118}};
+  QStringList reports;
+  bool passed = true;
+  for (const auto &fixture : fixtures) {
+    qint64 layoutTransitions = 0;
+    const QMetaObject::Connection transitionConnection = QObject::connect(
+        &controller, &GuiController::layoutingChanged, &controller,
+        [&layoutTransitions]() { ++layoutTransitions; });
+    QElapsedTimer heartbeatClock;
+    heartbeatClock.start();
+    qint64 previousHeartbeatMs = 0;
+    qint64 maximumHeartbeatGapMs = 0;
+    QTimer heartbeat;
+    heartbeat.setInterval(10);
+    QObject::connect(
+        &heartbeat, &QTimer::timeout, &controller,
+        [&heartbeatClock, &previousHeartbeatMs, &maximumHeartbeatGapMs]() {
+          const qint64 now = heartbeatClock.elapsed();
+          maximumHeartbeatGapMs =
+              std::max(maximumHeartbeatGapMs, now - previousHeartbeatMs);
+          previousHeartbeatMs = now;
+        });
+    heartbeat.start();
+    QElapsedTimer layoutTimer;
+    layoutTimer.start();
+    controller.setTemplateId(fixture.first);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    QElapsedTimer requestBatchTimer;
+    requestBatchTimer.start();
+    bool interactionsInvoked = true;
+    qint64 maximumInteractionMs = 0;
+    qint64 maximumLayoutRequestMs = 0;
+    qint64 maximumZoomInvocationMs = 0;
+    qint64 maximumPanInvocationMs = 0;
+    qint64 maximumEventPumpMs = 0;
+    qint64 maximumCanvasPaintMs = 0;
+    for (int request = 0; request < 20; ++request) {
+      QElapsedTimer interactionTimer;
+      interactionTimer.start();
+      QElapsedTimer layoutRequestTimer;
+      layoutRequestTimer.start();
+      controller.autoLayoutAsync(QString(), 1600.0, 900.0);
+      maximumLayoutRequestMs =
+          std::max(maximumLayoutRequestMs, layoutRequestTimer.elapsed());
+      const double zoom = request % 2 == 0 ? 1.2 : 1.0 / 1.2;
+      const double centerX = 0.25 + (request % 5) * 0.125;
+      const double centerY = 0.25 + ((request * 3) % 5) * 0.125;
+      QElapsedTimer zoomTimer;
+      zoomTimer.start();
+      const bool zoomInvoked = QMetaObject::invokeMethod(
+          window, "zoomCanvas", Q_ARG(QVariant, QVariant(zoom)));
+      maximumZoomInvocationMs =
+          std::max(maximumZoomInvocationMs, zoomTimer.elapsed());
+      QElapsedTimer panTimer;
+      panTimer.start();
+      const bool panInvoked = QMetaObject::invokeMethod(
+          window, "centerCanvasPoint", Q_ARG(QVariant, QVariant(centerX)),
+          Q_ARG(QVariant, QVariant(centerY)));
+      maximumPanInvocationMs =
+          std::max(maximumPanInvocationMs, panTimer.elapsed());
+      interactionsInvoked = interactionsInvoked && zoomInvoked && panInvoked;
+      QElapsedTimer eventPumpTimer;
+      eventPumpTimer.start();
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+      maximumEventPumpMs =
+          std::max(maximumEventPumpMs, eventPumpTimer.elapsed());
+      maximumCanvasPaintMs = std::max(
+          maximumCanvasPaintMs,
+          qRound64(
+              networkCanvas->property("stressPaintDurationMs").toDouble()));
+      maximumInteractionMs =
+          std::max(maximumInteractionMs, interactionTimer.elapsed());
+    }
+    const qint64 requestBatchMs = requestBatchTimer.elapsed();
+    const auto layoutDeadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(90);
+    while (controller.layouting() &&
+           std::chrono::steady_clock::now() < layoutDeadline) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+      QTest::qWait(1);
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    QTest::qWait(40);
+    heartbeat.stop();
+    QObject::disconnect(transitionConnection);
+    const QVariantMap configuration = controller.configuration();
+    QVariantList buses =
+        fixture.first == QStringLiteral("ieee9-pf")
+            ? configuration.value(QStringLiteral("layoutBuses")).toList()
+            : configuration.value(QStringLiteral("buses")).toList();
+    if (buses.isEmpty())
+      buses = configuration.value(QStringLiteral("layoutBuses")).toList();
+    const bool validLayout =
+        buses.size() == fixture.second &&
+        !configuration.value(QStringLiteral("diagramPositions"))
+             .toMap()
+             .isEmpty() &&
+        controller.errorTitle().isEmpty();
+    const bool responsive = maximumHeartbeatGapMs < 1000 &&
+                            maximumInteractionMs < 1000 &&
+                            layoutTransitions <= 2;
+    const bool fixturePassed = interactionsInvoked && validLayout &&
+                               responsive && !controller.layouting();
+    passed = passed && fixturePassed;
+    reports.push_back(
+        QStringLiteral("%1: %2 buses, layout %3 ms, request/zoom/pan batch "
+                       "%4 ms, max layout request %5 ms, max zoom call %6 "
+                       "ms, max pan call %7 ms, max event pump %8 ms, max "
+                       "canvas JS paint %9 ms, max combined iteration "
+                       "%10 ms, max GUI heartbeat gap %11 ms, layout state "
+                       "transitions %12 (%13)")
+            .arg(fixture.first)
+            .arg(buses.size())
+            .arg(layoutTimer.elapsed())
+            .arg(requestBatchMs)
+            .arg(maximumLayoutRequestMs)
+            .arg(maximumZoomInvocationMs)
+            .arg(maximumPanInvocationMs)
+            .arg(maximumEventPumpMs)
+            .arg(maximumCanvasPaintMs)
+            .arg(maximumInteractionMs)
+            .arg(maximumHeartbeatGapMs)
+            .arg(layoutTransitions)
+            .arg(fixturePassed ? QStringLiteral("passed")
+                               : QStringLiteral("failed")));
+    if (!fixturePassed)
+      break;
+  }
+  bool workflowPassed = false;
+  if (passed) {
+    QTemporaryDir workflowDirectory;
+    GuiController workflowController;
+    workflowController.setTemplateId(QStringLiteral("ieee39"));
+    const QVariantList loads = workflowController.configuration()
+                                   .value(QStringLiteral("loads"))
+                                   .toList();
+    const QString loadId =
+        loads.isEmpty()
+            ? QString{}
+            : loads.first().toMap().value(QStringLiteral("id")).toString();
+    const double originalLoadPower =
+        loads.isEmpty() ? 0.0
+                        : loads.first()
+                              .toMap()
+                              .value(QStringLiteral("activePowerKw"))
+                              .toDouble();
+    bool modeSequence = true;
+    for (const QString &mode :
+         {QStringLiteral("PF"), QStringLiteral("DP"), QStringLiteral("EMT")}) {
+      workflowController.setMode(mode);
+      modeSequence = modeSequence && workflowController.mode() == mode;
+    }
+    workflowController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
+                                             5e-5);
+    workflowController.setConfigurationValue(
+        QStringLiteral("simulationTimeSeconds"), 0.01);
+    const auto runAndWait = [&workflowController]() {
+      QEventLoop loop;
+      QTimer timeout;
+      timeout.setSingleShot(true);
+      QObject::connect(&workflowController, &GuiController::runningChanged,
+                       &loop, [&workflowController, &loop]() {
+                         if (!workflowController.running())
+                           loop.quit();
+                       });
+      QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+      workflowController.runSimulation();
+      if (!workflowController.running()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (!workflowController.errorTitle().isEmpty())
+          return QVariantMap{};
+        return workflowController.results();
+      }
+      timeout.start(120000);
+      loop.exec();
+      if (workflowController.running() ||
+          !workflowController.errorTitle().isEmpty())
+        return QVariantMap{};
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      return workflowController.results();
+    };
+    const QVariantMap firstRun = runAndWait();
+    const QString firstRunStatus = workflowController.status();
+    const QString firstRunError = workflowController.errorTitle();
+    const bool firstRunHasPlot =
+        !firstRun.value(QStringLiteral("plotSeries")).toList().isEmpty();
+    const bool hasEditableLoad = !loadId.isEmpty() && originalLoadPower > 0.0;
+    if (hasEditableLoad && !firstRun.isEmpty())
+      workflowController.setComponentValue(QStringLiteral("load"), loadId,
+                                           QStringLiteral("activePowerKw"),
+                                           originalLoadPower * 1.05);
+    double editedLoadPower = 0.0;
+    for (const QVariant &entry : workflowController.configuration()
+                                     .value(QStringLiteral("loads"))
+                                     .toList())
+      if (entry.toMap().value(QStringLiteral("id")).toString() == loadId)
+        editedLoadPower =
+            entry.toMap().value(QStringLiteral("activePowerKw")).toDouble();
+    const bool loadEditApplied =
+        hasEditableLoad &&
+        std::abs(editedLoadPower - originalLoadPower * 1.05) < 1e-6;
+    const bool editedLoad =
+        loadEditApplied && !firstRun.isEmpty() && firstRunHasPlot;
+    const QVariantMap secondRun = editedLoad ? runAndWait() : QVariantMap{};
+    const bool repeatedRunHasPlot =
+        !secondRun.value(QStringLiteral("plotSeries")).toList().isEmpty();
+    const QString firstRunId =
+        firstRun.value(QStringLiteral("runId")).toString();
+    const QString secondRunId =
+        secondRun.value(QStringLiteral("runId")).toString();
+    const QString firstReference =
+        firstRunId.isEmpty()
+            ? QString{}
+            : workflowController.archivePlotRunSnapshot(firstRunId, firstRun);
+    const QString secondReference =
+        secondRunId.isEmpty()
+            ? QString{}
+            : workflowController.archivePlotRunSnapshot(secondRunId, secondRun);
+    const QVariantList plotRuns{
+        QVariantMap{{QStringLiteral("runId"), firstRunId},
+                    {QStringLiteral("sequence"), 1},
+                    {QStringLiteral("mode"), QStringLiteral("EMT")},
+                    {QStringLiteral("templateId"), QStringLiteral("ieee39")},
+                    {QStringLiteral("resultReference"), firstReference},
+                    {QStringLiteral("available"), true}},
+        QVariantMap{{QStringLiteral("runId"), secondRunId},
+                    {QStringLiteral("sequence"), 2},
+                    {QStringLiteral("mode"), QStringLiteral("EMT")},
+                    {QStringLiteral("templateId"), QStringLiteral("ieee39")},
+                    {QStringLiteral("resultReference"), secondReference},
+                    {QStringLiteral("available"), true}}};
+    workflowController.setWorkspaceState(
+        QVariantMap{{QStringLiteral("rows"), 2},
+                    {QStringLiteral("columns"), 2},
+                    {QStringLiteral("tiles"), QVariantList{}},
+                    {QStringLiteral("plotRuns"), plotRuns},
+                    {QStringLiteral("plotAssetLayoutVersion"), 2}});
+    const QVariantMap expectedConfiguration =
+        workflowController.configuration();
+    const QVariantMap expectedWorkspace = workflowController.workspaceState();
+    const QString projectPath =
+        workflowDirectory.filePath(QStringLiteral("layout-zoom-stress.sim"));
+    const bool saved =
+        workflowDirectory.isValid() && modeSequence && editedLoad &&
+        !secondRun.isEmpty() && repeatedRunHasPlot &&
+        firstRun.value(QStringLiteral("runId")) !=
+            secondRun.value(QStringLiteral("runId")) &&
+        !firstReference.isEmpty() && !secondReference.isEmpty() &&
+        expectedWorkspace.value(QStringLiteral("plotRuns")).toList().size() >=
+            2 &&
+        workflowController.saveCase(QUrl::fromLocalFile(projectPath));
+    workflowController.setMode(QStringLiteral("PF"));
+    const bool reopened =
+        saved && workflowController.loadCase(QUrl::fromLocalFile(projectPath));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const QVariantMap restoredWorkspace = workflowController.workspaceState();
+    workflowPassed =
+        reopened &&
+        workflowController.templateId() == QStringLiteral("ieee39") &&
+        workflowController.mode() == QStringLiteral("EMT") &&
+        workflowController.configuration() == expectedConfiguration &&
+        restoredWorkspace.value(QStringLiteral("plotRuns")).toList().size() >=
+            2 &&
+        workflowController.errorTitle().isEmpty();
+    passed = passed && workflowPassed;
+    QStringList failedWorkflowChecks;
+    if (!modeSequence)
+      failedWorkflowChecks << QStringLiteral("mode changes");
+    if (firstRun.isEmpty())
+      failedWorkflowChecks << QStringLiteral("first EMT run");
+    if (!firstRun.isEmpty() && !firstRunHasPlot)
+      failedWorkflowChecks << QStringLiteral("first-run plot data");
+    if (!loadEditApplied)
+      failedWorkflowChecks << QStringLiteral("load edit");
+    if (secondRun.isEmpty() || !repeatedRunHasPlot)
+      failedWorkflowChecks << QStringLiteral("second EMT run or plot data");
+    if (!saved)
+      failedWorkflowChecks << QStringLiteral("project save or plot workspace");
+    if (!workflowPassed)
+      failedWorkflowChecks << QStringLiteral("project reopen state");
+    reports.push_back(
+        QStringLiteral("ieee39 combined workflow: mode changes PF/DP/EMT, "
+                       "load edit, repeated EMT runs and plots, save/reopen "
+                       "%1%2 [load=%3, first plot=%4, status=%5, "
+                       "error=%6]")
+            .arg(workflowPassed ? QStringLiteral("passed")
+                                : QStringLiteral("failed"))
+            .arg(
+                failedWorkflowChecks.isEmpty()
+                    ? QString{}
+                    : QStringLiteral(" (failed: %1)")
+                          .arg(failedWorkflowChecks.join(QStringLiteral(", "))))
+            .arg(loadId)
+            .arg(firstRunHasPlot)
+            .arg(firstRunStatus)
+            .arg(firstRunError));
+  }
+  QTextStream(stdout) << "Repeated layout/zoom/pan stress "
+                      << (passed ? "passed" : "failed") << '\n'
+                      << reports.join(QLatin1Char('\n')) << '\n';
+  return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+}

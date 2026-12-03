@@ -4,6 +4,9 @@
 #include "DpsimPowerFlow.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiController.h"
+#ifdef DPSIM_GUI_ENABLE_QML_TESTS
+#include "LayoutZoomStressVerifier.h"
+#endif
 #include "GuiOutputRetention.h"
 #include "GuiPaths.h"
 #ifdef __APPLE__
@@ -168,6 +171,7 @@ QQuickItem *findVisualItem(QQuickItem *parent, const QString &objectName) {
       return match;
   return nullptr;
 }
+
 } // namespace
 #endif
 
@@ -16943,155 +16947,7 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(
           QStringLiteral("--verify-layout-zoom-stress"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    if (!window) {
-      QTextStream(stderr) << "Layout/zoom stress test has no GUI window.\n";
-      return EXIT_FAILURE;
-    }
-    auto *networkCanvas = findVisualItem(window->contentItem(),
-                                         QStringLiteral("networkCanvas"));
-    if (!networkCanvas) {
-      QTextStream(stderr) << "Layout/zoom stress test has no canvas item.\n";
-      return EXIT_FAILURE;
-    }
-    networkCanvas->setProperty("profileStressPaint", true);
-    window->show();
-    const QList<QPair<QString, qsizetype>> fixtures{
-        {QStringLiteral("ieee9-pf"), 9}, {QStringLiteral("ieee39"), 39},
-        {QStringLiteral("ieee118"), 118}};
-    QStringList reports;
-    bool passed = true;
-    for (const auto &fixture : fixtures) {
-      qint64 layoutTransitions = 0;
-      const QMetaObject::Connection transitionConnection = QObject::connect(
-          &controller, &GuiController::layoutingChanged, &app,
-          [&layoutTransitions]() { ++layoutTransitions; });
-      QElapsedTimer heartbeatClock;
-      heartbeatClock.start();
-      qint64 previousHeartbeatMs = 0;
-      qint64 maximumHeartbeatGapMs = 0;
-      QTimer heartbeat;
-      heartbeat.setInterval(10);
-      QObject::connect(&heartbeat, &QTimer::timeout, &app,
-                       [&heartbeatClock, &previousHeartbeatMs,
-                        &maximumHeartbeatGapMs]() {
-                         const qint64 now = heartbeatClock.elapsed();
-                         maximumHeartbeatGapMs =
-                             std::max(maximumHeartbeatGapMs,
-                                      now - previousHeartbeatMs);
-                         previousHeartbeatMs = now;
-                       });
-      heartbeat.start();
-      QElapsedTimer layoutTimer;
-      layoutTimer.start();
-      controller.setTemplateId(fixture.first);
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-      QElapsedTimer requestBatchTimer;
-      requestBatchTimer.start();
-      bool interactionsInvoked = true;
-      qint64 maximumInteractionMs = 0;
-      qint64 maximumLayoutRequestMs = 0;
-      qint64 maximumZoomInvocationMs = 0;
-      qint64 maximumPanInvocationMs = 0;
-      qint64 maximumEventPumpMs = 0;
-      qint64 maximumCanvasPaintMs = 0;
-      for (int request = 0; request < 20; ++request) {
-        QElapsedTimer interactionTimer;
-        interactionTimer.start();
-        QElapsedTimer layoutRequestTimer;
-        layoutRequestTimer.start();
-        controller.autoLayoutAsync(QString(), 1600.0, 900.0);
-        maximumLayoutRequestMs =
-            std::max(maximumLayoutRequestMs, layoutRequestTimer.elapsed());
-        const double zoom = request % 2 == 0 ? 1.2 : 1.0 / 1.2;
-        const double centerX = 0.25 + (request % 5) * 0.125;
-        const double centerY = 0.25 + ((request * 3) % 5) * 0.125;
-        QElapsedTimer zoomTimer;
-        zoomTimer.start();
-        const bool zoomInvoked = QMetaObject::invokeMethod(
-            window, "zoomCanvas", Q_ARG(QVariant, QVariant(zoom)));
-        maximumZoomInvocationMs =
-            std::max(maximumZoomInvocationMs, zoomTimer.elapsed());
-        QElapsedTimer panTimer;
-        panTimer.start();
-        const bool panInvoked = QMetaObject::invokeMethod(
-            window, "centerCanvasPoint", Q_ARG(QVariant, QVariant(centerX)),
-            Q_ARG(QVariant, QVariant(centerY)));
-        maximumPanInvocationMs =
-            std::max(maximumPanInvocationMs, panTimer.elapsed());
-        interactionsInvoked = interactionsInvoked && zoomInvoked && panInvoked;
-        QElapsedTimer eventPumpTimer;
-        eventPumpTimer.start();
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-        maximumEventPumpMs =
-            std::max(maximumEventPumpMs, eventPumpTimer.elapsed());
-        maximumCanvasPaintMs =
-            std::max(maximumCanvasPaintMs,
-                     qRound64(networkCanvas->property(
-                                  "stressPaintDurationMs")
-                                  .toDouble()));
-        maximumInteractionMs =
-            std::max(maximumInteractionMs, interactionTimer.elapsed());
-      }
-      const qint64 requestBatchMs = requestBatchTimer.elapsed();
-      const auto layoutDeadline =
-          std::chrono::steady_clock::now() + std::chrono::seconds(90);
-      while (controller.layouting() &&
-             std::chrono::steady_clock::now() < layoutDeadline) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-        QTest::qWait(1);
-      }
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-      QTest::qWait(40);
-      heartbeat.stop();
-      QObject::disconnect(transitionConnection);
-      const QVariantMap configuration = controller.configuration();
-      QVariantList buses =
-          fixture.first == QStringLiteral("ieee9-pf")
-              ? configuration.value(QStringLiteral("layoutBuses")).toList()
-              : configuration.value(QStringLiteral("buses")).toList();
-      if (buses.isEmpty())
-        buses = configuration.value(QStringLiteral("layoutBuses")).toList();
-      const bool validLayout =
-          buses.size() == fixture.second &&
-          !configuration.value(QStringLiteral("diagramPositions"))
-               .toMap()
-               .isEmpty() &&
-          controller.errorTitle().isEmpty();
-      const bool responsive = maximumHeartbeatGapMs < 1000 &&
-                              maximumInteractionMs < 1000 &&
-                              layoutTransitions <= 2;
-      const bool fixturePassed = interactionsInvoked && validLayout &&
-                                 responsive && !controller.layouting();
-      passed = passed && fixturePassed;
-      reports.push_back(
-          QStringLiteral("%1: %2 buses, layout %3 ms, request/zoom/pan batch "
-                         "%4 ms, max layout request %5 ms, max zoom call %6 "
-                         "ms, max pan call %7 ms, max event pump %8 ms, max "
-                         "canvas JS paint %9 ms, max combined iteration "
-                         "%10 ms, max GUI heartbeat gap %11 ms, layout state "
-                         "transitions %12 (%13)")
-              .arg(fixture.first)
-              .arg(buses.size())
-              .arg(layoutTimer.elapsed())
-              .arg(requestBatchMs)
-              .arg(maximumLayoutRequestMs)
-              .arg(maximumZoomInvocationMs)
-              .arg(maximumPanInvocationMs)
-              .arg(maximumEventPumpMs)
-              .arg(maximumCanvasPaintMs)
-              .arg(maximumInteractionMs)
-              .arg(maximumHeartbeatGapMs)
-              .arg(layoutTransitions)
-              .arg(fixturePassed ? QStringLiteral("passed")
-                                 : QStringLiteral("failed")));
-      if (!fixturePassed)
-        break;
-    }
-    QTextStream(stdout)
-        << "Repeated layout/zoom/pan stress "
-        << (passed ? "passed" : "failed") << '\n'
-        << reports.join(QLatin1Char('\n')) << '\n';
-    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+    return verifyLayoutZoomStress(controller, window);
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-large-network-interactions"))) {
