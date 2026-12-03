@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Implementation audit at `codex/gui-mvp`, code commit `54f0843f3`. The test-only layout stress workflow has since been extracted from `main.cpp` into `LayoutZoomStressVerifier.cpp`; application boundaries are otherwise as shown.
+Architecture map originally audited at `codex/gui-mvp`, code commit `54f0843f3`. At current code commit `fb19c99a`, the controller also coalesces overlapping topology-layout requests; this changes async coordination within the shown controller boundary but not the broader class or frontend/backend boundaries. The test-only layout stress workflow has since been extracted from `main.cpp` into `LayoutZoomStressVerifier.cpp`.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
