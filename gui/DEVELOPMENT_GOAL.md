@@ -1480,4 +1480,8 @@ claim that the full scope is complete.
   XCB desktop display: IEEE118 completed in 2,157 ms, with a 231 ms maximum
   heartbeat gap and 30 ms maximum Canvas paint; the 16-request layout burst
   retained one concurrent worker. No system wait/force-quit prompt appeared,
-  so the reported failure remains unreproduced.
+  so the reported failure remains unreproduced. After this change, the full
+  Linux Release CTest suite passed 59/59 in 302.30 seconds. The isolated
+  installed package passed `VerifyGuiInstall.cmake`, theme startup, and IEEE9
+  PF; its registered desktop entry launched the packaged executable and kept
+  it open for a four-second startup check.
