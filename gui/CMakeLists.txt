@@ -43,6 +43,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	target_sources(dpsim-gui PRIVATE
 		ComponentDropVerifier.cpp
 		ComponentDropVerifier.h
+		ComponentPortConnectionVerifier.cpp
+		ComponentPortConnectionVerifier.h
 		LayoutZoomStressVerifier.cpp
 		LayoutZoomStressVerifier.h)
 endif()

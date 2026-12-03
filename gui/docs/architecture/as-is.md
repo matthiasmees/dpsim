@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Architecture map originally audited at `codex/gui-mvp`, code commit `54f0843f3`. At current code commit `fb19c99a`, the controller also coalesces overlapping topology-layout requests; this changes async coordination within the shown controller boundary but not the broader class or frontend/backend boundaries. The test-only layout stress workflow has since been extracted from `main.cpp` into `LayoutZoomStressVerifier.cpp`.
+Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop and component-port verifiers; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, and three test-only verifiers now live in dedicated translation units. These changes do not alter the broader class or frontend/backend boundaries.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
@@ -20,6 +20,8 @@ flowchart TB
   subgraph APP[Application/controller layer — gui/]
     Entry[main.cpp\nQGuiApplication, startup, QML registration, CLI and verification dispatch]
     StressVerifier[LayoutZoomStressVerifier\ntest-only IEEE9/39/118 interaction stress and workflow]
+    DropVerifier[ComponentDropVerifier\ntest-only palette search/drop, placement and drag-preview workflow]
+    PortVerifier[ComponentPortConnectionVerifier\ntest-only blank-canvas and IEEE39 terminal/tap connection workflow]
     Controller[GuiController\nQ_PROPERTY / Q_INVOKABLE API, edit commands, lifecycle and coordination]
     Config[GuiController::m_configuration\ncanonical network and simulation configuration QVariantMap]
     Workspace[GuiController::m_workspaceState\nplot workspace snapshot]
@@ -33,7 +35,13 @@ flowchart TB
     QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
     Entry -->|constructs and owns| Controller
     Entry -->|registers| QMLBridge
-    Entry -->|dispatches test-only verifier| StressVerifier
+    Entry -->|dispatches test-only verifiers| StressVerifier
+    Entry -->|dispatches test-only verifiers| DropVerifier
+    Entry -->|dispatches test-only verifiers| PortVerifier
+    DropVerifier -->|queries model and drives QML interaction API| Controller
+    DropVerifier -->|inspects live items and dispatches input| MainQML
+    PortVerifier -->|queries model and dispatches canvas input| Controller
+    PortVerifier -->|inspects live scene and invokes QML handlers| MainQML
     QMLBridge <--> MainQML
     Controller --> Config
     Controller --> Workspace

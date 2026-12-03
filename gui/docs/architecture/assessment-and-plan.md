@@ -2,15 +2,17 @@
 
 ## Scope and baseline
 
-Initial audit and synchronization were performed from branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization; the nine upstream commits were fast-forwarded. The implementation snapshot below is refreshed at code commit `54f0843f3`.
+Initial audit and synchronization were performed from branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization; the nine upstream commits were fast-forwarded. The implementation snapshot below is refreshed after extracting the component-drop and component-port verifiers.
 
 Current source sizes and responsibilities at that implementation snapshot:
 
 | File | Lines | Observed responsibility |
 |---|---:|---|
-| `gui/main.cpp` | 17,979 | Application/bootstrap, command-line paths, and a large compiled-in verification suite; the layout/zoom stress workflow now lives in a test-only helper |
-| `gui/LayoutZoomStressVerifier.cpp` | 346 | Test-only IEEE9/39/118 interaction stress plus an IEEE39 edit/simulation/plot/persistence workflow |
-| `gui/GuiController.cpp` | 8,206 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
+| `gui/main.cpp` | 17,454 | Application/bootstrap, command-line paths, and the remaining compiled-in verification suite |
+| `gui/LayoutZoomStressVerifier.cpp` | 452 | Test-only IEEE9/39/118 interaction stress, Linux CPU/RSS telemetry, and an IEEE39 edit/simulation/plot/persistence workflow |
+| `gui/ComponentDropVerifier.cpp` | 336 | Test-only palette search/drop, context placement/paste, and canvas drag-preview verification |
+| `gui/ComponentPortConnectionVerifier.cpp` | 253 | Test-only blank-canvas and IEEE39 component-port/bus-tap connection verification |
+| `gui/GuiController.cpp` | 8,273 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
 | `gui/Main.qml` | 6,252 | Main window, editing and canvas, component geometry/hit testing, settings/events/dialogs, plot workspace; derived bus lookup and debounced viewport persistence |
 | `gui/DpsimEmt3CaseGenerator.cpp` | 3,938 | Canvas translations and extensive C++ generation for EMT component cases |
 | `gui/DpsimNetworkRunner.cpp` | 3,813 | Network parsing, PF initialization, DP/EMT model assembly, event handling, CSV parsing and result mapping |
@@ -116,7 +118,7 @@ Host: Fedora 45, Release build, current source at `e34f0acbe`, local Qt 6.11.2. 
 | 0 | Make Linux Qt dependencies and CI install/startup path complete | Reproducible Linux build and packaging parity | CI package/runtime differences | Fedora Qt Svg requirement documented/scripted; local configure/build/install and IEEE9 PF pass; Linux CI job added |
 | 1 | Record current verifier and timing baseline | Prevents refactoring without evidence | Existing flaky or costly cases | Full CTest result; focused C++/CIM/`.sim` roundtrips; repeated PF/DP/EMT runs; timings and fixture revision |
 | 2 | Reproduce and profile the reported Linux auto-layout/zoom freeze in a visible desktop session; extend stress coverage to resource and repeated-action telemetry | Establishes whether and where the GUI event loop stalls | Headless tests may not reproduce window-manager behavior; timing assertions can be flaky | Automated coverage now includes 20 layout requests, zoom/pan, edits, PF/DP/EMT mode selection, consecutive runs, plots, save/reopen, and Linux CPU/RSS telemetry. Still capture a thread backtrace on an actual freeze and reproduce it in a visible session |
-| 3 | Continue extracting verification cases out of `main.cpp` while retaining CLI names | Smaller entrypoint and test ownership | Test harness behavior and CMake registration | `LayoutZoomStressVerifier` extraction passes the full 58-test suite; migrate one cohesive group at a time |
+| 3 | Continue extracting verification cases out of `main.cpp` while retaining CLI names | Smaller entrypoint and test ownership | Test harness behavior and CMake registration | `LayoutZoomStressVerifier`, `ComponentDropVerifier`, and `ComponentPortConnectionVerifier` are separate test-only modules; focused tests pass and both interaction verifiers passed 10 consecutive offscreen runs plus XCB; continue one cohesive group at a time |
 | 4 | Centralize shared canvas orientation/anchor/port calculations | One rule set for previews, rendering, hit tests, and connections on Linux/macOS | Visual or connection regressions | 0/90/180/270-degree component, drag preview, connection and undo tests |
 | 5 | Consolidate validated component/domain mappings and shared unit/signal metadata | Less duplicated mapping logic | Incorrectly merging domain-specific models | Registry coverage plus PF/DP/EMT numerical comparisons and import/export roundtrips |
 | 6 | Separate cohesive project/interchange persistence operations from controller | Easier review and stable `.sim`, C++, CIM/CGMES behavior | Schema/identity drift and atomic-write behavior | Versioned `.sim` roundtrip, recovery, C++ roundtrip, CIM import/export, corrupt-file handling |

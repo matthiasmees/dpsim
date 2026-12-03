@@ -1432,3 +1432,9 @@ claim that the full scope is complete.
   `--verify-component-drop` CLI route and CTest coverage. The extracted build
   passed component-drop and layout/zoom stress CTests, the XCB component-drop
   run, and ten consecutive offscreen component-drop runs.
+- Connection verifier extraction: moved the blank-canvas and IEEE39 port/tap
+  connection workflow into `ComponentPortConnectionVerifier.cpp`, preserving
+  `--verify-component-port-connection`. The extracted target built; component
+  drop, component-port connection, and layout/zoom stress CTests passed 3/3.
+  The port verifier passed ten consecutive offscreen runs, and both interaction
+  verifiers passed under XCB.
