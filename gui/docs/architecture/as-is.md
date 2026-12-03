@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Source audit at `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`.
+Implementation audit at `codex/gui-mvp`, code commit `db2bcf31f`. The documented test registration and Linux verification updates were added afterward without changing these application boundaries.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid

@@ -2,21 +2,23 @@
 
 ## Scope and baseline
 
-Audited at branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization. `origin/codex/gui-mvp` advanced by nine commits and was applied as a fast-forward. There are no local edits to preserve.
+Initial audit and synchronization were performed from branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization; the nine upstream commits were fast-forwarded. The implementation snapshot below is refreshed at code commit `db2bcf31f`, before the subsequent test-list and documentation-only commits.
 
-Source sizes at this revision:
+Current source sizes and responsibilities at that implementation snapshot:
 
 | File | Lines | Observed responsibility |
 |---|---:|---|
-| `gui/main.cpp` | 17,805 | Application/bootstrap, command-line paths, and a large compiled-in verification suite |
-| `gui/GuiController.cpp` | 8,192 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
-| `gui/Main.qml` | 6,212 | Main window, editing and canvas, component geometry/hit testing, settings/events/dialogs, plot workspace |
+| `gui/main.cpp` | 18,123 | Application/bootstrap, command-line paths, and a large compiled-in verification suite, including Linux layout/zoom profiling |
+| `gui/GuiController.cpp` | 8,206 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
+| `gui/Main.qml` | 6,252 | Main window, editing and canvas, component geometry/hit testing, settings/events/dialogs, plot workspace; derived bus lookup and debounced viewport persistence |
 | `gui/DpsimEmt3CaseGenerator.cpp` | 3,938 | Canvas translations and extensive C++ generation for EMT component cases |
 | `gui/DpsimNetworkRunner.cpp` | 3,813 | Network parsing, PF initialization, DP/EMT model assembly, event handling, CSV parsing and result mapping |
-| `gui/DpsimTopologyLayout.cpp` | 2,732 | Topology layout and rendered-topology parsing |
+| `gui/DpsimTopologyLayout.cpp` | 2,737 | Topology layout and rendered-topology parsing |
 | `gui/SimulationAdapter.cpp` | 1,074 | Template discovery and in-process/process/generated-case dispatch |
 | `gui/ResultPlot.qml` | 503 | Plot rendering, sampling cache, zoom/pan, hover and overlays |
 | `gui/ComponentModelRegistry.cpp` | 188 | Domain-specific component model mappings |
+| `gui/GuiZipArchive.cpp` | 339 | Project and plot archive reading/writing |
+| `gui/GuiOutputRetention.cpp` | 78 | Result output retention policy |
 
 The focused diagram is in [AS-IS](as-is.md); the proposed structure is in [TO-BE](to-be.md).
 
