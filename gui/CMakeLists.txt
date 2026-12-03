@@ -329,6 +329,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		ieee118-open
 		inverter-setpoint-events
 		layout-persistence
+		layout-zoom-stress
 		layout-menus
 		network-benchmarks
 		plot-render-cache
@@ -356,6 +357,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 			TIMEOUT 240)
 	endforeach()
+	set_tests_properties(dpsim-gui-layout-zoom-stress PROPERTIES RUN_SERIAL TRUE)
 	add_test(NAME dpsim-gui-dp-ph3-ssn-smoke
 		COMMAND $<TARGET_FILE:dpsim-gui> "--run-dp-ph3-ssn-smoke")
 	set_tests_properties(dpsim-gui-dp-ph3-ssn-smoke PROPERTIES
