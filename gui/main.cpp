@@ -11059,6 +11059,26 @@ int main(int argc, char *argv[]) {
               .arg(expectedContentY)
               .toStdString());
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+    auto *networkCanvas = findVisualItem(
+        symbolVerificationWindow ? symbolVerificationWindow->contentItem()
+                                : nullptr,
+        QStringLiteral("networkCanvas"));
+    if (!networkCanvas)
+      throw std::runtime_error("The live canvas item is missing.");
+    int zoomSteps = 0;
+    while (networkCanvas->property("scaleFactor").toDouble() < 0.08 &&
+           zoomSteps < 12) {
+      if (!QMetaObject::invokeMethod(root, "zoomCanvas",
+                                     Q_ARG(QVariant, QVariant(1.2))))
+        throw std::runtime_error("Could not zoom into the symbol canvas.");
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+      ++zoomSteps;
+    }
+    QTest::qWait(350);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    if (networkCanvas->property("scaleFactor").toDouble() < 0.08)
+      throw std::runtime_error(
+          "Could not reach the canvas detail level that activates SVG tiles.");
     // Inspect the actual QML Image instances used by the visible canvas, not
     // only direct SVG-provider output. This catches broken image URLs and tint
     // queries that would otherwise make the canvas show black dashes or blanks.
