@@ -22,6 +22,9 @@ dnf -y install \
 
 # Dependencies
 dnf --refresh -y install \
+	qt6-qtbase-devel \
+	qt6-qtdeclarative-devel \
+	qt6-qtsvg-devel \
 	python3-devel \
 	eigen3-devel \
     libxml2-devel \

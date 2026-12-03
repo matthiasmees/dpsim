@@ -223,13 +223,13 @@ the filesystem.
 
 - CMake 3.21 or newer
 - A C++17 compiler
-- Qt 6.5 or newer with Quick, Quick Controls 2, and Concurrent
+- Qt 6.5 or newer with Quick, Quick Controls 2, Concurrent, QML, Network, and Svg
 - SUNDIALS 6 or newer is optional and enables the dq ODE generator
 
 On Fedora, install the Qt development packages with:
 
 ```sh
-sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel
+sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel
 ```
 
 Build from the repository root:

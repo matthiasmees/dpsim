@@ -31,11 +31,18 @@ jobs:
             runner: macos-14
             qt-host: mac
             qt-arch: clang_64
+          - title: Linux
+            runner: ubuntu-24.04
+            qt-host: linux
+            qt-arch: gcc_64
       runs-on: ${{ matrix.runner }}
       name: ${{ matrix.title }} GUI build and package
       steps:
         - name: Checkout
           uses: actions/checkout@v6
+        - name: Install Linux runtime libraries
+          if: runner.os == 'Linux'
+          run: sudo apt-get update && sudo apt-get install -y libgl1
         - name: Install Qt
           uses: jurplel/install-qt-action@v4
           with:
@@ -73,4 +80,13 @@ jobs:
           run: cmake -DPREFIX="$GITHUB_WORKSPACE/gui-package" -P gui/VerifyGuiInstall.cmake
         - name: Run platform smoke tests
           shell: bash
-          run: ctest --test-dir build-gui --output-on-failure -R 'dpsim-gui-(cim-import|ieee118-open|symbol-assets)'
+          run: ctest --test-dir build-gui --output-on-failure -R 'dpsim-gui-(cim-import|ieee118-open|theme-consistency)'
+        - name: Run installed Linux application checks
+          if: runner.os == 'Linux'
+          shell: bash
+          env:
+            QT_QPA_PLATFORM: offscreen
+          run: |
+            prefix="$GITHUB_WORKSPACE/gui-package"
+            "$prefix/bin/dpsim-gui" --verify-theme-consistency
+            "$prefix/bin/dpsim-gui" --run-case PF ieee9-pf
