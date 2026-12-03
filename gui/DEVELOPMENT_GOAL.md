@@ -1399,8 +1399,8 @@ claim that the full scope is complete.
   The GUI connection verifier now checks both a blank EMT canvas and the large
   IEEE39 path; both passed in the build and installed Linux application. The
   large-network interaction CTest passed. The separate palette/drop CTest still
-  reports component-search and live-drag-preview failures; these remained after
-  reverting an unrelated hit-area sizing experiment.
+  reported component-search and live-drag-preview failures at this checkpoint;
+  these remained after reverting an unrelated hit-area sizing experiment.
 - Linux connection-parity follow-up: the overview hit test now selects the
   nearest eligible terminal/tap when multiple endpoints fall inside its
   zoom-adjusted tolerance, and the verifier uses Qt Quick scene coordinates
@@ -1411,3 +1411,9 @@ claim that the full scope is complete.
   initialization checks. An isolated Linux GUI install also passed file-set
   and runtime-library verification, the installed connection verifier, theme
   startup, and the installed IEEE9 PF run.
+- Palette/drop parity recheck on the current checkout: the component-drop
+  verifier passes 10 consecutive offscreen runs and passes under XCB. Its
+  assertions cover benchmark bus/component search, palette drag preview and
+  release, context-menu component placement, paste actions, and live bus-drag
+  preview/commit. The refreshed isolated install passes the same component-drop
+  and connection verifiers, as well as install-file and runtime-library checks.
