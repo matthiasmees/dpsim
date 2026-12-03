@@ -1116,10 +1116,10 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
   struct LayoutParameters {
     double gridSpacing = 10.0;
     double minimumClearance = 20.0;
-    // Keep a readable 320-unit span between bus attachment centers. The robust
+    // Keep a readable 400-unit span between bus attachment centers. The robust
     // scale below prevents an isolated short Graphviz edge from inflating
     // every branch; SVG-aware placement and routing enforce local clearances.
-    double minimumBranchSpan = 320.0;
+    double minimumBranchSpan = 400.0;
   };
   const LayoutParameters parameters;
   const double grid = parameters.gridSpacing;

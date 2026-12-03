@@ -14628,19 +14628,22 @@ int main(int argc, char *argv[]) {
         return QString{};
       return result.toString();
     };
-    const auto symbolPortOffset = [window](const QString &kind, int rotation,
-                                           int terminal) {
+    const auto symbolPortOffset = [window, &symbolSide](const QString &kind,
+                                                        int rotation,
+                                                        int terminal) {
       const QVariantMap fixture{{QStringLiteral("kind"), kind},
                                 {QStringLiteral("terminalCount"), 2},
                                 {QStringLiteral("x"), 0.5},
                                 {QStringLiteral("y"), 0.5},
                                 {QStringLiteral("rotationDeg"), rotation}};
       QVariant result;
+      const int side = symbolSide(kind, rotation, terminal);
       if (!window ||
           !QMetaObject::invokeMethod(
               window, "componentPortOffset", Q_RETURN_ARG(QVariant, result),
               Q_ARG(QVariant, QVariant::fromValue(fixture)),
-              Q_ARG(QVariant, terminal), Q_ARG(QVariant, 1.0)))
+              Q_ARG(QVariant, terminal), Q_ARG(QVariant, 1.0),
+              Q_ARG(QVariant, side)))
         return QPointF(0.0, 0.0);
       return result.toPointF();
     };
@@ -14718,12 +14721,36 @@ int main(int argc, char *argv[]) {
         symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&
         symbolSide(QStringLiteral("generator"), 90, 1) == 0;
-    if (!symbolAxesCorrect)
-      failures.push_back(QStringLiteral(
-          "IEC terminals do not follow the symbol artwork axes: horizontal "
-          "symbols (including the transformer) should use left/right, "
-          "vertical symbols top/bottom, and rotation should turn terminals "
-          "with the artwork."));
+    if (!symbolAxesCorrect) {
+      const auto axisDiagnostic = [&](const QString &kind) {
+        return QStringLiteral("%1 assets=%2/%3, sides=%4/%5,%6/%7")
+            .arg(kind)
+            .arg(symbolUrlFor(kind, 0), symbolUrlFor(kind, 90))
+            .arg(symbolSide(kind, 0, 0))
+            .arg(symbolSide(kind, 0, 1))
+            .arg(symbolSide(kind, 90, 0))
+            .arg(symbolSide(kind, 90, 1));
+      };
+      failures.push_back(
+          QStringLiteral(
+              "IEC terminal/artwork axis mismatch: %1; %2; %3; %4; "
+              "transformer dimensions=%5x%6/%7x%8, PiLine=%9x%10/%11x%12, "
+              "transformer port offsets=%13/%14")
+              .arg(axisDiagnostic(QStringLiteral("resistor")),
+                   axisDiagnostic(QStringLiteral("load")),
+                   axisDiagnostic(QStringLiteral("generator")),
+                   axisDiagnostic(QStringLiteral("transformer")))
+              .arg(transformerGlyphWidth)
+              .arg(transformerGlyphHeight)
+              .arg(rotatedTransformerWidth)
+              .arg(rotatedTransformerHeight)
+              .arg(piLineHorizontalWidth)
+              .arg(piLineHorizontalHeight)
+              .arg(piLineVerticalWidth)
+              .arg(piLineVerticalHeight)
+              .arg(horizontalTransformerPort.x())
+              .arg(verticalTransformerPort.y()));
+    }
     if (!opposingTerminalSides || !rotationPreservesTerminalIdentity) {
       if (!rotationPreservesTerminalIdentity)
         failures.push_back(
@@ -14745,6 +14772,11 @@ int main(int argc, char *argv[]) {
          {QStringLiteral("ieee39"), QStringLiteral("ieee118"),
           QStringLiteral("ieee9-pf")}) {
       controller.setTemplateId(templateId);
+      // Let the canvas consume the template/configuration signals before
+      // reading its scene dimensions or starting the layout. Otherwise a
+      // rapid benchmark switch can request layout with the previous case's
+      // viewport state.
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
       controller.autoLayoutAsync(
           QStringLiteral("Quadratic"),
           canvas ? canvas->property("sceneWidth").toDouble() : 1600.0,
@@ -15077,6 +15109,25 @@ int main(int argc, char *argv[]) {
                 .arg(config.value(QStringLiteral("diagramCanvasHeight"))
                          .toDouble())
                 .arg(controller.errorDetails()));
+      if (!canvasReady && templateId == QStringLiteral("ieee118")) {
+        const QStringList recentLogs =
+            controller.logs().mid(qMax(0, controller.logs().size() - 12));
+        failures.push_back(
+            QStringLiteral("IEEE118 layout trace (template=%1, layouting=%2, "
+                           "buses=%3, lines=%4, positions=%5, routes=%6, "
+                           "recent logs=%7)")
+                .arg(controller.templateId())
+                .arg(controller.layouting())
+                .arg(config.value(QStringLiteral("buses")).toList().size())
+                .arg(config.value(QStringLiteral("lines")).toList().size())
+                .arg(config.value(QStringLiteral("diagramPositions"))
+                         .toMap()
+                         .size())
+                .arg(config.value(QStringLiteral("diagramRoutes"))
+                         .toMap()
+                         .size())
+                .arg(recentLogs.join(QStringLiteral(" | "))));
+      }
       if (templateId == QStringLiteral("ieee118") &&
           !repeatedBenchmarkLayoutVerified && canvas) {
         controller.autoLayoutAsync(QStringLiteral("Legacy mode ignored"),
