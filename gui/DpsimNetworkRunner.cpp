@@ -2756,7 +2756,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
   }
   for (const auto &converter : gridFormingConverters) {
     if (spec.logControllerStates) {
-      for (const std::string &state :
+      for (const std::string state :
            {"p_filtered_W", "q_filtered_var", "omega_rad_per_s", "theta_rad",
             "voltage_magnitude_V", "voltage_integrator_d_Vs",
             "voltage_integrator_q_Vs", "current_integrator_d_As",
@@ -2786,7 +2786,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
   }
   for (const auto &converter : gridFollowingConverters) {
     if (spec.logControllerStates) {
-      for (const std::string &state :
+      for (const std::string state :
            {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
             "active_power_integrator", "reactive_power_integrator",
             "current_d_integrator", "current_q_integrator"})
@@ -3477,7 +3477,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                              component->attribute("i_intf"));
     for (const auto &gfm : gridFormingConverters) {
       if (spec.logControllerStates) {
-        for (const std::string &state :
+        for (const std::string state :
              {"p_filtered_W", "q_filtered_var", "omega_rad_per_s", "theta_rad",
               "voltage_magnitude_V", "voltage_integrator_d_Vs",
               "voltage_integrator_q_Vs", "current_integrator_d_As",
@@ -3506,7 +3506,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     }
     for (const auto &gfl : gridFollowingConverters) {
       if (spec.logControllerStates) {
-        for (const std::string &state :
+        for (const std::string state :
              {"theta_pll_rad", "pll_integrator", "p_filtered_W",
               "q_filtered_var", "active_power_integrator",
               "reactive_power_integrator", "voltage_d_integrator",
@@ -3529,7 +3529,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     }
     for (const auto &gfl : splitGridFollowingConverters) {
       if (spec.logControllerStates) {
-        for (const std::string &state :
+        for (const std::string state :
              {"theta_pll_rad", "pll_integrator", "p_filtered_W",
               "q_filtered_var", "active_power_integrator",
               "reactive_power_integrator", "voltage_d_integrator",
