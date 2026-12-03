@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Implementation audit at `codex/gui-mvp`, code commit `db2bcf31f`. The documented test registration and Linux verification updates were added afterward without changing these application boundaries.
+Implementation audit at `codex/gui-mvp`, code commit `54f0843f3`. The test-only layout stress workflow has since been extracted from `main.cpp` into `LayoutZoomStressVerifier.cpp`; application boundaries are otherwise as shown.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
@@ -18,7 +18,8 @@ flowchart TB
   end
 
   subgraph APP[Application/controller layer — gui/]
-    Entry[main.cpp\nQGuiApplication, startup, QML registration, CLI and verification modes]
+    Entry[main.cpp\nQGuiApplication, startup, QML registration, CLI and verification dispatch]
+    StressVerifier[LayoutZoomStressVerifier\ntest-only IEEE9/39/118 interaction stress and workflow]
     Controller[GuiController\nQ_PROPERTY / Q_INVOKABLE API, edit commands, lifecycle and coordination]
     Config[GuiController::m_configuration\ncanonical network and simulation configuration QVariantMap]
     Workspace[GuiController::m_workspaceState\nplot workspace snapshot]
@@ -32,6 +33,7 @@ flowchart TB
     QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
     Entry -->|constructs and owns| Controller
     Entry -->|registers| QMLBridge
+    Entry -->|dispatches test-only verifier| StressVerifier
     QMLBridge <--> MainQML
     Controller --> Config
     Controller --> Workspace
