@@ -320,6 +320,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set(DPSIM_GUI_VERIFIERS
 		activity-severity
 		benchmark-switching
+		busbar-bend
 		canvas-settings
 		case-file-roundtrip
 		cpp-readonly-import
@@ -332,6 +333,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		layout-persistence
 		layout-zoom-stress
 		layout-menus
+		logging-checkbox
+		logging-settings
 		network-benchmarks
 		plot-render-cache
 		project-persistence
@@ -346,6 +349,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		emt-simulation-matrix
 		large-network-interactions
 		plot-workspace
+		power-flow-roles
 		symbol-assets
 		theme-consistency
 		ssn-rlc-pf
