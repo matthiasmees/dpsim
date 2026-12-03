@@ -8748,6 +8748,31 @@ int main(int argc, char *argv[]) {
       if (checkPfInitializedDynamic && mode == QStringLiteral("PF"))
         throw std::runtime_error(
             "--check-pf-initialized-dynamic requires DP or EMT mode.");
+      const QVariantMap originalLoggingOptions = controller.loggingOptions();
+      struct LoggingOptionsRestore {
+        GuiController &controller;
+        QVariantMap originalOptions;
+        ~LoggingOptionsRestore() {
+          const bool componentCurrents =
+              originalOptions.value(QStringLiteral("componentCurrents"), true)
+                  .toBool();
+          controller.setLoggingOption(QStringLiteral("componentCurrents"),
+                                      componentCurrents);
+          controller.setLoggingOption(
+              QStringLiteral("currentPhases"),
+              componentCurrents &&
+                  originalOptions.value(QStringLiteral("currentPhases"),
+                                        false)
+                      .toBool());
+        }
+      } restoreLoggingOptions{controller, originalLoggingOptions};
+      if (mode == QStringLiteral("EMT") && checkPfInitializedDynamic) {
+        // This verifier inspects phase-resolved current traces. Make its input
+        // independent of the user's saved logging preferences; the scoped
+        // restore also keeps direct verifier invocations from changing them.
+        controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
+        controller.setLoggingOption(QStringLiteral("currentPhases"), true);
+      }
       QVariantList profileFiles;
       for (int i = filesIndex; i < app.arguments().size(); ++i) {
         if (app.arguments().at(i).startsWith(QLatin1Char('-')))
@@ -10964,6 +10989,7 @@ int main(int argc, char *argv[]) {
     if (symbolVerificationWindow) {
       symbolVerificationWindow->setVisibility(QWindow::Windowed);
       symbolVerificationWindow->resize(1440, 900);
+      symbolVerificationWindow->show();
       QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     }
     controller.setSymbolStyle(QStringLiteral("IEC"));
