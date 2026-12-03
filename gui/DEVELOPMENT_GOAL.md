@@ -1417,3 +1417,13 @@ claim that the full scope is complete.
   release, context-menu component placement, paste actions, and live bus-drag
   preview/commit. The refreshed isolated install passes the same component-drop
   and connection verifiers, as well as install-file and runtime-library checks.
+- Freeze-profiling telemetry increment: the Linux layout/zoom stress report now
+  records per-fixture process CPU user/system deltas, current RSS before/after,
+  and process peak RSS without using environment-sensitive resource thresholds.
+  A single offscreen IEEE9/39/118 run completed with a 219,324 KiB peak RSS;
+  IEEE118 measured 7,259 ms layout, 6,718 ms request/zoom/pan batch, and a
+  519 ms maximum heartbeat gap. The focused stress CTest passed, and the
+  refreshed installed Linux binary emitted the same metrics while completing
+  the full IEEE9/39/118 and integrated IEEE39 workflow; its peak RSS was
+  218,612 KiB. These metrics do not reproduce the reported visible-session
+  freeze; obtaining a backtrace from an actual freeze remains open.

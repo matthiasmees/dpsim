@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QQuickItem>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -13,7 +14,69 @@
 #include <algorithm>
 #include <chrono>
 
+#if defined(Q_OS_LINUX)
+#include <sys/resource.h>
+#endif
+
 namespace {
+struct ResourceSnapshot {
+  qint64 residentMemoryKiB = -1;
+  qint64 peakResidentMemoryKiB = -1;
+  qint64 userCpuMs = -1;
+  qint64 systemCpuMs = -1;
+};
+
+ResourceSnapshot captureResourceSnapshot() {
+  ResourceSnapshot snapshot;
+#if defined(Q_OS_LINUX)
+  QFile statusFile(QStringLiteral("/proc/self/status"));
+  if (statusFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    const QList<QByteArray> statusLines = statusFile.readAll().split('\n');
+    for (const QByteArray &line : statusLines) {
+      bool valid = false;
+      const QByteArray value =
+          line.mid(line.indexOf(':') + 1).trimmed().split(' ').first();
+      if (line.startsWith("VmRSS:")) {
+        const qint64 residentMemoryKiB = value.toLongLong(&valid);
+        if (valid)
+          snapshot.residentMemoryKiB = residentMemoryKiB;
+      } else if (line.startsWith("VmHWM:")) {
+        const qint64 peakResidentMemoryKiB = value.toLongLong(&valid);
+        if (valid)
+          snapshot.peakResidentMemoryKiB = peakResidentMemoryKiB;
+      }
+    }
+  }
+  struct rusage usage {};
+  if (getrusage(RUSAGE_SELF, &usage) == 0) {
+    snapshot.userCpuMs = usage.ru_utime.tv_sec * 1000LL +
+                         usage.ru_utime.tv_usec / 1000;
+    snapshot.systemCpuMs = usage.ru_stime.tv_sec * 1000LL +
+                           usage.ru_stime.tv_usec / 1000;
+    if (snapshot.peakResidentMemoryKiB < 0)
+      snapshot.peakResidentMemoryKiB = usage.ru_maxrss;
+  }
+#endif
+  return snapshot;
+}
+
+QString resourceSummary(const ResourceSnapshot &before,
+                        const ResourceSnapshot &after) {
+  if (before.residentMemoryKiB < 0 || after.residentMemoryKiB < 0 ||
+      before.userCpuMs < 0 || after.userCpuMs < 0 ||
+      before.systemCpuMs < 0 || after.systemCpuMs < 0)
+    return QStringLiteral("CPU/RSS unavailable on this platform");
+  return QStringLiteral(
+             "RSS %1 -> %2 KiB (%3 KiB delta), peak RSS %4 KiB, CPU user/system "
+             "+%5/%6 ms")
+      .arg(before.residentMemoryKiB)
+      .arg(after.residentMemoryKiB)
+      .arg(after.residentMemoryKiB - before.residentMemoryKiB)
+      .arg(after.peakResidentMemoryKiB)
+      .arg(after.userCpuMs - before.userCpuMs)
+      .arg(after.systemCpuMs - before.systemCpuMs);
+}
+
 QQuickItem *findStressVisualItem(QQuickItem *parent, const QString &name) {
   if (!parent)
     return nullptr;
@@ -46,6 +109,7 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
   QStringList reports;
   bool passed = true;
   for (const auto &fixture : fixtures) {
+    const ResourceSnapshot resourceBefore = captureResourceSnapshot();
     qint64 layoutTransitions = 0;
     const QMetaObject::Connection transitionConnection = QObject::connect(
         &controller, &GuiController::layoutingChanged, &controller,
@@ -146,7 +210,7 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     const bool fixturePassed = interactionsInvoked && validLayout &&
                                responsive && !controller.layouting();
     passed = passed && fixturePassed;
-    reports.push_back(
+    const QString fixtureReport =
         QStringLiteral("%1: %2 buses, layout %3 ms, request/zoom/pan batch "
                        "%4 ms, max layout request %5 ms, max zoom call %6 "
                        "ms, max pan call %7 ms, max event pump %8 ms, max "
@@ -166,7 +230,11 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
             .arg(maximumHeartbeatGapMs)
             .arg(layoutTransitions)
             .arg(fixturePassed ? QStringLiteral("passed")
-                               : QStringLiteral("failed")));
+                               : QStringLiteral("failed"));
+    reports.push_back(
+        fixtureReport + QStringLiteral(", %1")
+                           .arg(resourceSummary(resourceBefore,
+                                                captureResourceSnapshot())));
     if (!fixturePassed)
       break;
   }
