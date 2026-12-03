@@ -575,7 +575,11 @@ QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   return signature;
 }
 
-QString layoutBusListKey(const QVariantMap &configuration) {
+QString layoutBusListKey(const QVariantMap &configuration,
+                         const QString &templateId) {
+  if (templateId == QStringLiteral("ieee9-pf") &&
+      !configuration.value(QStringLiteral("layoutBuses")).toList().isEmpty())
+    return QStringLiteral("layoutBuses");
   return configuration.value(QStringLiteral("buses")).toList().isEmpty() &&
                  !configuration.value(QStringLiteral("layoutBuses"))
                       .toList()
@@ -1791,6 +1795,15 @@ void GuiController::setTemplateId(const QString &templateId) {
       QTimer::singleShot(0, this, &GuiController::previewTopology);
     }
     return;
+  }
+  if (templateId == QStringLiteral("slack-piline-load")) {
+    // The application now starts with a blank EMT canvas. Restore the built-in
+    // editable two-bus case when the user explicitly selects its template.
+    // The constructor's initial configuration also contains IEEE9 layout
+    // metadata, which does not belong to this generic network.
+    m_configuration = m_ieee9BaseConfiguration;
+    m_configuration.remove(QStringLiteral("layoutBuses"));
+    m_configuration.remove(QStringLiteral("baseComponents"));
   }
   if (templateId == QStringLiteral("ieee9-pf")) {
     m_configuration = m_ieee9BaseConfiguration;
@@ -3908,9 +3921,9 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
       m_lastAutoLayoutConfiguration ==
           autoLayoutInputSignature(m_configuration))
     return;
+  const QVariantMap layoutConfiguration =
+      graphvizInputForTemplate(m_templateId, m_configuration);
   if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
-    const QVariantMap layoutConfiguration =
-        graphvizInputForTemplate(m_templateId, m_configuration);
     if (layoutConfiguration.value(QStringLiteral("buses")).toList().isEmpty())
       return;
     try {
@@ -3947,8 +3960,8 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
     }
     return;
   }
-  const QString busesKey = layoutBusListKey(m_configuration);
-  if (m_configuration.value(busesKey).toList().isEmpty()) {
+  const QString busesKey = layoutBusListKey(layoutConfiguration, m_templateId);
+  if (layoutConfiguration.value(busesKey).toList().isEmpty()) {
     m_lastAutoLayoutTemplateId = m_templateId;
     m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
     return;
@@ -3956,7 +3969,7 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
 
   try {
     const QVariantMap rendered = m_topologyLayout.renderLayout(
-        m_templateId, m_configuration, selectedLayout, canvasWidth,
+        m_templateId, layoutConfiguration, selectedLayout, canvasWidth,
         canvasHeight);
     QVariantMap renderedPositions =
         rendered.value(QStringLiteral("positions")).toMap();
@@ -3968,7 +3981,7 @@ void GuiController::autoLayout(const QString &layoutName, double canvasWidth,
         rendered.value(QStringLiteral("canvasHeight"), canvasHeight).toDouble();
     annotateRenderedOrientations(renderedPositions, m_configuration,
                                  resultWidth, resultHeight);
-    const QString busesKey = layoutBusListKey(m_configuration);
+    const QString busesKey = layoutBusListKey(m_configuration, m_templateId);
     QVariantList buses = m_configuration.value(busesKey).toList();
     for (QVariant &value : buses) {
       QVariantMap bus = value.toMap();
@@ -4023,7 +4036,7 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
     return;
   const QVariantMap layoutConfiguration =
       graphvizInputForTemplate(m_templateId, m_configuration);
-  const QString busesKey = layoutBusListKey(layoutConfiguration);
+  const QString busesKey = layoutBusListKey(layoutConfiguration, m_templateId);
   if (layoutConfiguration.value(busesKey).toList().isEmpty()) {
     m_lastAutoLayoutTemplateId = m_templateId;
     m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
@@ -4100,7 +4113,8 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
               watcher->deleteLater();
               return;
             }
-            const QString busesKey = layoutBusListKey(m_configuration);
+            const QString busesKey = layoutBusListKey(m_configuration,
+                                                      templateId);
             QVariantList buses = m_configuration.value(busesKey).toList();
             for (QVariant &value : buses) {
               QVariantMap bus = value.toMap();

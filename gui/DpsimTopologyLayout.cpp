@@ -440,7 +440,11 @@ ComponentLayoutGeometry componentLayoutGeometry(const LayoutDevice &device,
   } else {
     anchors = {center + QPointF(-50.0, 0.0), center + QPointF(50.0, 0.0)};
   }
-  const QRectF occupied = symbol.united(label)
+  // The legacy canvas card keeps a fixed outer footprint even when its
+  // symbol artwork rotates. Reserve that footprint alongside the IEC symbol
+  // and label so layouts remain collision-free in either display style.
+  const QRectF legacyCard(center.x() - 46.0, center.y() - 27.0, 92.0, 54.0);
+  const QRectF occupied = symbol.united(label).united(legacyCard)
                               .adjusted(-clearance / 2.0, -clearance / 2.0,
                                         clearance / 2.0, clearance / 2.0);
   return {symbol, label, occupied, anchors};
@@ -2541,17 +2545,18 @@ QVariantMap DpsimTopologyLayout::renderLayout(const QString &templateId,
                                               double canvasWidth,
                                               double canvasHeight) const {
 #ifndef WITH_GRAPHVIZ
-  Q_UNUSED(templateId);
   Q_UNUSED(configuration);
   Q_UNUSED(layoutName);
   Q_UNUSED(canvasWidth);
   Q_UNUSED(canvasHeight);
   return {};
 #else
-  Q_UNUSED(templateId);
   Q_UNUSED(layoutName);
+  QVariantMap layoutConfiguration = configuration;
+  if (templateId == QStringLiteral("ieee9-pf"))
+    layoutConfiguration.remove(QStringLiteral("buses"));
   const QVariantMap result =
-      graphvizGridLayout(configuration, canvasWidth, canvasHeight);
+      graphvizGridLayout(layoutConfiguration, canvasWidth, canvasHeight);
   if (result.value(QStringLiteral("positions")).toMap().isEmpty())
     throw std::runtime_error("Graphviz produced no editable layout positions.");
   return result;

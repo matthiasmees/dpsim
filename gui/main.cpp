@@ -7833,6 +7833,7 @@ int main(int argc, char *argv[]) {
     if (!temporary.isValid())
       return EXIT_FAILURE;
     GuiController layoutController;
+    layoutController.setTemplateId(QStringLiteral("ieee9-pf"));
     layoutController.autoLayout(QStringLiteral("Quadratic"), 1600.0, 900.0);
     const QVariantMap ieee9RendererConfig = layoutController.configuration();
     const bool rendererProducedConnections =
@@ -7945,6 +7946,7 @@ int main(int argc, char *argv[]) {
     // Controller startup intentionally avoids synchronous layout so opening
     // the GUI stays responsive. Seed this verifier fixture explicitly before
     // checking that moving a bus keeps its attached components aligned.
+    bus1LayoutController.setTemplateId(QStringLiteral("ieee9-pf"));
     bus1LayoutController.autoLayout(QStringLiteral("Quadratic"), 1600.0, 900.0);
     const QVariantMap beforeBus1 = bus1LayoutController.configuration();
     const QPointF originalGenerator1 =

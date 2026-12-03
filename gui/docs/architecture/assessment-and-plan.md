@@ -61,16 +61,18 @@ The host initially lacked Qt Svg development metadata. System package installati
 
 The installed component passed `gui/VerifyGuiInstall.cmake`, including executable/data/license presence, desktop entry and icon references, runtime library resolution, and absence of build-tree library paths. The installed executable passed `--verify-theme-consistency` and an IEEE9 PF run. `--verify-built-in-logging` passed for IEEE39 and IEEE118 EMT; `--verify-csv-result-sampling` kept the expected 1,000 display points from 100,000 samples.
 
-Focused CTest run: 5 of 11 passed (`zip-archive`, `component-drop`, `layout-persistence`, `theme-consistency`, and `cpp-import-export`). Six failures are recorded as baseline findings, not attributed to the logging-loop portability fix:
+Initial focused CTest run: 5 of 11 passed (`zip-archive`, `component-drop`, `layout-persistence`, `theme-consistency`, and `cpp-import-export`). The first Linux continuation fixed two verifier/setup gaps while also correcting a real canvas collision: the case roundtrip now selects its IEEE9 fixture before layout, selecting `slack-piline-load` restores its built-in editable network, and shared layout geometry reserves the fixed canvas-card footprint as well as IEC artwork. The case-roundtrip and project-persistence checks now pass.
+
+Remaining baseline findings (not attributed to the logging-loop portability fix):
 
 | Check | Observed failure |
 |---|---|
-| `case-file-roundtrip` | Verifier aborts because the runnable-case fixture has no connected branch; its initial controller now starts with the blank canvas. |
 | `network-benchmarks` | Transformer-loss check cannot find the secondary-voltage trace in the result map. |
-| `project-persistence` | Verifier cannot create its scheduled-event fixture after switching a blank-canvas controller to the legacy `slack-piline-load` template. |
 | `sequential-runs` | IEEE9 DP verifier does not observe percentage progress through completion. |
 | `plot-workspace` | Verifier does not observe both simulation runs in the workspace. |
 | `symbol-assets` | Under the host's offscreen QPA plugin, the live QML canvas reports zero instantiated SVG images. |
+
+Additional Linux verification: a 12-check group covering canvas settings, CIM import, component drop, EMT canvas UI, IEEE118 open, layout persistence, network validation, undo/redo, large-network interaction, themes, and C++ import/export passed 11 checks; `emt3-canvas-ui` segfaulted twice under `QT_QPA_PLATFORM=offscreen`. A GDB backtrace places the fault at a null call from `QObject::property` in the verifier's `main.cpp` path, but this Release build lacks line-level debug information, so the exact expression is not yet isolated. This is recorded as an open Linux test issue.
 
 The platform CI job therefore checks Linux QML startup with the passing theme verifier and tests the installed Linux IEEE9 PF path. The headless symbol-asset failure remains open and should be retested with a real display-capable Linux runner before asserting Linux canvas parity.
 
@@ -111,4 +113,4 @@ Each row is a separate change and commit. Do not alter DPsim Core algorithms. Ke
 - The same Qt/C++ GUI target and QML module are used across platforms. CMake has macOS-specific bundle deployment, Windows deployment, and Linux desktop file/icon installation; Linux expects system Qt libraries.
 - The Fedora developer dependency script omitted all Qt GUI development packages, and the documented Fedora install command omitted Qt Svg. Both now include `qt6-qtsvg-devel`.
 - The platform smoke workflow previously tested Windows and macOS only. It now includes Linux and checks the installed executable, resolved runtime libraries, launcher/icon, QML startup, and an installed IEEE9 PF run.
-- Local Linux build and installed-app checks passed after supplying the missing Qt Svg development metadata locally. Linux parity is not complete: six baseline verifiers fail as listed above, and the headless symbol-image check needs a display-capable Linux run. The follow-up parity audit should specifically exercise C++ import/reimport/roundtrip, read-only C++ examples, PQ/PV/VD selection, reference generators, rotated anchors, drag previews, and logging settings; the diagram/audit does not assert these already pass on Linux.
+- Local Linux build and installed-app checks passed after supplying the missing Qt Svg development metadata locally. Case-file roundtrip, project persistence, and the broader checks listed above now pass. Linux parity is not complete: four original verifier failures remain, the EMT canvas UI check segfaults under offscreen QPA, and the headless symbol-image check needs a display-capable Linux run. The follow-up parity audit should specifically exercise C++ import/reimport/roundtrip, read-only C++ examples, PQ/PV/VD selection, reference generators, rotated anchors, drag previews, and logging settings; the diagram/audit does not assert these already pass on Linux.
