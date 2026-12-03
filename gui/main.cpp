@@ -50,6 +50,9 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
+#if defined(DPSIM_GUI_ENABLE_QML_PROFILING)
+#include <QQmlDebuggingEnabler>
+#endif
 #include <QQuickWindow>
 #include <QRectF>
 #include <QRegularExpression>
@@ -182,6 +185,27 @@ int main(int argc, char *argv[]) {
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
   QGuiApplication::setDesktopFileName(QStringLiteral("dpsim-gui"));
   QGuiApplication app(argc, argv);
+#if defined(DPSIM_GUI_ENABLE_QML_PROFILING)
+  if (app.arguments().contains(QStringLiteral("--profile-qml"))) {
+    QQmlDebuggingEnabler::enableDebugging(true);
+    QQmlDebuggingEnabler::setServices(
+        QQmlDebuggingEnabler::profilerServices());
+    if (!QQmlDebuggingEnabler::startTcpDebugServer(
+            3768, QQmlDebuggingEnabler::WaitForClient,
+            QStringLiteral("127.0.0.1"))) {
+      QTextStream(stderr)
+          << "Could not start the local QML Profiler server on port 3768.\n";
+      return EXIT_FAILURE;
+    }
+  }
+#else
+  if (app.arguments().contains(QStringLiteral("--profile-qml"))) {
+    QTextStream(stderr)
+        << "QML profiling is disabled. Configure with "
+           "-DDPSIM_GUI_ENABLE_QML_PROFILING=ON and rebuild.\n";
+    return EXIT_FAILURE;
+  }
+#endif
 #if defined(__APPLE__)
   // Qt's macOS Dock tile can keep the icon it discovered before the app bundle
   // was refreshed. Set the current branded mark directly on NSApplication via

@@ -1467,6 +1467,13 @@ claim that the full scope is complete.
   181 ms in the prior capture, too small a single-run difference to claim a
   performance gain. Seven focused Release CTests passed, and the refreshed
   installed Linux package passed install checks, benchmark switching, large
-  network interactions, and IEEE9 PF. The QML Profiler could not connect to
-  the application, so the phase metrics are the available profile evidence;
-  visible-session freeze reproduction and a thread backtrace remain open.
+  network interactions, and IEEE9 PF. A profiling-only Qt Profiler endpoint
+  now binds to loopback and has a documented attach workflow. Attached traces
+  measured the IEEE118 stress workflow at 11,175 ms before lookup caching,
+  7,856 ms after template lookup caching, and 4,656 ms after bounded component
+  artwork caching; maximum Canvas paint fell from 296 ms to 153 ms to 90 ms.
+  Profiler overhead means these are relative captures rather than production
+  timings. Focused Release CTests for benchmark switching, large-network
+  interactions, and symbol assets pass after the cache changes. The profiling
+  option defaults off. Visible-session freeze reproduction and a thread
+  backtrace remain open.

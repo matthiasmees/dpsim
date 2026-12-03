@@ -40,6 +40,10 @@ qt_add_executable(dpsim-gui
 	ComponentModelRegistry.h
 	SimulationAdapter.h
 )
+if(DPSIM_GUI_ENABLE_QML_PROFILING)
+	set_property(TARGET dpsim-gui PROPERTY QT_ENABLE_QML_DEBUG ON)
+	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_PROFILING)
+endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	target_sources(dpsim-gui PRIVATE
 		ComponentDropVerifier.cpp

@@ -538,3 +538,32 @@ mismatch.
   samples remain available to plot. PF is a short solve and completes directly.
 - Linux source and user-prefix installation smoke tests pass. Windows/macOS
   native builds, packaging and runtime behavior remain unverified.
+
+## QML profiling
+
+For a local Qt QML Profiler capture, enable the profiling-only endpoint at
+configure time and rebuild the GUI:
+
+```sh
+cmake -S . -B build-gui -DDPSIM_BUILD_GUI=ON \
+  -DDPSIM_GUI_ENABLE_QML_PROFILING=ON
+cmake --build build-gui --target dpsim-gui -j2
+```
+
+In one terminal, start the IEEE9/39/118 stress workflow with the local profiler
+endpoint enabled:
+
+```sh
+QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME=build-gui/gui/test-config/qml-profile \
+  build-gui/gui/dpsim-gui --profile-qml --verify-layout-zoom-stress
+```
+
+In a second terminal, attach Qt's profiler client and save the trace:
+
+```sh
+qmlprofiler --include javascript,painting,scenegraph,handlingsignal,binding \
+  --output build-gui/layout-zoom.qtd --port 3768 --attach 127.0.0.1
+```
+
+The endpoint binds only to loopback and waits for the profiler client. Keep
+`DPSIM_GUI_ENABLE_QML_PROFILING` off for normal builds; it defaults off.

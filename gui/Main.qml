@@ -96,6 +96,9 @@ ApplicationWindow {
 	// derived id index until the canonical configuration changes.
 	property var busLookupById: ({})
 	property bool busLookupValid: false
+	property var templateByIdCache: null
+	property var componentArtworkCache: Object.create(null)
+	property int componentArtworkCacheSize: 0
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
 	property color colorRaised: dark ? "#202a36" : "#e7e5df"
@@ -534,10 +537,14 @@ ApplicationWindow {
 	}
 
 	function currentTemplate() {
-		var templates = guiController.templates
-		for (var i = 0; i < templates.length; i++)
-			if (templates[i].id === guiController.templateId) return templates[i]
-		return null
+		if (!templateByIdCache) {
+			var templates = guiController.templates
+			var lookup = Object.create(null)
+			for (var i = 0; i < templates.length; i++)
+				lookup[templates[i].id] = templates[i]
+			templateByIdCache = lookup
+		}
+		return templateByIdCache[guiController.templateId] || null
 	}
 
 	function isGenericCxxExample() {
@@ -816,6 +823,10 @@ ApplicationWindow {
 		return ""
 	}
 	function componentArtworkName(kind, title, symbolKind) {
+		var cacheKey = String(kind || "") + "\u001f" + String(title || "") +
+			"\u001f" + String(symbolKind || "")
+		var cachedArtwork = componentArtworkCache[cacheKey]
+		if (cachedArtwork !== undefined) return cachedArtwork
 		var resolved = componentSymbolName(kind, title)
 		var hint = String(symbolKind || "").toLowerCase()
 		var knownArtwork = ["bus", "capacitor", "converter", "generator", "inductor", "line", "load", "motor", "resistor", "source", "switch", "transformer"]
@@ -823,9 +834,16 @@ ApplicationWindow {
 		// model. Keep that explicit semantic hint, but never let an unrelated
 		// hint replace a recognized electrical model (for example a transformer
 		// whose display name happens to contain "line").
-		if (resolved === "source" && hint === "generator") return "generator"
-		if (!resolved && knownArtwork.indexOf(hint) >= 0) return hint
-		return resolved
+		var artwork = resolved === "source" && hint === "generator"
+			? "generator"
+			: (!resolved && knownArtwork.indexOf(hint) >= 0 ? hint : resolved)
+		if (componentArtworkCacheSize >= 2048) {
+			componentArtworkCache = Object.create(null)
+			componentArtworkCacheSize = 0
+		}
+		componentArtworkCache[cacheKey] = artwork
+		componentArtworkCacheSize++
+		return artwork
 	}
 	function componentAssetStem(kind, title, symbolKind) {
 		var artwork = componentArtworkName(kind, title, symbolKind)
