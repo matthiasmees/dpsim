@@ -1427,3 +1427,8 @@ claim that the full scope is complete.
   the full IEEE9/39/118 and integrated IEEE39 workflow; its peak RSS was
   218,612 KiB. These metrics do not reproduce the reported visible-session
   freeze; obtaining a backtrace from an actual freeze remains open.
+- Verification ownership refactor: moved the 300-line component palette/drop
+  verifier from `main.cpp` into `ComponentDropVerifier.cpp`, retaining the same
+  `--verify-component-drop` CLI route and CTest coverage. The extracted build
+  passed component-drop and layout/zoom stress CTests, the XCB component-drop
+  run, and ten consecutive offscreen component-drop runs.

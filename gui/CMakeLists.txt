@@ -41,6 +41,8 @@ qt_add_executable(dpsim-gui
 )
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	target_sources(dpsim-gui PRIVATE
+		ComponentDropVerifier.cpp
+		ComponentDropVerifier.h
 		LayoutZoomStressVerifier.cpp
 		LayoutZoomStressVerifier.h)
 endif()
