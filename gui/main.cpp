@@ -41,6 +41,7 @@
 #include <QPointF>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
@@ -15511,10 +15512,17 @@ int main(int argc, char *argv[]) {
       window->setProperty("parameterTableTabIndex", 0);
       QCoreApplication::processEvents();
     }
-    auto *parameterWindow =
-        window ? qobject_cast<QQuickWindow *>(window->findChild<QObject *>(
-                     QStringLiteral("parameterTableDock")))
-               : nullptr;
+    const auto findActiveParameterWindow = [window]() -> QQuickWindow * {
+      if (!window)
+        return nullptr;
+      for (QQuickWindow *candidate : window->findChildren<QQuickWindow *>(
+               QStringLiteral("parameterTableDock"),
+               Qt::FindChildrenRecursively))
+        if (candidate->isVisible())
+          return candidate;
+      return nullptr;
+    };
+    QPointer<QQuickWindow> parameterWindow = findActiveParameterWindow();
     QObject *parameterRows =
         parameterWindow ? parameterWindow->findChild<QObject *>(
                               QStringLiteral("parameterTableRowsRepeater"))
@@ -16109,6 +16117,12 @@ int main(int argc, char *argv[]) {
         std::abs(inductorValue(ssnInductor) - 0.002) < 1e-12 &&
         std::abs(inductorValue(bulkInductor) - 0.003) < 1e-12;
     if (window) {
+      // Loading the project above intentionally closes auxiliary windows.
+      // Reopen the parameter overview and reacquire its window before testing
+      // editor interactions against the new project state.
+      window->setProperty("parameterTableExpanded", true);
+      QCoreApplication::processEvents();
+      parameterWindow = findActiveParameterWindow();
       window->setProperty("parameterTableTabIndex", 2);
       window->setProperty("parameterTableSearch", ssnInductor);
       QCoreApplication::processEvents();
@@ -16131,13 +16145,15 @@ int main(int argc, char *argv[]) {
           QTest::keyClick(parameterWindow, Qt::Key_Period);
       }
     };
-    auto *parameterValue =
-        parameterWindow
-            ? findVisualItem(
-                  parameterWindow->contentItem(),
-                  QStringLiteral("parameterTableValue_%1_inductanceH")
-                      .arg(ssnInductor))
-            : nullptr;
+    const QString parameterValueObjectName =
+        QStringLiteral("parameterTableValue_%1_inductanceH").arg(ssnInductor);
+    const auto findParameterValue = [&]() -> QQuickItem * {
+      return parameterWindow
+                 ? findVisualItem(parameterWindow->contentItem(),
+                                  parameterValueObjectName)
+                 : nullptr;
+    };
+    QQuickItem *parameterValue = findParameterValue();
     const bool parameterInputFound = parameterValue != nullptr;
     QQuickItem *parameterCell =
         parameterWindow
@@ -16162,12 +16178,18 @@ int main(int argc, char *argv[]) {
       if (parameterCell)
         parameterCell->setProperty("editing", true);
       QCoreApplication::processEvents();
-      parameterValue->forceActiveFocus();
-      QCoreApplication::processEvents();
-      QTest::keyClick(parameterWindow, Qt::Key_A, Qt::ControlModifier);
-      typeNumericText(QStringLiteral("0"));
-      QTest::keyClick(parameterWindow, Qt::Key_Return);
-      QCoreApplication::processEvents();
+      // Entering edit mode can replace the delegate's TextField. Resolve the
+      // current item after QML has processed that state change instead of
+      // retaining a pointer to the pre-edit delegate.
+      parameterValue = findParameterValue();
+      if (parameterValue) {
+        parameterValue->forceActiveFocus();
+        QCoreApplication::processEvents();
+        QTest::keyClick(parameterWindow, Qt::Key_A, Qt::ControlModifier);
+        typeNumericText(QStringLiteral("0"));
+        QTest::keyClick(parameterWindow, Qt::Key_Return);
+        QCoreApplication::processEvents();
+      }
     }
     const bool parameterInvalidSingleEditRejected =
         parameterValue &&
@@ -16187,13 +16209,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::processEvents();
     const bool parameterTabCommits =
         std::abs(inductorValue(ssnInductor) - 0.006) < 1e-12;
-    parameterValue =
-        parameterWindow
-            ? findVisualItem(
-                  parameterWindow->contentItem(),
-                  QStringLiteral("parameterTableValue_%1_inductanceH")
-                      .arg(ssnInductor))
-            : nullptr;
+    parameterValue = findParameterValue();
     if (parameterValue) {
       parameterValue->forceActiveFocus();
       QCoreApplication::processEvents();
@@ -16204,13 +16220,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::processEvents();
     const bool parameterEnterCommits =
         std::abs(inductorValue(ssnInductor) - 0.007) < 1e-12;
-    parameterValue =
-        parameterWindow
-            ? findVisualItem(
-                  parameterWindow->contentItem(),
-                  QStringLiteral("parameterTableValue_%1_inductanceH")
-                      .arg(ssnInductor))
-            : nullptr;
+    parameterValue = findParameterValue();
     if (parameterValue) {
       parameterValue->forceActiveFocus();
       QCoreApplication::processEvents();
