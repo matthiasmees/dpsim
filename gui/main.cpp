@@ -3070,6 +3070,13 @@ int main(int argc, char *argv[]) {
                          });
         QTimer::singleShot(120000, &loop, &QEventLoop::quit);
         controller.runSimulation();
+        if (!controller.running())
+          throw std::runtime_error(
+              QStringLiteral("The sequential-run simulation did not start "
+                             "(previewing=%1, mode=%2, template=%3).")
+                  .arg(controller.previewing())
+                  .arg(controller.mode(), controller.templateId())
+                  .toStdString());
         if (controller.running())
           loop.exec();
         if (controller.running())
@@ -12217,6 +12224,23 @@ int main(int argc, char *argv[]) {
       controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
                                        0.005);
       const auto runAndWait = [&controller]() {
+        // The QML canvas schedules its initial auto-layout after a template
+        // change. Let that configuration update finish before starting a run
+        // so the layout cannot invalidate the simulation result mid-flight.
+        QCoreApplication::processEvents();
+        if (controller.layouting()) {
+          QEventLoop layoutLoop;
+          QObject::connect(&controller, &GuiController::layoutingChanged,
+                           &layoutLoop, [&controller, &layoutLoop]() {
+                             if (!controller.layouting())
+                               layoutLoop.quit();
+                           });
+          QTimer::singleShot(120000, &layoutLoop, &QEventLoop::quit);
+          layoutLoop.exec();
+          if (controller.layouting())
+            throw std::runtime_error(
+                "Timed out waiting for the plot-workspace canvas layout.");
+        }
         QEventLoop loop;
         QObject::connect(&controller, &GuiController::runningChanged, &loop,
                          [&controller, &loop]() {
@@ -12232,6 +12256,7 @@ int main(int argc, char *argv[]) {
               controller.errorDetails().isEmpty()
                   ? "Timed out waiting for the plot-workspace simulation."
                   : controller.errorDetails().toStdString());
+        QCoreApplication::processEvents();
         return controller.results();
       };
       const QVariantMap first = runAndWait();
@@ -12250,18 +12275,39 @@ int main(int argc, char *argv[]) {
       const QVariantList recordedRuns = root->property("plotRuns").toList();
       if (first.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
           second.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
-          recordedRuns.size() < 2)
+          recordedRuns.size() < 2) {
+        QStringList recordedRunIds;
+        for (const QVariant &run : recordedRuns)
+          recordedRunIds.push_back(
+              run.toMap().value(QStringLiteral("runId")).toString());
         throw std::runtime_error(
-            "The workspace did not retain results from both simulation runs.");
+            QStringLiteral("The workspace did not retain results from both "
+                           "simulation runs (first series=%1, second "
+                           "series=%2, first ID=%3, second ID=%4, retained "
+                           "runs=%5 [%6]).")
+                .arg(first.value(QStringLiteral("plotSeries")).toList().size())
+                .arg(second.value(QStringLiteral("plotSeries")).toList().size())
+                .arg(first.value(QStringLiteral("runId")).toString(),
+                     second.value(QStringLiteral("runId")).toString())
+                .arg(recordedRuns.size())
+                .arg(recordedRunIds.join(QStringLiteral(", ")))
+                .toStdString());
+      }
       const bool assignedFirstRun = QMetaObject::invokeMethod(
           root, "setTileConfiguration", Q_ARG(QVariant, 0),
-          Q_ARG(QVariant, QStringLiteral("run")), Q_ARG(QVariant, 1));
+          Q_ARG(QVariant, QStringLiteral("run")), Q_ARG(QVariant, 3));
       const bool assignedSecondRunComparison = QMetaObject::invokeMethod(
           root, "setTileConfiguration", Q_ARG(QVariant, 0),
-          Q_ARG(QVariant, QStringLiteral("compareRun")), Q_ARG(QVariant, 0));
+          Q_ARG(QVariant, QStringLiteral("compareRun")), Q_ARG(QVariant, 1));
       if (!assignedFirstRun || !assignedSecondRunComparison)
         throw std::runtime_error(
             "Could not configure stable run assignments for a subplot.");
+      const QVariantList configuredTilesBeforeThirdRun =
+          root->property("plotTileConfigurations").toList();
+      const QVariantMap tileBeforeThirdRun =
+          configuredTilesBeforeThirdRun.isEmpty()
+              ? QVariantMap{}
+              : configuredTilesBeforeThirdRun.first().toMap();
       controller.setComponentValue(
           QStringLiteral("load"), loadId, QStringLiteral("activePowerKw"),
           firstLoad.value(QStringLiteral("activePowerKw")).toDouble() * 1.6);
@@ -12276,9 +12322,9 @@ int main(int argc, char *argv[]) {
                                        : tileConfigurations.first().toMap();
       if (third.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
           threeRecordedRuns.size() != 3 || tileConfigurations.isEmpty() ||
-          firstTileConfiguration.value(QStringLiteral("run")).toInt() != 2 ||
+          firstTileConfiguration.value(QStringLiteral("run")).toInt() != 5 ||
           firstTileConfiguration.value(QStringLiteral("compareRun")).toInt() !=
-              1 ||
+              3 ||
           threeRecordedRuns[1]
               .toMap()
               .value(QStringLiteral("loaded"))
@@ -12291,10 +12337,30 @@ int main(int argc, char *argv[]) {
           threeRecordedRuns[2].toMap().value(QStringLiteral("runId")) !=
               first.value(QStringLiteral("runId")) ||
           threeRecordedRuns[1].toMap().value(QStringLiteral("runId")) !=
-              second.value(QStringLiteral("runId")))
+              second.value(QStringLiteral("runId"))) {
+        QStringList retainedRunIds;
+        for (const QVariant &run : threeRecordedRuns)
+          retainedRunIds.push_back(
+              run.toMap().value(QStringLiteral("runId")).toString());
         throw std::runtime_error(
-            "A third run did not preserve the subplot's selected run IDs and "
-            "comparison assignment.");
+            QStringLiteral("The third run did not preserve subplot run "
+                           "assignments (series=%1, retained=%2 [%3], "
+                           "tile before=%4/%5, after=%6/%7, "
+                           "expected run IDs=%8/%9).")
+                .arg(third.value(QStringLiteral("plotSeries")).toList().size())
+                .arg(threeRecordedRuns.size())
+                .arg(retainedRunIds.join(QStringLiteral(", ")))
+                .arg(tileBeforeThirdRun.value(QStringLiteral("run")).toInt())
+                .arg(tileBeforeThirdRun.value(QStringLiteral("compareRun"))
+                         .toInt())
+                .arg(firstTileConfiguration.value(QStringLiteral("run"))
+                         .toInt())
+                .arg(firstTileConfiguration.value(QStringLiteral("compareRun"))
+                         .toInt())
+                .arg(first.value(QStringLiteral("runId")).toString(),
+                     second.value(QStringLiteral("runId")).toString())
+                .toStdString());
+      }
       if (!QMetaObject::invokeMethod(root, "openPlotWorkspace"))
         throw std::runtime_error("Could not open the plot workspace.");
       QCoreApplication::processEvents();
@@ -12306,34 +12372,33 @@ int main(int argc, char *argv[]) {
         const QVariantList runs = root->property("plotRuns").toList();
         const QVariantList configurations =
             root->property("plotTileConfigurations").toList();
-        if (runs.size() < 3 || configurations.isEmpty())
+        QVariant assetsValue;
+        if (runs.size() < 3 || configurations.isEmpty() ||
+            !QMetaObject::invokeMethod(
+                root, "workspaceRunAssets", Q_RETURN_ARG(QVariant, assetsValue)))
           return false;
+        const QVariantList assets = assetsValue.toList();
         const QVariantMap configuration = configurations.first().toMap();
         const int runIndex = configuration.value(QStringLiteral("run")).toInt();
         const int compareRunIndex =
             configuration.value(QStringLiteral("compareRun")).toInt();
-        return runIndex >= 0 && runIndex < runs.size() &&
-               compareRunIndex >= 0 && compareRunIndex < runs.size() &&
-               runs[runIndex]
-                   .toMap()
-                   .value(QStringLiteral("loaded"))
-                   .toBool() &&
-               runs[runIndex]
-                       .toMap()
-                       .value(QStringLiteral("result"))
-                       .toMap()
-                       .value(QStringLiteral("runId")) ==
-                   runs[runIndex].toMap().value(QStringLiteral("runId")) &&
-               runs[compareRunIndex]
-                   .toMap()
-                   .value(QStringLiteral("loaded"))
-                   .toBool() &&
-               runs[compareRunIndex]
-                       .toMap()
-                       .value(QStringLiteral("result"))
-                       .toMap()
-                       .value(QStringLiteral("runId")) ==
-                   runs[compareRunIndex].toMap().value(QStringLiteral("runId"));
+        const auto assetRunLoaded = [&runs, &assets](int assetIndex) {
+          if (assetIndex < 0 || assetIndex >= assets.size())
+            return false;
+          const int runIndex = assets[assetIndex]
+                                   .toMap()
+                                   .value(QStringLiteral("runIndex"))
+                                   .toInt();
+          if (runIndex < 0 || runIndex >= runs.size())
+            return false;
+          const QVariantMap run = runs[runIndex].toMap();
+          return run.value(QStringLiteral("loaded")).toBool() &&
+                 run.value(QStringLiteral("result"))
+                         .toMap()
+                         .value(QStringLiteral("runId")) ==
+                     run.value(QStringLiteral("runId"));
+        };
+        return assetRunLoaded(runIndex) && assetRunLoaded(compareRunIndex);
       };
       QObject::connect(&archivedRunLoadPoll, &QTimer::timeout,
                        &archivedRunLoadLoop, [&]() {

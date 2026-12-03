@@ -2197,7 +2197,7 @@ ApplicationWindow {
 				var runKey = ri === 0 ? "run" : "compareRun"
 				if (remapped[runKey] === undefined) continue
 				var oldIndex = Number(remapped[runKey])
-				if (oldIndex < 0 || oldIndex >= previousRuns.length) continue
+				if (oldIndex < 0 || oldIndex >= previousAssets.length) continue
 				var oldAsset = previousAssets[oldIndex], newIndex = -1
 				if (oldAsset) {
 					var previousRunId = previousRuns[oldAsset.runIndex].runId
