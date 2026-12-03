@@ -338,6 +338,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		layout-persistence
 		layout-zoom-stress
 		layout-menus
+		component-port-connection
 		logging-checkbox
 		logging-settings
 		network-benchmarks

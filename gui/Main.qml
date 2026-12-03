@@ -1126,6 +1126,7 @@ ApplicationWindow {
 		var blocks = componentBlocks()
 		var radiusSquared = Math.pow(18 / scale, 2)
 		function hitComponentPort() {
+			var nearestBlock = null, nearestPort = -1, nearestDistance = radiusSquared
 			for (var i = 0; i < blocks.length; i++) {
 				var block = blocks[i]
 				var count = isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
@@ -1133,16 +1134,21 @@ ApplicationWindow {
 					var offset = componentPortOffset(block, port, canvasGlyphScale())
 					var dx = sceneX - (block.x * networkCanvas.sceneWidth + offset.x)
 					var dy = sceneY - (block.y * networkCanvas.sceneHeight + offset.y)
-					if (dx * dx + dy * dy <= radiusSquared) {
-						handleComponentPort(block, port)
-						return true
+					var distance = dx * dx + dy * dy
+					if (distance <= nearestDistance) {
+						nearestBlock = block
+						nearestPort = port
+						nearestDistance = distance
 					}
 				}
 			}
-			return false
+			if (!nearestBlock) return false
+			handleComponentPort(nearestBlock, nearestPort)
+			return true
 		}
 		function hitBusPort() {
-			var buses = diagramBuses()
+			var buses = diagramBuses(), nearestBus = null, nearestPort = -1
+			var nearestDistance = radiusSquared
 			for (var i = 0; i < buses.length; i++) {
 				var bus = buses[i]
 				var ports = busPortIndices(bus)
@@ -1151,14 +1157,18 @@ ApplicationWindow {
 					var offset = busPortOffset(bus, side, canvasGlyphScale())
 					var dx = sceneX - (bus.x * networkCanvas.sceneWidth + offset.x)
 					var dy = sceneY - (bus.y * networkCanvas.sceneHeight + offset.y)
-					if (dx * dx + dy * dy <= radiusSquared) {
-						if (pendingWire && pendingWire.kind !== "bus") connectPending(bus.id, side)
-						else startBusWire(bus.id, side)
-						return true
+					var distance = dx * dx + dy * dy
+					if (distance <= nearestDistance) {
+						nearestBus = bus
+						nearestPort = side
+						nearestDistance = distance
 					}
 				}
 			}
-			return false
+			if (!nearestBus) return false
+			if (pendingWire && pendingWire.kind !== "bus") connectPending(nearestBus.id, nearestPort)
+			else startBusWire(nearestBus.id, nearestPort)
+			return true
 		}
 		// The large-network hit layer sits above the symbol delegates. Route the
 		// click to the opposite endpoint type first so connection attempts work

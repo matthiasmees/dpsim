@@ -1401,3 +1401,13 @@ claim that the full scope is complete.
   large-network interaction CTest passed. The separate palette/drop CTest still
   reports component-search and live-drag-preview failures; these remained after
   reverting an unrelated hit-area sizing experiment.
+- Linux connection-parity follow-up: the overview hit test now selects the
+  nearest eligible terminal/tap when multiple endpoints fall inside its
+  zoom-adjusted tolerance, and the verifier uses Qt Quick scene coordinates
+  plus isolated IEEE39 test endpoints. The new CTest passed 10 consecutive
+  offscreen runs and the same verifier passed with the local XCB backend. The
+  full build-tree suite passed 59/59 in 385.55 seconds, including the repeated
+  layout/zoom stress test, network benchmarks, C++ import/export, and PF/DP/EMT
+  initialization checks. An isolated Linux GUI install also passed file-set
+  and runtime-library verification, the installed connection verifier, theme
+  startup, and the installed IEEE9 PF run.

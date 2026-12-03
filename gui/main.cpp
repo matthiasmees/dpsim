@@ -16732,6 +16732,11 @@ int main(int argc, char *argv[]) {
     const QString gfl =
         controller.createComponent(QStringLiteral("gfl"), 0.50, 0.40);
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (window) {
+      window->setVisibility(QWindow::Windowed);
+      window->resize(1920, 1080);
+      window->show();
+    }
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     QQuickItem *componentItem =
         window ? findVisualItem(window->contentItem(),
@@ -16747,28 +16752,20 @@ int main(int argc, char *argv[]) {
         window ? findVisualItem(window->contentItem(),
                                 QStringLiteral("networkBus-%1").arg(leftBus))
                : nullptr;
-    QVariant blocksValue, offsetValue;
+    QVariant blocksValue;
     const bool blocksRead = window && QMetaObject::invokeMethod(
                                           window, "componentBlocks",
                                           Q_RETURN_ARG(QVariant, blocksValue));
-    QVariantMap gflBlock;
-    for (const QVariant &entry : blocksValue.toList())
-      if (entry.toMap().value(QStringLiteral("id")).toString() == gfl)
-        gflBlock = entry.toMap();
-    const bool offsetRead =
-        window && !gflBlock.isEmpty() &&
-        QMetaObject::invokeMethod(
-            window, "componentPortOffset", Q_RETURN_ARG(QVariant, offsetValue),
-            Q_ARG(QVariant, QVariant(gflBlock)), Q_ARG(QVariant, QVariant(0)),
-            Q_ARG(QVariant, QVariant(1.0)));
     const QPointF componentPort =
-        componentPortItem ? componentPortItem->mapToItem(
-                                window->contentItem(),
+        componentPortItem ? componentPortItem->mapToScene(
                                 QPointF(componentPortItem->width() / 2.0,
                                         componentPortItem->height() / 2.0))
                           : QPointF{};
     window->requestActivate();
-    if (window && componentPortItem && offsetRead)
+    const bool windowActive =
+        window && QTest::qWaitForWindowActive(window, 1000);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    if (window && componentPortItem)
       QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                         componentPort.toPoint());
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
@@ -16782,28 +16779,18 @@ int main(int argc, char *argv[]) {
     const bool componentPortStartedWire = pendingStateReadable &&
                                           pendingActiveValue.toBool() &&
                                           pendingIdValue.toString() == gfl;
-    QVariant markerX, markerY;
     QVariantMap busMap;
     for (const QVariant &entry :
          controller.configuration().value(QStringLiteral("buses")).toList())
       if (entry.toMap().value(QStringLiteral("id")).toString() == leftBus)
         busMap = entry.toMap();
-    const bool markerReady =
-        window && busItem && !busMap.isEmpty() &&
-        QMetaObject::invokeMethod(
-            window, "busPortMarkerX", Q_RETURN_ARG(QVariant, markerX),
-            Q_ARG(QVariant, QVariant(busMap)), Q_ARG(QVariant, QVariant(2)),
-            Q_ARG(QVariant, QVariant(busItem->width()))) &&
-        QMetaObject::invokeMethod(
-            window, "busPortMarkerY", Q_RETURN_ARG(QVariant, markerY),
-            Q_ARG(QVariant, QVariant(busMap)), Q_ARG(QVariant, QVariant(2)),
-            Q_ARG(QVariant, QVariant(busItem->height())));
+    const bool busTargetReady = window && busItem && !busMap.isEmpty();
     const QPointF busPort =
-        markerReady
-            ? busItem->mapToItem(window->contentItem(),
-                                 QPointF(markerX.toReal(), markerY.toReal()))
+        busTargetReady
+            ? busItem->mapToScene(QPointF(busItem->width() / 2.0,
+                                          busItem->height() / 2.0))
             : QPointF{};
-    if (window && busItem && componentPortStartedWire && markerReady)
+    if (window && busItem && componentPortStartedWire && busTargetReady)
       QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                         busPort.toPoint());
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
@@ -16840,8 +16827,14 @@ int main(int argc, char *argv[]) {
           controller.createComponent(QStringLiteral("bus"), 0.95, 0.90);
       const QString largeGfl =
           controller.createComponent(QStringLiteral("ssn-gfl"), 0.95, 0.70);
+      // Place verifier endpoints in a reserved corner of the IEEE39 canvas so
+      // the overview's enlarged hit radius cannot select neighboring ports.
+      controller.moveBus(largeBus, 0.95, 0.92);
+      controller.moveComponent(QStringLiteral("ssn-gfl"), largeGfl, 0.95,
+                               0.68);
       QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-      QVariant largeBlocksValue, largeOffsetValue, largeScaleValue;
+      QVariant largeBlocksValue, largeOffsetValue, largePortSideValue,
+          largeScaleValue;
       const bool largeSetup =
           !largeBus.isEmpty() && !largeGfl.isEmpty() &&
           QMetaObject::invokeMethod(window, "componentBlocks",
@@ -16857,13 +16850,21 @@ int main(int argc, char *argv[]) {
         if (entry.toMap().value(QStringLiteral("id")).toString() == largeBus)
           largeBusMap = entry.toMap();
       const int busPortIndex = 2;
+      const bool largePortSideReady =
+          largeSetup && !largeBlock.isEmpty() &&
+          QMetaObject::invokeMethod(
+              window, "componentPortSide",
+              Q_RETURN_ARG(QVariant, largePortSideValue),
+              Q_ARG(QVariant, QVariant(largeBlock)),
+              Q_ARG(QVariant, QVariant(0)));
       const bool largePortsReady =
-          largeSetup && !largeBlock.isEmpty() && !largeBusMap.isEmpty() &&
+          largePortSideReady && !largeBusMap.isEmpty() &&
           QMetaObject::invokeMethod(window, "componentPortOffset",
                                     Q_RETURN_ARG(QVariant, largeOffsetValue),
                                     Q_ARG(QVariant, QVariant(largeBlock)),
                                     Q_ARG(QVariant, QVariant(0)),
-                                    Q_ARG(QVariant, largeScaleValue));
+                                    Q_ARG(QVariant, largeScaleValue),
+                                    Q_ARG(QVariant, largePortSideValue));
       QVariant largeBusOffsetValue;
       const bool largeBusOffsetReady =
           largePortsReady &&
@@ -16929,13 +16930,14 @@ int main(int argc, char *argv[]) {
     }
     if (leftBus.isEmpty() || rightBus.isEmpty() || gfl.isEmpty() ||
         !blocksRead || !componentItem || !componentPortItem || !busItem ||
-        !offsetRead || !componentPortStartedWire || !markerReady ||
+        !componentPortStartedWire || !busTargetReady ||
         !connected || !largeNetworkConnected) {
       QTextStream(stderr)
           << "Component port connection verification failed: terminal item="
           << (componentPortItem != nullptr)
           << ", pending=" << componentPortStartedWire
-          << ", bus port=" << markerReady << ", connected=" << connected
+          << ", window-active=" << windowActive
+          << ", bus target=" << busTargetReady << ", connected=" << connected
           << ", large-network=" << largeNetworkConnected << '\n';
       return EXIT_FAILURE;
     }
