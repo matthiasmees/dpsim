@@ -1447,3 +1447,13 @@ claim that the full scope is complete.
   `VerifyGuiInstall.cmake`, benchmark switching, rendered SVG asset checks,
   and the IEEE9 PF run. Anchor placement remains a follow-up; this change does
   not modify DPsim Core algorithms or claim a performance improvement.
+- Post-refactor Linux responsiveness check: `dpsim-gui-layout-zoom-stress`
+  passed. The measured layout/request-batch/maximum-combined-iteration/GUI-
+  heartbeat-gap values were 711/583/88/106 ms (IEEE9), 1,659/1,475/124/143 ms
+  (IEEE39), and 7,214/6,673/512/511 ms (IEEE118). The earlier same-host run
+  recorded 737/603/94/113, 1,623/1,442/119/140, and 7,259/6,718/519/519 ms.
+  These single offscreen captures show no clear regression and are too noisy to
+  claim improvement; IEEE118 still exceeds the 50 ms interaction target. The
+  16-request layout burst retained a single concurrent worker, and the
+  integrated IEEE39 edit/PF-DP-EMT/consecutive-run/plot/save-reopen workflow
+  passed. The visible-session freeze and thread backtrace remain unresolved.
