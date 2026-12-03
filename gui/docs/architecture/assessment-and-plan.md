@@ -1,0 +1,114 @@
+# DPsim GUI architecture audit and staged plan
+
+## Scope and baseline
+
+Audited at branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization. `origin/codex/gui-mvp` advanced by nine commits and was applied as a fast-forward. There are no local edits to preserve.
+
+Source sizes at this revision:
+
+| File | Lines | Observed responsibility |
+|---|---:|---|
+| `gui/main.cpp` | 17,805 | Application/bootstrap, command-line paths, and a large compiled-in verification suite |
+| `gui/GuiController.cpp` | 8,192 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
+| `gui/Main.qml` | 6,212 | Main window, editing and canvas, component geometry/hit testing, settings/events/dialogs, plot workspace |
+| `gui/DpsimEmt3CaseGenerator.cpp` | 3,938 | Canvas translations and extensive C++ generation for EMT component cases |
+| `gui/DpsimNetworkRunner.cpp` | 3,813 | Network parsing, PF initialization, DP/EMT model assembly, event handling, CSV parsing and result mapping |
+| `gui/DpsimTopologyLayout.cpp` | 2,732 | Topology layout and rendered-topology parsing |
+| `gui/SimulationAdapter.cpp` | 1,074 | Template discovery and in-process/process/generated-case dispatch |
+| `gui/ResultPlot.qml` | 503 | Plot rendering, sampling cache, zoom/pan, hover and overlays |
+| `gui/ComponentModelRegistry.cpp` | 188 | Domain-specific component model mappings |
+
+The focused diagram is in [AS-IS](as-is.md); the proposed structure is in [TO-BE](to-be.md).
+
+## Architecture findings
+
+### Coupling and responsibility concentration
+
+- `GuiController` combines QML-facing commands with document state, edit/undo history, recovery, project serialization, CIM/C++ import/export, plot archive operations, result export, settings, layout coordination, and simulation orchestration. Changes to these paths can affect several unrelated workflows.
+- `Main.qml` combines presentation with a substantial amount of network interpretation: component lists, canvas hit testing, connection previews, rotation/orientation/anchor logic, component editing, event/settings panels, project dialogs, and plot workspace serialization. `ResultPlot.qml` is already a useful separate presentation unit.
+- `main.cpp` is exceptionally large because product startup and many `--verify-*` cases share one translation unit/executable. This length is not all runtime UI logic, but it raises compile, review, and test ownership costs.
+- `DpsimNetworkRunner.cpp` joins input parsing, reference PF initialization, distinct DP and EMT assembly, events, CSV reading/decimation, and result construction. Domain model assembly must remain distinct; common data handling is a safer extraction seam.
+- `DpsimEmt3CaseGenerator.cpp` carries the large source-generation path alongside canvas-to-network and in-process EMT translations. It is a high-regression area due to model coverage and C++ import/export compatibility.
+- `DpsimTopologyLayout` is separate from the QML canvas, but `Main.qml` also owns rendering geometry and interaction geometry. A renderer type called `SystemTopologyRenderer` is not present under `gui/` at this commit; the visible renderer is QML plus `SvgSymbolImageProvider`.
+
+### State ownership and communication
+
+- The controller's `m_configuration` is the canonical mutable network/simulation `QVariantMap`; QML reads it through `configuration` and edits it through controller invokables.
+- QML keeps transient selection, panel, viewport, drag/wire preview, and much plot workspace interaction state. The workspace snapshot is sent to/from the controller for persistence. This is a practical UI/model split, but the boundary is large and should be documented and tested.
+- Controller state for preferences, document recovery, results, run progress, and errors lives in separate members, with settings in `QSettings`, `.sim`/recovery JSON and ZIP data on disk, result CSV/log files, and plot-run archives. Undo snapshots and project fingerprints create additional lifecycle invariants.
+- QML/C++ communication is concentrated through one context property, `guiController`, many properties/invokables, and change signals. This is understandable but makes the controller a broad facade and can trigger broad configuration notifications.
+
+### Performance and lifecycle risks to measure
+
+- Large canvases combine QML model traversals, component/port geometry, canvas drawing, and click hit testing. The large-network path explicitly loops over component and bus ports. Measure at IEEE9/39/118 before changing redraw or caching behavior.
+- `DpsimNetworkRunner` assembles an internal PF model before DP/EMT runs, then dynamic model objects and CSV/result representations. Time PF initialization, solver execution, file output, CSV parsing, and result construction separately.
+- `ResultPlot.qml` builds display caches and repaints on several property signals. Measure data load, cache rebuild, and paint at realistic signal/sample counts before optimizing.
+- `GuiController` uses QtConcurrent for selected work such as topology layout and plot snapshot loading; the simulation path has cancellation/progress handling. `SimulationAdapter.cpp` also contains synchronous process waits while building and running generated/standalone examples. Check exactly which paths run on the GUI thread before moving work.
+- Run identity, cancellation, temporary files, output retention, recovery, and asynchronous snapshot loading need repeat-run and close/reopen coverage. No lifetime or cleanup change should precede such checks.
+
+### Duplicated logic and maintainability concerns
+
+- Unit scaling and conversion are represented in `EngineeringUnits.js`, controller/network translation code, and simulation builders. Consolidate only conversion rules proven equivalent and protect their numeric semantics.
+- Component identity/model mapping is split among palette metadata, `ComponentModelRegistry`, canvas translation/generation, and the runner's model construction. A single audited map should describe supported kinds per domain without collapsing distinct PF/DP/EMT behavior.
+- Geometry rules for rotated symbols, anchors, and hit testing are partly in QML and overlap with import/layout data. This is a high-value Linux parity target, but first add tests around all orientations and connection endpoints.
+- Import/export and project persistence are currently controller methods. C++ and CIM/CGMES roundtrips and `.sim` compatibility require fixtures before moving implementations.
+
+## Regression and performance baseline
+
+The repository already has a broad GUI verifier list in `gui/CMakeLists.txt`, including project persistence, case roundtrip, C++ import/export, CIM import, component drop, canvas settings, logging, plot workspace/render cache, sequential runs, network benchmarks, and IEEE9/39/118 cases. `main.cpp` includes these verification handlers.
+
+The host initially lacked Qt Svg development metadata. System package installation was unavailable, so the matching Fedora development RPM was downloaded and unpacked under the ignored build directory; no system packages were changed. With that local CMake package path, `dpsim-gui` and `dpsim-gui-zip-archive-tests` built successfully using GCC 16, Qt 6.11.2, and a Release configuration. This also exposed five `-Werror=range-loop-construct` failures in controller-state logging; changing the loop variables to explicit `std::string` values made the existing Linux build compile without changing logged names or simulation calculations.
+
+The installed component passed `gui/VerifyGuiInstall.cmake`, including executable/data/license presence, desktop entry and icon references, runtime library resolution, and absence of build-tree library paths. The installed executable passed `--verify-theme-consistency` and an IEEE9 PF run. `--verify-built-in-logging` passed for IEEE39 and IEEE118 EMT; `--verify-csv-result-sampling` kept the expected 1,000 display points from 100,000 samples.
+
+Focused CTest run: 5 of 11 passed (`zip-archive`, `component-drop`, `layout-persistence`, `theme-consistency`, and `cpp-import-export`). Six failures are recorded as baseline findings, not attributed to the logging-loop portability fix:
+
+| Check | Observed failure |
+|---|---|
+| `case-file-roundtrip` | Verifier aborts because the runnable-case fixture has no connected branch; its initial controller now starts with the blank canvas. |
+| `network-benchmarks` | Transformer-loss check cannot find the secondary-voltage trace in the result map. |
+| `project-persistence` | Verifier cannot create its scheduled-event fixture after switching a blank-canvas controller to the legacy `slack-piline-load` template. |
+| `sequential-runs` | IEEE9 DP verifier does not observe percentage progress through completion. |
+| `plot-workspace` | Verifier does not observe both simulation runs in the workspace. |
+| `symbol-assets` | Under the host's offscreen QPA plugin, the live QML canvas reports zero instantiated SVG images. |
+
+The platform CI job therefore checks Linux QML startup with the passing theme verifier and tests the installed Linux IEEE9 PF path. The headless symbol-asset failure remains open and should be retested with a real display-capable Linux runner before asserting Linux canvas parity.
+
+### Initial performance measurements
+
+Host: Fedora 45, Release build, current source at `e34f0acbe`, local Qt 6.11.2. CLI timings are total process wall time (startup + network setup + simulation + result conversion + teardown), not isolated DPsim Core solver time. Each case was run once; treat these as a coarse baseline only.
+
+| Path | Case | Wall time |
+|---|---|---:|
+| QML startup/theme verification | Installed GUI | 0.87–0.93 s (5 runs; median 0.88 s) |
+| PF | IEEE9 | 0.19 s |
+| PF | IEEE39 | 0.15 s |
+| PF | IEEE118 | 0.15 s |
+| DP | IEEE39 | 0.16 s |
+| DP | IEEE118 | 0.15 s |
+| EMT | IEEE39 | 0.18 s |
+| EMT | IEEE118 | 0.19 s |
+
+`ieee9-pf` exposes PF only; its DP/EMT CLI attempts are rejected and excluded. These sub-second process figures are dominated by application startup, so a meaningful before/after simulation comparison still needs phase-level timers or repeated warmed runs. Canvas latency, import time, memory, and isolated solver time are not measured yet. The existing `--verify-network-benchmarks` path checks behavior and is not itself a timing benchmark.
+
+## Prioritized implementation plan
+
+| Priority | Isolated work | Benefit | Main risk | Required checks |
+|---|---|---|---|---|
+| 0 | Make Linux Qt dependencies and CI install/startup path complete | Reproducible Linux build and packaging parity | CI package/runtime differences | Fedora Qt Svg requirement documented/scripted; local configure/build/install and IEEE9 PF pass; Linux CI job added |
+| 1 | Record current verifier and timing baseline | Prevents refactoring without evidence | Existing flaky or costly cases | Full CTest result; focused C++/CIM/`.sim` roundtrips; repeated PF/DP/EMT runs; timings and fixture revision |
+| 2 | Extract verification cases out of `main.cpp` while retaining CLI names | Smaller production entrypoint and test ownership | Test harness behavior and CMake registration | Run every migrated verifier and compare output/exit behavior |
+| 3 | Centralize shared canvas orientation/anchor/port calculations | One rule set for previews, rendering, hit tests, and connections on Linux/macOS | Visual or connection regressions | 0/90/180/270-degree component, drag preview, connection and undo tests |
+| 4 | Consolidate validated component/domain mappings and shared unit/signal metadata | Less duplicated mapping logic | Incorrectly merging domain-specific models | Registry coverage plus PF/DP/EMT numerical comparisons and import/export roundtrips |
+| 5 | Separate cohesive project/interchange persistence operations from controller | Easier review and stable `.sim`, C++, CIM/CGMES behavior | Schema/identity drift and atomic-write behavior | Versioned `.sim` roundtrip, recovery, C++ roundtrip, CIM import/export, corrupt-file handling |
+| 6 | Profile and tune runner/result/plot paths | Measured responsiveness and memory improvements | Numerical changes, output/memory drift | IEEE9/39/118 before/after timings; solver output tolerance comparison; plot cache and sequential-run checks |
+| 7 | Reduce controller/QML state coupling where evidence shows duplicated ownership | Clearer state source and fewer broad updates | User interaction behavior and persistence | Canvas, settings, event, logging, themes, plot workspace, undo/redo, save/reopen interaction tests |
+
+Each row is a separate change and commit. Do not alter DPsim Core algorithms. Keep all import/export formats, `.sim` compatibility, simulation modes, logging, events, themes, plotting, and examples available.
+
+## Current Linux parity assessment
+
+- The same Qt/C++ GUI target and QML module are used across platforms. CMake has macOS-specific bundle deployment, Windows deployment, and Linux desktop file/icon installation; Linux expects system Qt libraries.
+- The Fedora developer dependency script omitted all Qt GUI development packages, and the documented Fedora install command omitted Qt Svg. Both now include `qt6-qtsvg-devel`.
+- The platform smoke workflow previously tested Windows and macOS only. It now includes Linux and checks the installed executable, resolved runtime libraries, launcher/icon, QML startup, and an installed IEEE9 PF run.
+- Local Linux build and installed-app checks passed after supplying the missing Qt Svg development metadata locally. Linux parity is not complete: six baseline verifiers fail as listed above, and the headless symbol-image check needs a display-capable Linux run. The follow-up parity audit should specifically exercise C++ import/reimport/roundtrip, read-only C++ examples, PQ/PV/VD selection, reference generators, rotated anchors, drag previews, and logging settings; the diagram/audit does not assert these already pass on Linux.

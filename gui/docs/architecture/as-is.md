@@ -1,0 +1,137 @@
+# DPsim GUI architecture — AS-IS
+
+Source audit at `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`.
+This diagram describes the checked-in implementation, not a proposed design.
+
+```mermaid
+flowchart TB
+  subgraph FE[Frontend — Qt Quick]
+    MainQML[Main.qml\nApplicationWindow, canvas, component editing, events, settings, dialogs, workspace]
+    PlotQML[ResultPlot.qml\nCanvas-based traces, axes, zoom and hover]
+    Units[EngineeringUnits.js]
+    Symbols[SymbolImage.qml + SVG assets]
+    QMLState[Ephemeral QML state\nselection, drag and wire previews, panels, plot tile layout]
+    MainQML --> PlotQML
+    MainQML --> Units
+    MainQML --> Symbols
+    MainQML <--> QMLState
+  end
+
+  subgraph APP[Application/controller layer — gui/]
+    Entry[main.cpp\nQGuiApplication, startup, QML registration, CLI and verification modes]
+    Controller[GuiController\nQ_PROPERTY / Q_INVOKABLE API, edit commands, lifecycle and coordination]
+    Config[GuiController::m_configuration\ncanonical network and simulation configuration QVariantMap]
+    Workspace[GuiController::m_workspaceState\nplot workspace snapshot]
+    OtherState[Controller state\nmode, template, logging, results, errors, progress, undo, recovery, modified fingerprint]
+    Registry[ComponentModelRegistry\ncomponent kind → PF / DP / EMT model names]
+    Catalog[Emt3ComponentCatalog\ncanvas palette metadata]
+    Validator[NetworkValidator\npreflight and domain validation]
+    Layout[DpsimTopologyLayout\nGraphviz layout and rendered topology parsing]
+    Adapter[SimulationAdapter / DpsimSimulationAdapter\ntemplate listing, C++ example registration, mode dispatch]
+    CaseGen[DpsimEmt3CaseGenerator\ncanvas config translation and C++ source generation]
+    QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
+    Entry -->|constructs and owns| Controller
+    Entry -->|registers| QMLBridge
+    QMLBridge <--> MainQML
+    Controller --> Config
+    Controller --> Workspace
+    Controller --> OtherState
+    Controller --> Registry
+    Controller --> Catalog
+    Controller --> Validator
+    Controller --> Layout
+    Controller --> Adapter
+    Controller --> CaseGen
+  end
+
+  subgraph SERVICES[Backend services — currently mostly source files/functions]
+    ImportExport[GuiController.cpp import/export paths\n.sim JSON + bundled plot data, CIM/CGMES XML, C++ import and export]
+    ProjectIO[GuiZipArchive + QSaveFile + QJsonDocument\nproject archive, atomic project/result writes]
+    Settings[QSettings\nlogging and appearance preferences]
+    ResultIO[Result CSV reader, display decimation, result-map assembly\nin SimulationAdapter.cpp and DpsimNetworkRunner.cpp]
+    Files[GuiPaths + filesystem\ncase data, generated source, logs, result CSV and plot snapshots]
+    SvgProvider[SvgSymbolImageProvider\nQML image requests → SVG raster images]
+    Layout
+    Controller --> ImportExport
+    ImportExport --> ProjectIO
+    ImportExport --> Files
+    Controller --> Settings
+    Controller --> ResultIO
+    Controller --> Files
+    MainQML -->|image://dpsim-symbols| SvgProvider
+    SvgProvider --> Symbols
+    Layout -->|layout and preview values| Controller
+  end
+
+  subgraph EXEC[Simulation execution — DPsim GUI adapter]
+    Builtins[Built-in / imported network configuration]
+    Runner[DpsimNetworkRunner\nparse config, assemble models, run, read CSV, build result QVariantMap]
+    PF[DpsimPowerFlow.cpp / PF builder\nsteady-state solution]
+    Dynamic[Dynamic initialization\nPF solve seeds dynamic state]
+    DP[DP path\nthree-phase SSN dynamic model assembly]
+    EMT[EMT path\nthree-phase EMT model assembly]
+    Canvas[emt3-canvas input]
+    Translation[DpsimEmt3CaseGenerator\ntoNetworkConfiguration / toInProcessEmtConfiguration]
+    Generated[Generated C++ fallback\nwrite source → build generated target → execute child process]
+    Standalone[Registered C++ example\nexecute example process and collect files/logs]
+    Core[DPsim Core\nPF / DP / EMT models and solvers]
+    CSV[Simulation CSV and log files]
+    Builtins --> Adapter
+    Adapter --> Runner
+    Canvas --> Adapter
+    Adapter --> Translation
+    Translation -->|PF / DP network config| Runner
+    Translation -->|supported EMT config| Runner
+    Translation -->|unsupported in-process EMT case| CaseGen
+    CaseGen --> Generated
+    Adapter --> Standalone
+    Runner --> PF
+    Runner --> Dynamic
+    Dynamic --> DP
+    Dynamic --> EMT
+    PF --> Core
+    DP --> Core
+    EMT --> Core
+    Generated --> Core
+    Standalone --> Core
+    Core --> CSV
+    CSV --> ResultIO
+    ResultIO -->|result maps, progress callback| Controller
+    Controller -->|resultsChanged / progressChanged| MainQML
+    MainQML --> PlotQML
+  end
+
+  subgraph EXT[Persistence and external interfaces]
+    UserFiles[.sim / CGMES XML / C++ source files]
+    Recovery[Recovery .sim and plot-run archive files]
+    Demos[Bundled IEEE 9 / 39 / 118 data and layout cache]
+    CPPExamples[Integrated C++ example manifest and executables]
+    ProjectIO <--> UserFiles
+    ImportExport <--> UserFiles
+    Files <--> Recovery
+    Files --> Demos
+    Adapter --> CPPExamples
+  end
+
+  classDef risk fill:#fff0d6,stroke:#a45b00,color:#3d2b12;
+  class Controller,MainQML,Runner,CaseGen,Layout,Entry risk;
+```
+
+## Ownership and communication
+
+- `main.cpp` constructs `GuiController`, registers it as the `guiController` QML context property, adds the SVG image provider, and loads `DPsim.Gui/Main`.
+- `GuiController::m_configuration` is the authoritative mutable network/configuration value. `Main.qml` binds `networkConfiguration` to `guiController.configuration`; edits go back through invokable controller methods. QML separately owns transient interaction state and mirrors the plot workspace, which is serialized through `workspaceState`.
+- The controller also owns mode/template selection, logging preferences, run state, progress, current results, undo snapshots, project/recovery state, and user-facing errors. Settings are persisted partly through `QSettings`, project state through `.sim` JSON/ZIP and recovery files, and plot runs through separate snapshots.
+- `SimulationAdapter` is a useful Qt-valued boundary: QML/controller code can submit a mode, template, and `QVariantMap` without exposing DPsim solver objects. The concrete adapter still performs file/process orchestration and dispatches to in-process or generated/standalone execution paths.
+- No standalone `SystemTopologyRenderer` implementation is present in `gui/` at this revision. Topology layout is performed in `DpsimTopologyLayout`; canvas rendering and much of hit-testing/interaction live in `Main.qml` and QML canvas items, with SVG rasterization in `SvgSymbolImageProvider`.
+
+## Execution paths
+
+- **PF:** template or imported/canvas network configuration → adapter → `DpsimNetworkRunner` or the PF helper → DPsim Core power-flow models/solver → result maps. Canvas PF is translated by `DpsimEmt3CaseGenerator` first.
+- **DP:** network config → network runner → PF initialization → three-phase DP/SSN model assembly → DPsim Core → CSV extraction and result-map publication.
+- **EMT:** network config → network runner → PF initialization → three-phase EMT model assembly → DPsim Core → CSV extraction and result-map publication. Canvas EMT uses in-process translation when supported; the development fallback can generate, compile, and run C++.
+- **Standalone C++ examples:** registered example metadata and executable are routed through the adapter's process path. Imported examples that are not safely editable can be presented as read-only examples.
+
+## Current structural risks
+
+See [the architecture audit and staged plan](assessment-and-plan.md) for the sourced findings, baseline limits, and proposed work order.

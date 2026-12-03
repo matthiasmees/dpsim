@@ -1,0 +1,106 @@
+# DPsim GUI architecture — TO-BE proposal
+
+This is a low-risk target for incremental extraction, not a claim about the current code. Keep one shared Qt/C++ implementation across Linux and macOS, retain the adapter boundary, preserve all file formats and solver paths, and avoid moving DPsim Core algorithms. Do not start a structural change until its current behavior has a regression check.
+
+```mermaid
+flowchart TB
+  subgraph FE[Frontend — Qt Quick]
+    Main[Main.qml\nviews, canvas gestures, dialogs and presentation]
+    Plot[ResultPlot.qml + EngineeringUnits.js\nplot presentation and interaction]
+    ViewState[Ephemeral UI state\nselection, open panels, drag preview, viewport]
+    Main <--> ViewState
+    Main --> Plot
+  end
+
+  subgraph APP[Application layer — one facade, explicit ownership]
+    Bootstrap[main.cpp\nstartup, platform integration and process entry]
+    Facade[GuiController\nsmall QML-facing command/query facade]
+    Document[Network document state\nconfiguration, edit revision and undo history]
+    UiPrefs[UI preferences\nlogging, theme, canvas appearance]
+    RunState[Run lifecycle\nactive run id, cancellation, progress, status and error]
+    Workspace[Plot workspace state]
+    Bootstrap -->|owns| Facade
+    Facade --> Document
+    Facade --> UiPrefs
+    Facade --> RunState
+    Facade --> Workspace
+    Facade <--> Main
+  end
+
+  subgraph BACK[Backend services — cohesive modules, no extra framework]
+    Registry[Component model registry and palette catalog]
+    Validation[Network validation]
+    Layout[Topology layout service]
+    Persistence[Project and recovery persistence\n.sim compatibility, atomic writes, plot snapshots]
+    Interchange[Import/export service\nC++ and CIM/CGMES roundtrips]
+    Adapter[SimulationAdapter\nQt-value boundary and dispatch]
+    Results[Result and logging service\nCSV extraction, signal metadata, display sampling]
+    Renderer[Canvas rendering in QML\nshared orientation and anchor calculations]
+    Document --> Registry
+    Document --> Validation
+    Document --> Layout
+    Facade --> Persistence
+    Facade --> Interchange
+    Facade --> Adapter
+    Adapter --> Results
+    Main --> Renderer
+    Renderer --> Document
+  end
+
+  subgraph SIM[Simulation services — distinct domain paths]
+    CanvasMap[Canvas network translation\nshared model mapping, unit conversion and signal names]
+    Runner[DpsimNetworkRunner\nconfiguration parsing and common orchestration]
+    PF[PF assembly and execution]
+    DP[DP assembly and execution]
+    EMT[EMT assembly and execution]
+    CppPath[Standalone / generated C++ execution]
+    Core[DPsim Core numerical models and solvers\nunchanged algorithms]
+    Adapter --> CanvasMap
+    CanvasMap --> Runner
+    CanvasMap --> CppPath
+    Runner --> PF
+    Runner --> DP
+    Runner --> EMT
+    PF --> Core
+    DP --> Core
+    EMT --> Core
+    CppPath --> Core
+    Runner --> Results
+    CppPath --> Results
+    Results -->|one completed result payload| RunState
+  end
+
+  subgraph IO[Persistence and platform interfaces]
+    Files[User project files, examples, result files]
+    Preferences[QSettings]
+    Linux[Linux packaging\nsystem Qt, executable, desktop file and icon]
+    Mac[macOS app bundle\nQt/QML deployment and bundle metadata]
+    Persistence <--> Files
+    Interchange <--> Files
+    UiPrefs <--> Preferences
+    Bootstrap --> Linux
+    Bootstrap --> Mac
+  end
+
+  RunState -->|signals and properties| Main
+  Workspace --> Plot
+  Results -->|stable result maps and series metadata| Plot
+  Validation -->|issues keyed by component id| Main
+```
+
+## Intended ownership rules
+
+1. Keep the network document as the single authoritative editable state. QML owns only presentation and transient gestures; it submits commands and does not maintain a second network model.
+2. Keep `GuiController` as the QML-facing facade while extracting only cohesive implementations with stable tests. Avoid exposing DPsim Core types to QML.
+3. Keep PF, DP, and EMT assembly separate wherever model semantics differ. Share only proven configuration parsing, validation, unit conversion, identifiers, and result metadata.
+4. Keep `.sim`, C++ and CIM/CGMES interchange behavior versioned and covered by roundtrip tests before moving serializers or parsers.
+5. Let each run own its cancellation, temporary output, result identity, and cleanup. Publish one completed result payload; retain progress updates at a measured cadence.
+6. Keep Linux and macOS UI, simulation, import/export, and model mapping shared. Platform-specific code stays in packaging/bootstrap boundaries.
+
+## Changes from AS-IS
+
+- Make the current implicit state boundaries explicit: editable document, UI preferences, workspace, and run lifecycle.
+- Move cohesive import/export, persistence, results/logging, and model translation code behind small modules only after tests characterize their current behavior.
+- Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
+- Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.
+- Preserve the current simulation adapter and distinct PF/DP/EMT paths. The diagram does not prescribe solver or numerical changes.
