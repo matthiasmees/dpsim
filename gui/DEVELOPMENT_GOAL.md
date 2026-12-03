@@ -1438,3 +1438,12 @@ claim that the full scope is complete.
   drop, component-port connection, and layout/zoom stress CTests passed 3/3.
   The port verifier passed ten consecutive offscreen runs, and both interaction
   verifiers passed under XCB.
+- Shared canvas rotation rules: commit `695b11b1c` adds `ComponentGeometry`
+  for normalized quarter-turns, port-side rotation, and component/busbar axes;
+  QML and topology layout now use the same rules. The focused Linux CTests for
+  benchmark switching, busbar bends, layout persistence, large-network
+  interactions, power-flow roles, symbol assets, component drop, and port
+  connections passed 8/8. The isolated installed Linux package passed
+  `VerifyGuiInstall.cmake`, benchmark switching, rendered SVG asset checks,
+  and the IEEE9 PF run. Anchor placement remains a follow-up; this change does
+  not modify DPsim Core algorithms or claim a performance improvement.
