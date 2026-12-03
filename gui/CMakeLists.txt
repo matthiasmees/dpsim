@@ -322,6 +322,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		benchmark-switching
 		canvas-settings
 		case-file-roundtrip
+		cpp-readonly-import
 		cim-import
 		component-drop
 		csv-result-sampling
@@ -358,6 +359,11 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			TIMEOUT 240)
 	endforeach()
 	set_tests_properties(dpsim-gui-layout-zoom-stress PROPERTIES RUN_SERIAL TRUE)
+	add_test(NAME dpsim-gui-cpp-import-path
+		COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cpp-import-path")
+	set_tests_properties(dpsim-gui-cpp-import-path PROPERTIES
+		ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DPSIM_GUI_TEST_CPP_PATH=${CMAKE_SOURCE_DIR}/dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"
+		TIMEOUT 120)
 	add_test(NAME dpsim-gui-dp-ph3-ssn-smoke
 		COMMAND $<TARGET_FILE:dpsim-gui> "--run-dp-ph3-ssn-smoke")
 	set_tests_properties(dpsim-gui-dp-ph3-ssn-smoke PROPERTIES
