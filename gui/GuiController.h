@@ -140,6 +140,10 @@ public:
   Q_INVOKABLE void setConfigurationValue(const QString &key, double value);
   Q_INVOKABLE void setCanvasFontScale(double value);
   Q_INVOKABLE void setBlockSizeScale(double value);
+  Q_INVOKABLE int rotationSteps(double rotationDegrees) const;
+  Q_INVOKABLE int rotatePortSide(int side, double rotationDegrees) const;
+  Q_INVOKABLE bool componentPortsAreVertical(bool verticalArtwork,
+                                             double rotationDegrees) const;
   Q_INVOKABLE void setSymbolStyle(const QString &style);
   Q_INVOKABLE bool loggingOptionEnabled(const QString &key) const;
   Q_INVOKABLE void setLoggingOption(const QString &key, bool enabled);

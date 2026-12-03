@@ -31,6 +31,7 @@ qt_add_executable(dpsim-gui
 	DpsimEmt3CaseGenerator.h
 	DpsimTopologyLayout.cpp
 	DpsimTopologyLayout.h
+	ComponentGeometry.h
 	SvgSymbolImageProvider.cpp
 	SvgSymbolImageProvider.h
 	Emt3ComponentCatalog.cpp

@@ -14431,6 +14431,44 @@ int main(int argc, char *argv[]) {
             Q_ARG(QVariant, 1));
     const int oppositeSides[] = {1, 0, 3, 2};
     const int rotatedSides[] = {2, 3, 1, 0};
+    const int testRotations[] = {0, 90, 180, 270, 360, -90};
+    const int expectedRotationSteps[] = {0, 1, 2, 3, 0, 3};
+    bool sharedRotationRulesCorrect = true;
+    for (int rotationIndex = 0; rotationIndex < 6; ++rotationIndex) {
+      const int rotation = testRotations[rotationIndex];
+      const int steps = expectedRotationSteps[rotationIndex];
+      sharedRotationRulesCorrect =
+          sharedRotationRulesCorrect && controller.rotationSteps(rotation) ==
+                                            steps;
+      QVariantMap busFixture{{QStringLiteral("rotationDeg"), rotation}};
+      QVariant qmlSteps;
+      sharedRotationRulesCorrect =
+          sharedRotationRulesCorrect && window &&
+          QMetaObject::invokeMethod(
+              window, "busRotationSteps", Q_RETURN_ARG(QVariant, qmlSteps),
+              Q_ARG(QVariant, QVariant::fromValue(busFixture))) &&
+          qmlSteps.toInt() == steps;
+      for (int side = 0; side < 4; ++side) {
+        int expectedSide = side;
+        for (int step = 0; step < steps; ++step)
+          expectedSide = rotatedSides[expectedSide];
+        QVariant qmlSide;
+        sharedRotationRulesCorrect =
+            sharedRotationRulesCorrect &&
+            controller.rotatePortSide(side, rotation) == expectedSide &&
+            QMetaObject::invokeMethod(
+                window, "rotatePortSide", Q_RETURN_ARG(QVariant, qmlSide),
+                Q_ARG(QVariant, side), Q_ARG(QVariant, rotation)) &&
+            qmlSide.toInt() == expectedSide &&
+            controller.componentPortsAreVertical(false, rotation) ==
+                (steps % 2 != 0) &&
+            controller.componentPortsAreVertical(true, rotation) ==
+                (steps % 2 == 0);
+      }
+    }
+    if (!sharedRotationRulesCorrect)
+      failures.push_back(QStringLiteral(
+          "Shared C++/QML rotation and port-side rules disagree for quarter turns."));
     const bool validTerminalSides = terminalZeroSide >= 0 &&
                                     terminalZeroSide < 4 &&
                                     terminalOneSide >= 0 && terminalOneSide < 4;
@@ -14516,6 +14554,8 @@ int main(int argc, char *argv[]) {
     const bool longSideBusPortsCorrect =
         busPortsForRotation(0) == QVariantList{2, 3} &&
         busPortsForRotation(90) == QVariantList{0, 1} &&
+        busPortsForRotation(180) == QVariantList{2, 3} &&
+        busPortsForRotation(270) == QVariantList{0, 1} &&
         busPortSideFor(0, 0.5, 0.4) == 2 && busPortSideFor(0, 0.5, 0.6) == 3 &&
         busPortSideFor(90, 0.4, 0.5) == 0 &&
         busPortSideFor(90, 0.6, 0.5) == 1 &&
@@ -14762,7 +14802,15 @@ int main(int argc, char *argv[]) {
         symbolSide(QStringLiteral("generator"), 0, 0) == 2 &&
         symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&
-        symbolSide(QStringLiteral("generator"), 90, 1) == 0;
+        symbolSide(QStringLiteral("generator"), 90, 1) == 0 &&
+        symbolSide(QStringLiteral("resistor"), 180, 0) == 1 &&
+        symbolSide(QStringLiteral("resistor"), 180, 1) == 0 &&
+        symbolSide(QStringLiteral("resistor"), 270, 0) == 3 &&
+        symbolSide(QStringLiteral("resistor"), 270, 1) == 2 &&
+        symbolSide(QStringLiteral("generator"), 180, 0) == 3 &&
+        symbolSide(QStringLiteral("generator"), 180, 1) == 2 &&
+        symbolSide(QStringLiteral("generator"), 270, 0) == 0 &&
+        symbolSide(QStringLiteral("generator"), 270, 1) == 1;
     if (!symbolAxesCorrect) {
       const auto axisDiagnostic = [&](const QString &kind) {
         return QStringLiteral("%1 assets=%2/%3, sides=%4/%5,%6/%7")

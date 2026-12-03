@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "DpsimTopologyLayout.h"
+#include "ComponentGeometry.h"
 
 #include <dpsim-models/Config.h>
 
@@ -418,7 +419,7 @@ ComponentLayoutGeometry componentLayoutGeometry(const LayoutDevice &device,
                                          Qt::CaseInsensitive);
   double width = 100.0;
   double height = piLine ? 20.0 : 100.0;
-  if (rotationDeg % 180 != 0)
+  if (ComponentGeometry::hasOddQuarterTurn(rotationDeg))
     std::swap(width, height);
   const double labelWidth =
       std::clamp(device.label.size() * 6.0, 60.0, 180.0);
@@ -426,7 +427,9 @@ ComponentLayoutGeometry componentLayoutGeometry(const LayoutDevice &device,
                       center.y() - height / 2.0, width, height);
   const bool verticalArtwork = device.kind == QStringLiteral("source") ||
                                device.kind == QStringLiteral("generator");
-  const bool verticalTerminals = verticalArtwork != (rotationDeg % 180 != 0);
+  const bool verticalTerminals =
+      ComponentGeometry::componentPortsAreVertical(verticalArtwork,
+                                                   rotationDeg);
   // Place text beside a vertical two-port symbol so it cannot cover the
   // lower terminal's exit corridor. Horizontal symbols keep their label
   // underneath, clear of the left/right terminal axis.
@@ -454,7 +457,7 @@ QRectF busbarLayoutBounds(const QPointF &center, int rotationDeg,
                           double length) {
   // Rotation 90 uses a vertical bar with its long connection edges on the
   // left/right; rotation 0 uses a horizontal bar with top/bottom edges.
-  const bool verticalBar = rotationDeg % 180 != 0;
+  const bool verticalBar = ComponentGeometry::busbarIsVertical(rotationDeg);
   const double width = verticalBar ? 100.0 : length;
   const double height = verticalBar ? length : 100.0;
   return QRectF(center.x() - width / 2.0,
@@ -1600,7 +1603,8 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
         side = std::abs(delta.x()) >= std::abs(delta.y())
                    ? (delta.x() < 0.0 ? 0 : 1)
                    : (delta.y() < 0.0 ? 2 : 3);
-      } else if (componentRotations.value(id, 0) % 180 != 0) {
+      } else if (ComponentGeometry::hasOddQuarterTurn(
+                     componentRotations.value(id, 0))) {
         side = delta.y() < 0.0 ? 2 : 3;
       } else {
         side = delta.x() < 0.0 ? 0 : 1;
@@ -1732,12 +1736,14 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
     const bool oneTerminal = device.from.isEmpty() || device.to.isEmpty();
     if (oneTerminal)
       return sideToward(center, bus);
-    const bool verticalAxis = componentRotations.value(device.id, 0) % 180 != 0;
+    const bool verticalAxis =
+        ComponentGeometry::hasOddQuarterTurn(
+            componentRotations.value(device.id, 0));
     return sideToward(center, bus, verticalAxis, !verticalAxis);
   };
   auto busSide = [&](const QString &busId, const QPointF &toward) {
     const QPointF center = settledBuses.value(busId);
-    return busRotations.value(busId, 0) % 180 != 0
+    return ComponentGeometry::busbarIsVertical(busRotations.value(busId, 0))
                ? sideToward(center, toward, false, true)
                : sideToward(center, toward, true, false);
   };
@@ -1745,7 +1751,9 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
     const bool verticalArtwork =
         component.kind == QStringLiteral("source") ||
         component.kind == QStringLiteral("generator");
-    const bool verticalTerminals = verticalArtwork != (rotation % 180 != 0);
+    const bool verticalTerminals =
+        ComponentGeometry::componentPortsAreVertical(verticalArtwork,
+                                                     rotation);
     return verticalTerminals ? QVector<int>{2, 3}
                              : QVector<int>{0, 1};
   };
@@ -1798,7 +1806,7 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
   auto validBusPorts = [](int rotation) {
     // The long edge of the vertical asset accepts left/right taps; the
     // horizontal asset accepts top/bottom taps.
-    return rotation % 180 != 0 ? QVector<int>{0, 1}
+    return ComponentGeometry::busbarIsVertical(rotation) ? QVector<int>{0, 1}
                                : QVector<int>{2, 3};
   };
   struct BusTapRequest {
@@ -2046,7 +2054,8 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
             device.kind == QStringLiteral("generator");
         const bool verticalTerminals =
             verticalArtwork !=
-            (componentRotations.value(device.id, 0) % 180 != 0);
+            ComponentGeometry::hasOddQuarterTurn(
+                componentRotations.value(device.id, 0));
         const bool componentAnchorMatchesAsset =
             verticalTerminals
                 ? std::abs(componentAnchorOffset.x()) < 1e-7 &&
@@ -2055,7 +2064,8 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
                       std::abs(std::abs(componentAnchorOffset.x()) - 50.0) < 1e-7;
         const QPointF busAnchorOffset = candidateBusAnchor - busCenter;
         const bool busAnchorMatchesAsset =
-            busRotations.value(busId, 0) % 180 != 0
+            ComponentGeometry::busbarIsVertical(
+                busRotations.value(busId, 0))
                 ? std::abs(std::abs(busAnchorOffset.x()) - 4.0) < 1e-7 &&
                       std::abs(busAnchorOffset.y()) < 1e-7
                 : std::abs(std::abs(busAnchorOffset.y()) - 4.0) < 1e-7 &&
@@ -2516,7 +2526,8 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
             componentCenter.x(),
         componentAnchor.value(QStringLiteral("y")).toDouble() * targetHeight -
             componentCenter.y());
-    const bool verticalBar = busRotations.value(busId, 0) % 180 != 0;
+    const bool verticalBar =
+        ComponentGeometry::busbarIsVertical(busRotations.value(busId, 0));
     const int busPort = verticalBar ? (busOffset.x() < 0.0 ? 0 : 1)
                                     : (busOffset.y() < 0.0 ? 2 : 3);
     const int componentPort = std::abs(componentOffset.x()) >=

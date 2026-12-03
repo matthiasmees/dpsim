@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop and component-port verifiers; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, and three test-only verifiers now live in dedicated translation units. These changes do not alter the broader class or frontend/backend boundaries.
+Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop and component-port verifiers and sharing quarter-turn geometry rules; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, three test-only verifiers now live in dedicated translation units, and `ComponentGeometry` supplies the common rotation/port-side rules to QML and topology layout. These changes do not alter the broader class or frontend/backend boundaries.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
@@ -30,6 +30,7 @@ flowchart TB
     Catalog[Emt3ComponentCatalog\ncanvas palette metadata]
     Validator[NetworkValidator\npreflight and domain validation]
     Layout[DpsimTopologyLayout\nGraphviz layout and rendered topology parsing]
+    Geometry[ComponentGeometry.h\nquarter-turn normalization, port-side rotation and axis rules]
     Adapter[SimulationAdapter / DpsimSimulationAdapter\ntemplate listing, C++ example registration, mode dispatch]
     CaseGen[DpsimEmt3CaseGenerator\ncanvas config translation and C++ source generation]
     QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
@@ -50,6 +51,7 @@ flowchart TB
     Controller --> Catalog
     Controller --> Validator
     Controller --> Layout
+    Controller --> Geometry
     Controller --> Adapter
     Controller --> CaseGen
   end
@@ -71,6 +73,7 @@ flowchart TB
     MainQML -->|image://dpsim-symbols| SvgProvider
     SvgProvider --> Symbols
     Layout -->|layout and preview values| Controller
+    Layout --> Geometry
   end
 
   subgraph EXEC[Simulation execution — DPsim GUI adapter]

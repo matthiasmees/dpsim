@@ -343,7 +343,7 @@ ApplicationWindow {
 	}
 
 	function busRotationSteps(bus) {
-		return ((Math.round(Number(bus && bus.rotationDeg || 0) / 90) % 4) + 4) % 4
+		return guiController.rotationSteps(Number(bus && bus.rotationDeg || 0))
 	}
 
 	function busGlyphWidth(bus) {
@@ -843,7 +843,7 @@ ApplicationWindow {
 		}
 		var artwork = componentArtworkName(kind, title, symbolKind)
 		var orientation = artwork === "source" || artwork === "generator" ? "vertical" : "horizontal"
-		var steps = ((Math.round(Number(rotationDeg || 0) / 90) % 4) + 4) % 4
+		var steps = guiController.rotationSteps(Number(rotationDeg || 0))
 		if (steps % 2) orientation = orientation === "horizontal" ? "vertical" : "horizontal"
 		return orientation
 	}
@@ -1275,7 +1275,7 @@ ApplicationWindow {
 		var side = forcedSide === undefined
 			? componentPortSide(block, port)
 			: forcedSide
-		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		var steps = guiController.rotationSteps(Number(block.rotationDeg || 0))
 		var verticalBox = steps % 2 === 1
 		var horizontalPort = side === 0 || side === 1
 		var reach = 0
@@ -1301,14 +1301,14 @@ ApplicationWindow {
 	function componentGlyphWidth(block) {
 		if (!isIecSymbolStyle()) return 88 * blockSizeScale
 		if (usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return componentSymbolImageWidth(block) * blockSizeScale
-		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		var steps = guiController.rotationSteps(Number(block.rotationDeg || 0))
 		return (steps % 2 ? 60 : 88) * blockSizeScale
 	}
 
 	function componentGlyphHeight(block) {
 		if (!isIecSymbolStyle()) return 50 * blockSizeScale
 		if (usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return componentSymbolImageHeight(block) * blockSizeScale
-		var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
+		var steps = guiController.rotationSteps(Number(block.rotationDeg || 0))
 		return (steps % 2 ? 88 : 60) * blockSizeScale
 	}
 
@@ -1319,9 +1319,7 @@ ApplicationWindow {
 	}
 
 	function rotatePortSide(side, rotationDeg) {
-		var steps = ((Math.round(rotationDeg / 90) % 4) + 4) % 4
-		for (var i = 0; i < steps; ++i) side = [2, 3, 1, 0][side]
-		return side
+		return guiController.rotatePortSide(side, rotationDeg)
 	}
 
 	function onePortBusSide(block) {
@@ -1349,8 +1347,8 @@ ApplicationWindow {
 				var dx = (endpointBus.x - block.x) * networkCanvas.sceneWidth
 				var dy = (endpointBus.y - block.y) * networkCanvas.sceneHeight
 				var baseAxis = componentSymbolPortAxis(block)
-				var steps = ((Math.round((block.rotationDeg || 0) / 90) % 4) + 4) % 4
-				var verticalAxis = (baseAxis === "vertical") !== (steps % 2 === 1)
+				var verticalAxis = guiController.componentPortsAreVertical(
+					baseAxis === "vertical", Number(block.rotationDeg || 0))
 				if (verticalAxis) return dy < 0 ? 2 : 3
 				return dx < 0 ? 0 : 1
 			}

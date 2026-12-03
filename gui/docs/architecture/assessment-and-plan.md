@@ -2,21 +2,22 @@
 
 ## Scope and baseline
 
-Initial audit and synchronization were performed from branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization; the nine upstream commits were fast-forwarded. The implementation snapshot below is refreshed after extracting the component-drop and component-port verifiers.
+Initial audit and synchronization were performed from branch `codex/gui-mvp`, commit `e34f0acbe30c88eb5c7c4e0e4d1509ad6e473cf5`. The local tree was clean before synchronization; the nine upstream commits were fast-forwarded. The implementation snapshot below reflects the extracted component verifiers and shared quarter-turn geometry rules.
 
 Current source sizes and responsibilities at that implementation snapshot:
 
 | File | Lines | Observed responsibility |
 |---|---:|---|
-| `gui/main.cpp` | 17,454 | Application/bootstrap, command-line paths, and the remaining compiled-in verification suite |
+| `gui/main.cpp` | 17,502 | Application/bootstrap, command-line paths, and the remaining compiled-in verification suite |
 | `gui/LayoutZoomStressVerifier.cpp` | 452 | Test-only IEEE9/39/118 interaction stress, Linux CPU/RSS telemetry, and an IEEE39 edit/simulation/plot/persistence workflow |
 | `gui/ComponentDropVerifier.cpp` | 336 | Test-only palette search/drop, context placement/paste, and canvas drag-preview verification |
 | `gui/ComponentPortConnectionVerifier.cpp` | 253 | Test-only blank-canvas and IEEE39 component-port/bus-tap connection verification |
-| `gui/GuiController.cpp` | 8,273 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
-| `gui/Main.qml` | 6,252 | Main window, editing and canvas, component geometry/hit testing, settings/events/dialogs, plot workspace; derived bus lookup and debounced viewport persistence |
+| `gui/GuiController.cpp` | 8,288 | QML API, editable configuration, edits/undo, persistence, import/export, logging, results, and run lifecycle |
+| `gui/Main.qml` | 6,260 | Main window, editing and canvas, component geometry/hit testing, settings/events/dialogs, plot workspace; derived bus lookup and debounced viewport persistence |
 | `gui/DpsimEmt3CaseGenerator.cpp` | 3,938 | Canvas translations and extensive C++ generation for EMT component cases |
 | `gui/DpsimNetworkRunner.cpp` | 3,813 | Network parsing, PF initialization, DP/EMT model assembly, event handling, CSV parsing and result mapping |
-| `gui/DpsimTopologyLayout.cpp` | 2,737 | Topology layout and rendered-topology parsing |
+| `gui/DpsimTopologyLayout.cpp` | 2,748 | Topology layout and rendered-topology parsing |
+| `gui/ComponentGeometry.h` | 39 | Shared quarter-turn normalization, port-side rotation, and component/busbar axis rules |
 | `gui/SimulationAdapter.cpp` | 1,074 | Template discovery and in-process/process/generated-case dispatch |
 | `gui/ResultPlot.qml` | 503 | Plot rendering, sampling cache, zoom/pan, hover and overlays |
 | `gui/ComponentModelRegistry.cpp` | 188 | Domain-specific component model mappings |
@@ -56,6 +57,7 @@ The focused diagram is in [AS-IS](as-is.md); the proposed structure is in [TO-BE
 - Unit scaling and conversion are represented in `EngineeringUnits.js`, controller/network translation code, and simulation builders. Consolidate only conversion rules proven equivalent and protect their numeric semantics.
 - Component identity/model mapping is split among palette metadata, `ComponentModelRegistry`, canvas translation/generation, and the runner's model construction. A single audited map should describe supported kinds per domain without collapsing distinct PF/DP/EMT behavior.
 - Geometry rules for rotated symbols, anchors, and hit testing are partly in QML and overlap with import/layout data. This is a high-value Linux parity target, but first add tests around all orientations and connection endpoints.
+- Quarter-turn normalization, port-side rotation, component terminal axis, and busbar axis are now shared through `ComponentGeometry` between QML-facing controller calls and `DpsimTopologyLayout`. The symbol and layout regression group passes for 0/90/180/270-degree behavior. Anchor placement and remaining renderer-specific calculations still need a separate audit.
 - Import/export and project persistence are currently controller methods. C++ and CIM/CGMES roundtrips and `.sim` compatibility require fixtures before moving implementations.
 
 ## Regression and performance baseline
@@ -119,7 +121,7 @@ Host: Fedora 45, Release build, current source at `e34f0acbe`, local Qt 6.11.2. 
 | 1 | Record current verifier and timing baseline | Prevents refactoring without evidence | Existing flaky or costly cases | Full CTest result; focused C++/CIM/`.sim` roundtrips; repeated PF/DP/EMT runs; timings and fixture revision |
 | 2 | Reproduce and profile the reported Linux auto-layout/zoom freeze in a visible desktop session; extend stress coverage to resource and repeated-action telemetry | Establishes whether and where the GUI event loop stalls | Headless tests may not reproduce window-manager behavior; timing assertions can be flaky | Automated coverage now includes 20 layout requests, zoom/pan, edits, PF/DP/EMT mode selection, consecutive runs, plots, save/reopen, and Linux CPU/RSS telemetry. Still capture a thread backtrace on an actual freeze and reproduce it in a visible session |
 | 3 | Continue extracting verification cases out of `main.cpp` while retaining CLI names | Smaller entrypoint and test ownership | Test harness behavior and CMake registration | `LayoutZoomStressVerifier`, `ComponentDropVerifier`, and `ComponentPortConnectionVerifier` are separate test-only modules; focused tests pass and both interaction verifiers passed 10 consecutive offscreen runs plus XCB; continue one cohesive group at a time |
-| 4 | Centralize shared canvas orientation/anchor/port calculations | One rule set for previews, rendering, hit tests, and connections on Linux/macOS | Visual or connection regressions | 0/90/180/270-degree component, drag preview, connection and undo tests |
+| 4 | Centralize shared canvas orientation/anchor/port calculations | One rule set for previews, rendering, hit tests, and connections on Linux/macOS | Visual or connection regressions | **In progress:** shared rotation/side/axis rules landed in `ComponentGeometry`; 6 focused Linux checks pass (benchmark switching, busbar bends, layout persistence, large-network interactions, power-flow roles, symbol assets). Continue with anchor calculations and preview/undo coverage before closing the wider geometry item |
 | 5 | Consolidate validated component/domain mappings and shared unit/signal metadata | Less duplicated mapping logic | Incorrectly merging domain-specific models | Registry coverage plus PF/DP/EMT numerical comparisons and import/export roundtrips |
 | 6 | Separate cohesive project/interchange persistence operations from controller | Easier review and stable `.sim`, C++, CIM/CGMES behavior | Schema/identity drift and atomic-write behavior | Versioned `.sim` roundtrip, recovery, C++ roundtrip, CIM import/export, corrupt-file handling |
 | 7 | Profile and tune runner/result/plot paths | Measured responsiveness and memory improvements | Numerical changes, output/memory drift | IEEE9/39/118 before/after timings; solver output tolerance comparison; plot cache and sequential-run checks |

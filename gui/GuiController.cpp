@@ -1,6 +1,7 @@
 #include "GuiController.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
+#include "ComponentGeometry.h"
 #include "GuiPaths.h"
 #include "GuiZipArchive.h"
 #include "NetworkValidator.h"
@@ -1678,6 +1679,20 @@ void GuiController::setBlockSizeScale(double value) {
   m_blockSizeScale = scale;
   QSettings().setValue(QStringLiteral("canvas/blockScale"), scale);
   emit canvasAppearanceChanged();
+}
+
+int GuiController::rotationSteps(double rotationDegrees) const {
+  return ComponentGeometry::rotationSteps(rotationDegrees);
+}
+
+int GuiController::rotatePortSide(int side, double rotationDegrees) const {
+  return ComponentGeometry::rotatePortSide(side, rotationDegrees);
+}
+
+bool GuiController::componentPortsAreVertical(bool verticalArtwork,
+                                              double rotationDegrees) const {
+  return ComponentGeometry::componentPortsAreVertical(verticalArtwork,
+                                                       rotationDegrees);
 }
 
 void GuiController::setSymbolStyle(const QString &style) {
