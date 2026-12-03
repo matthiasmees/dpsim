@@ -2023,7 +2023,7 @@ int main(int argc, char *argv[]) {
                         transformerResistanceCase(0.5));
         const QString voltageSignalName =
             mode == QStringLiteral("EMT")
-                ? QStringLiteral("Voltage RMS · pu · Secondary")
+                ? QStringLiteral("Voltage RMS · pu · Node 2")
                 : QStringLiteral("Voltage at Secondary · phase A magnitude");
         const double lowVoltage =
             secondaryVoltageTail(lowResistance, voltageSignalName);
