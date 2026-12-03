@@ -16,6 +16,7 @@ ApplicationWindow {
 	minimumHeight: Math.min(520, Screen.height)
 	title: "DPsim · Power System Studio" + (guiController.modified ? " *" : "")
 	onClosing: function(close) {
+		rootWindow.persistProjectWorkspaceState()
 		if (rootWindow.allowCloseWithoutSave) {
 			rootWindow.allowCloseWithoutSave = false
 			return
@@ -91,6 +92,10 @@ ApplicationWindow {
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
 	property var networkConfiguration: guiController.configuration
+	// Large-network painting resolves bus endpoints once per edge; cache the
+	// derived id index until the canonical configuration changes.
+	property var busLookupById: ({})
+	property bool busLookupValid: false
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
 	property color colorRaised: dark ? "#202a36" : "#e7e5df"
@@ -169,6 +174,12 @@ ApplicationWindow {
 	property bool dragCommitInProgress: false
 	property bool fitCanvasAfterLayout: false
 	property bool fitCanvasViewActive: false
+	Timer {
+		id: canvasWorkspacePersistTimer
+		interval: 60
+		repeat: false
+		onTriggered: rootWindow.persistProjectWorkspaceState()
+	}
 	onParameterTableSearchChanged: refreshParameterTableView()
 	onParameterTableSortKeyChanged: refreshParameterTableView()
 	onParameterTableSortAscendingChanged: refreshParameterTableView()
@@ -239,6 +250,7 @@ ApplicationWindow {
 			return
 		}
 		if (!entry.fileUrl) return
+		rootWindow.persistProjectWorkspaceState()
 		pendingDocumentAction = "open"
 		pendingDocumentUrl = entry.fileUrl
 		if (guiController.modified) unsavedChangesDialog.open()
@@ -275,15 +287,15 @@ ApplicationWindow {
 		function onScaleFactorChanged() {
 			gridCanvas.requestPaint()
 			networkCanvas.requestPaint()
-			rootWindow.persistProjectWorkspaceState()
+			rootWindow.scheduleCanvasWorkspacePersistence()
 		}
 	}
 	Connections {
 		target: canvasViewport
 		function onContentWidthChanged() { rootWindow.centerFittedCanvasViewport() }
 		function onContentHeightChanged() { rootWindow.centerFittedCanvasViewport() }
-		function onContentXChanged() { rootWindow.persistProjectWorkspaceState() }
-		function onContentYChanged() { rootWindow.persistProjectWorkspaceState() }
+		function onContentXChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
+		function onContentYChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
 	}
 
 	Shortcut {
@@ -960,6 +972,7 @@ ApplicationWindow {
 	}
 
 	function saveAndContinue() {
+		rootWindow.persistProjectWorkspaceState()
 		if (guiController.projectPath.length > 0) {
 			if (guiController.saveCurrentProject()) rootWindow.continuePendingDocumentAction()
 		} else {
@@ -968,6 +981,7 @@ ApplicationWindow {
 	}
 
 	function requestNewModel(starter) {
+		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = starter ? "starter" : "new"
 		if (guiController.modified) unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
@@ -975,6 +989,7 @@ ApplicationWindow {
 
 	function requestTemplateChange(templateId) {
 		if (templateId === guiController.templateId) return
+		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "template"
 		rootWindow.pendingTemplateId = templateId
 		if (guiController.modified) unsavedChangesDialog.open()
@@ -982,6 +997,7 @@ ApplicationWindow {
 	}
 
 	function requestCimDemoLoad(demoId) {
+		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "cim-demo"
 		rootWindow.pendingTemplateId = demoId
 		if (guiController.modified) unsavedChangesDialog.open()
@@ -989,6 +1005,7 @@ ApplicationWindow {
 	}
 
 	function requestCimImport(files) {
+		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "cim-import"
 		rootWindow.pendingCimFiles = files
 		if (guiController.modified) unsavedChangesDialog.open()
@@ -996,6 +1013,7 @@ ApplicationWindow {
 	}
 
 	function requestDpsimCppImport(url) {
+		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "dpsim-cpp-import"
 		rootWindow.pendingDocumentUrl = url
 		if (guiController.modified) unsavedChangesDialog.open()
@@ -1202,9 +1220,16 @@ ApplicationWindow {
 	}
 
 	function findBus(busId) {
-		var buses = diagramBuses()
-		for (var i = 0; i < buses.length; i++) if (buses[i].id === busId) return buses[i]
-		return null
+		if (!busLookupValid) {
+			var buses = diagramBuses()
+			var lookup = Object.create(null)
+			for (var i = 0; i < buses.length; i++)
+				if (lookup[buses[i].id] === undefined)
+					lookup[buses[i].id] = buses[i]
+			busLookupById = lookup
+			busLookupValid = true
+		}
+		return busLookupById[busId] || null
 	}
 
 	function isOneTerminalBlock(block) {
@@ -2236,10 +2261,18 @@ ApplicationWindow {
 			canvasX: canvasViewport.contentX, canvasY: canvasViewport.contentY}
 	}
 	function persistProjectWorkspaceState() {
+		canvasWorkspacePersistTimer.stop()
 		if (!workspaceStateReady || applyingWorkspaceState) return
 		persistingWorkspaceState = true
 		guiController.setWorkspaceState(currentProjectWorkspaceState())
 		persistingWorkspaceState = false
+	}
+	function scheduleCanvasWorkspacePersistence() {
+		if (!workspaceStateReady || applyingWorkspaceState) return
+		// Zoom emits scale and viewport changes together. Persist their final
+		// snapshot once after the interaction settles instead of fingerprinting
+		// the full project for every intermediate coordinate.
+		canvasWorkspacePersistTimer.restart()
 	}
 	function restoreProjectWorkspaceState() {
 		var state = guiController.workspaceState || {}
@@ -3191,6 +3224,8 @@ ApplicationWindow {
 							Canvas {
 								id: networkCanvas
 								objectName: "networkCanvas"
+								property bool profileStressPaint: false
+								property real stressPaintDurationMs: 0
 				property int overviewBusCount: rootWindow.largeNetworkView() ? rootWindow.diagramBuses().length : 0
 				property int overviewComponentCount: rootWindow.largeNetworkView() ? rootWindow.componentBlocks().length : 0
 							property real sceneWidth: canvasScene.width
@@ -3213,6 +3248,7 @@ ApplicationWindow {
 								onViewOriginXChanged: requestPaint()
 								onViewOriginYChanged: requestPaint()
 								onPaint: {
+								var stressPaintStart = profileStressPaint ? Date.now() : 0
 								var ctx = getContext("2d"); ctx.reset()
 								ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor)
 								if (viewportTiled) {
@@ -3345,6 +3381,7 @@ ApplicationWindow {
 							}
 										}
 									ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", viewOriginX + 10, viewOriginY + 14)
+								if (stressPaintStart) stressPaintDurationMs = Date.now() - stressPaintStart
 										return
 									}
 									var busesForPaint = rootWindow.applyDragPreview(rootWindow.diagramBuses(), "bus")
@@ -3556,6 +3593,7 @@ ApplicationWindow {
 									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
 									rootWindow.networkConfiguration = guiController.configuration
+									rootWindow.busLookupValid = false
 					rootWindow.refreshParameterTableData()
 									networkCanvas.requestPaint()
 									if (rootWindow.selectedComponentId && !rootWindow.isGenericCxxExample() && !rootWindow.selectedComponentData()) {
@@ -5838,6 +5876,7 @@ ApplicationWindow {
 		fileMode: FileDialog.OpenFile
 		nameFilters: ["DPsim projects (*.sim)", "Legacy DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
 		onAccepted: {
+			rootWindow.persistProjectWorkspaceState()
 			if (guiController.modified) {
 				rootWindow.pendingDocumentAction = "open"
 				rootWindow.pendingDocumentUrl = selectedFile
@@ -5958,6 +5997,7 @@ ApplicationWindow {
 		defaultSuffix: "sim"
 		nameFilters: ["DPsim project (*.sim)", "Legacy DPsim case (*.dpsim.json)"]
 		onAccepted: {
+			rootWindow.persistProjectWorkspaceState()
 			if (guiController.saveCase(selectedFile) && rootWindow.pendingDocumentAction.length > 0)
 				Qt.callLater(rootWindow.continuePendingDocumentAction)
 		}
