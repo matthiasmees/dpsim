@@ -3234,6 +3234,7 @@ ApplicationWindow {
 								objectName: "networkCanvas"
 								property bool profileStressPaint: false
 								property real stressPaintDurationMs: 0
+				property var stressPaintMetrics: ({})
 				property int overviewBusCount: rootWindow.largeNetworkView() ? rootWindow.diagramBuses().length : 0
 				property int overviewComponentCount: rootWindow.largeNetworkView() ? rootWindow.componentBlocks().length : 0
 							property real sceneWidth: canvasScene.width
@@ -3257,6 +3258,11 @@ ApplicationWindow {
 								onViewOriginYChanged: requestPaint()
 								onPaint: {
 								var stressPaintStart = profileStressPaint ? Date.now() : 0
+					var stressPhaseStart = stressPaintStart
+					var stressPhases = stressPaintStart ? {} : null
+				var stressConnectionCount = 0
+				var stressRoutedConnectionCount = 0
+				var stressRoutePointCount = 0
 								var ctx = getContext("2d"); ctx.reset()
 								ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor)
 								if (viewportTiled) {
@@ -3280,7 +3286,11 @@ ApplicationWindow {
 											var block = blocks[pi]
 											centers[block.id] = {x:block.x * sceneWidth, y:block.y * sceneHeight}
 										}
-											var routes = cfg.diagramRoutes || {}
+						if (stressPaintStart) {
+							stressPhases.prepareMs = Date.now() - stressPhaseStart
+							stressPhaseStart = Date.now()
+						}
+				var routes = cfg.diagramRoutes || {}
 										function rectangleEdge(center, target, halfWidth, halfHeight) {
 											var dx = target.x - center.x, dy = target.y - center.y
 											var scale = Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / halfHeight, 1e-6)
@@ -3289,34 +3299,41 @@ ApplicationWindow {
 						function drawConnection(block, busId, terminal) {
 											var busPoint = points[busId], componentPoint = centers[block.id]
 											if (!busPoint || !componentPoint) return
-											var color = block.kind === "transformer" || block.kind === "source"
-												? (rootWindow.dark ? "#6398d7" : "#467fc2")
-												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-							var glyphScale = rootWindow.canvasGlyphScale()
-							var start
-							if (rootWindow.isIecSymbolStyle()) {
-								var bus = rootWindow.findBus(busId)
-								var side = rootWindow.busPortSide(bus, block.x, block.y)
-								var offset = rootWindow.busPortOffset(bus, side, glyphScale)
-								start = {x: busPoint.x + offset.x, y: busPoint.y + offset.y}
-							} else start = rectangleEdge(busPoint, componentPoint, 56, 26)
-											var end = rootWindow.isIecSymbolStyle()
-												? rootWindow.componentPortPosition(block, terminal, glyphScale)
-												: rectangleEdge(componentPoint, busPoint, 43, 20)
-											// One-terminal assets can switch between horizontal and
-											// vertical artwork as the bus moves. Rebuild these short
-											// connections from their current port instead of using a
-											// layout-time route that may enter through the wrong face.
-												var route = rootWindow.isOneTerminalBlock(block) ? null : rootWindow.routeForPaint(block, busId, routes)
-												if (route && route.length >= 2) {
-													start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
-													var finalRoutePoint = route[route.length - 1]
-													end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
-												}
-											ctx.beginPath(); ctx.moveTo(start.x, start.y)
-											if (route && route.length >= 2) {
-													for (var ri = 1; ri < route.length - 1; ri++)
-													ctx.lineTo(route[ri].x * sceneWidth, route[ri].y * sceneHeight)
+									if (stressPaintStart) stressConnectionCount++
+							var color = block.kind === "transformer" || block.kind === "source"
+								? (rootWindow.dark ? "#6398d7" : "#467fc2")
+								: (rootWindow.dark ? "#3d9f91" : "#188b7c")
+				// One-terminal assets can switch between horizontal and vertical
+				// artwork as the bus moves, so their short connections are rebuilt
+				// from the live ports instead of a layout-time route.
+				var route = rootWindow.isOneTerminalBlock(block) ? null : rootWindow.routeForPaint(block, busId, routes)
+				var hasRoute = route && route.length >= 2
+								if (stressPaintStart && hasRoute) {
+									stressRoutedConnectionCount++
+									stressRoutePointCount += route.length
+								}
+				var start, end
+				if (hasRoute) {
+					start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
+					var finalRoutePoint = route[route.length - 1]
+					end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
+				} else {
+					var glyphScale = rootWindow.canvasGlyphScale()
+					if (rootWindow.isIecSymbolStyle()) {
+						var bus = rootWindow.findBus(busId)
+						var side = rootWindow.busPortSide(bus, block.x, block.y)
+						var offset = rootWindow.busPortOffset(bus, side, glyphScale)
+						start = {x: busPoint.x + offset.x, y: busPoint.y + offset.y}
+						end = rootWindow.componentPortPosition(block, terminal, glyphScale)
+					} else {
+					start = rectangleEdge(busPoint, componentPoint, 56, 26)
+					end = rectangleEdge(componentPoint, busPoint, 43, 20)
+				}
+				}
+										ctx.beginPath(); ctx.moveTo(start.x, start.y)
+										if (hasRoute) {
+											for (var ri = 1; ri < route.length - 1; ri++)
+												ctx.lineTo(route[ri].x * sceneWidth, route[ri].y * sceneHeight)
 								} else if (rootWindow.isIecSymbolStyle()) {
 									// Follow the rotated symbol axis with a single local elbow.
 									var side = rootWindow.componentPortSide(block, terminal)
@@ -3326,7 +3343,7 @@ ApplicationWindow {
 									var midX = (start.x + end.x) / 2
 									ctx.lineTo(midX, start.y); ctx.lineTo(midX, end.y)
 								}
-											ctx.lineTo(end.x, end.y); ctx.strokeStyle = color
+										ctx.lineTo(end.x, end.y); ctx.strokeStyle = color
 										ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor); ctx.setLineDash(block.kind === "transformer" ? [6 / Math.max(0.01, diagram.scaleFactor), 4 / Math.max(0.01, diagram.scaleFactor)] : []); ctx.stroke(); ctx.setLineDash([])
 										}
 										for (var wi = 0; wi < blocks.length; wi++) {
@@ -3336,6 +3353,10 @@ ApplicationWindow {
 								drawConnection(wiredBlock, wiredBlock.to, 1)
 							} else if (wiredBlock.bus) drawConnection(wiredBlock, wiredBlock.bus, 0)
 										}
+						if (stressPaintStart) {
+							stressPhases.connectionsMs = Date.now() - stressPhaseStart
+							stressPhaseStart = Date.now()
+						}
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ci2 = 0; ci2 < blocks.length; ci2++) {
 											var component = blocks[ci2], componentCenter = centers[component.id]
@@ -3365,6 +3386,10 @@ ApplicationWindow {
 								ctx.fillStyle = rootWindow.colorText; ctx.font = "13px sans-serif"; ctx.fillText(componentLabel, componentCenter.x, componentCenter.y, componentWidth - 8)
 							}
 										}
+						if (stressPaintStart) {
+							stressPhases.componentsMs = Date.now() - stressPhaseStart
+							stressPhaseStart = Date.now()
+						}
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
@@ -3389,7 +3414,14 @@ ApplicationWindow {
 							}
 										}
 									ctx.fillStyle = rootWindow.colorMuted; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Large network · click a bus to inspect", viewOriginX + 10, viewOriginY + 14)
-								if (stressPaintStart) stressPaintDurationMs = Date.now() - stressPaintStart
+					if (stressPaintStart) {
+						stressPhases.busesMs = Date.now() - stressPhaseStart
+						stressPhases.connectionCount = stressConnectionCount
+						stressPhases.routedConnectionCount = stressRoutedConnectionCount
+						stressPhases.routePointCount = stressRoutePointCount
+						stressPaintDurationMs = Date.now() - stressPaintStart
+						stressPaintMetrics = stressPhases
+					}
 										return
 									}
 									var busesForPaint = rootWindow.applyDragPreview(rootWindow.diagramBuses(), "bus")

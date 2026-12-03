@@ -1457,3 +1457,16 @@ claim that the full scope is complete.
   16-request layout burst retained a single concurrent worker, and the
   integrated IEEE39 edit/PF-DP-EMT/consecutive-run/plot/save-reopen workflow
   passed. The visible-session freeze and thread backtrace remain unresolved.
+- Canvas paint profiling follow-up (2026-12-04): expanded the existing stress
+  verifier to report preparation, connection, component, and bus paint phases,
+  plus routed-connection counts and route-point counts. A Release IEEE118 run
+  measured 167 ms for connection construction/drawing out of a 178 ms maximum
+  Canvas paint, with 372 routed connections and 2,438 route points. The QML
+  path now uses stored route endpoints directly instead of calculating port
+  offsets it immediately replaces. The post-change capture was 178 ms versus
+  181 ms in the prior capture, too small a single-run difference to claim a
+  performance gain. Seven focused Release CTests passed, and the refreshed
+  installed Linux package passed install checks, benchmark switching, large
+  network interactions, and IEEE9 PF. The QML Profiler could not connect to
+  the application, so the phase metrics are the available profile evidence;
+  visible-session freeze reproduction and a thread backtrace remain open.

@@ -142,6 +142,14 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     qint64 maximumPanInvocationMs = 0;
     qint64 maximumEventPumpMs = 0;
     qint64 maximumCanvasPaintMs = 0;
+    QVariantMap maximumCanvasPhaseMs{
+        {QStringLiteral("prepareMs"), 0},
+        {QStringLiteral("connectionsMs"), 0},
+        {QStringLiteral("componentsMs"), 0},
+        {QStringLiteral("busesMs"), 0},
+        {QStringLiteral("connectionCount"), 0},
+        {QStringLiteral("routedConnectionCount"), 0},
+        {QStringLiteral("routePointCount"), 0}};
     for (int request = 0; request < 20; ++request) {
       QElapsedTimer interactionTimer;
       interactionTimer.start();
@@ -176,6 +184,13 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           maximumCanvasPaintMs,
           qRound64(
               networkCanvas->property("stressPaintDurationMs").toDouble()));
+      const QVariantMap canvasPhases =
+          networkCanvas->property("stressPaintMetrics").toMap();
+      for (auto phase = maximumCanvasPhaseMs.begin();
+           phase != maximumCanvasPhaseMs.end(); ++phase)
+        phase.value() = std::max(
+            phase.value().toLongLong(),
+            canvasPhases.value(phase.key(), 0).toLongLong());
       maximumInteractionMs =
           std::max(maximumInteractionMs, interactionTimer.elapsed());
     }
@@ -231,10 +246,29 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
             .arg(layoutTransitions)
             .arg(fixturePassed ? QStringLiteral("passed")
                                : QStringLiteral("failed"));
-    reports.push_back(
-        fixtureReport + QStringLiteral(", %1")
-                           .arg(resourceSummary(resourceBefore,
-                                                captureResourceSnapshot())));
+    const QString paintPhaseReport =
+        QStringLiteral(", max canvas phases prepare/connections/components/"
+                       "buses %1/%2/%3/%4 ms, connections/routed/route-points "
+                       "%5/%6/%7")
+            .arg(maximumCanvasPhaseMs.value(QStringLiteral("prepareMs"))
+                     .toLongLong())
+            .arg(maximumCanvasPhaseMs.value(QStringLiteral("connectionsMs"))
+                     .toLongLong())
+            .arg(maximumCanvasPhaseMs.value(QStringLiteral("componentsMs"))
+                     .toLongLong())
+            .arg(maximumCanvasPhaseMs.value(QStringLiteral("busesMs"))
+                     .toLongLong())
+            .arg(maximumCanvasPhaseMs.value(QStringLiteral("connectionCount"))
+                     .toLongLong())
+            .arg(maximumCanvasPhaseMs.value(
+                     QStringLiteral("routedConnectionCount"))
+                     .toLongLong())
+            .arg(maximumCanvasPhaseMs.value(QStringLiteral("routePointCount"))
+                     .toLongLong());
+    reports.push_back(fixtureReport + paintPhaseReport +
+                      QStringLiteral(", %1")
+                          .arg(resourceSummary(resourceBefore,
+                                               captureResourceSnapshot())));
     if (!fixturePassed)
       break;
   }
