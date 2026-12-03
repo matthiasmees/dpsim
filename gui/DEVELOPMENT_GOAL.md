@@ -1476,4 +1476,8 @@ claim that the full scope is complete.
   timings. Focused Release CTests for benchmark switching, large-network
   interactions, and symbol assets pass after the cache changes. The profiling
   option defaults off. Visible-session freeze reproduction and a thread
-  backtrace remain open.
+  backtrace remain open. The same full workflow also passed against the active
+  XCB desktop display: IEEE118 completed in 2,157 ms, with a 231 ms maximum
+  heartbeat gap and 30 ms maximum Canvas paint; the 16-request layout burst
+  retained one concurrent worker. No system wait/force-quit prompt appeared,
+  so the reported failure remains unreproduced.
