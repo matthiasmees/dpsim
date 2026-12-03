@@ -170,6 +170,44 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     if (!fixturePassed)
       break;
   }
+  bool layoutCoalescingPassed = false;
+  if (passed) {
+    GuiController coalescingController;
+    coalescingController.setTemplateId(QStringLiteral("ieee118"));
+    coalescingController.autoLayoutAsync(QString{}, 1600.0, 900.0);
+    for (int request = 1; request <= 16; ++request) {
+      coalescingController.setConfigurationValue(
+          QStringLiteral("simulationTimeSeconds"), request * 0.001);
+      coalescingController.autoLayoutAsync(QString{}, 1600.0, 900.0);
+    }
+    QElapsedTimer coalescingTimer;
+    coalescingTimer.start();
+    while (coalescingController.layouting() &&
+           coalescingTimer.elapsed() < 90000) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+      QTest::qWait(1);
+    }
+    const QVariantMap coalescedConfiguration =
+        coalescingController.configuration();
+    const QVariantMap coalescedPositions =
+        coalescedConfiguration.value(QStringLiteral("diagramPositions"))
+            .toMap();
+    layoutCoalescingPassed =
+        !coalescingController.layouting() &&
+        coalescingController.maxConcurrentLayoutWorkersForTesting() == 1 &&
+        coalescedConfiguration.value(QStringLiteral("buses")).toList().size() ==
+            118 &&
+        !coalescedPositions.isEmpty() &&
+        coalescingController.errorTitle().isEmpty();
+    reports.push_back(
+        QStringLiteral("changed-input auto-layout burst: 16 updates, %1 ms, "
+                       "peak concurrent layout workers %2 (%3)")
+            .arg(coalescingTimer.elapsed())
+            .arg(coalescingController.maxConcurrentLayoutWorkersForTesting())
+            .arg(layoutCoalescingPassed ? QStringLiteral("passed")
+                                        : QStringLiteral("failed")));
+    passed = passed && layoutCoalescingPassed;
+  }
   bool workflowPassed = false;
   if (passed) {
     QTemporaryDir workflowDirectory;

@@ -88,6 +88,11 @@ public:
   bool running() const { return m_running; }
   bool previewing() const { return m_previewing; }
   bool layouting() const { return m_layouting; }
+#ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  int maxConcurrentLayoutWorkersForTesting() const {
+    return m_maxConcurrentLayoutWorkers->load();
+  }
+#endif
   QStringList logs() const { return m_logs; }
   QVariantList logEntries() const { return m_logEntries; }
   QString status() const { return m_status; }
@@ -285,6 +290,14 @@ private:
   QString m_pendingLayoutName;
   QString m_pendingLayoutTemplateId;
   QVariantMap m_pendingLayoutConfiguration;
+  QString m_deferredLayoutTemplateId;
+  QVariantMap m_deferredLayoutConfiguration;
+  double m_deferredLayoutCanvasWidth = 0.0;
+  double m_deferredLayoutCanvasHeight = 0.0;
+  std::shared_ptr<std::atomic<int>> m_activeLayoutWorkers =
+      std::make_shared<std::atomic<int>>(0);
+  std::shared_ptr<std::atomic<int>> m_maxConcurrentLayoutWorkers =
+      std::make_shared<std::atomic<int>>(0);
   QHash<QString, QVariantMap> m_genericTopologyLayouts;
   QString m_topologyToRestoreTemplateId;
   QVariantMap m_topologyToRestore;
@@ -317,6 +330,8 @@ private:
   bool m_running = false;
   bool m_previewing = false;
   bool m_layouting = false;
+  bool m_layoutWorkerActive = false;
+  bool m_hasDeferredLayout = false;
   bool m_skipRendererForNextLayout = false;
   quint64 m_layoutRequestId = 0;
   bool m_initializing = true;

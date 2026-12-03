@@ -4042,10 +4042,33 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
     m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
     return;
   }
-  if (m_layouting && m_pendingLayoutName == selectedLayout &&
-      m_pendingLayoutTemplateId == m_templateId &&
-      m_pendingLayoutConfiguration == m_configuration)
+  if (m_layouting && m_layoutWorkerActive) {
+    const bool sameActiveRequest =
+        m_pendingLayoutName == selectedLayout &&
+        m_pendingLayoutTemplateId == m_templateId &&
+        m_pendingLayoutConfiguration == m_configuration;
+    const bool sameDeferredRequest =
+        m_hasDeferredLayout && m_deferredLayoutTemplateId == m_templateId &&
+        m_deferredLayoutConfiguration == m_configuration;
+    if (sameDeferredRequest) {
+      m_deferredLayoutCanvasWidth = canvasWidth;
+      m_deferredLayoutCanvasHeight = canvasHeight;
+      return;
+    }
+    if (sameActiveRequest && !m_hasDeferredLayout)
+      return;
+
+    // Keep only the newest changed input while Graphviz finishes the active
+    // request. The active result becomes stale, and the newest layout starts
+    // after that worker exits instead of queuing parallel layout jobs.
+    m_hasDeferredLayout = true;
+    m_deferredLayoutTemplateId = m_templateId;
+    m_deferredLayoutConfiguration = m_configuration;
+    m_deferredLayoutCanvasWidth = canvasWidth;
+    m_deferredLayoutCanvasHeight = canvasHeight;
+    ++m_layoutRequestId;
     return;
+  }
 
   const QString templateId = m_templateId;
   const QVariantMap configuration = m_configuration;
@@ -4054,19 +4077,49 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
   m_pendingLayoutName = selectedLayout;
   m_pendingLayoutTemplateId = templateId;
   m_pendingLayoutConfiguration = configuration;
+  m_layoutWorkerActive = true;
   if (!m_layouting) {
     m_layouting = true;
+    m_maxConcurrentLayoutWorkers->store(0);
     emit layoutingChanged();
   }
 
   const DpsimTopologyLayout layout = m_topologyLayout;
+  const auto activeLayoutWorkers = m_activeLayoutWorkers;
+  const auto maxConcurrentLayoutWorkers = m_maxConcurrentLayoutWorkers;
   auto *watcher = new QFutureWatcher<QVariantMap>(this);
   connect(
       watcher, &QFutureWatcher<QVariantMap>::finished, this,
       [this, watcher, templateId, selectedLayout, configuration,
        inputConfiguration, requestId, canvasWidth, canvasHeight]() {
+        m_layoutWorkerActive = false;
         if (requestId != m_layoutRequestId) {
           watcher->deleteLater();
+          if (m_hasDeferredLayout) {
+            const QString deferredTemplateId = m_deferredLayoutTemplateId;
+            const QVariantMap deferredConfiguration =
+                m_deferredLayoutConfiguration;
+            const double deferredCanvasWidth = m_deferredLayoutCanvasWidth;
+            const double deferredCanvasHeight = m_deferredLayoutCanvasHeight;
+            m_hasDeferredLayout = false;
+            m_deferredLayoutTemplateId.clear();
+            m_deferredLayoutConfiguration.clear();
+            if (deferredTemplateId == m_templateId &&
+                deferredConfiguration == m_configuration) {
+              autoLayoutAsync(QString{}, deferredCanvasWidth,
+                              deferredCanvasHeight);
+              if (!m_layoutWorkerActive && m_layouting) {
+                m_layouting = false;
+                emit layoutingChanged();
+              }
+            } else {
+              m_layouting = false;
+              emit layoutingChanged();
+            }
+          } else {
+            m_layouting = false;
+            emit layoutingChanged();
+          }
           return;
         }
 
@@ -4176,11 +4229,25 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
         }
         watcher->deleteLater();
       });
-  watcher->setFuture(
-      QtConcurrent::run([layout, templateId, inputConfiguration, selectedLayout,
-                         canvasWidth, canvasHeight]() {
-        return layout.renderLayout(templateId, inputConfiguration,
-                                   selectedLayout, canvasWidth, canvasHeight);
+  watcher->setFuture(QtConcurrent::run(
+      [layout, templateId, inputConfiguration, selectedLayout, canvasWidth,
+       canvasHeight, activeLayoutWorkers, maxConcurrentLayoutWorkers]() {
+        const int activeCount = activeLayoutWorkers->fetch_add(1) + 1;
+        int maxCount = maxConcurrentLayoutWorkers->load();
+        while (activeCount > maxCount &&
+               !maxConcurrentLayoutWorkers->compare_exchange_weak(
+                   maxCount, activeCount)) {
+        }
+        try {
+          QVariantMap rendered =
+              layout.renderLayout(templateId, inputConfiguration,
+                                  selectedLayout, canvasWidth, canvasHeight);
+          activeLayoutWorkers->fetch_sub(1);
+          return rendered;
+        } catch (...) {
+          activeLayoutWorkers->fetch_sub(1);
+          throw;
+        }
       }));
 }
 
