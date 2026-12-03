@@ -3169,6 +3169,7 @@ int main(int argc, char *argv[]) {
       for (const QString &mode :
            {QStringLiteral("DP"), QStringLiteral("EMT")}) {
         GuiController ieee9Controller;
+        ieee9Controller.setTemplateId(QStringLiteral("ieee9-pf"));
         ieee9Controller.setMode(mode);
         ieee9Controller.setConfigurationValue(QStringLiteral("timeStepSeconds"),
                                               5e-5);
