@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <QStringList>
 #include <QUrl>
 
 #include <algorithm>
@@ -211,6 +212,97 @@ QVariantList projectEntries(const QSettings &settings,
     entries.push_back(entry);
   }
   return entries;
+}
+
+QVariantList buildEntries(const QVariantList &availableTemplates,
+                          const QString &currentProjectPath,
+                          const QString &currentTemplateId,
+                          const QVariantMap &currentConfiguration,
+                          const QString &currentStatus, bool hasResults,
+                          const QString &resultMode) {
+  QVariantList result;
+  for (const QVariant &templateValue : availableTemplates) {
+    const QVariantMap item = templateValue.toMap();
+    const QString id = item.value(QStringLiteral("id")).toString();
+    if (id.startsWith(QStringLiteral("cpp-")) ||
+        id == QStringLiteral("cim-import"))
+      continue;
+    QVariantMap configuration =
+        item.value(QStringLiteral("initialConfiguration")).toMap();
+    const bool current = id == currentTemplateId;
+    if (current)
+      configuration = currentConfiguration;
+    const auto [buses, components] = countsFor(configuration);
+    const QVariantMap validation = templateValidation(id);
+    result.push_back(QVariantMap{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("templateId"), id},
+        {QStringLiteral("name"), item.value(QStringLiteral("name"))},
+        {QStringLiteral("category"), QStringLiteral("Examples")},
+        {QStringLiteral("description"), item.value(QStringLiteral("source"))},
+        {QStringLiteral("path"), QString{}},
+        {QStringLiteral("current"), current},
+        {QStringLiteral("busCount"), buses.size()},
+        {QStringLiteral("componentCount"), components},
+        {QStringLiteral("availableModes"),
+         item.value(QStringLiteral("modes"))},
+        {QStringLiteral("validatedModes"),
+         validation.value(QStringLiteral("validatedModes"))},
+        {QStringLiteral("validationStatus"),
+         validation.value(QStringLiteral("lastStatus"),
+                          QStringLiteral("Not run"))},
+        {QStringLiteral("previewBuses"), buses},
+        {QStringLiteral("previewLines"),
+         configuration.value(QStringLiteral("lines"))},
+        {QStringLiteral("previewTransformers"),
+         configuration.value(QStringLiteral("transformers"))}});
+  }
+  result.append(projectEntries(availableTemplates, currentProjectPath));
+
+  if (currentTemplateId == QStringLiteral("cim-import") &&
+      currentProjectPath.isEmpty()) {
+    const auto [buses, components] = countsFor(currentConfiguration);
+    const bool currentImportValidated =
+        currentStatus.contains(QStringLiteral("run complete"),
+                               Qt::CaseInsensitive) ||
+        currentStatus.startsWith(QStringLiteral("Power flow converged"));
+    const bool currentImportFailed =
+        currentStatus.contains(QStringLiteral("failed"),
+                               Qt::CaseInsensitive) ||
+        currentStatus.contains(QStringLiteral("did not converge"),
+                               Qt::CaseInsensitive);
+    QStringList validatedModes;
+    if (currentImportValidated && hasResults)
+      validatedModes.push_back(resultMode);
+    result.push_back(QVariantMap{
+        {QStringLiteral("id"), QStringLiteral("current-import")},
+        {QStringLiteral("templateId"), currentTemplateId},
+        {QStringLiteral("name"),
+         currentConfiguration.value(QStringLiteral("demoName"),
+                                    QStringLiteral("Current imported network"))},
+        {QStringLiteral("category"), categoryForTemplate(currentTemplateId)},
+        {QStringLiteral("description"),
+         QStringLiteral("Current unsaved CGMES import")},
+        {QStringLiteral("path"), QString{}},
+        {QStringLiteral("current"), true},
+        {QStringLiteral("busCount"), buses.size()},
+        {QStringLiteral("componentCount"), components},
+        {QStringLiteral("availableModes"),
+         QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                     QStringLiteral("EMT")}},
+        {QStringLiteral("validatedModes"), validatedModes},
+        {QStringLiteral("validationStatus"),
+         currentImportValidated
+             ? QStringLiteral("Validated")
+             : (currentImportFailed ? QStringLiteral("Failed")
+                                    : QStringLiteral("Not run"))},
+        {QStringLiteral("previewBuses"), buses},
+        {QStringLiteral("previewLines"),
+         currentConfiguration.value(QStringLiteral("lines"))},
+        {QStringLiteral("previewTransformers"),
+         currentConfiguration.value(QStringLiteral("transformers"))}});
+  }
+  return result;
 }
 
 } // namespace NetworkLibraryStore

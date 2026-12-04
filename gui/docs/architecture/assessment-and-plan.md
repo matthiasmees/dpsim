@@ -1049,3 +1049,13 @@ Release GUI target rebuilt successfully. The base-network field sets are
 cached as function-local static sets, avoiding repeated allocation while
 projecting each numeric parameter row. Interactive presentation and native
 Linux/Windows validation remain pending.
+
+## Network Library projection ownership (2026-12-04)
+
+`GuiController::networkLibraryEntries` now delegates Network Library row
+assembly to `NetworkLibraryStore`. The QML-facing controller method remains
+unchanged, while example, saved-project, validation-status, and current
+unsaved-import rows are composed beside the store's existing project and
+validation rules. This reduces UI-facade responsibility without changing the
+Network Library data shape. The macOS Release GUI build passed; interactive UI
+and Linux/Windows validation remain pending.

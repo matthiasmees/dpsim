@@ -28,5 +28,11 @@ QVariantList projectEntries(const QVariantList &availableTemplates,
 QVariantList projectEntries(const QSettings &settings,
                             const QVariantList &availableTemplates,
                             const QString &currentProjectPath);
+QVariantList buildEntries(const QVariantList &availableTemplates,
+                          const QString &currentProjectPath,
+                          const QString &currentTemplateId,
+                          const QVariantMap &currentConfiguration,
+                          const QString &currentStatus, bool hasResults,
+                          const QString &resultMode);
 
 } // namespace NetworkLibraryStore
