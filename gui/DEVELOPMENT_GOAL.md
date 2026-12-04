@@ -1916,3 +1916,15 @@ claim that the full scope is complete.
   GUI build, focused output-capture CTest, and C++ import/export verifier passed
   (128/128 examples imported). No runtime memory gain is claimed without
   measurement, and Linux/Windows validation remains pending.
+- Canvas editing ownership (2026-12-04): auto-layout requests and palette
+  drop/context placement workflows now live in `CanvasEditingState.qml`, with
+  `Main.qml` retaining compatibility entry points and view state. This removes
+  another group of document-editing commands from the root window without
+  changing the controller API. The macOS Release GUI build and focused
+  component-drop verifier passed; Linux and Windows validation remain pending.
+- Component palette ownership (2026-12-04): the palette view, SSN variant
+  filtering, folder collapse state, and palette drag gestures now live in
+  `ComponentPalettePanel.qml`. The host window keeps its existing query and
+  action functions for compatibility with the rest of the GUI. The macOS
+  Release GUI build and focused component-drop verifier passed; Linux and
+  Windows validation remain pending.

@@ -15,6 +15,7 @@ ApplicationWindow {
 	property alias projectDialogView: projectDialogs
 	property alias gridCanvas: canvasView.gridCanvasItem
 	property alias canvasScene: canvasView.sceneItem
+	property alias dragLayer: dragLayer
 	property alias componentSearchField: canvasView.searchField
 	property alias largeNetworkHitArea: canvasView.largeNetworkHitAreaItem
 	readonly property string primaryShortcutModifier: Qt.platform.os === "osx" ? "Meta+" : "Ctrl+"
@@ -151,6 +152,11 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
+	CanvasEditingState {
+		id: canvasEditingState
+		hostWindow: rootWindow
+		controller: guiController
+	}
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
 	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
@@ -238,7 +244,6 @@ ApplicationWindow {
 	property string selectedBusId: "BUS5"
 	property string selectedComponentId: ""
 	property string selectedComponentKind: ""
-	property var collapsedPaletteGroups: ({})
 	property string resultMetric: "Active power"
 	property int genericPrimaryIndex: 0
 	property int genericSecondaryIndex: 2
@@ -272,7 +277,7 @@ ApplicationWindow {
 	property string contextBusId: ""
 	property string copiedComponentId: ""
 	property point contextCanvasPosition: Qt.point(0.5, 0.5)
-	property bool awaitingPaletteComponent: false
+	property alias awaitingPaletteComponent: canvasEditingState.awaitingPaletteComponent
 	property var pendingWire: null
 	property string paletteDragKind: ""
 	property real paletteDragX: 0
@@ -916,56 +921,22 @@ ApplicationWindow {
 	}
 
 	function performAutoLayout() {
-		rootWindow.requestTopologyLayout()
+		canvasEditingState.performAutoLayout()
 	}
 	function requestTopologyLayout() {
-		fitCanvasAfterLayout = diagramBuses().length > 0
-		guiController.autoLayoutAsync("", networkCanvas.sceneWidth, networkCanvas.sceneHeight)
-		// Very large editable networks use a synchronous grid fallback.
-		if (fitCanvasAfterLayout && !guiController.layouting) {
-			fitCanvasAfterLayout = false
-			var fitGeneration = canvasViewInteractionGeneration
-			Qt.callLater(function() {
-				if (canvasViewInteractionGeneration === fitGeneration)
-					rootWindow.fitCanvasView()
-			})
-		}
+		canvasEditingState.requestTopologyLayout()
 	}
 
 	function finishPaletteDrop(kind) {
-		var point = networkCanvas.mapFromItem(dragLayer, paletteDragX, paletteDragY)
-		point.x += networkCanvas.viewOriginX
-		point.y += networkCanvas.viewOriginY
-		if (point.x < 0 || point.y < 0 || point.x > networkCanvas.sceneWidth || point.y > networkCanvas.sceneHeight)
-			return
-		var newId = guiController.createComponent(kind, point.x / networkCanvas.sceneWidth, point.y / networkCanvas.sceneHeight)
-		if (newId && kind !== "bus") {
-			selectedComponentId = newId
-			selectedComponentKind = kind
-			selectedBusId = ""
-			selectedName = kind + " · " + newId
-		}
-		if (!newId) guiController.appendLog("Could not add the dropped " + kind + " block here.")
+		canvasEditingState.finishPaletteDrop(kind)
 	}
 
 	function beginPalettePlacementAtContext() {
-		awaitingPaletteComponent = true
-		leftPanelExpanded = true
-		guiController.appendLog("Choose a component in the library to place it at the selected canvas position.")
+		canvasEditingState.beginPalettePlacementAtContext()
 	}
 
 	function finishPalettePlacementAtContext(kind) {
-		var position = contextCanvasPosition
-		awaitingPaletteComponent = false
-		var newId = guiController.createComponent(kind, position.x, position.y)
-		if (newId && kind !== "bus") {
-			selectedComponentId = newId
-			selectedComponentKind = kind
-			selectedBusId = ""
-			selectedName = kind + " · " + newId
-		}
-		if (!newId) guiController.appendLog("Could not add the selected " + kind + " block here.")
-		return newId
+		return canvasEditingState.finishPalettePlacementAtContext(kind)
 	}
 
 	function componentBlocks() {
@@ -1317,23 +1288,10 @@ ApplicationWindow {
 
 	function selectedComponentTitle() { return propertiesEditorState.selectedComponentTitle() }
 
-	function paletteGroupCollapsed(group) { return collapsedPaletteGroups[group] === undefined ? true : !!collapsedPaletteGroups[group] }
-	function setAdvancedPaletteVisible(visible) { showAdvancedModelVariants = !!visible }
-	function paletteComponents() {
-		var components = guiController.emt3Components || []
-		components = components.filter(function(component) {
-			return !!component.dpSsnModel && !!component.emtSsnModel
-		})
-		if (showAdvancedModelVariants) return components
-		return components.filter(function(component) { return !!component.primaryPalette })
-	}
-	function togglePaletteGroup(group) {
-		var key = String(group), state = {}
-		for (var existing in collapsedPaletteGroups)
-			state[existing] = collapsedPaletteGroups[existing]
-		state[key] = !paletteGroupCollapsed(key)
-		collapsedPaletteGroups = state
-	}
+	function paletteGroupCollapsed(group) { return componentPalettePanel.paletteGroupCollapsed(group) }
+	function setAdvancedPaletteVisible(visible) { componentPalettePanel.setAdvancedPaletteVisible(visible) }
+	function paletteComponents() { return componentPalettePanel.paletteComponents() }
+	function togglePaletteGroup(group) { componentPalettePanel.togglePaletteGroup(group) }
 
 	function selectedComponentValue(key, fallback) { return propertiesEditorState.selectedComponentValue(key, fallback) }
 
@@ -1525,116 +1483,11 @@ ApplicationWindow {
 				orientation: Qt.Horizontal
 				handle: Rectangle { implicitWidth: 6; color: rootWindow.colorWindow }
 
-				// Component library
-				Rectangle {
-					visible: rootWindow.leftPanelExpanded && !rootWindow.isCppReadonly()
-					SplitView.preferredWidth: rootWindow.compact ? 150 : 218; SplitView.minimumWidth: rootWindow.compact ? 130 : 170; SplitView.maximumWidth: rootWindow.compact ? 180 : 330
-					color: rootWindow.colorPanel
-					ColumnLayout {
-						anchors.fill: parent; anchors.margins: 14; spacing: 10
-						RowLayout {
-							Label { text: "COMPONENTS"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
-							ToolButton {
-								text: "‹"; font.pixelSize: 20; padding: 2
-								Accessible.name: "Hide component library"
-								ToolTip.text: "Hide component library"; ToolTip.visible: hovered
-								onClicked: rootWindow.leftPanelExpanded = false
-							}
-							Item { Layout.fillWidth: true }
-							Label { text: rootWindow.diagramBuses().length + " buses"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-						}
-						Label { visible: !rootWindow.isGenericCxxExample(); text: "DRAG BLOCKS TO CANVAS"; color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.DemiBold; topPadding: 5 }
-						Label { visible: !rootWindow.compact && !rootWindow.isGenericCxxExample(); text: "Drop a component, then wire its ports to bus blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-						Label { visible: rootWindow.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: rootWindow.colorWarning; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-						Label { visible: rootWindow.isGenericCxxExample(); text: "Run the example to render its network as native, movable blocks."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-						Switch {
-							objectName: "advancedModelVariantsSwitch"
-							visible: !rootWindow.isGenericCxxExample()
-							Layout.fillWidth: true
-							text: "SSN model variants"
-							font.pixelSize: 10
-							checked: rootWindow.showAdvancedModelVariants
-							onToggled: rootWindow.setAdvancedPaletteVisible(checked)
-						}
-						ListView {
-							objectName: "componentPaletteRepeater"
-							visible: !rootWindow.isGenericCxxExample()
-							Layout.fillWidth: true; Layout.fillHeight: true
-							clip: true; spacing: 0
-							ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-							model: [{kind:"bus", title:"Bus", physicalType:"Bus", mark:"B", group:"Network", primaryPalette:true}].concat(rootWindow.paletteComponents())
-							section.property: "group"
-							section.criteria: ViewSection.FullString
-							section.delegate: Rectangle {
-								objectName: "componentPaletteFolder-" + section.toString()
-								width: ListView.view.width; height: 28; color: "transparent"
-								RowLayout { anchors.fill: parent; anchors.leftMargin: 3; anchors.rightMargin: 3
-									Label { text: rootWindow.paletteGroupCollapsed(section) ? "▸" : "▾"; color: rootWindow.colorAccent; font.pixelSize: 11 }
-									Label { text: section.toUpperCase(); color: rootWindow.colorMuted; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6; Layout.fillWidth: true }
-									Label { text: "folder"; color: rootWindow.colorMuted; font.pixelSize: 8 }
-								}
-								MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: rootWindow.togglePaletteGroup(section) }
-							}
-							delegate: Rectangle {
-								id: paletteBlock
-								objectName: "componentPaletteBlock-" + componentKind
-								property string componentKind: modelData.kind
-								width: ListView.view.width; height: rootWindow.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 52; radius: 7
-										color: rootWindow.paletteDragKind === componentKind ? rootWindow.colorAccentSoft : rootWindow.colorRaised
-								visible: height > 0
-								border.color: rootWindow.colorLine
-								RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
-									Rectangle { width: 28; height: 28; radius: 5; color: rootWindow.colorAccentSoft
-										Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: rootWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold }
-									}
-									Label { text: rootWindow.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title); color: rootWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nPF: " + (modelData.pfModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") }
-									Label { text: "⠿"; color: rootWindow.colorMuted; font.pixelSize: 16 }
-								}
-								MouseArea {
-									anchors.fill: parent
-									objectName: "componentPaletteDragArea-" + componentKind
-									preventStealing: true
-									cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-									property bool trackingPaletteDrag: false
-									property real startX: 0
-									property real startY: 0
-									onPressed: function(mouse) {
-										trackingPaletteDrag = true
-										var position = paletteBlock.mapToItem(dragLayer, mouse.x, mouse.y)
-										startX = position.x
-										startY = position.y
-										rootWindow.paletteDragKind = ""
-										rootWindow.paletteDragX = position.x
-										rootWindow.paletteDragY = position.y
-									}
-									onPositionChanged: function(mouse) {
-										if (!trackingPaletteDrag) return
-										var position = paletteBlock.mapToItem(dragLayer, mouse.x, mouse.y)
-										rootWindow.paletteDragX = position.x
-										rootWindow.paletteDragY = position.y
-										if (rootWindow.paletteDragKind === "" && Math.hypot(position.x - startX, position.y - startY) >= 8)
-											rootWindow.paletteDragKind = componentKind
-									}
-									onReleased: function(mouse) {
-										var position = paletteBlock.mapToItem(dragLayer, mouse.x, mouse.y)
-										rootWindow.paletteDragX = position.x
-										rootWindow.paletteDragY = position.y
-										if (rootWindow.paletteDragKind === componentKind)
-											rootWindow.finishPaletteDrop(componentKind)
-										if (rootWindow.awaitingPaletteComponent) {
-											if (rootWindow.paletteDragKind === "")
-												rootWindow.finishPalettePlacementAtContext(componentKind)
-											else rootWindow.awaitingPaletteComponent = false
-										}
-										rootWindow.paletteDragKind = ""
-										trackingPaletteDrag = false
-									}
-								}
-							}
-						}
-					}
+				ComponentPalettePanel {
+					id: componentPalettePanel
+					hostWindow: rootWindow
+					controller: guiController
 				}
-
 				// Interactive single-line diagram
 				NetworkCanvasView {
 				id: canvasView
