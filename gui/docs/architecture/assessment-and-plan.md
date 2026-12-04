@@ -827,3 +827,10 @@ the same action. Existing editability and text-editor focus checks remain on
 the actions, and right-click selection continues to target the context item.
 The macOS Release GUI target rebuilt successfully; interactive mouse/keyboard
 validation remains pending.
+
+## Shared auto-layout action (2026-12-04)
+
+Auto-layout now uses one QML `Action` from the View menu, canvas context menu,
+and canvas toolbar. Layout-running, EMT-canvas, and running C++-example
+eligibility are defined once on the action. The macOS Release GUI target
+rebuilt successfully; interactive command parity remains pending.

@@ -401,6 +401,13 @@ ApplicationWindow {
 		onTriggered: rootWindow.deleteSelectedBus()
 	}
 	Action {
+		id: autoLayoutAction
+		text: "Auto layout"
+		enabled: !guiController.layouting && !rootWindow.isEmtCanvas() &&
+			(!guiController.running || !rootWindow.isGenericCxxExample())
+		onTriggered: rootWindow.performAutoLayout()
+	}
+	Action {
 		id: fitCanvasAction
 		text: "Fit to view"
 		shortcut: "F"
@@ -2781,7 +2788,7 @@ ApplicationWindow {
 					Menu {
 						id: viewMenuPopup
 						objectName: "viewMenu"
-						MenuItem { objectName: "viewAutoLayoutAction"; text: "Auto layout"; enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample()); onTriggered: rootWindow.performAutoLayout() }
+						MenuItem { objectName: "viewAutoLayoutAction"; action: autoLayoutAction }
 						MenuSeparator {}
 						MenuItem { action: fitCanvasAction; text: fitCanvasAction.text + "\t" + fitCanvasShortcutHint.nativeText }
 						MenuItem { action: zoomCanvasInAction; text: zoomCanvasInAction.text + "\t" + zoomCanvasInShortcutHint.nativeText }
@@ -3070,11 +3077,10 @@ ApplicationWindow {
 								onClicked: rootWindow.rightPanelExpanded = true
 							}
 							Button {
+								action: autoLayoutAction
 								objectName: "canvasAutoLayoutButton"
 								visible: !rootWindow.isEmtCanvas()
 								text: guiController.layouting ? (rootWindow.compact ? "…" : "Arranging…") : (rootWindow.compact ? "Auto" : "Auto layout")
-								enabled: !guiController.layouting && (!guiController.running || !rootWindow.isGenericCxxExample())
-								onClicked: rootWindow.performAutoLayout()
 								ToolTip.text: "Arrange buses and connected blocks"
 								ToolTip.visible: hovered
 							}
@@ -5309,9 +5315,7 @@ ApplicationWindow {
 		MenuSeparator {}
 		MenuItem {
 			objectName: "canvasAutoLayoutAction"
-			text: "Auto layout"
-			enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample())
-			onTriggered: rootWindow.performAutoLayout()
+			action: autoLayoutAction
 		}
 		MenuItem { action: fitCanvasAction }
 		MenuItem { action: resetCanvasZoomAction }

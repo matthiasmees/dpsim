@@ -1644,3 +1644,7 @@ claim that the full scope is complete.
   Delete/Backspace input. Existing protection and text-field focus rules remain
   active. The macOS Release GUI build passed; interactive action validation
   remains pending.
+- Shared auto-layout command (2026-12-04): the View menu, canvas context menu,
+  and canvas toolbar now trigger one `Action` with centralized eligibility
+  rules. The macOS Release GUI build passed; interactive command parity remains
+  pending.
