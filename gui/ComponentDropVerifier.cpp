@@ -297,12 +297,63 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       window->property("selectedComponentId").toString().isEmpty() &&
       window->property("selectedName").toString().isEmpty() &&
       window->property("selectedType").toString().isEmpty();
+  const QVariantList starterComponents =
+      controller.configuration()
+          .value(QStringLiteral("emt3Components"))
+          .toList();
+  const QString starterComponentId = starterComponents.isEmpty()
+                                         ? QString{}
+                                         : starterComponents.first()
+                                               .toMap()
+                                               .value(QStringLiteral("id"))
+                                               .toString();
+  QVariant projectedBlocksValue;
+  const bool projectedBlocksRead = QMetaObject::invokeMethod(
+      window, "componentBlocks", Q_RETURN_ARG(QVariant, projectedBlocksValue));
+  QVariantMap starterComponentBlock;
+  for (const QVariant &blockValue : projectedBlocksValue.toList()) {
+    const QVariantMap block = blockValue.toMap();
+    if (block.value(QStringLiteral("id")).toString() == starterComponentId) {
+      starterComponentBlock = block;
+      break;
+    }
+  }
+  const bool starterComponentSelected =
+      projectedBlocksRead && !starterComponentBlock.isEmpty() &&
+      QMetaObject::invokeMethod(
+          window, "selectComponent",
+          Q_ARG(QVariant, QVariant::fromValue(starterComponentBlock)));
+  QVariant rotationAvailableValue;
+  const bool blankCanvasRotationAvailable =
+      starterComponentSelected &&
+      QMetaObject::invokeMethod(
+          window, "canRotateSelectedComponent",
+          Q_RETURN_ARG(QVariant, rotationAvailableValue)) &&
+      rotationAvailableValue.toBool();
+  QVariant rotationTriggeredValue;
+  const bool blankCanvasRotationTriggered =
+      blankCanvasRotationAvailable &&
+      QMetaObject::invokeMethod(
+          window, "rotateSelectedComponent",
+          Q_RETURN_ARG(QVariant, rotationTriggeredValue)) &&
+      rotationTriggeredValue.toBool();
+  const QVariantList rotatedStarterComponents =
+      controller.configuration()
+          .value(QStringLiteral("emt3Components"))
+          .toList();
+  const bool blankCanvasRotationApplied =
+      blankCanvasRotationTriggered && !rotatedStarterComponents.isEmpty() &&
+      rotatedStarterComponents.first()
+              .toMap()
+              .value(QStringLiteral("rotationDeg"))
+              .toInt() == 90;
   const bool passed =
       busSearchSelected && componentSearchSelected && after == before + 1 &&
       componentSource && afterComponents == beforeComponents + 1 &&
       addComponentAction && palettePlacementArmed && palettePlacementFinished &&
       pasteActionsAvailable && componentPasteWorks && busItem &&
-      dragPreviewStayedLocal && dragCommittedOnRelease && staleSelectionCleared;
+      dragPreviewStayedLocal && dragCommittedOnRelease &&
+      staleSelectionCleared && blankCanvasRotationApplied;
   QTextStream(stdout)
       << "Component palette drops: " << (passed ? "passed" : "failed")
       << " (folder toggle " << networkFolderOpened << ", bus visible "
@@ -335,5 +386,9 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
                       << (staleSelectionCleared ? "cleared"
                                                 : "stale selection remains")
                       << '\n';
+  QTextStream(stdout)
+      << "Blank Canvas rotate action available/triggered/applied: "
+      << blankCanvasRotationAvailable << "/" << blankCanvasRotationTriggered
+      << "/" << blankCanvasRotationApplied << '\n';
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

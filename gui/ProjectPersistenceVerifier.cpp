@@ -458,8 +458,11 @@ int verifyProjectPersistence() {
             source.createStarterModel();
           else
             source.setTemplateId(templateId);
+          const QVariantMap before = source.configuration();
           source.rotateComponent(componentId);
           const QVariantMap expected = source.configuration();
+          if (expected == before)
+            return false;
           const QUrl rotationProject = QUrl::fromLocalFile(
               temporary.filePath(projectName + QStringLiteral(".sim")));
           if (!source.saveCase(rotationProject))
@@ -482,30 +485,54 @@ int verifyProjectPersistence() {
     const bool blankCanvasRotationRoundTrip = verifyRotationRoundTrip(
         QStringLiteral("emt3-canvas"), blankCanvasComponentId,
         QStringLiteral("rotated-blank-canvas"));
-    GuiController builtInRotationSource;
-    builtInRotationSource.setTemplateId(QStringLiteral("ieee39"));
-    const QString builtInComponentId = builtInRotationSource.configuration()
-                                           .value(QStringLiteral("lines"))
-                                           .toList()
-                                           .first()
-                                           .toMap()
-                                           .value(QStringLiteral("id"))
-                                           .toString();
-    const bool builtInRotationRoundTrip =
-        verifyRotationRoundTrip(QStringLiteral("ieee39"), builtInComponentId,
-                                QStringLiteral("rotated-ieee39"));
-    if (!blankCanvasRotationRoundTrip || !builtInRotationRoundTrip)
+    const auto firstBuiltInComponentId = [](const QVariantMap &configuration,
+                                            const QString &templateId) {
+      const QStringList keys =
+          templateId == QStringLiteral("ieee9-pf")
+              ? QStringList{QStringLiteral("extraLines"),
+                            QStringLiteral("extraTransformers"),
+                            QStringLiteral("extraLoads"),
+                            QStringLiteral("baseComponents")}
+              : QStringList{
+                    QStringLiteral("lines"), QStringLiteral("transformers"),
+                    QStringLiteral("loads"), QStringLiteral("generators")};
+      for (const QString &key : keys) {
+        const QVariantList components = configuration.value(key).toList();
+        if (!components.isEmpty())
+          return components.first()
+              .toMap()
+              .value(QStringLiteral("id"))
+              .toString();
+      }
+      return QString{};
+    };
+    const QStringList builtInTemplates{
+        QStringLiteral("ieee9-pf"), QStringLiteral("slack-piline-load"),
+        QStringLiteral("ieee39"), QStringLiteral("ieee118")};
+    QStringList rotatedBuiltInTemplates;
+    for (const QString &templateId : builtInTemplates) {
+      GuiController builtInRotationSource;
+      builtInRotationSource.setTemplateId(templateId);
+      const QString componentId = firstBuiltInComponentId(
+          builtInRotationSource.configuration(), templateId);
+      if (!componentId.isEmpty() &&
+          verifyRotationRoundTrip(templateId, componentId,
+                                  QStringLiteral("rotated-") + templateId))
+        rotatedBuiltInTemplates.push_back(templateId);
+    }
+    if (!blankCanvasRotationRoundTrip ||
+        rotatedBuiltInTemplates != builtInTemplates)
       throw std::runtime_error(
-          "A rotated Blank Canvas or built-in project did not preserve its "
-          "component orientation through save and load.");
+          "Rotation did not change and preserve component orientation across "
+          "Blank Canvas and every built-in case through project save/load.");
     QFile::remove(restoredResultReference);
     QFile::remove(restoredRawFixturePath);
     std::cout << "Version 4 .sim save/load and version 1/2/3 migrations "
                  "preserved network parameters, layout, events, workspace, "
                  "symbol style, mode, plot samples, full-resolution data, "
                  "and clean/dirty state after external files were removed; "
-                 "Blank Canvas and built-in rotation survived project "
-                 "save/load; "
+                 "Blank Canvas and built-in rotations for IEEE9, the editable "
+                 "two-bus case, IEEE39 and IEEE118 survived project save/load; "
                  "unknown format IDs and malformed project data were "
                  "rejected without replacing the current model\n";
     return EXIT_SUCCESS;

@@ -9631,15 +9631,45 @@ int main(int argc, char *argv[]) {
                                            .toMap()
                                            .value(QStringLiteral("rotationDeg"))
                                            .toInt();
-    if (!rotationComponentId.isEmpty())
-      controller.rotateComponent(rotationComponentId);
+    QVariant projectedBlocksValue;
+    const bool projectedBlocksRead =
+        window &&
+        QMetaObject::invokeMethod(window, "componentBlocks",
+                                  Q_RETURN_ARG(QVariant, projectedBlocksValue));
+    QVariantMap projectedRotationBlock;
+    for (const QVariant &blockValue : projectedBlocksValue.toList()) {
+      const QVariantMap block = blockValue.toMap();
+      if (block.value(QStringLiteral("id")).toString() != rotationComponentId)
+        continue;
+      projectedRotationBlock = block;
+      break;
+    }
+    const bool rotationSelectionInvoked =
+        projectedBlocksRead && !projectedRotationBlock.isEmpty() &&
+        QMetaObject::invokeMethod(
+            window, "selectComponent",
+            Q_ARG(QVariant, QVariant::fromValue(projectedRotationBlock)));
+    QVariant rotationAvailableValue;
+    const bool rotationAvailable =
+        rotationSelectionInvoked &&
+        QMetaObject::invokeMethod(
+            window, "canRotateSelectedComponent",
+            Q_RETURN_ARG(QVariant, rotationAvailableValue)) &&
+        rotationAvailableValue.toBool();
+    QVariant rotationTriggeredValue;
+    const bool rotationTriggerInvoked =
+        rotationAvailable &&
+        QMetaObject::invokeMethod(
+            window, "rotateSelectedComponent",
+            Q_RETURN_ARG(QVariant, rotationTriggeredValue)) &&
+        rotationTriggeredValue.toBool();
     topology = controller.configuration()
                    .value(QStringLiteral("genericTopology"))
                    .toMap();
     const QVariantList rotatedComponents =
         topology.value(QStringLiteral("components")).toList();
     const bool importedComponentRotates =
-        !rotatedComponents.isEmpty() &&
+        rotationTriggerInvoked && !rotatedComponents.isEmpty() &&
         rotatedComponents.first()
                 .toMap()
                 .value(QStringLiteral("rotationDeg"))
@@ -9699,6 +9729,8 @@ int main(int argc, char *argv[]) {
                         << ", buses/components=" << buses << "/" << components
                         << ", canvas ready=" << canvasReady
                         << ", tiled=" << tiledCanvas
+                        << ", C++ GUI rotate enabled/triggered="
+                        << rotationAvailable << "/" << rotationTriggerInvoked
                         << ", C++ component rotates="
                         << importedComponentRotates
                         << ", C++ rotation save/load=" << cppRotationRoundTrip
@@ -11261,6 +11293,66 @@ int main(int argc, char *argv[]) {
         repeatedBenchmarkLayoutVerified = true;
       }
     }
+    const auto rotateBuiltInThroughGui = [&controller, window,
+                                          canvas](const QString &templateId) {
+      controller.setTemplateId(templateId);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      if (canvas)
+        canvas->forceActiveFocus(Qt::OtherFocusReason);
+      QVariant blocksValue;
+      if (!window ||
+          !QMetaObject::invokeMethod(window, "componentBlocks",
+                                     Q_RETURN_ARG(QVariant, blocksValue)))
+        return false;
+      QVariantMap selectedBlock;
+      for (const QVariant &blockValue : blocksValue.toList()) {
+        const QVariantMap block = blockValue.toMap();
+        if (block.value(QStringLiteral("rotationSupported")).toBool()) {
+          selectedBlock = block;
+          break;
+        }
+      }
+      if (selectedBlock.isEmpty())
+        return false;
+      const QString componentId =
+          selectedBlock.value(QStringLiteral("id")).toString();
+      const int originalRotation =
+          selectedBlock.value(QStringLiteral("rotationDeg")).toInt();
+      if (!QMetaObject::invokeMethod(
+              window, "selectComponent",
+              Q_ARG(QVariant, QVariant::fromValue(selectedBlock))))
+        return false;
+      QVariant actionAvailable;
+      const bool canRotate =
+          QMetaObject::invokeMethod(window, "canRotateSelectedComponent",
+                                    Q_RETURN_ARG(QVariant, actionAvailable)) &&
+          actionAvailable.toBool();
+      QVariant actionTriggered;
+      const bool triggered =
+          canRotate &&
+          QMetaObject::invokeMethod(window, "rotateSelectedComponent",
+                                    Q_RETURN_ARG(QVariant, actionTriggered)) &&
+          actionTriggered.toBool();
+      const QVariantMap position =
+          controller.configuration()
+              .value(QStringLiteral("diagramPositions"))
+              .toMap()
+              .value(componentId)
+              .toMap();
+      return triggered &&
+             position.value(QStringLiteral("rotationDeg")).toInt() ==
+                 ((originalRotation % 360 + 360) % 360 + 90) % 360;
+    };
+    bool builtInGuiRotation = true;
+    for (const QString &templateId :
+         {QStringLiteral("ieee9-pf"), QStringLiteral("slack-piline-load")}) {
+      const bool rotated = rotateBuiltInThroughGui(templateId);
+      builtInGuiRotation = builtInGuiRotation && rotated;
+      if (!rotated)
+        failures.push_back(QStringLiteral("The shared GUI rotate action did "
+                                          "not rotate a component in %1.")
+                               .arg(templateId));
+    }
     controller.loadCimDemo(QStringLiteral("ieee118"));
     controller.autoLayoutAsync(
         QStringLiteral("Quadratic"),
@@ -11328,6 +11420,8 @@ int main(int argc, char *argv[]) {
               .arg(controller.errorDetails()));
     QTextStream(stdout) << "Benchmark canvas switching: "
                         << (failures.isEmpty() ? "passed" : "failed");
+    QTextStream(stdout) << "; built-in GUI rotate action: "
+                        << (builtInGuiRotation ? "passed" : "failed");
     if (!failures.isEmpty())
       QTextStream(stdout) << " (canvas failed after: " << failures.join(", ")
                           << ')';

@@ -43,10 +43,13 @@ the same GUI actions and preserve component orientation, electrical port and
 connection geometry, and saved project state across those sources. The shared
 rotate action and controller now cover Blank Canvas, built-in networks,
 imported CIM layouts, and loaded C++ topology; the focused macOS GUI checks
-pass. Representative Blank Canvas, IEEE39, and imported C++ projects preserve
-rotation through `.sim` save/load on macOS. Full completion still requires
-broader built-in and CIM cases, direct visual interaction checks, plus Linux
-and Windows validation. Any genuine domain restriction must be consistent
+pass. The macOS project-persistence check now rotates and reloads Blank Canvas
+plus every current built-in template (IEEE9 PF, editable slack/PiLine/load,
+IEEE39, and IEEE118). The C++ import-path check exercises QML selection and
+the shared rotate command, then verifies `.sim` save/load. Blank Canvas and
+built-in QML rotate-action paths also pass focused interaction checks. Direct
+mouse/keyboard visual review, imported-CIM rotation coverage, and Linux/Windows
+validation remain pending. Any genuine domain restriction must be consistent
 across source types and operating systems.
 
 ## Current checkpoint
@@ -1993,11 +1996,13 @@ across source types and operating systems.
   layouts, and loaded C++ topology. Built-in and CIM orientation is stored in
   the graphical layout override, while Blank Canvas and C++ topology retain
   orientation in their project model. Rotation-only overrides no longer erase
-  saved component positions. Representative Blank Canvas, IEEE39, and imported
-  C++ rotations now survive `.sim` save/load. The macOS Release GUI build plus
-  project-persistence and C++ import-path checks passed (2/2); the focused
-  undo/redo and component-port checks also pass. Broader case coverage, direct
-  visual interaction, and Linux/Windows validation remain pending.
+  saved component positions. The macOS project-persistence verifier now covers
+  Blank Canvas and every built-in template; the C++ import-path verifier checks
+  the QML rotate enable/trigger path and `.sim` round-trip. Blank Canvas and
+  built-in QML rotate-action checks, C++ import, and all project round-trips
+  passed in the Release build (4/4); the focused undo/redo and component-port
+  checks also pass. Direct mouse/keyboard visual review, imported-CIM rotation,
+  and Linux/Windows validation remain pending.
 - Run eligibility ownership (2026-12-04): moved the network-source and
   topology-specific Run-button readiness rules into
   `NetworkRunEligibility.qml`. `Main.qml` retains its compatibility function;
