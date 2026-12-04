@@ -818,3 +818,12 @@ Control on Linux and Windows. All sequences still trigger the shared `Action`
 objects used by menus, and the existing text-editor guards remain in place. The
 macOS Release GUI target rebuilt successfully. Runtime shortcut behavior on
 macOS, Linux, and Windows still requires interactive validation.
+
+## Shared component and bus deletion actions (2026-12-04)
+
+Component and bus deletion now use shared QML `Action` objects from the Edit
+menu, context menus, and Delete key. Backspace remains an alias that triggers
+the same action. Existing editability and text-editor focus checks remain on
+the actions, and right-click selection continues to target the context item.
+The macOS Release GUI target rebuilt successfully; interactive mouse/keyboard
+validation remains pending.

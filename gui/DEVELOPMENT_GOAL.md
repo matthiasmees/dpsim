@@ -1639,3 +1639,8 @@ claim that the full scope is complete.
   and Windows. Menus and shortcuts continue to share their `Action` objects.
   The macOS Release GUI build passed; interactive validation on all platforms
   remains pending.
+- Shared delete actions (2026-12-04): component and bus deletion now route
+  through reusable `Action` objects shared by the Edit menu, context menus, and
+  Delete/Backspace input. Existing protection and text-field focus rules remain
+  active. The macOS Release GUI build passed; interactive action validation
+  remains pending.

@@ -387,6 +387,20 @@ ApplicationWindow {
 		onTriggered: rootWindow.rotateSelectedComponent()
 	}
 	Action {
+		id: deleteSelectedComponentAction
+		text: "Remove component"
+		shortcut: "Delete"
+		enabled: rootWindow.canDeleteSelectedComponent()
+		onTriggered: rootWindow.deleteSelectedComponent()
+	}
+	Action {
+		id: deleteSelectedBusAction
+		text: "Remove bus"
+		shortcut: "Delete"
+		enabled: rootWindow.canDeleteSelectedBus()
+		onTriggered: rootWindow.deleteSelectedBus()
+	}
+	Action {
 		id: fitCanvasAction
 		text: "Fit to view"
 		shortcut: "F"
@@ -429,6 +443,8 @@ ApplicationWindow {
 	Shortcut { id: pasteShortcutHint; sequences: [pasteComponentAction.shortcut]; enabled: false }
 	Shortcut { id: duplicateShortcutHint; sequences: [duplicateComponentAction.shortcut]; enabled: false }
 	Shortcut { id: rotateShortcutHint; sequences: [rotateComponentAction.shortcut]; enabled: false }
+	Shortcut { id: deleteComponentShortcutHint; sequences: [deleteSelectedComponentAction.shortcut]; enabled: false }
+	Shortcut { id: deleteBusShortcutHint; sequences: [deleteSelectedBusAction.shortcut]; enabled: false }
 	Shortcut { id: fitCanvasShortcutHint; sequences: [fitCanvasAction.shortcut]; enabled: false }
 	Shortcut { id: resetCanvasZoomShortcutHint; sequences: [resetCanvasZoomAction.shortcut]; enabled: false }
 	Shortcut { id: zoomCanvasInShortcutHint; sequences: [zoomCanvasInAction.shortcut]; enabled: false }
@@ -1079,26 +1095,14 @@ ApplicationWindow {
 	Shortcut {
 		sequence: "Backspace"
 		context: Qt.ApplicationShortcut
-		enabled: rootWindow.canDeleteSelectedComponent()
-		onActivated: rootWindow.deleteSelectedComponent()
-	}
-	Shortcut {
-		sequence: "Delete"
-		context: Qt.ApplicationShortcut
-		enabled: rootWindow.canDeleteSelectedComponent()
-		onActivated: rootWindow.deleteSelectedComponent()
+		enabled: deleteSelectedComponentAction.enabled
+		onActivated: deleteSelectedComponentAction.trigger()
 	}
 	Shortcut {
 		sequence: "Backspace"
 		context: Qt.ApplicationShortcut
-		enabled: rootWindow.canDeleteSelectedBus()
-		onActivated: rootWindow.deleteSelectedBus()
-	}
-	Shortcut {
-		sequence: "Delete"
-		context: Qt.ApplicationShortcut
-		enabled: rootWindow.canDeleteSelectedBus()
-		onActivated: rootWindow.deleteSelectedBus()
+		enabled: deleteSelectedBusAction.enabled
+		onActivated: deleteSelectedBusAction.trigger()
 	}
 
 	function startBusWire(busId, busPort) {
@@ -2766,6 +2770,8 @@ ApplicationWindow {
 						MenuItem { action: pasteComponentAction; text: pasteComponentAction.text + "\t" + pasteShortcutHint.nativeText }
 						MenuItem { action: duplicateComponentAction; text: duplicateComponentAction.text + "\t" + duplicateShortcutHint.nativeText }
 						MenuItem { action: rotateComponentAction; text: rotateComponentAction.text + "\t" + rotateShortcutHint.nativeText }
+						MenuItem { action: deleteSelectedComponentAction; text: deleteSelectedComponentAction.text + "\t" + deleteComponentShortcutHint.nativeText }
+						MenuItem { action: deleteSelectedBusAction; text: deleteSelectedBusAction.text + "\t" + deleteBusShortcutHint.nativeText }
 				}
 				}
 				ToolButton {
@@ -5260,9 +5266,7 @@ ApplicationWindow {
 		MenuSeparator {}
 		MenuItem {
 			objectName: "contextDeleteComponentAction"
-			text: "Remove component"
-			enabled: rootWindow.contextComponent && rootWindow.contextComponent.removable
-			onTriggered: rootWindow.removeContextComponent()
+			action: deleteSelectedComponentAction
 		}
 	}
 	Menu {
@@ -5275,6 +5279,10 @@ ApplicationWindow {
 		MenuItem {
 			text: "Show results"
 			onTriggered: rootWindow.resultsExpanded = true
+		}
+		MenuItem {
+			objectName: "contextDeleteBusAction"
+			action: deleteSelectedBusAction
 		}
 	}
 	Menu {
