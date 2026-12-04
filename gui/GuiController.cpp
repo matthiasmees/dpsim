@@ -3,7 +3,7 @@
 #include "DpsimPowerFlow.h"
 #include "ComponentGeometry.h"
 #include "GuiCsvExport.h"
-#include "GuiPlotWorkspaceLayouts.h"
+#include "GuiSettingsStore.h"
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
 #include "GuiZipArchive.h"
@@ -33,7 +33,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
-#include <QSettings>
 #include <QSizeF>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -954,9 +953,9 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
           .filePath(QStringLiteral("recovery/unsaved-project.sim"));
   m_recoveryAvailable = QFileInfo::exists(m_recoverySnapshotPath);
   m_recoveryDecisionMade = !m_recoveryAvailable;
-  QSettings settings;
-  QString sourceRootPath =
-      settings.value(QStringLiteral("integration/dpsimSourceRoot")).toString();
+  const GuiSettingsStore::Preferences preferences =
+      GuiSettingsStore::loadPreferences();
+  QString sourceRootPath = preferences.dpsimSourceRoot;
   if (sourceRootPath.isEmpty())
     sourceRootPath = qEnvironmentVariable("DPSIM_SOURCE_DIR");
   if (sourceRootPath.isEmpty())
@@ -970,55 +969,10 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   m_dpsimSourceRoot = QFileInfo(sourceRootPath).canonicalFilePath();
   if (!m_dpsimSourceRoot.isEmpty())
     loadIntegratedCppExamples();
-  m_loggingOptions = {
-      {QStringLiteral("busVoltages"),
-       settings.value(QStringLiteral("logging/busVoltages"), true)},
-      {QStringLiteral("componentCurrents"),
-       settings.value(QStringLiteral("logging/componentCurrents"), true)},
-      {QStringLiteral("power"),
-       settings.value(QStringLiteral("logging/power"), true)},
-      {QStringLiteral("deviceState"),
-       settings.value(QStringLiteral("logging/deviceState"), true)},
-      {QStringLiteral("controllerStates"),
-       settings.value(QStringLiteral("logging/controllerStates"), false)},
-      {QStringLiteral("voltageRms"),
-       settings.value(QStringLiteral("logging/voltageRms"), true)},
-      {QStringLiteral("voltagePhases"),
-       settings.value(QStringLiteral("logging/voltagePhases"), true)},
-      {QStringLiteral("currentRms"),
-       settings.value(QStringLiteral("logging/currentRms"), false)},
-      {QStringLiteral("currentPhases"),
-       settings.value(QStringLiteral("logging/currentPhases"), false)}};
-  for (const auto &parentAndChildren :
-       {qMakePair(QStringLiteral("busVoltages"),
-                  QStringList{QStringLiteral("voltageRms"),
-                              QStringLiteral("voltagePhases")}),
-        qMakePair(QStringLiteral("componentCurrents"),
-                  QStringList{QStringLiteral("currentRms"),
-                              QStringLiteral("currentPhases")})}) {
-    if (m_loggingOptions.value(parentAndChildren.first).toBool())
-      continue;
-    for (const QString &child : parentAndChildren.second) {
-      m_loggingOptions.insert(child, false);
-      settings.setValue(QStringLiteral("logging/") + child, false);
-    }
-  }
-  const double storedFontScale =
-      settings.value(QStringLiteral("canvas/fontScale"), 1.0).toDouble();
-  const double storedBlockScale =
-      settings.value(QStringLiteral("canvas/blockScale"), 1.0).toDouble();
-  if (std::isfinite(storedFontScale))
-    m_canvasFontScale = std::clamp(storedFontScale, 0.75, 1.5);
-  if (std::isfinite(storedBlockScale))
-    m_blockSizeScale = std::clamp(storedBlockScale, 0.75, 1.5);
-  const QString storedSymbolStyle =
-      settings.value(QStringLiteral("canvas/symbolStyle"), m_symbolStyle)
-          .toString();
-  if (storedSymbolStyle == QStringLiteral("Rectangle"))
-    m_symbolStyle = storedSymbolStyle;
-  else if (storedSymbolStyle == QStringLiteral("IEC") ||
-           storedSymbolStyle == QStringLiteral("IEEE"))
-    m_symbolStyle = QStringLiteral("IEC");
+  m_loggingOptions = preferences.loggingOptions;
+  m_canvasFontScale = preferences.canvasFontScale;
+  m_blockSizeScale = preferences.blockSizeScale;
+  m_symbolStyle = preferences.symbolStyle;
   const auto invalidate = [this]() { invalidateResults(); };
   connect(this, &GuiController::modeChanged, this, invalidate);
   connect(this, &GuiController::templateChanged, this, invalidate);
@@ -1305,7 +1259,7 @@ void GuiController::setCanvasFontScale(double value) {
   if (std::abs(m_canvasFontScale - scale) < 1e-9)
     return;
   m_canvasFontScale = scale;
-  QSettings().setValue(QStringLiteral("canvas/fontScale"), scale);
+  GuiSettingsStore::saveCanvasFontScale(scale);
   emit canvasAppearanceChanged();
 }
 
@@ -1316,7 +1270,7 @@ void GuiController::setBlockSizeScale(double value) {
   if (std::abs(m_blockSizeScale - scale) < 1e-9)
     return;
   m_blockSizeScale = scale;
-  QSettings().setValue(QStringLiteral("canvas/blockScale"), scale);
+  GuiSettingsStore::saveBlockSizeScale(scale);
   emit canvasAppearanceChanged();
 }
 
@@ -1357,7 +1311,7 @@ void GuiController::setSymbolStyle(const QString &style) {
   if (m_symbolStyle == normalizedStyle)
     return;
   m_symbolStyle = normalizedStyle;
-  QSettings().setValue(QStringLiteral("canvas/symbolStyle"), normalizedStyle);
+  GuiSettingsStore::saveSymbolStyle(normalizedStyle);
   emit canvasAppearanceChanged();
   updateProjectModified();
 }
@@ -1367,25 +1321,8 @@ bool GuiController::loggingOptionEnabled(const QString &key) const {
 }
 
 void GuiController::setLoggingOption(const QString &key, bool enabled) {
-  if (!m_loggingOptions.contains(key) ||
-      m_loggingOptions.value(key).toBool() == enabled)
+  if (!GuiSettingsStore::setLoggingOption(m_loggingOptions, key, enabled))
     return;
-  m_loggingOptions.insert(key, enabled);
-  QSettings().setValue(QStringLiteral("logging/") + key, enabled);
-  if (!enabled &&
-      (key == QStringLiteral("busVoltages") ||
-       key == QStringLiteral("componentCurrents"))) {
-    const QStringList children =
-        key == QStringLiteral("busVoltages")
-            ? QStringList{QStringLiteral("voltageRms"),
-                          QStringLiteral("voltagePhases")}
-            : QStringList{QStringLiteral("currentRms"),
-                          QStringLiteral("currentPhases")};
-    for (const QString &child : children) {
-      m_loggingOptions.insert(child, false);
-      QSettings().setValue(QStringLiteral("logging/") + child, false);
-    }
-  }
   emit loggingOptionsChanged();
 }
 
@@ -4645,20 +4582,20 @@ void GuiController::removeTemporaryPlotWorkspaceImage(const QString &path) {
 }
 
 QStringList GuiController::plotWorkspaceLayoutNames() const {
-  return GuiPlotWorkspaceLayouts::names();
+  return GuiSettingsStore::names();
 }
 
 QVariantMap GuiController::plotWorkspaceLayout(const QString &name) const {
-  return GuiPlotWorkspaceLayouts::load(name);
+  return GuiSettingsStore::load(name);
 }
 
 void GuiController::savePlotWorkspaceLayout(const QString &name,
                                             const QVariantMap &layout) {
-  GuiPlotWorkspaceLayouts::save(name, layout);
+  GuiSettingsStore::save(name, layout);
 }
 
 void GuiController::removePlotWorkspaceLayout(const QString &name) {
-  GuiPlotWorkspaceLayouts::remove(name);
+  GuiSettingsStore::remove(name);
 }
 
 bool GuiController::loadCase(const QUrl &fileUrl) {
@@ -6987,8 +6924,7 @@ void GuiController::setDpsimSourceRoot(const QString &path) {
   if (m_dpsimSourceRoot == canonical)
     return;
   m_dpsimSourceRoot = canonical;
-  QSettings().setValue(QStringLiteral("integration/dpsimSourceRoot"),
-                       m_dpsimSourceRoot);
+  GuiSettingsStore::saveDpsimSourceRoot(m_dpsimSourceRoot);
   loadIntegratedCppExamples();
   emit templatesChanged();
   emit dpsimSourceRootChanged();

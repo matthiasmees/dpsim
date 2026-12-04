@@ -513,11 +513,14 @@ passed 3/3. Linux and Windows execution remain pending.
 
 ## Plot Workspace layout settings extraction (2026-12-04)
 
-Saved Plot Workspace layout names and layout maps now use
-`GuiPlotWorkspaceLayouts`, which owns the `QSettings` group, name trimming,
-case-insensitive sorting, and add/remove bookkeeping. `GuiController` retains
-the same QML invokable surface and delegates these storage operations. The new
-Qt Core unit test covers sorted names, trimming, empty inputs, load, and
-removal. The macOS Release GUI and unit-test target built; the unit test,
-project-persistence test, and full Plot Workspace integration test passed
-3/3. Linux and Windows settings behavior remains pending.
+Plot Workspace layouts, logging preferences, canvas scales and symbol style,
+and the selected DPsim source root now use the `GuiSettingsStore` Qt Core
+service. It owns settings keys, defaults, normalization, parent/child logging
+dependencies, and sorted layout-name bookkeeping. `GuiController` retains its
+QML-facing properties and commands while delegating settings storage. The
+focused test covers settings normalization, logging dependencies, source-root
+roundtrip, and workspace layout add/load/remove behavior. The macOS Release GUI
+and settings test built; the settings test and Plot Workspace GUI integration
+check passed. A full-suite parallel attempt encountered timeouts in the long
+network benchmark and DP smoke cases and was stopped before the suite completed.
+Linux and Windows settings behavior remains pending.
