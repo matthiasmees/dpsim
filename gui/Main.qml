@@ -128,6 +128,7 @@ ApplicationWindow {
 	// from componentArtworkName while a delegate binding is evaluating causes
 	// QML to invalidate that same binding and report a binding loop.
 	property var componentArtworkCacheState: ({values:Object.create(null), size:0})
+	property var routeBoundsCache: Object.create(null)
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
 	property color colorRaised: dark ? "#202a36" : "#e7e5df"
@@ -698,6 +699,27 @@ ApplicationWindow {
 			!(rootWindow.networkConfiguration.genericTopology || {}).routesUseIecPorts)
 			return null
 		return routes[block.id + "|" + busId]
+	}
+	function routeBoundsForPaint(componentId, busId, route) {
+		var key = componentId + "|" + busId
+		var cached = routeBoundsCache[key]
+		if (cached && cached.pointCount === route.length) return cached
+		var first = route[0]
+		var bounds = {
+			pointCount:route.length,
+			minX:Number(first.x), maxX:Number(first.x),
+			minY:Number(first.y), maxY:Number(first.y)
+		}
+		for (var i = 1; i < route.length; i++) {
+			var point = route[i]
+			var x = Number(point.x), y = Number(point.y)
+			bounds.minX = Math.min(bounds.minX, x)
+			bounds.maxX = Math.max(bounds.maxX, x)
+			bounds.minY = Math.min(bounds.minY, y)
+			bounds.maxY = Math.max(bounds.maxY, y)
+		}
+		routeBoundsCache[key] = bounds
+		return bounds
 	}
 
 	function finishDraggedBlock() {
@@ -3258,16 +3280,12 @@ ApplicationWindow {
 								var finalRoutePoint = route[route.length - 1]
 								end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
 								if (cullToViewport) {
-									var routeMinX = start.x, routeMaxX = start.x
-									var routeMinY = start.y, routeMaxY = start.y
-									for (var ri = 1; ri < route.length; ri++) {
-										var routeX = route[ri].x * sceneWidth
-										var routeY = route[ri].y * sceneHeight
-										routeMinX = Math.min(routeMinX, routeX)
-										routeMaxX = Math.max(routeMaxX, routeX)
-										routeMinY = Math.min(routeMinY, routeY)
-										routeMaxY = Math.max(routeMaxY, routeY)
-									}
+									var routeBounds = rootWindow.routeBoundsForPaint(
+										block.id, busId, route)
+									var routeMinX = routeBounds.minX * sceneWidth
+									var routeMaxX = routeBounds.maxX * sceneWidth
+									var routeMinY = routeBounds.minY * sceneHeight
+									var routeMaxY = routeBounds.maxY * sceneHeight
 									if (routeMaxX < visibleSceneLeft || routeMinX > visibleSceneRight ||
 										routeMaxY < visibleSceneTop || routeMinY > visibleSceneBottom) return
 								}
@@ -3620,6 +3638,7 @@ ApplicationWindow {
 									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
 									rootWindow.networkConfiguration = guiController.configuration
+									rootWindow.routeBoundsCache = Object.create(null)
 					rootWindow.refreshParameterTableData()
 									networkCanvas.requestPaint()
 									if (rootWindow.selectedComponentId && !rootWindow.isGenericCxxExample() && !rootWindow.selectedComponentData()) {
@@ -3628,6 +3647,7 @@ ApplicationWindow {
 									}
 								}
 									function onTemplateChanged() {
+									rootWindow.routeBoundsCache = Object.create(null)
 										rootWindow.selectedComponentId = ""
 										rootWindow.selectedComponentKind = ""
 										rootWindow.pendingWire = null

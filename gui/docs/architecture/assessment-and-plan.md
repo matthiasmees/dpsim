@@ -914,3 +914,13 @@ IEEE9 power-flow readers. The IEEE9 reader no longer uses locale-sensitive
 settings; malformed or trailing text is rejected consistently. macOS Release
 GUI build passed; runtime results under non-default locales and Linux/Windows
 validation remain pending.
+
+## Cache routed connection bounds (2026-12-04)
+
+The large-network Canvas now computes each stored route's normalized bounds
+once and reuses them across paints and viewport movement. The cache is cleared
+when configuration or template changes, while scene scaling is applied to the
+cached normalized values at draw time. Off-screen routes can therefore be
+rejected without rescanning their route points on every paint. The macOS
+Release GUI target rebuilt successfully; visual/performance comparison and
+Linux/Windows validation remain pending, so no runtime speedup is claimed.

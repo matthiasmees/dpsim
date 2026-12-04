@@ -1690,3 +1690,8 @@ claim that the full scope is complete.
   decimal interpretation and rejecting partially parsed cells. macOS Release
   GUI build passed; non-default-locale behavior and Linux/Windows validation
   remain pending.
+- Cached routed connection bounds (2026-12-04): large-network Canvas route
+  bounds are now computed once per configuration and reused during subsequent
+  paints; configuration/template changes clear the cache. Off-screen routes
+  avoid repeated point scans. macOS Release GUI build passed; visual/performance
+  comparison and Linux/Windows validation remain pending.
