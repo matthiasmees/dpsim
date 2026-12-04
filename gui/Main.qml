@@ -114,6 +114,11 @@ ApplicationWindow {
 		var entry = currentTemplate()
 		return !!entry && entry.executionKind === "standalone-cxx"
 	}
+	// CanvasModel creates a projected block record for each component. Keep one
+	// projection per configuration/template so paint, hit testing, and selection
+	// do not each rebuild the same network records independently.
+	readonly property var componentBlockSnapshot: CanvasModel.componentBlocks(
+		guiController.templateId, networkConfiguration, genericCxxExampleCached)
 	readonly property bool largeNetworkViewCached: {
 		var id = guiController.templateId
 		var busCount = diagramBuses().length
@@ -865,8 +870,7 @@ ApplicationWindow {
 	}
 
 	function componentBlocks() {
-		return CanvasModel.componentBlocks(guiController.templateId,
-			rootWindow.networkConfiguration, rootWindow.isGenericCxxExample())
+		return componentBlockSnapshot
 	}
 
 	function componentSymbolName(kind, title) {

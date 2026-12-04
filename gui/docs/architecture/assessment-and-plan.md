@@ -872,7 +872,8 @@ macOS startup-only setup for the Dock icon and bundled Graphviz plugin path now
 lives in `GuiPlatformIntegration::initialize`. `main.cpp` calls one shared
 entry point, while platform-specific behavior remains behind compile-time
 guards in the adapter. The application bootstrap no longer includes macOS
-framework details. Build validation is pending.
+framework details. The macOS Release GUI target rebuilt successfully;
+interactive startup validation and Linux/Windows builds remain pending.
 
 ## Central dynamic SSN capability (2026-12-04)
 
@@ -883,6 +884,16 @@ inductor. `DpsimNetworkRunner` uses the capability for dynamic mapping checks,
 so model selection and SSN eligibility no longer have separate owners. Build
 validation passed on the macOS Release GUI target; dynamic verification and
 Linux/Windows validation remain pending.
+
+## Cache the Canvas component projection (2026-12-04)
+
+The Canvas component projection is now a readonly QML-derived snapshot whose
+inputs are the selected template, configuration, and C++ example
+classification. Repeated paint, hit-test, and selection calls reuse the same
+projected block records; a configuration or template change reevaluates the
+binding. This removes repeated projection work without changing model data or
+drag-preview ownership. The macOS Release GUI target rebuilt successfully;
+runtime performance comparison and Linux/Windows validation remain pending.
 
 ## Shared Qt child-process shutdown (2026-12-04)
 

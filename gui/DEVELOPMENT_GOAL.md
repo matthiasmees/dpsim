@@ -1736,3 +1736,8 @@ claim that the full scope is complete.
   that capability rather than maintaining a second class-name rule. The
   macOS Release GUI build passed; runtime and Linux/Windows validation remain
   pending.
+- Cached Canvas component projection (2026-12-04): `CanvasModel.componentBlocks`
+  now feeds a QML-derived snapshot keyed by template, network configuration,
+  and C++ example classification. Paint, hit-testing, and selection reuse that
+  projection until one of its inputs changes. The macOS Release GUI build
+  passed; no runtime speedup is claimed without a measured comparison.
