@@ -97,6 +97,23 @@ ApplicationWindow {
 	property var busLookupById: ({})
 	property bool busLookupValid: false
 	property var templateByIdCache: null
+	// Template and canvas classifications are read by many bindings in the
+	// overview delegates. Keep the derived values in the QML binding graph so
+	// repeated reads do not rebuild template or bus-list state.
+	readonly property bool genericCxxExampleCached: {
+		var entry = currentTemplate()
+		return !!entry && entry.executionKind === "standalone-cxx"
+	}
+	readonly property bool largeNetworkViewCached: {
+		var id = guiController.templateId
+		var busCount = diagramBuses().length
+		var config = networkConfiguration
+		var topology = config.genericTopology || {}
+		var sceneWidth = Number(config.diagramCanvasWidth || topology.canvasWidth || 0)
+		var sceneHeight = Number(config.diagramCanvasHeight || topology.canvasHeight || 0)
+		return busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
+			(!genericCxxExampleCached && (id === "ieee39" || id === "ieee118"))
+	}
 	property var componentArtworkCache: Object.create(null)
 	property int componentArtworkCacheSize: 0
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
@@ -547,8 +564,7 @@ ApplicationWindow {
 	}
 
 	function isGenericCxxExample() {
-		var entry = currentTemplate()
-		return entry && entry.executionKind === "standalone-cxx"
+		return genericCxxExampleCached
 	}
 	function isCppReadonly() { return guiController.templateId === "cpp-readonly" }
 	function paletteTitleForKind(kind) {
@@ -575,13 +591,7 @@ ApplicationWindow {
 		return ["emt3-canvas", "ieee9-pf", "ieee39", "ieee118", "cim-import", "slack-piline-load"].includes(guiController.templateId)
 	}
 	function largeNetworkView() {
-		var id = guiController.templateId
-		var busCount = rootWindow.diagramBuses().length
-		var topology = rootWindow.networkConfiguration.genericTopology || {}
-		var sceneWidth = Number(rootWindow.networkConfiguration.diagramCanvasWidth || topology.canvasWidth || 0)
-		var sceneHeight = Number(rootWindow.networkConfiguration.diagramCanvasHeight || topology.canvasHeight || 0)
-		return (busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
-			(!rootWindow.isGenericCxxExample() && (id === "ieee39" || id === "ieee118")))
+		return largeNetworkViewCached
 	}
 	function canvasGlyphScale() {
 		// Large benchmark layouts are zoomed out to fit their bus rows. Keep

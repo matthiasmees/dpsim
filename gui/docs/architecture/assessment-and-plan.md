@@ -156,3 +156,27 @@ Each row is a separate change and commit. Do not alter DPsim Core algorithms. Ke
 - After sharing component and busbar anchor offsets, all 59 Linux Release CTests passed in 303.36 seconds. The refreshed package passed `VerifyGuiInstall.cmake`, power-flow role/rotation verification, benchmark switching, and installed IEEE9 PF. The registered desktop entry started the installed executable and remained open during a four-second startup check.
 - Three post-anchor-refactor XCB desktop stress captures measured IEEE118 layout at 2,162/2,171/2,175 ms, request/zoom/pan at 1,963/1,954/1,974 ms, maximum Canvas paint at 32/30/30 ms, and heartbeat gap at 223/229/223 ms. Medians were 2,171/1,963/30/223 ms, compared with one pre-refactor XCB capture of 2,157/1,959/30/231 ms. This same-host sample shows no clear responsiveness regression; it is not a controlled benchmark and did not reproduce the system wait/force-quit dialog.
 - The component port-to-bus interaction verifier had a test-harness coordinate error: it supplied content-item coordinates to `QWindow` mouse input, and its large-canvas setup omitted the optional forced-side argument when invoking `componentPortOffset`. It now maps live item centers through the Qt Quick scene, waits for the test window to activate, sizes the test canvas to fit the target, and supplies the same terminal side used by QML. Large-canvas hit testing now chooses the nearest eligible component or bus port instead of the first matching port, avoiding wrong-endpoint selection when the overview zoom makes several ports fall within the hit radius. The verifier moves its test endpoints into a reserved IEEE39 canvas corner and is registered with CTest. It passes 10 consecutive offscreen runs; local XCB verification is also included in the targeted Linux check. The component-drop verifier also passes 10 consecutive offscreen runs and XCB, covering component search, palette drag preview, placement, paste, and bus drag preview/commit. The refreshed isolated GUI install passes package/runtime dependency checks and the connection, component-drop, and theme verifiers, plus an installed IEEE9 PF run. The full build-tree suite passes 59/59 in 385.55 seconds. The automated stress suite continues to cover edits, mode changes, consecutive runs, plots, and save/reopen in an integrated IEEE39 workflow.
+
+## QML classification profile follow-up (2026-12-04)
+
+The large-network stress trace showed repeated calls to `isGenericCxxExample`
+and `largeNetworkView` across overview delegates. `Main.qml` now exposes their
+derived values as readonly QML properties, preserving the existing helper
+methods while letting QML cache the result against its property dependencies.
+In comparable profiler captures, inclusive time for
+`isGenericCxxExample` decreased from 1.408 s across 94,717 calls to 0.054 s
+across 32,916 calls; `largeNetworkView` decreased from 1.521 s across 59,610
+calls to 0.076 s across 57,697 calls. The cached large-network expression ran
+23 times. The profiler adds substantial runtime overhead, so these numbers
+describe the targeted QML work and do not establish end-to-end responsiveness.
+
+After disabling the profiling-only endpoint, the Release build succeeded and
+the full Linux suite passed 59/59 in 184.51 seconds with two CTest jobs. The
+active XCB stress verifier also passed IEEE9/39/118, including the repeated
+layout/zoom controls, changed-input coalescing, and the IEEE39 save/reopen and
+repeated-EMT workflow. In this single post-change XCB capture, IEEE118 layout
+took 5,211 ms, the request/zoom/pan batch 879 ms, the maximum heartbeat gap
+120 ms, and the maximum zoom-button latency 134 ms. Compared with prior desktop
+captures, layout duration varied substantially; no overall speedup is
+claimed. The 50 ms interaction target is still exceeded, and a visible freeze
+with a thread backtrace remains an open investigation.

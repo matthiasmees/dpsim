@@ -1536,3 +1536,15 @@ claim that the full scope is complete.
   connection checks passed 3/3 after extraction. A fresh isolated Linux
   `DPsimGUI` install passed file/runtime checks, theme startup, IEEE9 PF, and a
   three-second launch through its installed `.desktop` entry.
+- Large-network QML classification cache (2026-12-04): profiled the repeated
+  template and canvas classification path before caching. Inclusive QML time
+  for `isGenericCxxExample` fell from 1.408 s/94,717 calls to 0.054 s/32,916
+  calls, and `largeNetworkView` from 1.521 s/59,610 calls to 0.076 s/57,697
+  calls; the cached classification evaluated 23 times. These are profiler
+  trace comparisons, not production latency claims. The normal Release build
+  has QML profiling disabled. Linux Release CTest passed 59/59 in 184.51 s
+  (`-j2`), and the active XCB stress workflow passed for IEEE9/39/118 with one
+  concurrent auto-layout worker. Its IEEE118 GUI heartbeat gap was 120 ms and
+  maximum zoom-button latency was 134 ms, still above the 50 ms target; layout
+  duration varied from earlier desktop captures, so no end-to-end speedup is
+  claimed. The reported wait/force-quit issue remains unreproduced.
