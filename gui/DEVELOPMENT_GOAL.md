@@ -1500,3 +1500,10 @@ claim that the full scope is complete.
   packaged GUI process to remain alive through startup, and cleans it up. The
   same check passed locally against the isolated Linux install using the CI
   offscreen Qt configuration.
+- Post-anchor-refactor XCB performance check (2026-12-04): three desktop stress
+  runs measured IEEE118 layout at 2,162/2,171/2,175 ms, request/zoom/pan at
+  1,963/1,954/1,974 ms, maximum Canvas paint at 32/30/30 ms, and heartbeat gap
+  at 223/229/223 ms. Medians were 2,171/1,963/30/223 ms versus one pre-refactor
+  capture at 2,157/1,959/30/231 ms. These same-host samples show no clear
+  responsiveness regression, but are not a controlled benchmark and still do
+  not reproduce the system wait/force-quit dialog.
