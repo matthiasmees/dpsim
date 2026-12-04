@@ -1934,3 +1934,9 @@ claim that the full scope is complete.
   the QML popup host ownership, the macOS Release GUI build plus component-drop
   and canvas-settings checks passed. Linux and Windows validation remain
   pending.
+- Canvas viewport ownership (2026-12-04): canvas zoom, fit-to-view, viewport
+  centering, and auto-fit cancellation now live in `CanvasViewportState.qml`.
+  The root exposes aliases for shared fit state so workspace restoration and
+  auto-layout completion retain their existing behavior. The macOS Release
+  GUI build and layout/zoom stress workflow passed; Linux and Windows
+  validation remain pending.

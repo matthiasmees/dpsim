@@ -172,6 +172,10 @@ ApplicationWindow {
 			fitCanvas: fitCanvasAction, resetZoom: resetCanvasZoomAction
 		})
 	}
+	CanvasViewportState {
+		id: canvasViewportState
+		hostWindow: rootWindow
+	}
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
 	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
@@ -299,9 +303,9 @@ ApplicationWindow {
 	property real paletteDragY: 0
 	property var dragPreview: null
 	property bool dragCommitInProgress: false
-	property bool fitCanvasAfterLayout: false
-	property bool fitCanvasViewActive: false
-	property int canvasViewInteractionGeneration: 0
+	property alias fitCanvasAfterLayout: canvasViewportState.fitCanvasAfterLayout
+	property alias fitCanvasViewActive: canvasViewportState.fitCanvasViewActive
+	property alias canvasViewInteractionGeneration: canvasViewportState.interactionGeneration
 	Timer {
 		id: canvasWorkspacePersistTimer
 		interval: 60
@@ -311,12 +315,6 @@ ApplicationWindow {
 	onParameterTableSearchChanged: refreshParameterTableView()
 	onParameterTableSortKeyChanged: refreshParameterTableView()
 	onParameterTableSortAscendingChanged: refreshParameterTableView()
-	Timer {
-		id: fitCanvasTimer
-		interval: 100
-		repeat: false
-		onTriggered: rootWindow.applyCanvasViewFit()
-	}
 	Timer {
 		interval: 30000
 		repeat: true
@@ -697,26 +695,11 @@ ApplicationWindow {
 	}
 
 	function centerCanvasPoint(x, y) {
-		var targetX = canvasScene.x + x * networkCanvas.sceneWidth * networkCanvas.scaleFactor
-		var targetY = canvasScene.y + y * networkCanvas.sceneHeight * networkCanvas.scaleFactor
-		canvasViewport.contentX = Math.max(0, Math.min(canvasViewport.contentWidth - canvasViewport.width,
-			targetX - canvasViewport.width / 2))
-		canvasViewport.contentY = Math.max(0, Math.min(canvasViewport.contentHeight - canvasViewport.height,
-			targetY - canvasViewport.height / 2))
+		canvasViewportState.centerCanvasPoint(x, y)
 	}
 
 	function zoomCanvas(factor) {
-		// The initial-fit content-size handlers must not recenter on this scale
-		// change; zoomCanvas restores the point under the viewport center below.
-		cancelCanvasAutoFit()
-		var oldScale = Math.max(0.01, networkCanvas.scaleFactor)
-		var centerX = (canvasViewport.contentX + canvasViewport.width / 2 - canvasScene.x) / oldScale
-		var centerY = (canvasViewport.contentY + canvasViewport.height / 2 - canvasScene.y) / oldScale
-		networkCanvas.scaleFactor = Math.max(0.02, Math.min(2.0, oldScale * factor))
-		Qt.callLater(function() {
-			rootWindow.centerCanvasPoint(centerX / Math.max(1, networkCanvas.sceneWidth),
-				centerY / Math.max(1, networkCanvas.sceneHeight))
-		})
+		canvasViewportState.zoomCanvas(factor)
 	}
 
 	function findCanvasComponent(query) {
@@ -1208,38 +1191,15 @@ ApplicationWindow {
 		busContextMenu.open()
 	}
 
-	function fitCanvasView() { fitCanvasTimer.restart() }
+	function fitCanvasView() { canvasViewportState.fitCanvasView() }
 	function cancelCanvasAutoFit() {
-		canvasViewInteractionGeneration += 1
-		fitCanvasAfterLayout = false
-		fitCanvasViewActive = false
-		fitCanvasTimer.stop()
+		canvasViewportState.cancelCanvasAutoFit()
 	}
 	function applyCanvasViewFit() {
-		applyingWorkspaceState = true
-		fitCanvasViewActive = rootWindow.diagramBuses().length > 0
-		var safeWidth = Math.max(120, canvasViewport.width - 24)
-		var safeHeight = Math.max(120, canvasViewport.height - 24)
-		var fitScale = Math.min(safeWidth / diagram.layoutWidth,
-			 safeHeight / diagram.layoutHeight)
-		if (rootWindow.largeNetworkView()) {
-			// Fit the full generated bounds on first open. Symbols retain a
-			// readable minimum screen size through canvasGlyphScale and can be
-			// enlarged with the normal zoom controls.
-			networkCanvas.scaleFactor = Math.max(0.05, Math.min(0.5, fitScale))
-		} else networkCanvas.scaleFactor = Math.max(0.05, Math.min(0.9, fitScale))
-		rootWindow.centerFittedCanvasViewport()
-		Qt.callLater(function() { rootWindow.centerFittedCanvasViewport() })
+		canvasViewportState.applyCanvasViewFit()
 	}
 	function centerFittedCanvasViewport() {
-		if (!fitCanvasViewActive) return
-		applyingWorkspaceState = true
-		canvasViewport.contentX = Math.max(0,
-			(canvasViewport.contentWidth - canvasViewport.width) / 2)
-		canvasViewport.contentY = Math.max(0,
-			(canvasViewport.contentHeight - canvasViewport.height) / 2)
-		applyingWorkspaceState = false
-		persistProjectWorkspaceState()
+		canvasViewportState.centerFittedCanvasViewport()
 	}
 
 	function contextComponentIsLoad() {

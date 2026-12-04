@@ -173,6 +173,7 @@ qt_add_qml_module(dpsim-gui
 		ComponentPalettePanel.qml
 		NetworkCanvasView.qml
 		CanvasEditingState.qml
+		CanvasViewportState.qml
 		CanvasGeometryState.qml
 		CanvasSelectionState.qml
 		CanvasConnectionState.qml
