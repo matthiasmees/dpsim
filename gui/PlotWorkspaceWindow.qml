@@ -20,6 +20,10 @@ Window {
 	minimumWidth: 760
 	minimumHeight: 520
 	color: hostWindow.colorWindow
+	onClosing: function(close) {
+		if (controller.plotWorkspaceCsvExporting)
+			close.accepted = false
+	}
 	modality: Qt.NonModal
 	property url exportUrl
 	ColumnLayout {
@@ -457,6 +461,23 @@ Window {
 						Component.onDestruction: hostWindow.registerWorkspaceChart(index, null)
 					}
 				}
+			}
+		}
+	}
+	Rectangle {
+		anchors.fill: parent
+		visible: controller.plotWorkspaceCsvExporting
+		color: "#99000000"
+		z: 1000
+		MouseArea { anchors.fill: parent }
+		Column {
+			anchors.centerIn: parent
+			spacing: 12
+			BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: true }
+			Label {
+				anchors.horizontalCenter: parent.horizontalCenter
+				text: "Exporting CSV…"
+				color: "white"
 			}
 		}
 	}

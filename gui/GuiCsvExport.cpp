@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "GuiCsvExport.h"
 
+#include <QSaveFile>
+
 #include <cmath>
 
 namespace {
@@ -138,4 +140,26 @@ void GuiCsvExport::writePlotWorkspaceCsv(QTextStream &stream,
              << csvNumber(values[row]) << ',' << unit << '\n';
     }
   }
+}
+
+bool GuiCsvExport::savePlotWorkspaceCsv(const QString &path,
+                                        const QVariantList &columns,
+                                        QString *error) {
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    if (error)
+      *error = QStringLiteral("Could not export Plot Workspace CSV: %1")
+                   .arg(output.errorString());
+    return false;
+  }
+  QTextStream stream(&output);
+  writePlotWorkspaceCsv(stream, columns);
+  stream.flush();
+  if (stream.status() != QTextStream::Ok || !output.commit()) {
+    if (error)
+      *error = QStringLiteral("Could not finish Plot Workspace CSV: %1")
+                   .arg(output.errorString());
+    return false;
+  }
+  return true;
 }

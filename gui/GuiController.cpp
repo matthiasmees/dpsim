@@ -3033,24 +3033,62 @@ bool GuiController::exportPlotWorkspaceCsv(const QString &path,
         "Choose a local CSV file and select at least one plotted signal."));
     return false;
   }
-  QSaveFile output(path);
-  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
-    appendLog(QStringLiteral("Could not export Plot Workspace CSV: %1")
-                  .arg(output.errorString()));
-    return false;
-  }
-  QTextStream stream(&output);
-  GuiCsvExport::writePlotWorkspaceCsv(stream, columns);
-  stream.flush();
-  if (stream.status() != QTextStream::Ok || !output.commit()) {
-    appendLog(QStringLiteral("Could not finish Plot Workspace CSV: %1")
-                  .arg(output.errorString()));
+  QString error;
+  if (!GuiCsvExport::savePlotWorkspaceCsv(path, columns, &error)) {
+    appendLog(error);
     return false;
   }
   m_status = QStringLiteral("Plot Workspace CSV exported");
   appendLog(
       QStringLiteral("Exported selected Plot Workspace data to %1").arg(path));
   emit statusChanged();
+  return true;
+}
+
+bool GuiController::exportPlotWorkspaceCsvAsync(const QString &path,
+                                                const QVariantList &columns) {
+  if (m_plotWorkspaceCsvExportInProgress) {
+    appendLog(
+        QStringLiteral("A Plot Workspace CSV export is already in progress."));
+    return false;
+  }
+  if (path.isEmpty() || columns.isEmpty()) {
+    appendLog(QStringLiteral(
+        "Choose a local CSV file and select at least one plotted signal."));
+    return false;
+  }
+
+  m_plotWorkspaceCsvExportInProgress = true;
+  emit plotWorkspaceCsvExportingChanged();
+  auto *watcher = new QFutureWatcher<QString>(this);
+  connect(watcher, &QFutureWatcher<QString>::finished, this,
+          [this, watcher, path]() {
+            const QString error = watcher->result();
+            if (error.isEmpty()) {
+              m_status = QStringLiteral("Plot Workspace CSV exported");
+              appendLog(
+                  QStringLiteral("Exported selected Plot Workspace data to %1")
+                      .arg(path));
+              emit statusChanged();
+            } else {
+              appendLog(error);
+            }
+            m_plotWorkspaceCsvExportInProgress = false;
+            emit plotWorkspaceCsvExportingChanged();
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([path, columns]() {
+    try {
+      QString error;
+      GuiCsvExport::savePlotWorkspaceCsv(path, columns, &error);
+      return error;
+    } catch (const std::exception &error) {
+      return QStringLiteral("Could not export Plot Workspace CSV: %1")
+          .arg(QString::fromUtf8(error.what()));
+    } catch (...) {
+      return QStringLiteral("Could not export Plot Workspace CSV.");
+    }
+  }));
   return true;
 }
 

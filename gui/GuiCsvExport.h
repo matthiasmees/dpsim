@@ -13,4 +13,7 @@ bool writeRunResultsCsv(QTextStream &stream, const QString &mode,
 
 /// Stream selected plot-workspace columns in the workspace export format.
 void writePlotWorkspaceCsv(QTextStream &stream, const QVariantList &columns);
+/// Atomically write selected plot-workspace columns to a CSV file.
+bool savePlotWorkspaceCsv(const QString &path, const QVariantList &columns,
+                          QString *error = nullptr);
 } // namespace GuiCsvExport

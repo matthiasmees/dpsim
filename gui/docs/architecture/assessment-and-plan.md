@@ -1202,6 +1202,16 @@ The synchronous controller entry point remains available to integration
 callers. The macOS Release GUI target rebuilt successfully; interactive export
 and Linux/Windows validation remain pending.
 
+## Asynchronous Plot Workspace CSV export (2026-12-04)
+
+Plot Workspace CSV serialization and atomic file output now run on Qt's worker
+pool from a captured column snapshot. The Plot Workspace window displays an
+export overlay, prevents duplicate exports and stays open until the write
+finishes. File-writing ownership is shared through `GuiCsvExport`; the existing
+synchronous entry point remains available to integration callers. The macOS
+Release GUI target rebuilt successfully; interactive export and Linux/Windows
+validation remain pending.
+
 ## Canvas drag-preview allocation reduction (2026-12-04)
 
 Canvas drag previews now keep every unchanged bus/component object shared and

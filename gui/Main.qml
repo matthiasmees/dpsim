@@ -22,6 +22,7 @@ ApplicationWindow {
 		if (guiController.projectSaving || guiController.projectLoading ||
 			guiController.cimImporting || guiController.cppImporting ||
 			guiController.cppExporting || guiController.resultsExporting ||
+			guiController.plotWorkspaceCsvExporting ||
 			guiController.cimExporting) {
 			close.accepted = false
 			return
@@ -2626,7 +2627,7 @@ ApplicationWindow {
 	function exportPlotWorkspace(fileUrl) {
 		var path = String(fileUrl)
 		if (path.toLowerCase().endsWith(".csv"))
-			return guiController.exportPlotWorkspaceCsv(path, plotWorkspaceCsvColumns())
+			return guiController.exportPlotWorkspaceCsvAsync(path, plotWorkspaceCsvColumns())
 		var imagePath = guiController.temporaryPlotWorkspaceImagePath()
 		plotWorkspaceWindow.grabWorkspaceImage(function(result) {
 			if (!result.saveToFile(imagePath)) {
