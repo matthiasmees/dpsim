@@ -35,15 +35,18 @@ claim that the full scope is complete.
    plotting, numerical regression, installed Linux GUI stability, and release
    readiness in the order specified by the master prompt.
 
-## Follow-on goal (pending after the current handover)
+## Cross-source component rotation goal
 
 Provide consistent 90-degree component rotation in every network source: Blank
 Canvas projects, all built-in cases, and loaded C++ examples. Rotation must use
 the same GUI actions and preserve component orientation, electrical port and
-connection geometry, and saved project state across those sources. Any genuine
-domain restriction must be consistent across source types and operating
-systems. This work remains pending until the current handover points are
-complete.
+connection geometry, and saved project state across those sources. The shared
+rotate action and controller now cover Blank Canvas, built-in networks,
+imported CIM layouts, and loaded C++ topology; the focused macOS GUI checks
+pass. Full completion still requires direct project save/load and interaction
+validation across these source types, plus Linux and Windows validation. Any
+genuine domain restriction must be consistent across source types and
+operating systems.
 
 ## Current checkpoint
 
@@ -1984,3 +1987,11 @@ complete.
   menus, canvas, and verifier surface. The macOS Release build plus layout-menu
   and large-network interaction/shortcut checks passed (2/2); Linux and Windows
   validation remain pending.
+- Cross-source rotation (2026-12-04): the existing rotate action now enables
+  projected components across Blank Canvas, built-in cases, imported CIM
+  layouts, and loaded C++ topology. Built-in and CIM orientation is stored in
+  the graphical layout override, while Blank Canvas and C++ topology retain
+  orientation in their project model. Rotation-only overrides no longer erase
+  saved component positions. The macOS Release GUI build plus undo/redo,
+  component-port, and C++ import-path checks passed (3/3); Linux and Windows
+  validation and direct save/load interaction checks remain pending.

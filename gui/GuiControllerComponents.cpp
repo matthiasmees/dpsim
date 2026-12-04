@@ -715,6 +715,16 @@ QString GuiController::duplicateComponent(const QString &componentId, double x,
 }
 
 void GuiController::rotateComponent(const QString &componentId) {
+  if (componentId.isEmpty())
+    return;
+  const auto nextQuarterTurn = [](int current) {
+    const int normalized = ((current % 360) + 360) % 360;
+    return (normalized + 90) % 360;
+  };
+
+  // Blank Canvas components store their electrical orientation directly on
+  // the editable model record, so project persistence and solver translation
+  // continue to see the same component state.
   QVariantList components =
       m_configuration.value(QStringLiteral("emt3Components")).toList();
   for (QVariant &value : components) {
@@ -722,7 +732,7 @@ void GuiController::rotateComponent(const QString &componentId) {
     if (component.value(QStringLiteral("id")).toString() != componentId)
       continue;
     const int rotation =
-        (component.value(QStringLiteral("rotationDeg")).toInt() + 90) % 360;
+        nextQuarterTurn(component.value(QStringLiteral("rotationDeg")).toInt());
     component.insert(QStringLiteral("rotationDeg"), rotation);
     value = component;
     m_configuration.insert(QStringLiteral("emt3Components"), components);
@@ -732,6 +742,84 @@ void GuiController::rotateComponent(const QString &componentId) {
                   .arg(rotation));
     return;
   }
+
+  // Imported C++ topology is structurally read-only, but rotating its visual
+  // projection does not rewrite or recompile the source program.
+  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
+    QVariantMap topology =
+        m_configuration.value(QStringLiteral("genericTopology")).toMap();
+    QVariantList genericComponents =
+        topology.value(QStringLiteral("components")).toList();
+    for (QVariant &value : genericComponents) {
+      QVariantMap component = value.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      const int rotation = nextQuarterTurn(
+          component.value(QStringLiteral("rotationDeg")).toInt());
+      component.insert(QStringLiteral("rotationDeg"), rotation);
+      value = component;
+      topology.insert(QStringLiteral("components"), genericComponents);
+      topology.insert(QStringLiteral("routes"), QVariantMap{});
+      GuiLayoutConfiguration::clearCppLayoutConnectionPorts(topology);
+      m_configuration.insert(QStringLiteral("genericTopology"), topology);
+      m_genericTopologyLayouts.insert(
+          m_templateId, QVariantMap{{QStringLiteral("Quadratic"), topology}});
+      emit configurationChanged();
+      appendLog(QStringLiteral("Rotated %1 to %2 degrees.")
+                    .arg(componentId)
+                    .arg(rotation));
+      return;
+    }
+    return;
+  }
+
+  // Built-in and imported CIM networks keep their electrical component data
+  // unchanged. Store the graphical rotation with the existing diagram layout
+  // overrides so that editing orientation cannot alter simulation results.
+  const bool ieee9 = m_templateId == QStringLiteral("ieee9-pf");
+  const QStringList componentKeys =
+      ieee9
+          ? QStringList{QStringLiteral("extraLines"),
+                        QStringLiteral("extraTransformers"),
+                        QStringLiteral("extraLoads"),
+                        QStringLiteral("baseComponents")}
+          : QStringList{QStringLiteral("lines"), QStringLiteral("transformers"),
+                        QStringLiteral("loads"), QStringLiteral("generators")};
+  bool found = false;
+  int modelRotation = 0;
+  for (const QString &key : componentKeys) {
+    const QVariantList entries = m_configuration.value(key).toList();
+    for (const QVariant &entry : entries) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      modelRotation = component.value(QStringLiteral("rotationDeg")).toInt();
+      found = true;
+      break;
+    }
+    if (found)
+      break;
+  }
+  if (!found && componentId == QStringLiteral("source") &&
+      !m_configuration.value(QStringLiteral("sourceBus")).toString().isEmpty())
+    found = true;
+  if (!found)
+    return;
+
+  QVariantMap positions =
+      m_configuration.value(QStringLiteral("diagramPositions")).toMap();
+  QVariantMap position = positions.value(componentId).toMap();
+  const int current =
+      position.value(QStringLiteral("rotationDeg"), modelRotation).toInt();
+  const int rotation = nextQuarterTurn(current);
+  position.insert(QStringLiteral("rotationDeg"), rotation);
+  positions.insert(componentId, position);
+  m_configuration.insert(QStringLiteral("diagramPositions"), positions);
+  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
+  emit configurationChanged();
+  appendLog(QStringLiteral("Rotated %1 to %2 degrees.")
+                .arg(componentId)
+                .arg(rotation));
 }
 
 void GuiController::setComponentPowerFlowRole(const QString &componentId,

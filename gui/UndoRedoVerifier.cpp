@@ -136,6 +136,7 @@ int verifyUndoRedo() {
                    .value(QStringLiteral("resistanceOhm"))
                    .toDouble() -
                0.2) < 1e-9;
+
   const int eventIndex = controller.addCanvasEvent(QStringLiteral("load-step"));
   const auto eventList = [&controller]() {
     return controller.configuration().value(QStringLiteral("events")).toList();
@@ -178,6 +179,54 @@ int verifyUndoRedo() {
   const bool eventRemovalUndoRestored = eventList().size() == 1;
   controller.redo();
   const bool eventRemovalRedoRemoved = eventList().isEmpty();
+  // Built-in network rotation belongs to the diagram layout, not the
+  // electrical model. Confirm the override is undoable without changing the
+  // source component or losing its position.
+  controller.setTemplateId(QStringLiteral("ieee39"));
+  const QVariantMap builtInConfiguration = controller.configuration();
+  const QVariantMap builtInLine =
+      builtInConfiguration.value(QStringLiteral("lines"))
+          .toList()
+          .first()
+          .toMap();
+  const QString builtInLineId =
+      builtInLine.value(QStringLiteral("id")).toString();
+  const int builtInRotation =
+      builtInLine.value(QStringLiteral("rotationDeg")).toInt();
+  controller.rotateComponent(builtInLineId);
+  const QVariantMap rotatedBuiltInPosition =
+      controller.configuration()
+          .value(QStringLiteral("diagramPositions"))
+          .toMap()
+          .value(builtInLineId)
+          .toMap();
+  const bool builtInRotationApplied =
+      rotatedBuiltInPosition.value(QStringLiteral("rotationDeg")).toInt() ==
+          ((builtInRotation % 360 + 360) % 360 + 90) % 360 &&
+      !rotatedBuiltInPosition.contains(QStringLiteral("x")) &&
+      !rotatedBuiltInPosition.contains(QStringLiteral("y")) &&
+      controller.configuration()
+              .value(QStringLiteral("lines"))
+              .toList()
+              .first()
+              .toMap()
+              .value(QStringLiteral("rotationDeg")) ==
+          builtInLine.value(QStringLiteral("rotationDeg"));
+  controller.undo();
+  const bool builtInRotationUndoRestored =
+      !controller.configuration()
+           .value(QStringLiteral("diagramPositions"))
+           .toMap()
+           .contains(builtInLineId);
+  controller.redo();
+  const bool builtInRotationRedoRestored =
+      controller.configuration()
+          .value(QStringLiteral("diagramPositions"))
+          .toMap()
+          .value(builtInLineId)
+          .toMap()
+          .value(QStringLiteral("rotationDeg"))
+          .toInt() == ((builtInRotation % 360 + 360) % 360 + 90) % 360;
   if (!editIsUndoable || !editCanBeRedone || undone != original ||
       redone != 275.0 || !controller.modified() ||
       !consecutiveFieldEditsCoalesced || !separateFieldsRemainSeparate ||
@@ -187,10 +236,12 @@ int verifyUndoRedo() {
       !duplicateAndRotationApplied || !rotationUndoRestored ||
       !duplicateUndoRemoved || !componentParameterApplied ||
       !componentParameterUndoRestored || !componentParameterRedoRestored ||
-      !eventCreationApplied || !eventCreationUndoRemoved ||
-      !eventCreationRedoRestored || !eventEditUndoRestored ||
-      !eventEditRedoRestored || !eventRemovalApplied ||
-      !eventRemovalUndoRestored || !eventRemovalRedoRemoved) {
+      !builtInRotationApplied || !builtInRotationUndoRestored ||
+      !builtInRotationRedoRestored || !eventCreationApplied ||
+      !eventCreationUndoRemoved || !eventCreationRedoRestored ||
+      !eventEditUndoRestored || !eventEditRedoRestored ||
+      !eventRemovalApplied || !eventRemovalUndoRestored ||
+      !eventRemovalRedoRemoved) {
     std::cerr << "Undo/redo verification failed: undoable=" << editIsUndoable
               << ", redoable=" << editCanBeRedone << ", original=" << original
               << ", after undo=" << undone << ", after redo=" << redone
@@ -207,6 +258,9 @@ int verifyUndoRedo() {
               << ", delete=" << deletionUndoRestored
               << ", component parameter=" << componentParameterUndoRestored
               << "/" << componentParameterRedoRestored
+              << ", built-in rotation=" << builtInRotationApplied << "/"
+              << builtInRotationUndoRestored << "/"
+              << builtInRotationRedoRestored
               << ", event create=" << eventCreationUndoRemoved << "/"
               << eventCreationRedoRestored
               << ", event edit=" << eventEditUndoRestored << "/"

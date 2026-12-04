@@ -9612,12 +9612,38 @@ int main(int argc, char *argv[]) {
       QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    const QVariantMap topology = controller.configuration()
-                                     .value(QStringLiteral("genericTopology"))
-                                     .toMap();
+    QVariantMap topology = controller.configuration()
+                               .value(QStringLiteral("genericTopology"))
+                               .toMap();
     const int buses = topology.value(QStringLiteral("buses")).toList().size();
-    const int components =
-        topology.value(QStringLiteral("components")).toList().size();
+    const QVariantList importedComponents =
+        topology.value(QStringLiteral("components")).toList();
+    const int components = importedComponents.size();
+    const QString rotationComponentId = importedComponents.isEmpty()
+                                            ? QString{}
+                                            : importedComponents.first()
+                                                  .toMap()
+                                                  .value(QStringLiteral("id"))
+                                                  .toString();
+    const int originalRotation = importedComponents.isEmpty()
+                                     ? 0
+                                     : importedComponents.first()
+                                           .toMap()
+                                           .value(QStringLiteral("rotationDeg"))
+                                           .toInt();
+    if (!rotationComponentId.isEmpty())
+      controller.rotateComponent(rotationComponentId);
+    topology = controller.configuration()
+                   .value(QStringLiteral("genericTopology"))
+                   .toMap();
+    const QVariantList rotatedComponents =
+        topology.value(QStringLiteral("components")).toList();
+    const bool importedComponentRotates =
+        !rotatedComponents.isEmpty() &&
+        rotatedComponents.first()
+                .toMap()
+                .value(QStringLiteral("rotationDeg"))
+                .toInt() == ((originalRotation % 360 + 360) % 360 + 90) % 360;
     QQuickItem *networkCanvas =
         window ? findVisualItem(window->contentItem(),
                                 QStringLiteral("networkCanvas"))
@@ -9649,13 +9675,16 @@ int main(int argc, char *argv[]) {
     const bool passed =
         importStarted && importFinished && !sourcePath.isEmpty() &&
         controller.errorTitle().isEmpty() && buses > 0 && components > 0 &&
-        canvasReady && zoomResponsive && zoomLatencyMs < 1200;
+        canvasReady && importedComponentRotates && zoomResponsive &&
+        zoomLatencyMs < 1200;
     QTextStream(stdout) << "DPsim C++ import " << (passed ? "passed" : "failed")
                         << " (source=" << sourcePath
                         << ", template=" << controller.templateId()
                         << ", buses/components=" << buses << "/" << components
                         << ", canvas ready=" << canvasReady
                         << ", tiled=" << tiledCanvas
+                        << ", C++ component rotates="
+                        << importedComponentRotates
                         << ", zoom changed=" << zoomResponsive
                         << ", zoom render ms=" << zoomLatencyMs
                         << ", error=" << controller.errorTitle() << ": "

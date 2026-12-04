@@ -76,7 +76,7 @@ QtObject {
 
 	function canRotateSelectedComponent() {
 		var block = selectedComponentBlock()
-		return !textEditorHasFocus() && block && block.emt3 && block.removable
+		return !textEditorHasFocus() && block && block.rotationSupported === true
 	}
 
 	function rotateSelectedComponent() {

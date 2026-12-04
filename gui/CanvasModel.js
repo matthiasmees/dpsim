@@ -12,7 +12,8 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 				title:native.title || native.kind, terminalCount:native.terminalCount, rotationDeg:native.rotationDeg || 0,
 				connections:ends, bus:oneTerminal ? (ends[0] || "") : "",
 				from:!oneTerminal ? (ends[0] || "") : "", to:!oneTerminal ? (ends[1] || "") : "",
-				fromBusPort:-1, toBusPort:-1, busPort:-1, removable:true, editable:true, emt3:true})
+				fromBusPort:-1, toBusPort:-1, busPort:-1, removable:true,
+				rotationSupported:true, editable:true, emt3:true})
 		}
 		return nativeBlocks
 	}
@@ -41,7 +42,7 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 				from:part.from || "", to:part.to || "", bus:part.bus || "",
 				terminalCount:part.terminalCount,
 				fromBusPort:-1, toBusPort:-1, busPort:-1, title:title,
-				locked:true, removable:false})
+				locked:true, removable:false, rotationSupported:true})
 		}
 		return rendered
 	}
@@ -67,7 +68,10 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 				busPort: item.busPort === undefined ? -1 : item.busPort,
 				symbolKind: item.symbolKind || key || (itemKind === "source" ? "generator" : itemKind),
 				title: item.name || (itemKind === "line" ? "PiLine" : (itemKind === "transformer" ? "Transformer" : (itemKind === "source" ? "Generator" : "PQ Load"))),
-				locked: lockedOverride === true || itemKind === "source", removable: lockedOverride !== true && itemKind !== "source", editable: lockedOverride !== true && itemKind !== "source"})
+				locked: lockedOverride === true || itemKind === "source",
+				removable: lockedOverride !== true && itemKind !== "source",
+				rotationSupported:true,
+				editable: lockedOverride !== true && itemKind !== "source"})
 		}
 	}
 	if (isIeee9) {
@@ -76,7 +80,7 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 		append(config.extraTransformers || [], "transformer")
 	} else {
 		var sourceBus = busById(config.sourceBus)
-		if (sourceBus) blocks.push({kind:"source", symbolKind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
+		if (sourceBus) blocks.push({kind:"source", symbolKind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false, rotationSupported:true})
 		append(config.lines || [], "line")
 		append(config.transformers || [], "transformer")
 		append(config.generators || [], "source", "generator")
@@ -92,12 +96,16 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 			y:added.y === undefined ? (firstBus && secondBus ? (firstBus.y + secondBus.y) / 2 : (firstBus ? firstBus.y : 0.5)) : added.y, rotationDeg:added.rotationDeg || 0,
 			terminalCount:added.terminalCount, connections:addedEnds,
 			bus:oneEnd ? (addedEnds[0] || "") : "", from:!oneEnd ? (addedEnds[0] || "") : "", to:!oneEnd ? (addedEnds[1] || "") : "",
-			fromBusPort:-1, toBusPort:-1, busPort:-1, title:added.title || added.kind, removable:true, editable:true, emt3:true})
+			fromBusPort:-1, toBusPort:-1, busPort:-1, title:added.title || added.kind,
+			removable:true, rotationSupported:true, editable:true, emt3:true})
 	}
 	var overrides = config.diagramPositions || {}
 	for (var oi = 0; oi < blocks.length; oi++) {
 		var saved = overrides[blocks[oi].id]
-		if (saved) { blocks[oi].x = saved.x; blocks[oi].y = saved.y; blocks[oi].rotationDeg = saved.rotationDeg || 0 }
+		if (!saved) continue
+		if (saved.x !== undefined) blocks[oi].x = saved.x
+		if (saved.y !== undefined) blocks[oi].y = saved.y
+		if (saved.rotationDeg !== undefined) blocks[oi].rotationDeg = saved.rotationDeg
 	}
 	return blocks
 }
