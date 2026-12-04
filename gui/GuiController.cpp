@@ -1292,41 +1292,21 @@ bool GuiController::setComponentValues(const QVariantList &edits) {
   if (edits.isEmpty() || m_running || m_previewing)
     return false;
 
-  const QVariantMap before = editorSnapshot();
-  const QVariantMap beforeConfiguration = m_configuration;
-  for (const QVariant &entry : edits) {
-    if (!ComponentParameterEditor::isValidBatchEdit(
-            beforeConfiguration, m_templateId, entry.toMap()))
-      return false;
-  }
+  QVariantMap updatedConfiguration = m_configuration;
+  QStringList editMessages;
+  if (!ComponentParameterEditor::applyBatch(updatedConfiguration, m_templateId,
+                                            edits, &editMessages))
+    return false;
+  if (updatedConfiguration == m_configuration)
+    return true;
 
   m_batchEditing = true;
-  for (const QVariant &entry : edits) {
-    const QVariantMap edit = entry.toMap();
-    setComponentValue(edit.value(QStringLiteral("kind")).toString(),
-                      edit.value(QStringLiteral("id")).toString(),
-                      edit.value(QStringLiteral("key")).toString(),
-                      edit.value(QStringLiteral("value")).toDouble());
-  }
+  m_configuration = updatedConfiguration;
+  emit configurationChanged();
   m_batchEditing = false;
 
-  for (const QVariant &entry : edits) {
-    const QVariantMap edit = entry.toMap();
-    const QString id = edit.value(QStringLiteral("id")).toString();
-    const QString key = edit.value(QStringLiteral("key")).toString();
-    const double requested = edit.value(QStringLiteral("value")).toDouble();
-    const QVariant actual =
-        ComponentParameterEditor::currentValue(m_configuration, id, key);
-    if (!actual.isValid() || !actual.canConvert<double>() ||
-        std::abs(actual.toDouble() - requested) >
-            1e-9 * std::max(1.0, std::abs(requested))) {
-      restoreUndoSnapshot(before);
-      return false;
-    }
-  }
-
-  if (editorSnapshot() == before)
-    return true;
+  for (const QString &message : editMessages)
+    appendLog(message);
   recordUndoSnapshot();
   return true;
 }

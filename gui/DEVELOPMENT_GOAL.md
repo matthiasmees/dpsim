@@ -1747,3 +1747,8 @@ claim that the full scope is complete.
   built from drag-preview data so live bus movement still redraws correctly.
   The macOS Release GUI build passed; runtime performance comparison remains
   pending.
+- Atomic component batch edits (2026-12-04): batch preflight now applies edits
+  to a private configuration copy using the same domain-specific editor rules
+  as single edits. Accepted batches publish one configuration update and one
+  undo step; rejected batches leave live state untouched. The macOS Release GUI
+  build passed; interactive bulk-edit validation remains pending.

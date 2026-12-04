@@ -248,7 +248,7 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
            currentValue.toBool() == (value != 0.0)) ||
           (key != QStringLiteral("closed") && currentValue.isValid() &&
            currentValue.toDouble() == value))
-        return {};
+        return {false, true, {}};
       if (key == QStringLiteral("closed"))
         parameters.insert(key, value != 0.0);
       else {
@@ -271,7 +271,8 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
       entry = component;
       configuration.insert(QStringLiteral("emt3Components"), components);
 
-      return {true, QStringLiteral("Updated %1 on %2.").arg(key, componentId)};
+      return {true, true,
+              QStringLiteral("Updated %1 on %2.").arg(key, componentId)};
     }
     return {};
   }
@@ -292,12 +293,12 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
       if (load.value(QStringLiteral("id")).toString() != componentId)
         continue;
       if (load.contains(key) && load.value(key).toDouble() == value)
-        return {};
+        return {false, true, {}};
       load.insert(key, value);
       entry = load;
       configuration.insert(QStringLiteral("loads"), loads);
 
-      return {true,
+      return {true, true,
               QStringLiteral(
                   "Updated %1 on load %2; run the case to refresh results.")
                   .arg(key, componentId)};
@@ -339,13 +340,13 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
       if (generator.value(QStringLiteral("id")).toString() != componentId)
         continue;
       if (generator.contains(key) && generator.value(key).toDouble() == value)
-        return {};
+        return {false, true, {}};
       generator.insert(key, value);
       entry = generator;
       configuration.insert(QStringLiteral("generators"), generators);
 
       return {
-          true,
+          true, true,
           QStringLiteral(
               "Updated %1 on generator %2; run the case to refresh results.")
               .arg(key, componentId)};
@@ -395,7 +396,7 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
            value <= 0.0))
         return {};
       if (component.contains(key) && component.value(key).toDouble() == value)
-        return {};
+        return {false, true, {}};
       component.insert(key, value);
       if (componentKind == QStringLiteral("transformer") &&
           (key == QStringLiteral("nominalVoltagePrimaryV") ||
@@ -412,7 +413,7 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
       entry = component;
       configuration.insert(QStringLiteral("baseComponents"), baseComponents);
 
-      return {true, QStringLiteral(
+      return {true, true, QStringLiteral(
                         "Updated %1 on %2; run the case to refresh results.")
                         .arg(key, componentId)};
     }
@@ -455,12 +456,13 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
     if (item.value(QStringLiteral("id")).toString() != componentId)
       continue;
     if (item.contains(key) && item.value(key).toDouble() == value)
-      return {};
+      return {false, true, {}};
     item.insert(key, value);
     entry = item;
     configuration.insert(listKey, items);
 
-    return {true, QStringLiteral("Updated %1 on %2.").arg(key, componentId)};
+    return {true, true,
+            QStringLiteral("Updated %1 on %2.").arg(key, componentId)};
   }
 
   return {};
@@ -694,44 +696,35 @@ bool ComponentParameterEditor::isDisplayable(
   return false;
 }
 
-QVariant ComponentParameterEditor::currentValue(
-    const QVariantMap &configuration, const QString &componentId,
-    const QString &key) {
-  for (const QString &listKey :
-       {QStringLiteral("emt3Components"), QStringLiteral("baseComponents"),
-        QStringLiteral("generators"), QStringLiteral("loads"),
-        QStringLiteral("extraLoads"), QStringLiteral("lines"),
-        QStringLiteral("extraLines"), QStringLiteral("transformers"),
-        QStringLiteral("extraTransformers")}) {
-    for (const QVariant &entry : configuration.value(listKey).toList()) {
-      const QVariantMap item = entry.toMap();
-      if (item.value(QStringLiteral("id")).toString() != componentId)
-        continue;
-      const QVariantMap parameters =
-          item.value(QStringLiteral("parameters")).toMap();
-      if (parameters.contains(key))
-        return parameters.value(key);
-      return item.value(key);
-    }
-  }
-  return {};
-}
+bool ComponentParameterEditor::applyBatch(QVariantMap &configuration,
+                                          const QString &templateId,
+                                          const QVariantList &edits,
+                                          QStringList *logMessages) {
+  if (edits.isEmpty())
+    return false;
 
-bool ComponentParameterEditor::isValidBatchEdit(
-    const QVariantMap &configuration, const QString &templateId,
-    const QVariantMap &edit) {
-  const QString componentId = edit.value(QStringLiteral("id")).toString();
-  const QString key = edit.value(QStringLiteral("key")).toString();
-  bool ok = false;
-  const double value = edit.value(QStringLiteral("value")).toDouble(&ok);
-  const QVariant current = currentValue(configuration, componentId, key);
-  return ok && !componentId.isEmpty() && !key.isEmpty() && current.isValid() &&
-         isEditable(configuration, templateId, componentId, key) &&
-         current.metaType().id() != QMetaType::Bool && std::isfinite(value) &&
-         value <= 1e12 && value >= -1e12 &&
-         (key == QStringLiteral("susceptanceS") || value >= 0.0) &&
-         (!(key.endsWith(QStringLiteral("Ohm")) ||
-            key.endsWith(QStringLiteral("H")) ||
-            key == QStringLiteral("ratioAbs")) ||
-          value > 0.0);
+  QVariantMap candidate = configuration;
+  QStringList messages;
+  for (const QVariant &entry : edits) {
+    const QVariantMap edit = entry.toMap();
+    const QString kind = edit.value(QStringLiteral("kind")).toString();
+    const QString componentId = edit.value(QStringLiteral("id")).toString();
+    const QString key = edit.value(QStringLiteral("key")).toString();
+    bool ok = false;
+    const double value = edit.value(QStringLiteral("value")).toDouble(&ok);
+    if (!ok || componentId.isEmpty() || key.isEmpty())
+      return false;
+
+    const ComponentParameterEditResult result =
+        apply(candidate, templateId, kind, componentId, key, value);
+    if (!result.accepted)
+      return false;
+    if (result.changed && logMessages && !result.logMessage.isEmpty())
+      messages.push_back(result.logMessage);
+  }
+
+  configuration.swap(candidate);
+  if (logMessages)
+    *logMessages = messages;
+  return true;
 }

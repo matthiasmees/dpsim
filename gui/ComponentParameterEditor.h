@@ -3,10 +3,13 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
 
 struct ComponentParameterEditResult {
   bool changed = false;
+  bool accepted = false;
   QString logMessage;
 };
 
@@ -23,10 +26,7 @@ public:
   static bool isDisplayable(const QVariantMap &configuration,
                             const QString &componentId, const QString &key,
                             const QString &kind, const QString &listKey);
-  static QVariant currentValue(const QVariantMap &configuration,
-                               const QString &componentId,
-                               const QString &key);
-  static bool isValidBatchEdit(const QVariantMap &configuration,
-                               const QString &templateId,
-                               const QVariantMap &edit);
+  static bool applyBatch(QVariantMap &configuration,
+                         const QString &templateId, const QVariantList &edits,
+                         QStringList *logMessages = nullptr);
 };

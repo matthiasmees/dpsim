@@ -905,6 +905,18 @@ preview projection, so moving a bus continues to update cable endpoints during
 the drag. The macOS Release GUI target rebuilt successfully; runtime
 performance comparison and Linux/Windows validation remain pending.
 
+## Atomic component batch edits (2026-12-04)
+
+Batch editing now validates by applying the requested changes to a private
+configuration copy with the same component-specific constraints used by
+single edits. `ComponentParameterEditResult` distinguishes an accepted
+no-op from a rejected edit, allowing duplicate values without weakening
+validation. Once every edit succeeds, the controller publishes the new
+configuration once, emits one set of edit logs, and records one undo command.
+Rejected batches never notify the UI of an intermediate model and need no
+rollback. The macOS Release GUI target rebuilt successfully; interactive bulk
+editing and Linux/Windows validation remain pending.
+
 ## Shared Qt child-process shutdown (2026-12-04)
 
 External build, generated EMT, and imported C++ processes now use one
