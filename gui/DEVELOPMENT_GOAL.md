@@ -35,6 +35,16 @@ claim that the full scope is complete.
    plotting, numerical regression, installed Linux GUI stability, and release
    readiness in the order specified by the master prompt.
 
+## Follow-on goal (pending after the current handover)
+
+Provide consistent 90-degree component rotation in every network source: Blank
+Canvas projects, all built-in cases, and loaded C++ examples. Rotation must use
+the same GUI actions and preserve component orientation, electrical port and
+connection geometry, and saved project state across those sources. Any genuine
+domain restriction must be consistent across source types and operating
+systems. This work remains pending until the current handover points are
+complete.
+
 ## Current checkpoint
 
 - Source-specific network-to-canvas block projection now lives in
