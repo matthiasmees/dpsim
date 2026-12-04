@@ -1871,3 +1871,10 @@ claim that the full scope is complete.
   build directories. The macOS GUI Release build and all 13 `GuiPathsTests`
   passed, including explicit selection checks for macOS, Linux, and Windows.
   Native Linux and Windows builds remain pending.
+- Asynchronous C++ source import (2026-12-04): QML source imports now resolve
+  against a captured template/source-root snapshot on Qt's worker pool, then
+  apply the result only if the active case revision is unchanged. The GUI
+  shows an opening overlay, and CIM/C++ imports cannot overlap; synchronous
+  import remains for integration callers. The macOS Release build and the
+  existing C++ import-path verifier passed through the async route. Linux and
+  Windows validation remain pending.

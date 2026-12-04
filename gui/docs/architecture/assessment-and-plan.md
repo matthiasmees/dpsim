@@ -391,6 +391,17 @@ disable and enable states by constructing fresh controllers. The Release build
 and focused logging settings test pass on macOS; Linux and Windows execution
 remain pending.
 
+## Asynchronous C++ source import (2026-12-04)
+
+The QML C++ import action now resolves the source and checks registered
+examples on a Qt worker using captured templates and source-root values. The
+controller applies the result on the GUI thread only when the active case
+revision still matches. A document-loading overlay reports the operation, and
+the CIM/C++ import paths reject overlapping jobs. Synchronous
+`importDpsimCpp` remains for integration callers. The macOS Release GUI build
+and existing `cpp-import-path` verifier passed using the async entry point;
+Linux and Windows validation remain pending.
+
 ## Shared platform-aware keyboard actions (2026-12-04)
 
 Save, Open, Undo, Redo, Find, Copy, Paste, Duplicate, Rotate, fit, reset, and

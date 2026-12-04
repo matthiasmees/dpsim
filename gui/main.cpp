@@ -10176,7 +10176,18 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(QStringLiteral("--verify-cpp-import-path"))) {
     const QString sourcePath = qEnvironmentVariable("DPSIM_GUI_TEST_CPP_PATH");
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    controller.importDpsimCpp(QUrl::fromLocalFile(sourcePath));
+    QEventLoop importLoop;
+    QObject::connect(&controller, &GuiController::cppImportingChanged,
+                     &importLoop, [&controller, &importLoop]() {
+                       if (!controller.cppImporting())
+                         importLoop.quit();
+                     });
+    QTimer::singleShot(60000, &importLoop, &QEventLoop::quit);
+    const bool importStarted =
+        controller.importDpsimCppAsync(QUrl::fromLocalFile(sourcePath));
+    if (controller.cppImporting())
+      importLoop.exec();
+    const bool importFinished = !controller.cppImporting();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const auto previewDeadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(60);
@@ -10219,10 +10230,10 @@ int main(int argc, char *argv[]) {
     const double zoomAfter =
         networkCanvas ? networkCanvas->property("scaleFactor").toDouble() : 0.0;
     const bool zoomResponsive = invokedZoom && zoomAfter > zoomBefore;
-    const bool passed = !sourcePath.isEmpty() &&
-                        controller.errorTitle().isEmpty() && buses > 0 &&
-                        components > 0 && canvasReady && zoomResponsive &&
-                        zoomLatencyMs < 1200;
+    const bool passed =
+        importStarted && importFinished && !sourcePath.isEmpty() &&
+        controller.errorTitle().isEmpty() && buses > 0 && components > 0 &&
+        canvasReady && zoomResponsive && zoomLatencyMs < 1200;
     QTextStream(stdout) << "DPsim C++ import " << (passed ? "passed" : "failed")
                         << " (source=" << sourcePath
                         << ", template=" << controller.templateId()

@@ -3253,8 +3253,8 @@ bool GuiController::loadCimDemoAsync(const QString &demoId) {
                 QStringLiteral("Choose IEEE 9, IEEE 39, or IEEE 118."));
     return false;
   }
-  if (m_cimImportInProgress) {
-    appendLog(QStringLiteral("A CIM import is already in progress."));
+  if (m_cimImportInProgress || m_cppImportInProgress) {
+    appendLog(QStringLiteral("A document import is already in progress."));
     return false;
   }
   importCimFilesAsyncImpl(QVariantList{QVariant::fromValue(QUrl::fromLocalFile(
@@ -3371,6 +3371,54 @@ void GuiController::importCim(const QUrl &fileUrl) {
 void GuiController::importDpsimCpp(const QUrl &fileUrl) {
   const GuiCppExampleImport::Result imported = GuiCppExampleImport::resolve(
       fileUrl, m_adapter.templates(), m_dpsimSourceRoot);
+  applyCppExampleImportResult(imported);
+}
+
+bool GuiController::importDpsimCppAsync(const QUrl &fileUrl) {
+  if (m_cppImportInProgress || m_cimImportInProgress) {
+    appendLog(QStringLiteral("A document import is already in progress."));
+    return false;
+  }
+
+  m_cppImportInProgress = true;
+  emit cppImportingChanged();
+  m_status = QStringLiteral("Opening DPsim C++ source…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Opening selected DPsim C++ source."));
+
+  const QVariantList templates = m_adapter.templates();
+  const QString sourceRootPath = m_dpsimSourceRoot;
+  const quint64 caseRevision = m_caseRevision;
+  auto *watcher = new QFutureWatcher<GuiCppExampleImport::Result>(this);
+  connect(watcher, &QFutureWatcher<GuiCppExampleImport::Result>::finished, this,
+          [this, watcher, caseRevision]() {
+            try {
+              const GuiCppExampleImport::Result imported = watcher->result();
+              if (caseRevision != m_caseRevision) {
+                appendLog(QStringLiteral(
+                    "Discarded C++ import because the project changed while "
+                    "the source was being read."));
+              } else {
+                applyCppExampleImportResult(imported);
+              }
+            } catch (const std::exception &error) {
+              reportError(QStringLiteral("Could not import DPsim C++ source"),
+                          QString::fromUtf8(error.what()),
+                          QStringLiteral("Choose a readable DPsim C++ source "
+                                         "file and try again."));
+            }
+            m_cppImportInProgress = false;
+            emit cppImportingChanged();
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([fileUrl, templates, sourceRootPath]() {
+    return GuiCppExampleImport::resolve(fileUrl, templates, sourceRootPath);
+  }));
+  return true;
+}
+
+void GuiController::applyCppExampleImportResult(
+    const GuiCppExampleImport::Result &imported) {
   if (!imported.errorTitle.isEmpty()) {
     reportError(imported.errorTitle, imported.errorMessage,
                 imported.errorGuidance);
@@ -3417,8 +3465,8 @@ void GuiController::importCimFilesAsyncImpl(const QVariantList &fileUrls,
     appendLog(QStringLiteral("CIM import cancelled."));
     return;
   }
-  if (m_cimImportInProgress) {
-    appendLog(QStringLiteral("A CIM import is already in progress."));
+  if (m_cimImportInProgress || m_cppImportInProgress) {
+    appendLog(QStringLiteral("A document import is already in progress."));
     return;
   }
 

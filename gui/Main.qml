@@ -203,7 +203,7 @@ ApplicationWindow {
 	property var pendingCimFiles: []
 	property string pendingTemplateId: ""
 	property bool caseLoading: false
-	property string caseLoadingName: ""
+	property string caseLoadingMessage: ""
 	property bool allowCloseWithoutSave: false
 	property var contextComponent: null
 	property string contextBusId: ""
@@ -289,6 +289,10 @@ ApplicationWindow {
 				rootWindow.caseLoading = false
 				rootWindow.fitCanvasView()
 			}
+		}
+		function onCppImportingChanged() {
+			if (!guiController.cppImporting && rootWindow.caseLoading)
+				rootWindow.caseLoading = false
 		}
 		function onWorkspaceStateChanged() {
 			if (!rootWindow.persistingWorkspaceState)
@@ -1075,7 +1079,8 @@ ApplicationWindow {
 			rootWindow.pendingTemplateId = ""
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""
-			rootWindow.caseLoadingName = demoId === "ieee118" ? "IEEE 118-bus" : (demoId === "ieee39" ? "IEEE 39-bus" : "IEEE 9-bus")
+			var demoName = demoId === "ieee118" ? "IEEE 118-bus" : (demoId === "ieee39" ? "IEEE 39-bus" : "IEEE 9-bus")
+			rootWindow.caseLoadingMessage = "Loading " + demoName + " grid…"
 			rootWindow.caseLoading = true
 			Qt.callLater(function() {
 				if (!guiController.loadCimDemoAsync(demoId))
@@ -1087,7 +1092,12 @@ ApplicationWindow {
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""
 		} else if (action === "dpsim-cpp-import") {
-			guiController.importDpsimCpp(url)
+			rootWindow.caseLoadingMessage = "Opening DPsim C++ source…"
+			rootWindow.caseLoading = true
+			Qt.callLater(function() {
+				if (!guiController.importDpsimCppAsync(url))
+					rootWindow.caseLoading = false
+			})
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""
 		} else if (action === "close") {
@@ -5565,8 +5575,8 @@ ApplicationWindow {
 			anchors.centerIn: parent
 			spacing: 12
 			BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: rootWindow.caseLoading; width: 48; height: 48 }
-			Label { text: "Loading " + rootWindow.caseLoadingName + " grid…"; color: rootWindow.colorText; font.pixelSize: 16; font.weight: Font.DemiBold }
-			Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Preparing the network canvas"; color: rootWindow.colorMuted; font.pixelSize: 12 }
+			Label { text: rootWindow.caseLoadingMessage; color: rootWindow.colorText; font.pixelSize: 16; font.weight: Font.DemiBold }
+			Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Preparing the document"; color: rootWindow.colorMuted; font.pixelSize: 12 }
 		}
 	}
 }
