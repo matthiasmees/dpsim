@@ -1221,7 +1221,9 @@ unfinished line buffer. This prevents process logs from growing without bound
 in `QProcess` and completed result maps while keeping recent failure context.
 The macOS Release GUI rebuilt and the focused output-capture CTest passed.
 No runtime memory reduction is claimed without a process-level measurement;
-Linux/Windows validation remains pending.
+the existing `--verify-cpp-import-export` workflow also passed with 128/128
+examples imported, layout and parameter overview checks passing, and editable
+export confirmed. Linux/Windows validation remains pending.
 
 ## Asynchronous Plot Workspace exports (2026-12-04)
 
