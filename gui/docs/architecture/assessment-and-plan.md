@@ -148,6 +148,29 @@ Each row is a separate change and commit. Do not alter DPsim Core algorithms. Ke
 
 ## Current Linux parity assessment
 
+## Network-source functionality coverage (2026-12-04)
+
+This matrix tracks shared GUI behavior by network source. “Covered” means the
+named regression exercises the behavior for that source; a shared controller
+or widget alone does not count as a source-specific test. C++ examples remain
+restricted to operations their authored executable and imported topology can
+safely support.
+
+| Capability | Built-in networks | Imported C++ examples | Blank Canvas |
+|---|---|---|---|
+| Open/create and render topology | Covered by `benchmark-switching`, `ieee118-open`, and `network-benchmarks` | Covered for read-only topology and source roundtrip by `cpp-readonly-import` and `cpp-import-export`; exact installed source catalog also checked by `cpp-import-path` | Covered by `emt3-canvas-ui`, `component-drop`, and `component-port-connection` |
+| Select, inspect, and edit supported properties | Covered by `power-flow-roles`, `benchmark-switching`, and `network-benchmarks` | Topology editing is intentionally read-only; a source-specific editable parameter propagation test is pending | Covered for component placement, parameter/settings editing, and event paths by `emt3-canvas-ui`, `canvas-settings`, and `large-network-interactions` |
+| Simulation configuration and PF/DP/EMT behavior | Covered for supported template/domain combinations by `network-benchmarks` and `sequential-runs`; unsupported combinations remain explicitly rejected | Authored execution is supported, but GUI controls do not reconstruct arbitrary C++ source. Exact per-example domain and editable-parameter coverage remains pending | Covered for supported registry-backed components and events by `network-benchmarks`, `emt3-canvas-ui`, `sequential-runs`, and the SSN regressions |
+| Save/reopen, results, and plotting | Project, layout, and plot persistence are covered by `project-persistence`, `layout-persistence`, and `plot-workspace`; built-in-specific plot-run switching coverage remains partial | Shared project format can store imported state, but C++-source-specific save/reopen plus results reload coverage is pending | Covered by integrated save/reopen, repeated-run, and plot checks in `layout-zoom-stress`, `project-persistence`, and `plot-workspace` |
+| Auto-layout, zoom, and canvas interaction | Covered for built-in switching and large networks by `layout-zoom-stress` and `large-network-interactions` | Imported topology is read-only; viewport controls and layout behavior for imported C++ topology need a source-specific check | Covered by `layout-zoom-stress`, `component-port-connection`, and `large-network-interactions` |
+
+Cross-cutting logging, themes, and result sampling have separate checks
+(`logging-settings`, `theme-consistency`, and `csv-result-sampling`). This
+matrix is a current coverage record, not a parity-complete claim. Linux has
+the broadest integrated platform validation; the macOS checks recorded in
+this continuation are focused. Windows builds and all source-specific gaps
+above remain pending.
+
 - The same Qt/C++ GUI target and QML module are used across platforms. CMake has macOS-specific bundle deployment, Windows deployment, and Linux desktop file/icon installation; Linux expects system Qt libraries.
 - The Fedora developer dependency script omitted all Qt GUI development packages, and the documented Fedora install command omitted Qt Svg. Both now include `qt6-qtsvg-devel`.
 - The platform smoke workflow previously tested Windows and macOS only. It now includes Linux and checks the installed executable, resolved runtime libraries, launcher/icon, QML startup, and an installed IEEE9 PF run. Its Linux job also launches the installed `.desktop` entry with `gio launch`, verifies the packaged process survives startup, and terminates the test process.
