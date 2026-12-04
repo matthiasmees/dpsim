@@ -671,3 +671,15 @@ duplicated SSN label map from `ParameterTableModel.js` while preserving the
 existing labels and generic fallback. The macOS Release GUI rebuilt, and the
 focused EMT canvas UI check passed, including Parameter Overview labels and
 SSN editing. Linux and Windows runtime and numerical validation remain pending.
+
+## C++ example integration extraction (2026-12-04)
+
+Imported-example registration and the CMake/source-file integration used by
+the C++ exporter now live in `DpsimCppExampleIntegration`. The controller
+retains the user workflow and error presentation, and the helper uses Qt file
+and path APIs so the shared implementation does not depend on POSIX process or
+filesystem behavior. The macOS Release GUI rebuilt; the focused C++ verifier
+imported all 128 eligible examples and passed editable-canvas export. Repeated
+topology loading emitted symbol-image-provider warnings during that verifier;
+the result is preserved here as a separate issue to investigate. Linux and
+Windows runtime validation remain pending.

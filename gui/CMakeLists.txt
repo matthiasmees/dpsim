@@ -44,6 +44,8 @@ qt_add_executable(dpsim-gui
 	DpsimNetworkRunner.h
 	DpsimIeee9NetworkAdapter.cpp
 	DpsimIeee9NetworkAdapter.h
+	DpsimCppExampleIntegration.cpp
+	DpsimCppExampleIntegration.h
 	DpsimIeee9Runner.h
 	DpsimEmt3CaseGenerator.cpp
 	DpsimEmt3CaseGenerator.h
