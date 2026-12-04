@@ -1928,3 +1928,9 @@ claim that the full scope is complete.
   action functions for compatibility with the rest of the GUI. The macOS
   Release GUI build and focused component-drop verifier passed; Linux and
   Windows validation remain pending.
+- Canvas context-menu ownership (2026-12-04): bus, component, and canvas popup
+  menus now live in `CanvasContextMenus.qml`; the main window supplies stable
+  state and action references and retains menu positioning. After correcting
+  the QML popup host ownership, the macOS Release GUI build plus component-drop
+  and canvas-settings checks passed. Linux and Windows validation remain
+  pending.

@@ -13,6 +13,9 @@ ApplicationWindow {
 	property alias canvasViewport: canvasView.viewportItem
 	property alias diagram: canvasView.diagramItem
 	property alias projectDialogView: projectDialogs
+	property alias componentContextMenu: canvasContextMenus.componentContextMenu
+	property alias busContextMenu: canvasContextMenus.busContextMenu
+	property alias canvasContextMenu: canvasContextMenus.canvasContextMenu
 	property alias gridCanvas: canvasView.gridCanvasItem
 	property alias canvasScene: canvasView.sceneItem
 	property alias dragLayer: dragLayer
@@ -156,6 +159,18 @@ ApplicationWindow {
 		id: canvasEditingState
 		hostWindow: rootWindow
 		controller: guiController
+	}
+	CanvasContextMenus {
+		id: canvasContextMenus
+		hostWindow: rootWindow
+		controller: guiController
+		actions: ({
+			copy: copyComponentAction, duplicate: duplicateComponentAction,
+			rotate: rotateComponentAction,
+			deleteComponent: deleteSelectedComponentAction,
+			deleteBus: deleteSelectedBusAction, autoLayout: autoLayoutAction,
+			fitCanvas: fitCanvasAction, resetZoom: resetCanvasZoomAction
+		})
 	}
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
@@ -1713,95 +1728,6 @@ ApplicationWindow {
 		id: dpsimSourceRootDialog
 		title: "Choose DPsim source checkout"
 		onAccepted: guiController.setDpsimSourceRoot(selectedFolder.toLocalFile())
-	}
-	Menu {
-		id: componentContextMenu
-		objectName: "componentContextMenu"
-		MenuItem {
-			text: "Edit properties"
-			onTriggered: if (rootWindow.contextComponent) rootWindow.selectComponent(rootWindow.contextComponent)
-		}
-		MenuItem {
-			text: "Copy"
-			objectName: "contextCopyComponentAction"
-			action: copyComponentAction
-		}
-		MenuItem {
-			text: "Paste beside component"
-			objectName: "contextPasteComponentAction"
-			visible: rootWindow.copiedComponentId !== ""
-			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
-			onTriggered: {
-				var block = rootWindow.contextComponent
-				rootWindow.pasteCopiedComponentAt(block.x + 0.055, block.y + 0.055)
-			}
-		}
-		MenuItem {
-			text: "Duplicate"
-			action: duplicateComponentAction
-		}
-		MenuItem { objectName: "contextPowerFlowPQAction"; text: "Set as PQ node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "PQ") }
-		MenuItem { objectName: "contextPowerFlowPVAction"; text: "Set as PV node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "PV") }
-		MenuItem { objectName: "contextPowerFlowVDAction"; text: "Set as VD / reference node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "VD") }
-		MenuItem {
-			objectName: "contextRotateComponentAction"
-			action: rotateComponentAction
-		}
-		MenuSeparator {}
-		MenuItem { objectName: "contextAddLoadStepEventAction"; text: "Add load step event"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("load-step") }
-		MenuItem { objectName: "contextAddSetpointEventAction"; text: "Add setpoint change"; visible: rootWindow.contextComponentSupportsEvent("setpoint"); onTriggered: rootWindow.addEventForContextComponent("setpoint") }
-		MenuItem { objectName: "contextAddSwitchEventAction"; text: "Add switch event"; visible: rootWindow.contextComponentIsSwitch(); onTriggered: rootWindow.addEventForContextComponent("switch") }
-		MenuItem { text: "Show results"; onTriggered: rootWindow.showContextComponentResults() }
-		MenuSeparator {}
-		MenuItem {
-			objectName: "contextDeleteComponentAction"
-			action: deleteSelectedComponentAction
-		}
-	}
-	Menu {
-		id: busContextMenu
-		objectName: "busContextMenu"
-		MenuItem {
-			text: "Edit bus properties"
-			onTriggered: rootWindow.selectNode(rootWindow.contextBusId, rootWindow.selectedName)
-		}
-		MenuItem {
-			text: "Show results"
-			onTriggered: rootWindow.resultsExpanded = true
-		}
-		MenuItem {
-			objectName: "contextDeleteBusAction"
-			action: deleteSelectedBusAction
-		}
-	}
-	Menu {
-		id: canvasContextMenu
-		objectName: "canvasContextMenu"
-		MenuItem {
-			objectName: "canvasAddComponentAction"
-			text: "Add component at this position…"
-			visible: !rootWindow.isGenericCxxExample()
-			onTriggered: rootWindow.beginPalettePlacementAtContext()
-		}
-		MenuItem {
-			text: "Add bus"
-			visible: !rootWindow.isGenericCxxExample()
-			onTriggered: guiController.createComponent("bus", rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
-		}
-		MenuItem {
-			text: "Paste component"
-			objectName: "canvasPasteComponentAction"
-			enabled: rootWindow.copiedComponentId !== "" && !rootWindow.textEditorHasFocus()
-			onTriggered: rootWindow.pasteCopiedComponentAt(rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
-		}
-		MenuItem { text: "Show component palette"; onTriggered: rootWindow.leftPanelExpanded = true }
-		MenuSeparator {}
-		MenuItem {
-			objectName: "canvasAutoLayoutAction"
-			action: autoLayoutAction
-		}
-		MenuItem { action: fitCanvasAction }
-		MenuItem { action: resetCanvasZoomAction }
 	}
 	Connections {
 		target: guiController
