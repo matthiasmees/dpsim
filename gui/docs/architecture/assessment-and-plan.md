@@ -1579,3 +1579,14 @@ and `dpsim-gui-cim-parameter-overview-ieee118` passes after the move. This
 reduces the entrypoint by roughly 630 lines without changing the verifier
 coverage; other remaining verifier branches still need extraction, and Linux
 and Windows validation remain pending.
+
+## Plot workspace state extraction follow-up (2026-12-04)
+
+`PlotWorkspaceState.qml` now owns archived plot runs and snapshot loading,
+signal pickers, tile signal/overlay/time-range state, saved plot layouts, and
+chart synchronization. `Main.qml` preserves root aliases for serialized
+project state, current QML callers, and existing verifier automation; it keeps
+project-wide workspace serialization and window visibility/image-export
+coordination. The macOS Release GUI target builds, and the existing
+`dpsim-gui-plot-workspace` scenario passes after extraction. Linux and Windows
+runtime/persistence validation remain pending.

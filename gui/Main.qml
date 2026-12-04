@@ -104,6 +104,11 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
+	PlotWorkspaceState {
+		id: plotWorkspaceState
+		hostWindow: rootWindow
+		controller: guiController
+	}
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
 	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
@@ -201,16 +206,16 @@ ApplicationWindow {
 	property int plotWorkspaceColumns: 2
 	property int plotWorkspaceMaximizedTile: -1
 	property bool plotWorkspaceSyncX: false
-	property bool plotWorkspaceSyncingX: false
-	property var plotWorkspaceCharts: []
-	property var plotRuns: []
-	property var loadingPlotRunIds: ({})
-	property int maximumArchivedPlotRuns: 10
-	property var plotTileConfigurations: []
+	property alias plotWorkspaceSyncingX: plotWorkspaceState.syncingX
+	property alias plotWorkspaceCharts: plotWorkspaceState.charts
+	property alias plotRuns: plotWorkspaceState.runs
+	property alias loadingPlotRunIds: plotWorkspaceState.loadingRunIds
+	property alias maximumArchivedPlotRuns: plotWorkspaceState.maximumRuns
+	property alias plotTileConfigurations: plotWorkspaceState.tileConfigurations
 	property url plotWorkspaceExportPath
 	property var plotWorkspaceSavedLayouts: guiController.plotWorkspaceLayoutNames()
 	property string plotWorkspaceLayoutName: ""
-	property string selectedPlotWorkspaceLayout: ""
+	property alias selectedPlotWorkspaceLayout: plotWorkspaceState.selectedLayout
 	property bool workspaceStateReady: false
 	property bool applyingWorkspaceState: false
 	property bool persistingWorkspaceState: false
@@ -2001,145 +2006,54 @@ ApplicationWindow {
 		for (var i = 0; i < list.length; i++) labels.push(list[i].name)
 		return labels
 	}
-	function signalCategory(signal) {
-		var name = String(signal.name || "").toLowerCase()
-		var unit = String(signal.unit || "").toLowerCase()
-		if (/frequency|rotor speed|speed ·|slip|angle|pll|delta/.test(name)) return "Frequency & Dynamics"
-		if (/reactive power|reactive ·/.test(name)) return "Reactive Power"
-		if (/active power|active ·/.test(name)) return "Active Power"
-		if (/current|current magnitude/.test(name) || ["a", "ka", "ma"].includes(unit)) return "Currents"
-		if (/voltage|voltage magnitude/.test(name) || ["v", "kv", "mv", "pu"].includes(unit)) return "Voltages"
-		return "Other"
-	}
-	function signalGroup(signal) {
-		var signalName = String(signal.name || "")
-		if (/^Voltage RMS · pu · Node \d+$/.test(signalName)) return "RMS voltages (pu)"
-		var parts = signalName.split(" · ")
-		if (parts.length > 1) return parts.slice(1).join(" · ").trim() || "Network"
-		var name = String(signal.name || "").trim()
-		var atIndex = name.lastIndexOf(" @ ")
-		return atIndex >= 0 ? name.slice(atIndex + 3).trim() : "Network"
-	}
-	function signalPickerLabel(signal) {
-		var name = String(signal.name || "")
-		var match = name.match(/^Voltage RMS · pu · Node (\d+)$/)
-		return match ? "Node " + match[1] : name
-	}
-	function signalPickerModel(signals, allowedIndices) {
-		var source = signals || [], categories = ["Voltages", "Currents", "Active Power", "Reactive Power", "Frequency & Dynamics", "Other"]
-		var selected = null
-		if (allowedIndices instanceof Array) {
-			selected = ({})
-			for (var ai = 0; ai < allowedIndices.length; ai++) selected[String(allowedIndices[ai])] = true
-		}
-		var result = []
-		for (var ci = 0; ci < categories.length; ci++) {
-			var category = categories[ci], groups = ({}), groupNames = []
-			for (var si = 0; si < source.length; si++) {
-				if (selected && !selected[String(si)]) continue
-				if (rootWindow.signalCategory(source[si]) !== category) continue
-				var group = rootWindow.signalGroup(source[si])
-				if (!groups[group]) { groups[group] = []; groupNames.push(group) }
-				groups[group].push({signalIndex:si, signal:source[si]})
-			}
-			if (!groupNames.length) continue
-			result.push({kind:"category", label:category})
-			groupNames.sort(function(a, b) { return a.localeCompare(b) })
-			for (var gi = 0; gi < groupNames.length; gi++) {
-				var groupName = groupNames[gi]
-				result.push({kind:"group", label:groupName})
-				var entries = groups[groupName]
-				if (groupName === "RMS voltages (pu)")
-					entries.sort(function(a, b) {
-						var an = Number((String(a.signal.name).match(/Node (\d+)$/) || [0, 0])[1])
-						var bn = Number((String(b.signal.name).match(/Node (\d+)$/) || [0, 0])[1])
-						return an - bn
-					})
-				for (var ei = 0; ei < entries.length; ei++) {
-					var entry = entries[ei], signal = entry.signal
-					result.push({kind:"signal", signalIndex:entry.signalIndex,
-						label:rootWindow.signalPickerLabel(signal) || ("Signal " + (entry.signalIndex + 1)),
-						unit:String(signal.unit || "")})
-				}
-			}
-		}
-		return result
-	}
-	function signalPickerIndex(items, signalIndex) {
-		for (var i = 0; i < (items || []).length; i++)
-			if (items[i].kind === "signal" && Number(items[i].signalIndex) === Number(signalIndex)) return i
-		return -1
-	}
-	function firstSignalPickerIndex(items) {
-		for (var i = 0; i < (items || []).length; i++)
-			if (items[i].kind === "signal") return i
-		return -1
-	}
-	function workspaceSignalPickerModel(runIndex) { return rootWindow.signalPickerModel(rootWindow.workspaceSignals(runIndex)) }
-	function workspaceOverlayPickerModel(tileIndex) {
-		var config = rootWindow.tileConfiguration(tileIndex)
-		return rootWindow.signalPickerModel(rootWindow.workspaceSignals(config.run), rootWindow.tileOverlayOptions(tileIndex).map(function(option) { return option.index }))
-	}
-	function pickerSignalIndex(items, pickerIndex) {
-		return pickerIndex >= 0 && pickerIndex < (items || []).length && items[pickerIndex].kind === "signal"
-			? Number(items[pickerIndex].signalIndex) : -1
-	}
 	function genericSeries(index) {
 		var list = genericSeriesList()
 		return index >= 0 && index < list.length ? list[index] : ({name:"Logged signal", unit:"", values:[], times:[]})
 	}
-	function recordPlotRun() {
-		var result = guiController.results || {}
-		var runId = result.runId || ""
-		var initResult = result.powerFlowInitialization || {}
-		if (!runId || (!((result.plotSeries || []).length) && !((result.voltagePu || []).length) &&
-			!((initResult.voltagePu || []).length)) ||
-			(plotRuns.length > 0 && plotRuns[0].runId === runId)) return
-		var previousRuns = plotRuns.slice(0)
-		var previousAssets = workspaceRunAssetsFor(previousRuns)
-		var resultReference = guiController.archivePlotRunSnapshot(runId, result)
-		var updated = [{runId: runId, sequence: result.runSequence || 0,
-			mode: guiController.mode, templateId: guiController.templateId,
-			resultReference: resultReference, available: true, loaded: true, result: result}]
-		for (var i = 0; i < previousRuns.length && updated.length < maximumArchivedPlotRuns; i++) {
-			if (previousRuns[i].runId === runId) continue
-			var previous = previousRuns[i]
-			if (previous.resultReference) {
-				updated.push({runId: previous.runId, sequence: previous.sequence,
-					mode: previous.mode, templateId: previous.templateId,
-					resultReference: previous.resultReference, available: previous.available,
-					loaded: false, result: {}})
-			} else updated.push(previous)
-		}
-		var updatedAssets = workspaceRunAssetsFor(updated)
-		var remappedConfigurations = plotTileConfigurations.slice(0)
-		for (var ci = 0; ci < remappedConfigurations.length; ci++) {
-			if (!remappedConfigurations[ci]) continue
-			var config = remappedConfigurations[ci], remapped = {}
-			for (var key in config) remapped[key] = config[key]
-			for (var ri = 0; ri < 2; ri++) {
-				var runKey = ri === 0 ? "run" : "compareRun"
-				if (remapped[runKey] === undefined) continue
-				var oldIndex = Number(remapped[runKey])
-				if (oldIndex < 0 || oldIndex >= previousAssets.length) continue
-				var oldAsset = previousAssets[oldIndex], newIndex = -1
-				if (oldAsset) {
-					var previousRunId = previousRuns[oldAsset.runIndex].runId
-					for (var ui = 0; ui < updatedAssets.length; ui++) {
-						var candidate = updatedAssets[ui]
-						if (candidate.kind === oldAsset.kind &&
-							updated[candidate.runIndex].runId === previousRunId) { newIndex = ui; break }
-					}
-				}
-				remapped[runKey] = newIndex >= 0 ? newIndex : (runKey === "compareRun" ? -1 : 0)
-			}
-			remappedConfigurations[ci] = remapped
-		}
-		plotRuns = updated
-		loadingPlotRunIds = ({})
-		plotTileConfigurations = remappedConfigurations
-		persistProjectWorkspaceState()
-	}
+
+	function signalCategory(signal) { return plotWorkspaceState.signalCategory(signal) }
+	function signalGroup(signal) { return plotWorkspaceState.signalGroup(signal) }
+	function signalPickerLabel(signal) { return plotWorkspaceState.signalPickerLabel(signal) }
+	function signalPickerModel(signals, allowedIndices) { return plotWorkspaceState.signalPickerModel(signals, allowedIndices) }
+	function signalPickerIndex(items, signalIndex) { return plotWorkspaceState.signalPickerIndex(items, signalIndex) }
+	function firstSignalPickerIndex(items) { return plotWorkspaceState.firstSignalPickerIndex(items) }
+	function workspaceSignalPickerModel(runIndex) { return plotWorkspaceState.workspaceSignalPickerModel(runIndex) }
+	function workspaceOverlayPickerModel(tileIndex) { return plotWorkspaceState.workspaceOverlayPickerModel(tileIndex) }
+	function pickerSignalIndex(items, pickerIndex) { return plotWorkspaceState.pickerSignalIndex(items, pickerIndex) }
+	function recordPlotRun() { return plotWorkspaceState.recordPlotRun() }
+	function workspaceRunLabels() { return plotWorkspaceState.workspaceRunLabels() }
+	function workspaceRunAssetsFor(runs) { return plotWorkspaceState.workspaceRunAssetsFor(runs) }
+	function workspaceRunAssets() { return plotWorkspaceState.workspaceRunAssets() }
+	function workspaceRunResult(index) { return plotWorkspaceState.workspaceRunResult(index) }
+	function requestWorkspaceRunSnapshot(index) { return plotWorkspaceState.requestWorkspaceRunSnapshot(index) }
+	function requestVisibleWorkspaceRunSnapshots() { return plotWorkspaceState.requestVisibleWorkspaceRunSnapshots() }
+	function acceptPlotRunSnapshot(runId, result, error) { return plotWorkspaceState.acceptPlotRunSnapshot(runId, result, error) }
+	function workspaceRunMode(index) { return plotWorkspaceState.workspaceRunMode(index) }
+	function workspaceSignals(index) { return plotWorkspaceState.workspaceSignals(index) }
+	function tileConfiguration(index) { return plotWorkspaceState.tileConfiguration(index) }
+	function setTileConfiguration(index, key, value) { return plotWorkspaceState.setTileConfiguration(index, key, value) }
+	function tileSignal(index) { return plotWorkspaceState.tileSignal(index) }
+	function tileOverlayOptions(index) { return plotWorkspaceState.tileOverlayOptions(index) }
+	function tileOverlaySignalIndices(index) { return plotWorkspaceState.tileOverlaySignalIndices(index) }
+	function addTileOverlay(index, signalIndex) { return plotWorkspaceState.addTileOverlay(index, signalIndex) }
+	function removeTileOverlay(index, signalIndex) { return plotWorkspaceState.removeTileOverlay(index, signalIndex) }
+	function setTileOverlayColor(index, signalIndex, color) { return plotWorkspaceState.setTileOverlayColor(index, signalIndex, color) }
+	function tileOverlayColorName(index, signalIndex) { return plotWorkspaceState.tileOverlayColorName(index, signalIndex) }
+	function signalTimeBounds(signal) { return plotWorkspaceState.signalTimeBounds(signal) }
+	function normalizedTimeRange(signal, startTime, endTime) { return plotWorkspaceState.normalizedTimeRange(signal, startTime, endTime) }
+	function plotTimeAtView(chart, signal, isEnd) { return plotWorkspaceState.plotTimeAtView(chart, signal, isEnd) }
+	function applyTileTimeRange(index, chart, startTime, endTime) { return plotWorkspaceState.applyTileTimeRange(index, chart, startTime, endTime) }
+	function restoreTileTimeRange(index, chart) { return plotWorkspaceState.restoreTileTimeRange(index, chart) }
+	function clearTileTimeRange(index, chart) { return plotWorkspaceState.clearTileTimeRange(index, chart) }
+	function tileEmptyMessage(index) { return plotWorkspaceState.tileEmptyMessage(index) }
+	function plotColorValue(name) { return plotWorkspaceState.plotColorValue(name) }
+	function tileOverlays(index) { return plotWorkspaceState.tileOverlays(index) }
+	function saveCurrentPlotWorkspaceLayout() { return plotWorkspaceState.saveCurrentPlotWorkspaceLayout() }
+	function loadSelectedPlotWorkspaceLayout() { return plotWorkspaceState.loadSelectedPlotWorkspaceLayout() }
+	function removeSelectedPlotWorkspaceLayout() { return plotWorkspaceState.removeSelectedPlotWorkspaceLayout() }
+	function registerWorkspaceChart(index, chart) { return plotWorkspaceState.registerWorkspaceChart(index, chart) }
+	function syncWorkspaceXRange(source, start, end) { return plotWorkspaceState.syncWorkspaceXRange(source, start, end) }
+
 	function currentProjectWorkspaceState() {
 		var savedRuns = []
 		for (var i = 0; i < plotRuns.length; i++) {
@@ -2247,266 +2161,6 @@ ApplicationWindow {
 				rootWindow.requestVisibleWorkspaceRunSnapshots()
 		})
 	}
-	function workspaceRunLabels() {
-		var labels = [], assets = workspaceRunAssets()
-		for (var i = 0; i < assets.length; i++) labels.push(assets[i].label)
-		return labels
-	}
-	function workspaceRunAssetsFor(runs) {
-		var assets = []
-		for (var i = 0; i < runs.length; i++) {
-			var run = runs[i], prefix = "Run " + run.sequence
-			if (run.mode === "DP" || run.mode === "EMT")
-				assets.push({runIndex:i, kind:"pf-init", mode:"PF", label:prefix + " - PF Init"})
-			assets.push({runIndex:i, kind:"main", mode:run.mode,
-				label:prefix + " - " + run.mode})
-		}
-		return assets
-	}
-	function workspaceRunAssets() { return workspaceRunAssetsFor(plotRuns) }
-	function workspaceRunResult(index) {
-		var assets = workspaceRunAssets()
-		if (index >= 0 && index < assets.length) {
-			var asset = assets[index], run = plotRuns[asset.runIndex]
-			if (run.loaded) return run.result || {}
-			return {}
-		}
-		return guiController.results || {}
-	}
-	function requestWorkspaceRunSnapshot(index) {
-		var assets = workspaceRunAssets()
-		if (!plotWorkspaceVisible || index < 0 || index >= assets.length) return
-		var asset = assets[index], run = plotRuns[asset.runIndex]
-		if (!run || run.loaded || !run.available || !run.resultReference ||
-			loadingPlotRunIds[run.runId]) return
-		var loading = {}
-		for (var runId in loadingPlotRunIds) loading[runId] = loadingPlotRunIds[runId]
-		loading[run.runId] = true
-		loadingPlotRunIds = loading
-		guiController.loadPlotRunSnapshotAsync(run.runId, run.resultReference)
-	}
-	function requestVisibleWorkspaceRunSnapshots() {
-		var count = plotWorkspaceRows * plotWorkspaceColumns
-		for (var tileIndex = 0; tileIndex < count; tileIndex++) {
-			var config = tileConfiguration(tileIndex)
-			requestWorkspaceRunSnapshot(config.run)
-			if (config.compareRun >= 0)
-				requestWorkspaceRunSnapshot(config.compareRun)
-		}
-	}
-	function acceptPlotRunSnapshot(runId, result, error) {
-		var updated = plotRuns.slice(0), found = false
-		var loading = {}
-		for (var id in loadingPlotRunIds) loading[id] = loadingPlotRunIds[id]
-		delete loading[runId]
-		loadingPlotRunIds = loading
-		for (var i = 0; i < updated.length; i++) {
-			if (updated[i].runId !== runId) continue
-			var restored = updated[i]
-			var valid = result && result.runId === runId
-			updated[i] = {runId: restored.runId, sequence: restored.sequence,
-				mode: restored.mode, templateId: restored.templateId,
-				resultReference: restored.resultReference, available: valid,
-				loaded: true, result: valid ? result : ({})}
-			found = true
-			break
-		}
-		if (!found) return
-		plotRuns = updated
-		if (error) guiController.appendLog(error)
-		if (!updated[i].available)
-			guiController.appendLog("Archived plot data for run " + runId + " did not match its saved run ID.")
-	}
-	function workspaceRunMode(index) {
-		var assets = workspaceRunAssets()
-		return index >= 0 && index < assets.length ? assets[index].mode : guiController.mode
-	}
-	function workspaceSignals(index) {
-		var result = workspaceRunResult(index), mode = workspaceRunMode(index), list = []
-		var assets = workspaceRunAssets()
-		if (index >= 0 && index < assets.length && assets[index].kind === "pf-init")
-			result = result.powerFlowInitialization || {}
-		if (mode === "PF") {
-			var labels = result.labels || []
-			function add(name, unit, key, bars) {
-				var values = result[key] || []
-				if (!values.length) return
-				list.push({name: name, unit: unit, values: values, times: [], labels: labels,
-					barProfile: !!bars, busProfile: true})
-			}
-			add("Voltage magnitude", "pu", "voltagePu", true)
-			add("Active power", "MW", "activePowerMw", true)
-			add("Reactive power", "Mvar", "reactivePowerMvar", true)
-			add("Load consumption", "MW", "loadConsumptionMw", true)
-			return list
-		}
-		var series = result.plotSeries || []
-		for (var s = 0; s < series.length; s++) {
-			var item = series[s]
-			list.push({name: item.name || ("Signal " + (s + 1)), unit: item.unit || "",
-				values: item.values || [], times: item.times || [], labels: [],
-				barProfile: false, busProfile: false})
-		}
-		return list
-	}
-	function tileConfiguration(index) {
-		if (index < plotTileConfigurations.length && plotTileConfigurations[index])
-			return plotTileConfigurations[index]
-		return {run: 0, signal: index, overlay: -1, compareRun: -1, title: ""}
-	}
-	function setTileConfiguration(index, key, value) {
-		var updated = plotTileConfigurations.slice(0)
-		while (updated.length <= index) updated.push(null)
-		var config = tileConfiguration(index), copy = {}
-		for (var existingKey in config) copy[existingKey] = config[existingKey]
-		copy[key] = value
-		updated[index] = copy
-		plotTileConfigurations = updated
-		if (key === "run" || key === "compareRun")
-			requestWorkspaceRunSnapshot(Number(value))
-		persistProjectWorkspaceState()
-	}
-	function tileSignal(index) {
-		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
-		return config.signal >= 0 && config.signal < signals.length ? signals[config.signal]
-			: {name: "Simulation output", unit: "", values: [], times: [], labels: [], barProfile: false, busProfile: false}
-	}
-	function tileOverlayOptions(index) {
-		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
-		var primary = tileSignal(index), options = []
-		if (primary.barProfile) return options
-		for (var i = 0; i < signals.length; i++)
-			if (i !== config.signal && signals[i].unit === primary.unit && !signals[i].barProfile)
-				options.push({index: i, name: signals[i].name})
-		return options
-	}
-	function tileOverlaySignalIndices(index) {
-		var config = tileConfiguration(index)
-		if (config.overlaySignals instanceof Array) return config.overlaySignals.slice(0)
-		return config.overlay >= 0 ? [config.overlay] : []
-	}
-	function addTileOverlay(index, signalIndex) {
-		var options = tileOverlayOptions(index), isAvailable = false
-		for (var i = 0; i < options.length; i++)
-			if (options[i].index === signalIndex) isAvailable = true
-		if (!isAvailable) return false
-		var selected = tileOverlaySignalIndices(index)
-		if (selected.indexOf(signalIndex) >= 0) return false
-		selected.push(signalIndex)
-		setTileConfiguration(index, "overlaySignals", selected)
-		setTileConfiguration(index, "overlay", -1)
-		return true
-	}
-	function removeTileOverlay(index, signalIndex) {
-		var selected = tileOverlaySignalIndices(index), position = selected.indexOf(signalIndex)
-		if (position < 0) return
-		selected.splice(position, 1)
-		setTileConfiguration(index, "overlaySignals", selected)
-	}
-	function setTileOverlayColor(index, signalIndex, color) {
-		var colors = tileConfiguration(index).overlayColors || {}, updatedColors = {}
-		for (var key in colors) updatedColors[key] = colors[key]
-		updatedColors[String(signalIndex)] = color
-		setTileConfiguration(index, "overlayColors", updatedColors)
-	}
-	function tileOverlayColorName(index, signalIndex) {
-		var config = tileConfiguration(index), colors = config.overlayColors || {}
-		if (colors[String(signalIndex)]) return colors[String(signalIndex)]
-		var selected = tileOverlaySignalIndices(index), position = selected.indexOf(signalIndex)
-		if (position <= 0) return config.overlayColor || "Orange"
-		return ["Orange", "Purple", "Blue", "Green", "Accent"][position % 5]
-	}
-	function signalTimeBounds(signal) {
-		var times = signal ? signal.times || [] : []
-		if (times.length < 2) return {valid: false, start: 0, end: 0}
-		var first = Number(times[0]), last = Number(times[times.length - 1])
-		if (!isFinite(first) || !isFinite(last) || last <= first)
-			return {valid: false, start: 0, end: 0}
-		return {valid: true, start: first, end: last}
-	}
-	function normalizedTimeRange(signal, startTime, endTime) {
-		var bounds = signalTimeBounds(signal), start = Number(startTime), end = Number(endTime)
-		if (!bounds.valid || !isFinite(start) || !isFinite(end) || start >= end ||
-			start < bounds.start || end > bounds.end) return {valid: false, start: 0, end: 1}
-		var span = bounds.end - bounds.start
-		return {valid: true, start: (start - bounds.start) / span, end: (end - bounds.start) / span}
-	}
-	function plotTimeAtView(chart, signal, isEnd) {
-		var bounds = signalTimeBounds(signal)
-		if (!bounds.valid) return ""
-		var fraction = isEnd ? chart.xViewEnd : chart.xViewStart
-		var value = bounds.start + fraction * (bounds.end - bounds.start)
-		return Number(value.toPrecision(6)).toString()
-	}
-	function applyTileTimeRange(index, chart, startTime, endTime) {
-		var range = normalizedTimeRange(tileSignal(index), startTime, endTime)
-		if (!range.valid) return false
-		chart.xViewStart = range.start
-		chart.xViewEnd = range.end
-		setTileConfiguration(index, "timeRangeStart", Number(startTime))
-		setTileConfiguration(index, "timeRangeEnd", Number(endTime))
-		return true
-	}
-	function restoreTileTimeRange(index, chart) {
-		var config = tileConfiguration(index)
-		if (config.timeRangeStart === undefined || config.timeRangeEnd === undefined) return
-		var range = normalizedTimeRange(tileSignal(index), config.timeRangeStart, config.timeRangeEnd)
-		if (range.valid) { chart.xViewStart = range.start; chart.xViewEnd = range.end }
-		else chart.resetView()
-	}
-	function clearTileTimeRange(index, chart) {
-		setTileConfiguration(index, "timeRangeStart", null)
-		setTileConfiguration(index, "timeRangeEnd", null)
-		chart.resetView()
-	}
-	function tileEmptyMessage(index) {
-		var assets = workspaceRunAssets()
-		if (!assets.length) return "Run a simulation to populate the workspace"
-		var runIndex = tileConfiguration(index).run
-		var asset = runIndex >= 0 && runIndex < assets.length ? assets[runIndex] : null
-		var run = asset ? plotRuns[asset.runIndex] : null
-		if (run && !run.available)
-			return "Archived results are unavailable. Run the simulation again."
-		if (run && !run.loaded)
-			return "Loading saved run…"
-		return "No data for this signal"
-	}
-	function plotColorValue(name) {
-		if (name === "Blue") return colorBlue
-		if (name === "Orange") return "#d98b32"
-		if (name === "Purple") return "#a65ad1"
-		if (name === "Green") return "#28a86b"
-		return colorAccent
-	}
-	function tileOverlays(index) {
-		var config = tileConfiguration(index), primary = tileSignal(index), overlays = []
-		var signals = workspaceSignals(config.run)
-		var overlaySignals = tileOverlaySignalIndices(index)
-		for (var selectedIndex = 0; selectedIndex < overlaySignals.length; selectedIndex++) {
-			var signalIndex = Number(overlaySignals[selectedIndex])
-			if (signalIndex < 0 || signalIndex >= signals.length || primary.barProfile ||
-				signalIndex === config.signal || signals[signalIndex].unit !== primary.unit ||
-				 signals[signalIndex].barProfile) continue
-			var overlaySignal = signals[signalIndex]
-			var colorName = tileOverlayColorName(index, signalIndex)
-			overlays.push({name: overlaySignal.name, unit: overlaySignal.unit,
-				values: overlaySignal.values, times: overlaySignal.times,
-				labels: overlaySignal.labels || [], runIndex: config.run,
-				color: plotColorValue(colorName)})
-		}
-		if (config.compareRun >= 0 && config.compareRun < workspaceRunAssets().length &&
-			!primary.barProfile && config.compareRun !== config.run) {
-			var compareSignals = workspaceSignals(config.compareRun), match = -1
-			for (var i = 0; i < compareSignals.length; i++)
-				if (compareSignals[i].name === primary.name && compareSignals[i].unit === primary.unit) { match = i; break }
-			if (match >= 0) overlays.push({name: workspaceRunLabels()[config.compareRun],
-				unit: compareSignals[match].unit, values: compareSignals[match].values,
-				times: compareSignals[match].times, labels: compareSignals[match].labels || [],
-				runIndex: config.compareRun,
-				color: plotColorValue(config.compareColor || "Green")})
-		}
-		return overlays
-	}
 	function openPlotWorkspace() {
 		rootWindow.recordPlotRun()
 		plotWorkspaceVisible = true
@@ -2552,55 +2206,6 @@ ApplicationWindow {
 				guiController.removeTemporaryPlotWorkspaceImage(imagePath)
 		})
 		return true
-	}
-	function saveCurrentPlotWorkspaceLayout() {
-		var name = plotWorkspaceLayoutName.trim()
-		if (!name) return
-		var tiles = []
-		for (var i = 0; i < plotWorkspaceRows * plotWorkspaceColumns; i++) {
-			var config = tileConfiguration(i), copy = {}
-			for (var key in config) copy[key] = config[key]
-			tiles.push(copy)
-		}
-		guiController.savePlotWorkspaceLayout(name, {
-			rows: plotWorkspaceRows, columns: plotWorkspaceColumns,
-			tiles: tiles
-		})
-		plotWorkspaceSavedLayouts = guiController.plotWorkspaceLayoutNames()
-		selectedPlotWorkspaceLayout = name
-	}
-	function loadSelectedPlotWorkspaceLayout() {
-		if (!selectedPlotWorkspaceLayout) return
-		var saved = guiController.plotWorkspaceLayout(selectedPlotWorkspaceLayout)
-		if (!saved || !saved.rows || !saved.columns) return
-		plotWorkspaceRows = Math.max(1, Math.min(6, Number(saved.rows)))
-		plotWorkspaceColumns = Math.max(1, Math.min(6, Number(saved.columns)))
-		plotTileConfigurations = saved.tiles || []
-		plotWorkspaceMaximizedTile = -1
-		persistProjectWorkspaceState()
-	}
-	function removeSelectedPlotWorkspaceLayout() {
-		if (!selectedPlotWorkspaceLayout) return
-		guiController.removePlotWorkspaceLayout(selectedPlotWorkspaceLayout)
-		plotWorkspaceSavedLayouts = guiController.plotWorkspaceLayoutNames()
-		selectedPlotWorkspaceLayout = plotWorkspaceSavedLayouts.length ? plotWorkspaceSavedLayouts[0] : ""
-	}
-	function registerWorkspaceChart(index, chart) {
-		var updated = plotWorkspaceCharts.slice(0)
-		while (updated.length <= index) updated.push(null)
-		updated[index] = chart
-		plotWorkspaceCharts = updated
-	}
-	function syncWorkspaceXRange(source, start, end) {
-		if (!plotWorkspaceSyncX || plotWorkspaceSyncingX) return
-		plotWorkspaceSyncingX = true
-		for (var i = 0; i < plotWorkspaceCharts.length; i++) {
-			var chart = plotWorkspaceCharts[i]
-			if (!chart || chart === source) continue
-			chart.xViewStart = start
-			chart.xViewEnd = end
-		}
-		plotWorkspaceSyncingX = false
 	}
 	function eventTargets(type) {
 		var list = [], seen = {}, config = rootWindow.networkConfiguration, buses = {}
