@@ -27,6 +27,8 @@ qt_add_executable(dpsim-gui
 	GuiProjectDocument.h
 	GuiProjectAttachments.cpp
 	GuiProjectAttachments.h
+	GuiProjectStore.cpp
+	GuiProjectStore.h
 	GuiPlotRunSnapshots.cpp
 	GuiPlotRunSnapshots.h
 	LoggingSettingsVerifier.cpp

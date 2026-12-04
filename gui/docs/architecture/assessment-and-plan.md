@@ -707,3 +707,12 @@ owns the network-to-component mapping and voltage-base conversion. This keeps
 the C++ export representation independently reviewable without changing its
 format or controller workflow. macOS Release build validation is pending for
 this follow-up.
+
+## Native project save service extraction (2026-12-04)
+
+`.sim` result attachment preparation, versioned document creation, the shared
+512 MiB file limit, and atomic file writing now live in `GuiProjectStore`.
+`GuiController` retains recovery and saved-project state transitions and
+continues to present the same errors to the user. Loading uses the same shared
+file-size limit. macOS Release build validation is pending for this change;
+Linux runtime and Windows validation remain pending.

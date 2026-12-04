@@ -37,6 +37,11 @@ claim that the full scope is complete.
 
 ## Current checkpoint
 
+- `.sim` save packaging, document creation, the shared 512 MiB limit, and
+  atomic writing now live in `GuiProjectStore`. The controller still owns
+  recovery and UI state transitions; loading shares the same file-size limit.
+  Build validation is pending.
+
 - Imported-grid conversion to the editable C++ export model now lives in
   `DpsimCppNetworkAdapter`; the controller retains workflow and error handling.
   The export format is unchanged. Build validation for this extraction is

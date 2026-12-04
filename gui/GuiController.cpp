@@ -10,6 +10,7 @@
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
 #include "GuiProjectAttachments.h"
+#include "GuiProjectStore.h"
 #include "GuiPlotRunSnapshots.h"
 #include "GuiZipArchive.h"
 #include "DpsimIeee9NetworkAdapter.h"
@@ -58,8 +59,6 @@
 #include <utility>
 
 namespace {
-constexpr qint64 MaximumProjectFileBytes = 512ll * 1024ll * 1024ll;
-
 QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   QVariantMap signature = configuration;
   for (const QString &key :
@@ -3542,35 +3541,10 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
     return false;
   }
-  QVariantMap portableWorkspace = m_workspaceState;
-  QString attachmentError;
-  QString attachmentGuidance;
-  if (!GuiProjectAttachments::prepareWorkspaceForSave(
-          &portableWorkspace, &attachmentError, &attachmentGuidance)) {
-    reportError(QStringLiteral("Could not package project results"),
-                attachmentError, attachmentGuidance);
-    return false;
-  }
-
-  const QJsonObject document = GuiProjectDocument::create(
-      m_templateId, m_mode, QJsonObject::fromVariantMap(m_configuration),
-      QJsonObject::fromVariantMap(portableWorkspace), m_symbolStyle);
-  QSaveFile output(path);
-  const QByteArray bytes =
-      QJsonDocument(document).toJson(QJsonDocument::Indented);
-  if (bytes.size() > MaximumProjectFileBytes) {
-    reportError(QStringLiteral("Could not save model"),
-                QStringLiteral("The `.sim` project exceeds the 512 MiB file "
-                               "limit."),
-                QStringLiteral("Reduce the retained run history or export "
-                               "the results separately before saving."));
-    return false;
-  }
-  if (!output.open(QIODevice::WriteOnly) ||
-      output.write(bytes) != bytes.size() || !output.commit()) {
-    reportError(QStringLiteral("Could not save model"), output.errorString(),
-                QStringLiteral("Choose a writable local folder and check that "
-                               "the file is not locked."));
+  GuiProjectStore::SaveError error;
+  if (!GuiProjectStore::save(path, m_templateId, m_mode, m_configuration,
+                             m_workspaceState, m_symbolStyle, &error)) {
+    reportError(error.title, error.message, error.guidance);
     return false;
   }
   if (m_writingRecoverySnapshot) {
@@ -3953,7 +3927,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     return false;
   }
   QFile input(path);
-  if (QFileInfo(path).size() > MaximumProjectFileBytes) {
+  if (QFileInfo(path).size() > GuiProjectStore::MaximumFileBytes) {
     reportError(QStringLiteral("Could not open model"),
                 QStringLiteral("The `.sim` project exceeds the 512 MiB file "
                                "limit."),
