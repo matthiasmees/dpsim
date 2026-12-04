@@ -114,6 +114,7 @@ flowchart TB
 - Keep canvas mutation commands and topology preview orchestration in `GuiControllerCanvas.cpp`; parameter and scheduled-event rules remain in their shared services.
 - Keep project fingerprinting, editable document state, model selection, and snapshot undo/redo in `GuiControllerDocument.cpp`; the `GuiController` constructor remains the composition point.
 - Keep scalar and component parameter edits in `GuiControllerParameters.cpp`, and scheduled canvas event edits in `GuiControllerEvents.cpp`; both retain the same QML facade and shared parameter/event policy services.
+- Keep EMT canvas component creation, connection, movement, deletion, duplication, rotation, and power-flow role changes in `GuiControllerComponents.cpp`; generic bus/branch canvas edits and topology preview stay in `GuiControllerCanvas.cpp`.
 - Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
 - Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.

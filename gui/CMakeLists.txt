@@ -23,6 +23,7 @@ qt_add_executable(dpsim-gui
 	GuiControllerSimulation.cpp
 	GuiControllerLayout.cpp
 	GuiControllerCanvas.cpp
+	GuiControllerComponents.cpp
 	GuiControllerParameters.cpp
 	GuiControllerEvents.cpp
 	GuiControllerDocument.cpp

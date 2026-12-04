@@ -1490,3 +1490,14 @@ to use the existing shared editor/policy services and preserve the same QML
 facade, signals, logging, result invalidation, and undo behavior. The macOS
 Release GUI build passed, as did focused canvas-settings, scheduled-event, and
 undo/redo checks (3/3). Linux and Windows validation remain pending.
+
+## Controller EMT component editing extraction (2026-12-04)
+
+EMT canvas component creation, port connection, movement, deletion, duplication,
+rotation, and power-flow role assignment now live in
+`GuiControllerComponents.cpp`. Generic bus/line/load operations and native C++
+topology preview remain in `GuiControllerCanvas.cpp`. The extraction preserves
+the existing controller/QML API and shared component catalog, geometry, and
+layout rules. The macOS Release GUI build passed; component-drop,
+port-connection, and undo/redo checks passed (3/3). Linux and Windows
+validation remain pending.
