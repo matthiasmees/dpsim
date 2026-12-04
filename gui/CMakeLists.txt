@@ -164,11 +164,13 @@ qt_add_qml_module(dpsim-gui
 	VERSION 1.0
 	QML_FILES
 		Main.qml
+		ProjectDialogs.qml
 		ApplicationHeader.qml
 		NetworkCanvasView.qml
 		PropertiesEditor.qml
 		NetworkLibraryWindow.qml
 		ParameterTableWindow.qml
+		ParameterTableState.qml
 		ParameterTableModel.js
 		CanvasModel.js
 		PlotWorkspaceWindow.qml

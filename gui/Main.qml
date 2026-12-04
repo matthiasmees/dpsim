@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import DPsim.Gui
 import "EngineeringUnits.js" as EngineeringUnits
-import "ParameterTableModel.js" as ParameterTableModel
 import "CanvasModel.js" as CanvasModel
 
 ApplicationWindow {
@@ -42,12 +41,12 @@ ApplicationWindow {
 		if (!guiController.modified) return
 		close.accepted = false
 		rootWindow.pendingDocumentAction = "close"
-		unsavedChangesDialog.open()
+		projectDialogs.unsavedChangesDialog.open()
 	}
 	Component.onCompleted: {
 		rootWindow.restoreProjectWorkspaceState()
 		rootWindow.refreshParameterTableData()
-		if (guiController.recoveryAvailable) recoveryDialog.open()
+		if (guiController.recoveryAvailable) projectDialogs.recoveryDialog.open()
 	}
 	onLeftPanelExpandedChanged: rootWindow.persistProjectWorkspaceState()
 	onRightPanelExpandedChanged: rootWindow.persistProjectWorkspaceState()
@@ -87,18 +86,24 @@ ApplicationWindow {
 	property bool integrateCppExport: false
 	property bool parameterTableExpanded: false
 	property var parameterTableWindow: null
-	property var parameterTableScrollView: null
+	property alias parameterTableScrollView: parameterTableState.scrollView
 	property int parameterTableTabIndex: 0
-	property string parameterTableSearch: ""
-	property string parameterTableSortKey: "name"
-	property bool parameterTableSortAscending: true
-	property var parameterTableSelection: ({})
-	property var parameterTableAllRows: []
-	property var parameterTableVisibleRows: []
-	property var parameterTableVisibleColumns: []
-	property bool parameterTableDataDirty: true
-	property string parameterBulkError: ""
+	property alias parameterTableSearch: parameterTableState.search
+	property alias parameterTableSortKey: parameterTableState.sortKey
+	property alias parameterTableSortAscending: parameterTableState.sortAscending
+	property alias parameterTableSelection: parameterTableState.selection
+	property alias parameterTableAllRows: parameterTableState.allRows
+	property alias parameterTableVisibleRows: parameterTableState.visibleRows
+	property alias parameterTableVisibleColumns: parameterTableState.visibleColumns
+	property alias parameterTableDataDirty: parameterTableState.dataDirty
+	property alias parameterBulkError: parameterTableState.bulkError
 	property bool resultsExpanded: true
+
+	ParameterTableState {
+		id: parameterTableState
+		hostWindow: rootWindow
+		controller: guiController
+	}
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
 	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
@@ -289,7 +294,7 @@ ApplicationWindow {
 		rootWindow.persistProjectWorkspaceState()
 		pendingDocumentAction = "open"
 		pendingDocumentUrl = entry.fileUrl
-		if (guiController.modified) unsavedChangesDialog.open()
+		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
 		else continuePendingDocumentAction()
 	}
 
@@ -375,7 +380,7 @@ ApplicationWindow {
 		id: openProjectAction
 		text: "Open…"
 		shortcut: StandardKey.Open
-		onTriggered: openCaseDialog.open()
+		onTriggered: projectDialogs.openCaseDialog.open()
 	}
 	Action {
 		id: undoAction
@@ -1130,14 +1135,48 @@ ApplicationWindow {
 		if (guiController.projectPath.length > 0) {
 			guiController.saveCurrentProjectAsync()
 		} else {
-			saveCaseDialog.open()
+			projectDialogs.saveCaseDialog.open()
+		}
+	}
+
+	function showUnsavedChangesDialog() {
+		projectDialogs.unsavedChangesDialog.open()
+	}
+
+	function openProjectFile(url) {
+		rootWindow.persistProjectWorkspaceState()
+		if (guiController.modified) {
+			rootWindow.pendingDocumentAction = "open"
+			rootWindow.pendingDocumentUrl = url
+			rootWindow.showUnsavedChangesDialog()
+		} else {
+			guiController.loadCaseAsync(url)
+		}
+	}
+
+	function cancelPendingDocumentAction() {
+		rootWindow.pendingDocumentAction = ""
+		rootWindow.pendingDocumentUrl = ""
+		rootWindow.pendingTemplateId = ""
+		rootWindow.pendingCimFiles = []
+	}
+
+	function cancelUnsavedChangeAction() {
+		var wasTemplateChange = rootWindow.pendingDocumentAction === "template"
+		rootWindow.cancelPendingDocumentAction()
+		if (!wasTemplateChange) return
+		for (var i = 0; i < templateBox.model.length; ++i) {
+			if (templateBox.model[i].id === guiController.templateId) {
+				templateBox.currentIndex = i
+				break
+			}
 		}
 	}
 
 	function requestNewModel(starter) {
 		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = starter ? "starter" : "new"
-		if (guiController.modified) unsavedChangesDialog.open()
+		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
 
@@ -1146,7 +1185,7 @@ ApplicationWindow {
 		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "template"
 		rootWindow.pendingTemplateId = templateId
-		if (guiController.modified) unsavedChangesDialog.open()
+		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
 
@@ -1154,7 +1193,7 @@ ApplicationWindow {
 		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "cim-demo"
 		rootWindow.pendingTemplateId = demoId
-		if (guiController.modified) unsavedChangesDialog.open()
+		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
 
@@ -1162,7 +1201,7 @@ ApplicationWindow {
 		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "cim-import"
 		rootWindow.pendingCimFiles = files
-		if (guiController.modified) unsavedChangesDialog.open()
+		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
 
@@ -1170,7 +1209,7 @@ ApplicationWindow {
 		rootWindow.persistProjectWorkspaceState()
 		rootWindow.pendingDocumentAction = "dpsim-cpp-import"
 		rootWindow.pendingDocumentUrl = url
-		if (guiController.modified) unsavedChangesDialog.open()
+		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
 		else rootWindow.continuePendingDocumentAction()
 	}
 
@@ -1827,184 +1866,30 @@ ApplicationWindow {
 	function engineeringPlotScale(values, unit, overlays) {
 		return EngineeringUnits.plotScale(values, unit, overlays || [])
 	}
-	function parameterTableCategory(kind) { return ParameterTableModel.parameterTableCategory(kind) }
-	function parameterTableKind(item, listKey) { return ParameterTableModel.parameterTableKind(item, listKey) }
-	function parameterBusDisplayName(id, config) { return ParameterTableModel.parameterBusDisplayName(id, config) }
-	function parameterModelLabel(kind) { return guiController.componentModelDisplayLabel(kind) || ParameterTableModel.parameterModelLabel(kind) }
-	function parameterDisplayName(kind, item, index, config) { return ParameterTableModel.parameterDisplayName(kind, item, index, config, guiController.componentModelDisplayLabel(kind)) }
-	function parameterValueLabel(key) { return ParameterTableModel.parameterValueLabel(key) }
-	function parameterTableDisplayValue(value) { return ParameterTableModel.parameterTableDisplayValue(value) }
-	function buildParameterTableRows() {
-		return ParameterTableModel.buildRows(rootWindow.networkConfiguration, {
-			genericCxx: rootWindow.isGenericCxxExample(),
-			templateId: guiController.templateId,
-			modelLabel: function(kind) { return guiController.componentModelDisplayLabel(kind) },
-			isEditable: function(id, key) { return guiController.isComponentParameterEditable(id, key) },
-			isDisplayable: function(id, key, kind, listKey) { return guiController.isComponentParameterDisplayable(id, key, kind, listKey) }
-		})
-	}
-	function allParameterTableRows() {
-		if (parameterTableDataDirty) {
-			parameterTableAllRows = buildParameterTableRows()
-			parameterTableDataDirty = false
-		}
-		return parameterTableAllRows
-	}
-	function refreshParameterTableData() {
-		parameterTableDataDirty = true
-		if (parameterTableExpanded) {
-			// C++ topology imports expose parameters on components, not bus rows.
-			// Open the first category that actually has model data so the overview
-			// does not appear blank on its default Buses tab.
-			parameterTableAllRows = buildParameterTableRows()
-			parameterTableDataDirty = false
-			if (rootWindow.isGenericCxxExample()) {
-				var currentHasValues = false
-				for (var i = 0; i < parameterTableAllRows.length; i++) {
-					var row = parameterTableAllRows[i]
-					if (row.category === parameterTableTabIndex && row.editable.length > 0) {
-						currentHasValues = true
-						break
-					}
-				}
-				if (!currentHasValues) {
-					for (var category = 0; category < 8; category++) {
-						var hasValues = false
-						for (var rowIndex = 0; rowIndex < parameterTableAllRows.length; rowIndex++) {
-							var candidate = parameterTableAllRows[rowIndex]
-							if (candidate.category === category && candidate.editable.length > 0) {
-								hasValues = true
-								break
-							}
-						}
-						if (hasValues) {
-							parameterTableTabIndex = category
-							break
-						}
-					}
-				}
-			}
-			refreshParameterTableView()
-		}
-	}
-	function refreshParameterTableView() {
-		if (parameterTableDataDirty) {
-			parameterTableAllRows = buildParameterTableRows()
-			parameterTableDataDirty = false
-		}
-		var query = parameterTableSearch.trim().toLowerCase()
-		var rows = parameterTableAllRows.filter(function(row) {
-			return row.category === parameterTableTabIndex && (!query ||
-				[row.name, row.id, row.kind, row.connected].join(" ").toLowerCase().indexOf(query) >= 0)
-		})
-		var key = parameterTableSortKey, ascending = parameterTableSortAscending
-		rows.sort(function(a, b) {
-			if (query) {
-				var aExact = String(a.id || "").toLowerCase() === query ||
-					String(a.name || "").toLowerCase() === query
-				var bExact = String(b.id || "").toLowerCase() === query ||
-					String(b.name || "").toLowerCase() === query
-				if (aExact !== bExact) return aExact ? -1 : 1
-			}
-			var av = String(a[key] || "").toLowerCase(), bv = String(b[key] || "").toLowerCase()
-			return (av < bv ? -1 : (av > bv ? 1 : 0)) * (ascending ? 1 : -1)
-		})
-		parameterTableVisibleRows = rows
-		var columns = ({}), result = []
-		for (var i = 0; i < rows.length; i++)
-			for (var p = 0; p < rows[i].editable.length; p++) {
-				var parameter = rows[i].editable[p]
-				if (!columns[parameter.key]) columns[parameter.key] = {key:parameter.key, label:parameter.label, maxValue:0}
-				var numericValue = Number(parameter.value)
-				if (isFinite(numericValue)) columns[parameter.key].maxValue = Math.max(columns[parameter.key].maxValue, Math.abs(numericValue))
-			}
-		for (var columnKey in columns) {
-			var column = columns[columnKey]
-			var view = rootWindow.engineeringParameterView(columnKey, column.maxValue, column.label)
-			column.factor = view ? view.factor : 1
-			column.label = view ? view.label : column.label
-			result.push(column)
-		}
-		result.sort(function(a, b) {
-			var left = String(a.label).toLowerCase(), right = String(b.label).toLowerCase()
-			return left < right ? -1 : (left > right ? 1 : a.key.localeCompare(b.key))
-		})
-		parameterTableVisibleColumns = result
-	}
-	function parameterTableValueForComponent(id, key) {
-		var rows = allParameterTableRows()
-		for (var i = 0; i < rows.length; i++) {
-			if (rows[i].id !== id) continue
-			for (var p = 0; p < rows[i].editable.length; p++)
-				if (rows[i].editable[p].key === key) return rows[i].editable[p].value
-		}
-		return undefined
-	}
-	function parameterTableRows() {
-		return parameterTableVisibleRows
-	}
-	function parameterTableColumns() {
-		return parameterTableVisibleColumns
-	}
-	function parameterTableColumnValue(row, key) {
-		for (var i = 0; i < row.editable.length; i++)
-			if (row.editable[i].key === key) return row.editable[i]
-		return null
-	}
-	function parameterTableContentWidth() {
-		return Math.max(0, parameterTableScrollView ? parameterTableScrollView.availableWidth : 0)
-	}
-	function parameterTableColumnUnit() {
-		var columns = parameterTableColumns().length
-		var available = Math.max(0, (parameterTableScrollView ? parameterTableScrollView.availableWidth : 0) - 36 - columns)
-		return available / (3.9 + columns)
-	}
-	function parameterTableMetadataWidth(key) {
-		var weights = {name: 1.05, id: 0.9, kind: 0.8, connected: 1.15}
-		return parameterTableColumnUnit() * (weights[key] || 1)
-	}
-	function parameterTableNumericColumnWidth() {
-		return parameterTableColumnUnit()
-	}
-	function toggleParameterTableSelection(id, checked) {
-		var next = ({})
-		for (var key in parameterTableSelection) if (parameterTableSelection[key]) next[key] = true
-		if (checked) next[id] = true
-		else delete next[id]
-		parameterTableSelection = next
-	}
-	function selectedParameterTableRows() {
-		return parameterTableAllRows.filter(function(row) { return !!parameterTableSelection[row.id] })
-	}
-	function selectedParameterBulkKeys() {
-		var rows = selectedParameterTableRows()
-		if (!rows.length) return []
-		return rows[0].editable.filter(function(parameter) {
-			return parameter.editable !== false && rows.every(function(row) {
-				return row.editable.some(function(candidate) {
-					return candidate.key === parameter.key && candidate.editable !== false
-				})
-			})
-		}).map(function(parameter) { return parameter.key })
-	}
-	function applyParameterBulk(key, operation, amount) {
-		var rows = selectedParameterTableRows(), edits = [], error = ""
-		if (!rows.length || !isFinite(amount)) error = "Select components and enter a valid numeric change."
-		for (var i = 0; !error && i < rows.length; i++) {
-			var row = rows[i], found = row.editable.find(function(parameter) { return parameter.key === key })
-			if (!found || found.editable === false) { error = "The selected components do not share an editable version of this parameter."; break }
-			var current = Number(found.value), value = operation === "Increase by %" ? current * (1 + amount / 100) : (operation === "Add value" ? current + amount : amount)
-			if (!isFinite(value) || (value < 0 && key !== "susceptanceS") || value > 1e12 ||
-				((key.endsWith("Ohm") || key.endsWith("H") || key === "ratioAbs" || (row.kind === "ssn-rlc" && key === "capacitanceF")) && value <= 0)) {
-				error = "The preview contains a value outside the supported range for " + row.name + "."; break
-			}
-			edits.push({kind:row.kind, id:row.id, key:key, value:value})
-		}
-		if (error) { parameterBulkError = error; return false }
-		if (!guiController.setComponentValues(edits)) { parameterBulkError = "The change was rejected. Check component support and parameter ranges."; return false }
-		parameterBulkError = ""
-		return true
-	}
+	function parameterTableCategory(kind) { return parameterTableState.parameterTableCategory(kind) }
+	function parameterTableKind(item, listKey) { return parameterTableState.parameterTableKind(item, listKey) }
+	function parameterBusDisplayName(id, config) { return parameterTableState.parameterBusDisplayName(id, config) }
+	function parameterModelLabel(kind) { return parameterTableState.parameterModelLabel(kind) }
+	function parameterDisplayName(kind, item, index, config) { return parameterTableState.parameterDisplayName(kind, item, index, config) }
+	function parameterValueLabel(key) { return parameterTableState.parameterValueLabel(key) }
+	function parameterTableDisplayValue(value) { return parameterTableState.parameterTableDisplayValue(value) }
+	function buildParameterTableRows() { return parameterTableState.buildParameterTableRows() }
+	function allParameterTableRows() { return parameterTableState.allParameterTableRows() }
+	function refreshParameterTableData() { parameterTableState.refreshParameterTableData() }
+	function refreshParameterTableView() { parameterTableState.refreshParameterTableView() }
+	function parameterTableValueForComponent(id, key) { return parameterTableState.parameterTableValueForComponent(id, key) }
+	function parameterTableRows() { return parameterTableState.parameterTableRows() }
+	function parameterTableColumns() { return parameterTableState.parameterTableColumns() }
+	function parameterTableColumnValue(row, key) { return parameterTableState.parameterTableColumnValue(row, key) }
+	function parameterTableContentWidth() { return parameterTableState.parameterTableContentWidth() }
+	function parameterTableColumnUnit() { return parameterTableState.parameterTableColumnUnit() }
+	function parameterTableMetadataWidth(key) { return parameterTableState.parameterTableMetadataWidth(key) }
+	function parameterTableNumericColumnWidth() { return parameterTableState.parameterTableNumericColumnWidth() }
+	function toggleParameterTableSelection(id, checked) { parameterTableState.toggleParameterTableSelection(id, checked) }
+	function selectedParameterTableRows() { return parameterTableState.selectedParameterTableRows() }
+	function selectedParameterBulkKeys() { return parameterTableState.selectedParameterBulkKeys() }
+	function applyParameterBulk(key, operation, amount) { return parameterTableState.applyParameterBulk(key, operation, amount) }
+
 	function themePaletteSnapshot() {
 		return {window: palette.window, base: palette.base, text: palette.text,
 			button: palette.button, buttonText: palette.buttonText,
@@ -2816,9 +2701,9 @@ ApplicationWindow {
 			hostWindow: rootWindow
 			controller: guiController
 			dialogs: ({
-				saveAs: saveCaseDialog, openProject: openCaseDialog,
-				exportCpp: exportCppOptionsDialog, importCim: importCimDialog,
-				importCpp: importDpsimCppDialog, exportCim: exportCimDialog,
+				saveAs: projectDialogs.saveCaseDialog, openProject: projectDialogs.openCaseDialog,
+				exportCpp: exportCppOptionsDialog, importCim: projectDialogs.importCimDialog,
+				importCpp: projectDialogs.importDpsimCppDialog, exportCim: projectDialogs.exportCimDialog,
 				networkLibrary: networkLibraryWindow, events: eventsPopup,
 				settings: settingsPopup, logging: loggingPopup
 			})
@@ -2995,8 +2880,8 @@ ApplicationWindow {
 				panelColor: rootWindow.colorPanel
 				accentColor: rootWindow.colorAccent
 				onOpenEntryRequested: rootWindow.openNetworkLibraryEntry(entry)
-				onOpenProjectRequested: openCaseDialog.open()
-				onImportCimRequested: importCimDialog.open()
+				onOpenProjectRequested: projectDialogs.openCaseDialog.open()
+				onImportCimRequested: projectDialogs.importCimDialog.open()
 			}
 
 			Component {
@@ -3117,50 +3002,10 @@ ApplicationWindow {
 		}
 	}
 
-	FileDialog {
-		id: openCaseDialog
-		title: "Open DPsim project"
-		fileMode: FileDialog.OpenFile
-		nameFilters: ["DPsim projects (*.sim)", "Legacy DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
-		onAccepted: {
-			rootWindow.persistProjectWorkspaceState()
-			if (guiController.modified) {
-				rootWindow.pendingDocumentAction = "open"
-				rootWindow.pendingDocumentUrl = selectedFile
-				unsavedChangesDialog.open()
-			} else {
-				guiController.loadCaseAsync(selectedFile)
-			}
-		}
-	}
-	FileDialog {
-		id: importCimDialog
-		title: "Import CIM / CGMES network profiles"
-		fileMode: FileDialog.OpenFiles
-		nameFilters: ["CIM demo packages (*.zip)", "CIM RDF/XML (*.xml *.rdf)", "XML files (*.xml)", "All files (*)"]
-		onAccepted: rootWindow.requestCimImport(selectedFiles)
-	}
-	FileDialog {
-		id: importDpsimCppDialog
-		title: "Import DPsim C++ example"
-		fileMode: FileDialog.OpenFile
-		nameFilters: ["C++ source files (*.cpp)", "All files (*)"]
-		onAccepted: rootWindow.requestDpsimCppImport(selectedFile)
-	}
-	FileDialog {
-		id: exportCppDialog
-		title: "Export to DPsim C++"
-		fileMode: FileDialog.SaveFile
-		defaultSuffix: "cpp"
-		nameFilters: ["DPsim C++ source (*.cpp)"]
-		onAccepted: {
-			rootWindow.caseLoadingMessage = "Exporting DPsim C++ source…"
-			rootWindow.caseLoading = true
-			Qt.callLater(function() {
-				if (!guiController.exportCppAsync(selectedFile, rootWindow.integrateCppExport))
-					rootWindow.caseLoading = false
-			})
-		}
+	ProjectDialogs {
+		id: projectDialogs
+		hostWindow: rootWindow
+		controller: guiController
 	}
 	Dialog {
 		id: exportCppOptionsDialog
@@ -3226,82 +3071,13 @@ ApplicationWindow {
 		onRejected: exportCppOptionsDialog.close()
 		onAccepted: {
 			exportCppOptionsDialog.close()
-			exportCppDialog.open()
+			projectDialogs.exportCppDialog.open()
 		}
 	}
 	FolderDialog {
 		id: dpsimSourceRootDialog
 		title: "Choose DPsim source checkout"
 		onAccepted: guiController.setDpsimSourceRoot(selectedFolder.toLocalFile())
-	}
-	FileDialog {
-		id: exportCimDialog
-		title: "Export current network as CIM RDF/XML"
-		fileMode: FileDialog.SaveFile
-		defaultSuffix: "xml"
-		nameFilters: ["CIM RDF/XML (*.xml)"]
-		onAccepted: guiController.exportCimAsync(selectedFile)
-	}
-	FileDialog {
-		id: saveCaseDialog
-		title: "Save DPsim project"
-		fileMode: FileDialog.SaveFile
-		defaultSuffix: "sim"
-		nameFilters: ["DPsim project (*.sim)", "Legacy DPsim case (*.dpsim.json)"]
-		onAccepted: {
-			rootWindow.persistProjectWorkspaceState()
-			guiController.saveCaseAsync(selectedFile)
-		}
-		onRejected: {
-			rootWindow.pendingDocumentAction = ""
-			rootWindow.pendingDocumentUrl = ""
-			rootWindow.pendingTemplateId = ""
-			rootWindow.pendingCimFiles = []
-		}
-	}
-	Dialog {
-		id: projectSavingDialog
-		objectName: "projectSavingDialog"
-		title: "Saving project"
-		visible: guiController.projectSaving
-		modal: true
-		closePolicy: Popup.NoAutoClose
-		anchors.centerIn: Overlay.overlay
-		width: Math.min(360, rootWindow.width - 40)
-		standardButtons: Dialog.NoButton
-		ColumnLayout {
-			width: parent.width
-			BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: guiController.projectSaving }
-			Label {
-				Layout.fillWidth: true
-				text: "Packaging results and saving the project…"
-				color: rootWindow.colorText
-				wrapMode: Text.WordWrap
-				horizontalAlignment: Text.AlignHCenter
-			}
-		}
-	}
-	Dialog {
-		id: projectLoadingDialog
-		objectName: "projectLoadingDialog"
-		title: "Opening project"
-		visible: guiController.projectLoading
-		modal: true
-		closePolicy: Popup.NoAutoClose
-		anchors.centerIn: Overlay.overlay
-		width: Math.min(360, rootWindow.width - 40)
-		standardButtons: Dialog.NoButton
-		ColumnLayout {
-			width: parent.width
-			BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: guiController.projectLoading }
-			Label {
-				Layout.fillWidth: true
-				text: "Validating project and restoring result attachments…"
-				color: rootWindow.colorText
-				wrapMode: Text.WordWrap
-				horizontalAlignment: Text.AlignHCenter
-			}
-		}
 	}
 	Menu {
 		id: componentContextMenu
@@ -3391,104 +3167,6 @@ ApplicationWindow {
 		}
 		MenuItem { action: fitCanvasAction }
 		MenuItem { action: resetCanvasZoomAction }
-	}
-	Dialog {
-		id: unsavedChangesDialog
-		objectName: "unsavedChangesDialog"
-		title: "Save changes?"
-		modal: true
-		closePolicy: Popup.NoAutoClose
-		anchors.centerIn: parent
-		width: Math.min(420, rootWindow.width - 40)
-		standardButtons: Dialog.NoButton
-		contentItem: ColumnLayout {
-			spacing: 14
-			Label {
-				Layout.fillWidth: true
-				text: "This model has unsaved changes. Save them before continuing?"
-				wrapMode: Text.WordWrap
-				color: rootWindow.colorText
-			}
-			RowLayout {
-				Layout.fillWidth: true
-				Item { Layout.fillWidth: true }
-				Button {
-					text: "Cancel"
-					onClicked: {
-						var wasTemplateChange = rootWindow.pendingDocumentAction === "template"
-						rootWindow.pendingDocumentAction = ""
-						rootWindow.pendingDocumentUrl = ""
-						rootWindow.pendingTemplateId = ""
-						if (wasTemplateChange) {
-							for (var i = 0; i < templateBox.model.length; ++i) {
-								if (templateBox.model[i].id === guiController.templateId) {
-									templateBox.currentIndex = i
-									break
-								}
-							}
-						}
-						unsavedChangesDialog.close()
-					}
-				}
-				Button {
-					text: "Don't Save"
-					onClicked: {
-						guiController.discardRecoverySnapshot()
-						unsavedChangesDialog.close()
-						rootWindow.continuePendingDocumentAction()
-					}
-				}
-				Button {
-					text: "Save"
-					highlighted: true
-					onClicked: {
-						unsavedChangesDialog.close()
-						rootWindow.saveAndContinue()
-					}
-				}
-			}
-		}
-	}
-	Dialog {
-		id: recoveryDialog
-		objectName: "recoveryDialog"
-		title: "Recover unsaved work?"
-		modal: true
-		closePolicy: Popup.NoAutoClose
-		anchors.centerIn: parent
-		width: Math.min(440, rootWindow.width - 40)
-		standardButtons: Dialog.NoButton
-		contentItem: ColumnLayout {
-			spacing: 14
-			Label {
-				Layout.fillWidth: true
-				text: "An autosaved draft from an earlier session is available. Restore it as an unsaved project, or discard the recovery copy."
-				wrapMode: Text.WordWrap
-				color: rootWindow.colorText
-			}
-			RowLayout {
-				Layout.fillWidth: true
-				Item { Layout.fillWidth: true }
-				Button {
-					text: "Discard recovery"
-					onClicked: {
-						guiController.discardRecoverySnapshot()
-						recoveryDialog.close()
-					}
-				}
-				Button {
-					text: "Restore draft"
-					highlighted: true
-					onClicked: {
-						if (guiController.restoreRecoverySnapshot()) {
-							rootWindow.selectedComponentId = ""
-							rootWindow.selectedBusId = ""
-							recoveryDialog.close()
-						}
-					}
-				}
-			}
-		}
 	}
 	Connections {
 		target: guiController

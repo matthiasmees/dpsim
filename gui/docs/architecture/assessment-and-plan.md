@@ -1552,3 +1552,18 @@ the component remains the direct `SplitView` child so panel sizing and collapse
 behavior are preserved. The macOS Release GUI build passed; canvas-settings,
 power-flow-role, and undo/redo checks passed (3/3). Linux and Windows validation
 remain pending.
+
+## QML workflow ownership follow-up (2026-12-04)
+
+`ProjectDialogs.qml` now owns project open/save/import/export file pickers,
+save/load progress, unsaved-change decisions, and recovery presentation.
+`Main.qml` retains document-action policy and pending document state, exposed
+through explicit host operations. `ParameterTableState.qml` now owns parameter
+overview row construction, filtering, sorting, selection, column sizing, and
+bulk-edit validation. Root-level aliases preserve the serialized tab/search /
+sort/selection state and the QML/C++ verifier surface while implementation
+moves behind these components. `Main.qml` is now 3,216 lines (from 6,301 at
+the audit baseline). The macOS Release GUI target builds, and the existing
+IEEE118 parameter-overview verifier passes. This is a focused macOS check;
+Linux and Windows validation for these new component boundaries remains
+pending.
