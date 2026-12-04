@@ -1407,3 +1407,13 @@ work separate from document, simulation and interchange workflows. The
 macOS Release GUI built, and the focused logging-settings and theme-consistency
 CTests passed 2/2. Linux behavior is not rerun on this revision; Windows
 validation remains pending.
+
+## Controller results and workspace extraction (2026-12-04)
+
+Plot-run snapshots, result CSV export, Plot Workspace CSV/image export, and
+saved Plot Workspace layouts now live in `GuiControllerResults.cpp`. The
+controller remains the QML-facing workflow owner for progress, status, error
+reporting, and completion signals; workers still capture value snapshots and
+publish results on the controller thread. macOS Release build validation
+passed, along with focused CSV-export, project-persistence, and plot-workspace
+checks (3/3). Linux and Windows validation remain pending.

@@ -17,6 +17,7 @@ qt_add_executable(dpsim-gui
 	GuiTextInputEscapeFilter.h
 	GuiController.cpp
 	GuiControllerUiSettings.cpp
+	GuiControllerResults.cpp
 	GuiController.h
 	GuiCimDemoCatalog.cpp
 	GuiCimDemoCatalog.h

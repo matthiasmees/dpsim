@@ -106,6 +106,7 @@ flowchart TB
 
 - Make the current implicit state boundaries explicit: editable document, UI preferences, workspace, and run lifecycle.
 - Keep `GuiController` as the stable QML facade while placing cohesive preference and presentation adapters in focused translation units; `GuiControllerUiSettings.cpp` now owns theme, logging preferences, canvas appearance, and QML-facing geometry wrappers.
+- Keep results and workspace operations grouped behind the same facade; `GuiControllerResults.cpp` now owns plot-run snapshots, CSV/image exports, and saved plot layouts while preserving controller-thread completion notifications.
 - Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
 - Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.
