@@ -1839,3 +1839,9 @@ claim that the full scope is complete.
   archived-result checks now live in `ProjectPersistenceVerifier`; the CLI
   flag and behavior are unchanged. The macOS Release build and focused CTest
   passed. Linux and Windows validation remain pending.
+- Asynchronous project save (2026-12-04): GUI Save and Save As actions now
+  snapshot project data and package result attachments on Qt's worker pool,
+  display a modal progress state, and continue pending document actions only
+  after a successful write. Synchronous save remains for recovery and
+  integration callers. The macOS Release build and project-persistence CTest
+  passed; Linux and Windows validation remain pending.

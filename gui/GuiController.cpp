@@ -58,6 +58,15 @@
 #include <utility>
 
 namespace {
+struct GuiProjectSaveResult {
+  GuiProjectStore::Error error;
+  QString path;
+  QString templateId;
+  QVariantMap configuration;
+  QByteArray fingerprint;
+  bool success = false;
+};
+
 QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   QVariantMap signature = configuration;
   for (const QString &key :
@@ -607,13 +616,15 @@ void GuiController::updateProjectModified() {
 }
 
 void GuiController::setProjectSaved(const QString &path) {
+  setProjectSaved(path, projectFingerprint());
+}
+
+void GuiController::setProjectSaved(const QString &path,
+                                    const QByteArray &savedFingerprint) {
   const bool pathChanged = m_projectPath != path;
   m_projectPath = path;
-  m_savedProjectFingerprint = projectFingerprint();
-  if (m_modified) {
-    m_modified = false;
-    emit modifiedChanged();
-  }
+  m_savedProjectFingerprint = savedFingerprint;
+  updateProjectModified();
   if (pathChanged)
     emit projectPathChanged();
 }
@@ -2731,6 +2742,78 @@ bool GuiController::saveCurrentProject() {
   if (m_projectPath.isEmpty())
     return false;
   return saveCase(QUrl::fromLocalFile(m_projectPath));
+}
+
+bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
+  const QString path = fileUrl.toLocalFile();
+  if (path.isEmpty()) {
+    appendLog(QStringLiteral("Save cancelled: choose a local case file."));
+    return false;
+  }
+  if (m_projectSaveInProgress) {
+    appendLog(QStringLiteral("A project save is already in progress."));
+    return false;
+  }
+
+  GuiProjectSaveResult snapshot;
+  snapshot.path = path;
+  snapshot.templateId = m_templateId;
+  snapshot.configuration = m_configuration;
+  snapshot.fingerprint = projectFingerprint();
+  const QString mode = m_mode;
+  const QVariantMap workspace = m_workspaceState;
+  const QString symbolStyle = m_symbolStyle;
+
+  m_projectSaveInProgress = true;
+  emit projectSavingChanged();
+  m_status = QStringLiteral("Saving project…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Saving project to %1").arg(path));
+
+  auto *watcher = new QFutureWatcher<GuiProjectSaveResult>(this);
+  connect(watcher, &QFutureWatcher<GuiProjectSaveResult>::finished, this,
+          [this, watcher]() {
+            m_projectSaveInProgress = false;
+            emit projectSavingChanged();
+            bool success = false;
+            try {
+              const GuiProjectSaveResult result = watcher->result();
+              if (!result.success) {
+                reportError(result.error.title, result.error.message,
+                            result.error.guidance);
+              } else {
+                setProjectSaved(result.path, result.fingerprint);
+                NetworkLibraryStore::rememberProject(
+                    result.path, result.templateId, result.configuration);
+                discardRecoverySnapshot();
+                appendLog(QStringLiteral("Saved case to %1").arg(result.path));
+                m_status = QStringLiteral("Project saved");
+                emit statusChanged();
+                success = true;
+              }
+            } catch (const std::exception &error) {
+              reportError(QStringLiteral("Could not save model"),
+                          QString::fromUtf8(error.what()),
+                          QStringLiteral("Choose a writable local folder and "
+                                         "try saving again."));
+            }
+            emit projectSaveFinished(success);
+            watcher->deleteLater();
+          });
+  watcher->setFuture(
+      QtConcurrent::run([snapshot, mode, workspace, symbolStyle]() mutable {
+        snapshot.success = GuiProjectStore::save(
+            snapshot.path, snapshot.templateId, mode, snapshot.configuration,
+            workspace, symbolStyle, &snapshot.error);
+        return snapshot;
+      }));
+  return true;
+}
+
+bool GuiController::saveCurrentProjectAsync() {
+  if (m_projectPath.isEmpty())
+    return false;
+  return saveCaseAsync(QUrl::fromLocalFile(m_projectPath));
 }
 
 bool GuiController::autosaveRecoverySnapshot() {

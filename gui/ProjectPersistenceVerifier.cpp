@@ -18,6 +18,25 @@
 #include <iostream>
 #include <stdexcept>
 
+namespace {
+bool saveCaseAsyncAndWait(GuiController &controller, const QUrl &projectUrl) {
+  QEventLoop loop;
+  bool finished = false;
+  bool succeeded = false;
+  QObject::connect(&controller, &GuiController::projectSaveFinished, &loop,
+                   [&loop, &finished, &succeeded](bool success) {
+                     finished = true;
+                     succeeded = success;
+                     loop.quit();
+                   });
+  if (!controller.saveCaseAsync(projectUrl))
+    return false;
+  if (!finished)
+    loop.exec();
+  return finished && succeeded;
+}
+} // namespace
+
 int verifyProjectPersistence() {
   try {
     QTemporaryDir temporary;
@@ -93,9 +112,10 @@ int verifyProjectPersistence() {
     const QVariantMap expectedConfiguration = controller.configuration();
     const QUrl projectUrl = QUrl::fromLocalFile(
         temporary.filePath(QStringLiteral("roundtrip.sim")));
-    if (!controller.saveCase(projectUrl) || controller.modified())
+    if (!saveCaseAsyncAndWait(controller, projectUrl) || controller.modified())
       throw std::runtime_error(
-          "Saving did not write the project or clear its dirty state.");
+          "Asynchronous save did not write the project or clear its dirty "
+          "state.");
     QFile portableProject(projectUrl.toLocalFile());
     if (!portableProject.open(QIODevice::ReadOnly))
       throw std::runtime_error("Could not inspect the portable .sim data.");

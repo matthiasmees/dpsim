@@ -1263,3 +1263,15 @@ roundtrips, archived plot results, dirty-state handling, and malformed or
 duplicate-ID rejection keep their existing assertions and command-line entry.
 The macOS Release GUI build and focused CTest passed; Linux and Windows
 validation remain pending.
+
+## Asynchronous project save (2026-12-04)
+
+QML Save and Save As actions now pass immutable project/workspace snapshots to
+`GuiProjectStore::save` on Qt's worker pool, keeping result attachment
+packaging and atomic file output off the GUI thread. Completion updates the
+saved fingerprint to the exact snapshot, remembers the saved network, and
+continues a pending new/open/close action only after success. A modal progress
+dialog prevents conflicting document actions during the write. Existing
+synchronous APIs remain for recovery and integration callers. The macOS
+Release GUI build and project-persistence CTest passed; Linux and Windows
+validation remain pending.

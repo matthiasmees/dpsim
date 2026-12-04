@@ -20,6 +20,10 @@ ApplicationWindow {
 	title: "DPsim · Power System Studio" + (guiController.modified ? " *" : "")
 	onClosing: function(close) {
 		rootWindow.persistProjectWorkspaceState()
+		if (guiController.projectSaving) {
+			close.accepted = false
+			return
+		}
 		if (rootWindow.allowCloseWithoutSave) {
 			rootWindow.allowCloseWithoutSave = false
 			return
@@ -311,6 +315,10 @@ ApplicationWindow {
 		}
 		function onPlotRunSnapshotLoaded(runId, result, error) {
 			rootWindow.acceptPlotRunSnapshot(runId, result, error)
+		}
+		function onProjectSaveFinished(success) {
+			if (success && rootWindow.pendingDocumentAction.length > 0)
+				rootWindow.continuePendingDocumentAction()
 		}
 	}
 	Connections {
@@ -1089,7 +1097,7 @@ ApplicationWindow {
 	function saveAndContinue() {
 		rootWindow.persistProjectWorkspaceState()
 		if (guiController.projectPath.length > 0) {
-			if (guiController.saveCurrentProject()) rootWindow.continuePendingDocumentAction()
+			guiController.saveCurrentProjectAsync()
 		} else {
 			saveCaseDialog.open()
 		}
@@ -5276,14 +5284,35 @@ ApplicationWindow {
 		nameFilters: ["DPsim project (*.sim)", "Legacy DPsim case (*.dpsim.json)"]
 		onAccepted: {
 			rootWindow.persistProjectWorkspaceState()
-			if (guiController.saveCase(selectedFile) && rootWindow.pendingDocumentAction.length > 0)
-				Qt.callLater(rootWindow.continuePendingDocumentAction)
+			guiController.saveCaseAsync(selectedFile)
 		}
 		onRejected: {
 			rootWindow.pendingDocumentAction = ""
 			rootWindow.pendingDocumentUrl = ""
 			rootWindow.pendingTemplateId = ""
 			rootWindow.pendingCimFiles = []
+		}
+	}
+	Dialog {
+		id: projectSavingDialog
+		objectName: "projectSavingDialog"
+		title: "Saving project"
+		visible: guiController.projectSaving
+		modal: true
+		closePolicy: Popup.NoAutoClose
+		anchors.centerIn: Overlay.overlay
+		width: Math.min(360, rootWindow.width - 40)
+		standardButtons: Dialog.NoButton
+		ColumnLayout {
+			width: parent.width
+			BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: guiController.projectSaving }
+			Label {
+				Layout.fillWidth: true
+				text: "Packaging results and saving the project…"
+				color: rootWindow.colorText
+				wrapMode: Text.WordWrap
+				horizontalAlignment: Text.AlignHCenter
+			}
 		}
 	}
 	Menu {
