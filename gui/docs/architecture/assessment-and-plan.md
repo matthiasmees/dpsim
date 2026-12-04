@@ -1633,6 +1633,15 @@ scenario definitions, editing, simulation, and result checks are unchanged.
 The macOS Release GUI target builds, and the EMT simulation matrix CTest passes
 (1/1). Linux and Windows validation remain pending.
 
+## EMT canvas UI verifier extraction (2026-12-05)
+
+The `--verify-emt3-canvas-ui` workflow now lives in
+`Emt3CanvasUiVerifier.cpp`; `main.cpp` keeps the command dispatch and passes
+the existing controller and QML engine. Fresh-start state, canvas editing,
+parameters, events, logging, themes, and SSN construction checks retain their
+prior coverage. The macOS Release GUI target builds, and the EMT canvas UI
+CTest passes (1/1). Linux and Windows validation remain pending.
+
 ## Plot workspace state extraction follow-up (2026-12-04)
 
 `PlotWorkspaceState.qml` now owns archived plot runs and snapshot loading,
