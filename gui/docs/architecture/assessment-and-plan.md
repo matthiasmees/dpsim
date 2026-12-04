@@ -680,6 +680,8 @@ retains the user workflow and error presentation, and the helper uses Qt file
 and path APIs so the shared implementation does not depend on POSIX process or
 filesystem behavior. The macOS Release GUI rebuilt; the focused C++ verifier
 imported all 128 eligible examples and passed editable-canvas export. Repeated
-topology loading emitted symbol-image-provider warnings during that verifier;
-the result is preserved here as a separate issue to investigate. Linux and
-Windows runtime validation remain pending.
+topology loading initially exposed warnings for intentionally unillustrated
+components, which were sending empty URLs to the SVG provider. `SymbolImage.qml`
+now clears the source for those cases. Repeating the same verifier still passes
+for all 128 examples, and the captured output contains no provider failures.
+Linux and Windows runtime validation remain pending.

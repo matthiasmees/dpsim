@@ -10,7 +10,7 @@ Item {
 
 	Image {
 		anchors.fill: parent
-		source: "image://dpsim-symbols/" + root.source + "?tint=" + encodeURIComponent(root.tint.toString())
+		source: root.source === "" ? "" : "image://dpsim-symbols/" + root.source + "?tint=" + encodeURIComponent(root.tint.toString())
 		fillMode: Image.PreserveAspectFit
 		smooth: true
 	}
