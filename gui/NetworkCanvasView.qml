@@ -252,37 +252,33 @@ Rectangle {
 								start = rectangleEdge(busPoint, componentPoint, 56, 26)
 								end = rectangleEdge(componentPoint, busPoint, 43, 20)
 							}
-							var path = [start.x, start.y]
-							if (hasRoute) {
-								for (var routePointOffset = 2; routePointOffset < finalPointOffset; routePointOffset++)
-									path.push(routeGeometry.points[routePointOffset])
-							} else if (iecSymbols) {
-								// Follow the rotated symbol axis with a single local elbow.
-								var componentSide = hostWindow.componentPortSide(block, terminal)
-								if (componentSide === 0 || componentSide === 1) path.push(start.x, end.y)
-								else path.push(end.x, start.y)
-							} else {
-								var midX = (start.x + end.x) / 2
-								path.push(midX, start.y, midX, end.y)
-							}
-							path.push(end.x, end.y)
 							if (cullToViewport && !hasRoute) {
-								var minX = path[0], maxX = path[0]
-								var minY = path[1], maxY = path[1]
-								for (var bp = 2; bp < path.length; bp += 2) {
-									minX = Math.min(minX, path[bp]); maxX = Math.max(maxX, path[bp])
-									minY = Math.min(minY, path[bp + 1]); maxY = Math.max(maxY, path[bp + 1])
-								}
+								var minX = Math.min(start.x, end.x), maxX = Math.max(start.x, end.x)
+								var minY = Math.min(start.y, end.y), maxY = Math.max(start.y, end.y)
 								if (maxX < visibleSceneLeft || minX > visibleSceneRight ||
 									maxY < visibleSceneTop || minY > visibleSceneBottom) return
 							}
 							var dashed = block.kind === "transformer"
 							var group = connectionGroups.length ? connectionGroups[connectionGroups.length - 1] : null
 							if (!group || group.color !== color || group.dashed !== dashed) {
-								group = {color:color, dashed:dashed, paths:[]}
+								group = {color:color, dashed:dashed, coordinates:[]}
 								connectionGroups.push(group)
 							}
-							group.paths.push(path)
+							var coordinates = group.coordinates
+							coordinates.push(start.x, start.y)
+							if (hasRoute) {
+								for (var routePointOffset = 2; routePointOffset < finalPointOffset; routePointOffset++)
+									coordinates.push(routeGeometry.points[routePointOffset])
+							} else if (iecSymbols) {
+								// Follow the rotated symbol axis with a single local elbow.
+								var componentSide = hostWindow.componentPortSide(block, terminal)
+								if (componentSide === 0 || componentSide === 1) coordinates.push(start.x, end.y)
+								else coordinates.push(end.x, start.y)
+							} else {
+								var midX = (start.x + end.x) / 2
+								coordinates.push(midX, start.y, midX, end.y)
+							}
+							coordinates.push(end.x, end.y, null)
 						}
 						for (var wi = 0; wi < blocks.length; wi++) {
 							var wiredBlock = blocks[wi]
@@ -294,11 +290,18 @@ Rectangle {
 						for (var gi = 0; gi < connectionGroups.length; gi++) {
 							var connectionGroup = connectionGroups[gi]
 							ctx.beginPath()
-							for (var gp = 0; gp < connectionGroup.paths.length; gp++) {
-								var connectionPath = connectionGroup.paths[gp]
-								ctx.moveTo(connectionPath[0], connectionPath[1])
-								for (var gpi = 2; gpi < connectionPath.length; gpi += 2)
-									ctx.lineTo(connectionPath[gpi], connectionPath[gpi + 1])
+							var coordinates = connectionGroup.coordinates
+							var pathStart = true
+							for (var gpi = 0; gpi < coordinates.length;) {
+								var pointX = coordinates[gpi++]
+								if (pointX === null) {
+									pathStart = true
+									continue
+								}
+								var pointY = coordinates[gpi++]
+								if (pathStart) ctx.moveTo(pointX, pointY)
+								else ctx.lineTo(pointX, pointY)
+								pathStart = false
 							}
 							ctx.strokeStyle = connectionGroup.color
 							ctx.lineWidth = 1.5 * inverseCanvasScale

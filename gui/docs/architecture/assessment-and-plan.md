@@ -860,6 +860,19 @@ symbol style, and theme once per paint for the overlay loops. The macOS Release
 GUI target rebuilt successfully. Interactive viewport behavior and runtime
 performance comparison, plus Linux and Windows validation, remain pending.
 
+## Large-network canvas path-buffer allocation reduction (2026-12-05)
+
+Large-network connection repaint no longer allocates a separate JavaScript
+array for each visible route. It appends each ordered subpath to a flat
+style-group coordinate buffer and uses explicit separators while stroking,
+preserving route vertices, color/dash grouping, and draw order. Non-routed
+orthogonal paths use endpoint bounds for viewport culling, avoiding a second
+pass over their generated points. The macOS Release GUI target builds, and the
+layout/zoom stress and component-port-connection workflows pass (2/2). The
+stress run used the offscreen backend and is not representative of desktop paint
+latency; a controlled visible-session comparison and Linux/Windows validation
+remain pending, so no speedup is claimed.
+
 ## Component parameter edit service extraction (2026-12-04)
 
 The source-specific editable-key rules, parameter validation, configuration
