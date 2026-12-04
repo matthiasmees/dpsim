@@ -1395,3 +1395,15 @@ has a platform-parameterized path test so all three selection rules can be
 checked on one host. The macOS Release GUI build and all 13 `GuiPathsTests`
 passed, including all three selection rules. Native Linux and Windows builds
 remain pending.
+
+## Controller UI settings extraction (2026-12-04)
+
+Canvas appearance persistence, symbol style, theme and logging preference
+operations, and the QML-facing wrappers for shared component geometry now
+live in `GuiControllerUiSettings.cpp`. The methods remain on the same
+`GuiController` facade, so QML properties, signals and behavior are unchanged;
+the new translation unit is a small first step toward keeping UI preference
+work separate from document, simulation and interchange workflows. The
+macOS Release GUI built, and the focused logging-settings and theme-consistency
+CTests passed 2/2. Linux behavior is not rerun on this revision; Windows
+validation remains pending.
