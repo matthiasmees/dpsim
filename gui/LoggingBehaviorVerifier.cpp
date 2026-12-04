@@ -1,15 +1,21 @@
 #include "LoggingBehaviorVerifier.h"
 
 #include "GuiController.h"
+#include "SimulationAdapter.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QMetaObject>
+#include <QStringList>
 #include <QTextStream>
 #include <QVariant>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
 
 int verifyActivitySeverity(GuiController &controller) {
   controller.appendLog(QStringLiteral("Completed a test simulation run."));
@@ -86,4 +92,149 @@ int verifyLoggingCheckbox(GuiController &controller, QObject *root) {
       << ", can turn on=" << canTurnOn << ", can turn off=" << canTurnOff
       << ")\n";
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+int verifyBuiltInLogging() {
+  DpsimSimulationAdapter adapter;
+  try {
+    for (const QString &templateId :
+         {QStringLiteral("ieee39"), QStringLiteral("ieee118")}) {
+      QVariantMap configuration;
+      for (const QVariant &entry : adapter.templates()) {
+        const QVariantMap map = entry.toMap();
+        if (map.value(QStringLiteral("id")).toString() == templateId) {
+          configuration =
+              map.value(QStringLiteral("initialConfiguration")).toMap();
+          break;
+        }
+      }
+      if (configuration.isEmpty())
+        throw std::runtime_error("Could not load built-in template " +
+                                 templateId.toStdString());
+      configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
+      configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.001);
+      configuration.insert(
+          QStringLiteral("guiLoggingOptions"),
+          QVariantMap{{QStringLiteral("busVoltages"), true},
+                      {QStringLiteral("componentCurrents"), false},
+                      {QStringLiteral("power"), false},
+                      {QStringLiteral("deviceState"), false},
+                      {QStringLiteral("voltageRms"), false},
+                      {QStringLiteral("voltagePhases"), true}});
+      const QVariantMap allBusResult =
+          adapter.run(QStringLiteral("EMT"), templateId, configuration,
+                      std::make_shared<std::atomic_bool>(false));
+      QStringList busVoltageNames;
+      bool currentSeriesWhenDisabled = false;
+      for (const QVariant &series :
+           allBusResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QString name =
+            series.toMap().value(QStringLiteral("name")).toString();
+        if (name.startsWith(QStringLiteral("Voltage at Bus ")))
+          busVoltageNames.push_back(name);
+        currentSeriesWhenDisabled =
+            currentSeriesWhenDisabled ||
+            name.startsWith(QStringLiteral("Current in ")) ||
+            name.startsWith(QStringLiteral("Current through "));
+      }
+      if (currentSeriesWhenDisabled)
+        throw std::runtime_error(
+            templateId.toStdString() +
+            " logged component currents with current logging disabled.");
+      const int expectedBuses =
+          templateId == QStringLiteral("ieee39") ? 39 : 118;
+      if (busVoltageNames.size() < expectedBuses)
+        throw std::runtime_error(
+            QStringLiteral(
+                "%1 EMT logged %2 bus voltage signals, expected at least %3.")
+                .arg(templateId)
+                .arg(busVoltageNames.size())
+                .arg(expectedBuses)
+                .append(
+                    QStringLiteral(": %1").arg(busVoltageNames.join(", ")))
+                .toStdString());
+      QVariantMap selectedOnly = configuration;
+      QString selectedBusName;
+      const QString selectedBusId =
+          configuration.value(QStringLiteral("plotBus")).toString();
+      for (const QVariant &busValue :
+           configuration.value(QStringLiteral("buses")).toList()) {
+        const QVariantMap bus = busValue.toMap();
+        if (bus.value(QStringLiteral("id")).toString() == selectedBusId) {
+          selectedBusName = bus.value(QStringLiteral("name")).toString();
+          break;
+        }
+      }
+      QVariantMap selectedOptions =
+          configuration.value(QStringLiteral("guiLoggingOptions")).toMap();
+      selectedOptions.insert(QStringLiteral("busVoltages"), false);
+      selectedOnly.insert(QStringLiteral("guiLoggingOptions"),
+                          selectedOptions);
+      const QVariantMap selectedResult =
+          adapter.run(QStringLiteral("EMT"), templateId, selectedOnly,
+                      std::make_shared<std::atomic_bool>(false));
+      for (const QVariant &series :
+           selectedResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QString name =
+            series.toMap().value(QStringLiteral("name")).toString();
+        if (name.startsWith(QStringLiteral("Voltage at Bus ")) &&
+            !name.contains(selectedBusName))
+          throw std::runtime_error((templateId.toStdString() +
+                                    " logged non-selected bus voltages "
+                                    "with bus logging disabled."));
+      }
+      QVariantMap rmsOnly = configuration;
+      rmsOnly.insert(QStringLiteral("simulationTimeSeconds"), 0.02);
+      rmsOnly.insert(QStringLiteral("guiLoggingOptions"),
+                     QVariantMap{{QStringLiteral("busVoltages"), true},
+                                 {QStringLiteral("componentCurrents"), true},
+                                 {QStringLiteral("power"), false},
+                                 {QStringLiteral("deviceState"), false},
+                                 {QStringLiteral("voltageRms"), true},
+                                 {QStringLiteral("voltagePhases"), false},
+                                 {QStringLiteral("currentRms"), true},
+                                 {QStringLiteral("currentPhases"), false}});
+      const QVariantMap rmsResult =
+          adapter.run(QStringLiteral("EMT"), templateId, rmsOnly,
+                      std::make_shared<std::atomic_bool>(false));
+      int voltageRmsCount = 0;
+      int currentRmsCount = 0;
+      bool phaseSeriesPresent = false;
+      for (const QVariant &series :
+           rmsResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QString name =
+            series.toMap().value(QStringLiteral("name")).toString();
+        voltageRmsCount += name.startsWith(QStringLiteral("Voltage RMS "));
+        currentRmsCount += name.startsWith(QStringLiteral("Current RMS "));
+        phaseSeriesPresent =
+            phaseSeriesPresent ||
+            ((name.startsWith(QStringLiteral("Voltage at ")) ||
+              name.startsWith(QStringLiteral("Current in ")) ||
+              name.startsWith(QStringLiteral("Current through "))) &&
+             name.contains(QStringLiteral(" · phase ")));
+      }
+      const int expectedLines =
+          configuration.value(QStringLiteral("lines")).toList().size();
+      if (voltageRmsCount < expectedBuses ||
+          currentRmsCount < expectedLines || phaseSeriesPresent)
+        throw std::runtime_error(
+            QStringLiteral("%1 EMT RMS-only logging produced %2 voltage RMS "
+                           "and %3 current RMS series (expected at least "
+                           "%5); phase series present=%4.")
+                .arg(templateId)
+                .arg(voltageRmsCount)
+                .arg(currentRmsCount)
+                .arg(phaseSeriesPresent)
+                .arg(expectedLines)
+                .toStdString());
+      QTextStream(stdout)
+          << templateId << " EMT logging: all " << expectedBuses
+          << " buses, category toggles, and RMS-only logging passed\n";
+    }
+    return EXIT_SUCCESS;
+  } catch (const std::exception &error) {
+    std::cerr << "Built-in logging verification failed: " << error.what()
+              << '\n';
+    return EXIT_FAILURE;
+  }
 }

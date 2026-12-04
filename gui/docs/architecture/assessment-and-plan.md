@@ -1078,3 +1078,11 @@ controller retains its QML-facing methods and user activity messages, while
 the service owns Qt image/file format handling. The export path continues to
 use `QSaveFile` for atomic output. The macOS Release GUI target rebuilt
 successfully; interactive export and Linux/Windows validation remain pending.
+
+## Built-in logging verifier extraction (2026-12-04)
+
+The `--verify-built-in-logging` simulation matrix now lives in
+`LoggingBehaviorVerifier`; the entry point retains only command dispatch. The
+verifier keeps the same IEEE39/IEEE118 EMT cases, logging toggles, signal-count
+checks, and exit behavior. The macOS Release GUI target rebuilt successfully;
+runtime verification and Linux/Windows validation remain pending.
