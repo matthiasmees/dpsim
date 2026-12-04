@@ -1104,3 +1104,20 @@ and normal application startup. The verifier still starts a second native GUI
 process, checks activation of the first instance, and enforces the existing
 timeouts. The macOS Release GUI target rebuilt successfully; runtime process
 behavior and Linux/Windows validation remain pending.
+
+## SSN RLC PF verifier extraction (2026-12-04)
+
+The focused `--verify-ssn-rlc-pf` model check now lives in
+`DpsimSimulationVerifier`; `main.cpp` keeps the command dispatch. The
+50/60 Hz frequency-equivalent impedance cases and zero-capacitance rejection
+remain unchanged. The macOS Release GUI target rebuilt successfully; numerical
+verification and Linux/Windows validation remain pending.
+
+## DP/EMT command verifier extraction (2026-12-04)
+
+The GFM stability/diagnostic and IEEE39/IEEE118 benchmark command group now
+lives in `DpsimSimulationVerifier`. `main.cpp` passes its argument list to the
+domain verifier and returns only when a supported command was handled; normal
+startup and adjacent GUI verifiers keep their existing dispatch. The macOS
+Release GUI target rebuilt successfully. Runtime/numerical execution of these
+commands and Linux/Windows validation remain pending.
