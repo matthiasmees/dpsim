@@ -1706,3 +1706,9 @@ claim that the full scope is complete.
   read-only fields from bulk edits. macOS GUI build passed; runtime parameter
   interaction and Linux/Windows validation remain
   pending.
+- Text-input Escape handling (2026-12-04): Escape cancellation now lives in
+  `GuiTextInputEscapeFilter`, which resolves the active editor consistently
+  and claims the shortcut before popup close handling. macOS GUI build passed.
+  The focused canvas UI verifier restored the entered timestep and preserved
+  configuration, but could not activate a window in this run; native
+  interactive validation remains pending.

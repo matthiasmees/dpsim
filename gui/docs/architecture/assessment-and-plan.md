@@ -950,3 +950,15 @@ effective editability decision while preserving its existing presentation and
 candidate fields. The macOS Release GUI target rebuilt successfully. Runtime
 parameter interaction and Linux/Windows validation remain pending; this change
 has not been exercised through the UI in this pass.
+
+## Text-input Escape handling extraction (2026-12-04)
+
+The application-wide text-input Escape filter now lives in
+`GuiTextInputEscapeFilter` instead of the startup translation unit. It resolves
+the active Qt Quick text editor consistently across focus and key events and
+claims Escape during shortcut override when an editor has an uncommitted
+value, so a popup close shortcut does not commit that edit first. The macOS
+Release GUI target rebuilt successfully. The focused canvas UI verifier showed
+the timestep text returning to its original value and the configuration
+remaining unchanged, but could not activate the top-level window (`active=0`,
+no focus object), so native interactive validation remains pending.

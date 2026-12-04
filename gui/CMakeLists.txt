@@ -9,6 +9,8 @@ qt_policy(SET QTP0001 NEW)
 
 qt_add_executable(dpsim-gui
 	main.cpp
+	GuiTextInputEscapeFilter.cpp
+	GuiTextInputEscapeFilter.h
 	GuiController.cpp
 	GuiController.h
 	ComponentParameterEditor.cpp

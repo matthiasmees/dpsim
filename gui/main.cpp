@@ -4,6 +4,7 @@
 #include "DpsimPowerFlow.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiController.h"
+#include "GuiTextInputEscapeFilter.h"
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include "ComponentDropVerifier.h"
 #include "ComponentPortConnectionVerifier.h"
@@ -95,43 +96,6 @@
 #include <vector>
 
 namespace {
-class TextInputEscapeCancelFilter final : public QObject {
-public:
-  bool eventFilter(QObject *watched, QEvent *event) override {
-    QObject *editor = textEditor(watched);
-    if (!editor)
-      return QObject::eventFilter(watched, event);
-    const int textIndex = editor->metaObject()->indexOfProperty("text");
-    if (textIndex < 0)
-      return QObject::eventFilter(watched, event);
-    const QMetaProperty textProperty =
-        editor->metaObject()->property(textIndex);
-    if (event->type() == QEvent::FocusIn) {
-      editor->setProperty("_dpsimTextBeforeEdit", textProperty.read(editor));
-    } else if (event->type() == QEvent::KeyPress) {
-      auto *keyEvent = static_cast<QKeyEvent *>(event);
-      if (keyEvent->key() == Qt::Key_Escape) {
-        const QVariant originalText = editor->property("_dpsimTextBeforeEdit");
-        if (originalText.isValid()) {
-          editor->setProperty("text", originalText);
-          return true;
-        }
-      }
-    }
-    return QObject::eventFilter(watched, event);
-  }
-
-private:
-  static QObject *textEditor(QObject *object) {
-    if (object && object->metaObject()->indexOfProperty("text") >= 0)
-      return object;
-    QObject *focused = QGuiApplication::focusObject();
-    return focused && focused->metaObject()->indexOfProperty("text") >= 0
-               ? focused
-               : nullptr;
-  }
-};
-
 class CanvasZoomShortcutFilter final : public QObject {
 public:
   void setWindow(QObject *window) { m_window = window; }
@@ -248,7 +212,7 @@ int main(int argc, char *argv[]) {
   if (QFileInfo(graphvizPluginDirectory).isDir())
     qputenv("GVBINDIR", graphvizPluginDirectory.toUtf8());
 #endif
-  TextInputEscapeCancelFilter textInputEscapeCancelFilter;
+  GuiTextInputEscapeFilter textInputEscapeCancelFilter;
   app.installEventFilter(&textInputEscapeCancelFilter);
   CanvasZoomShortcutFilter canvasZoomShortcutFilter;
   app.installEventFilter(&canvasZoomShortcutFilter);
@@ -14471,6 +14435,26 @@ int main(int argc, char *argv[]) {
                  configuredTimeStepSeconds) < 1e-15 &&
         std::abs(timeStepEditor->property("text").toString().toDouble() -
                  originalTimeStep) < 1e-15;
+    const QString configurationEscapeReport =
+        configurationEscapeCancels
+            ? QStringLiteral("passed")
+            : QStringLiteral(
+                  "failed(active=%1,focus=%2,changed=%3,usesUs=%4,text=%5→%6,config=%7→%8)")
+                  .arg(mainWindowActivated)
+                  .arg(QGuiApplication::focusObject()
+                           ? QGuiApplication::focusObject()->metaObject()->className()
+                           : "none")
+                  .arg(configurationTextChangedBeforeCancel)
+                  .arg(timeStepUsesMicroseconds)
+                  .arg(originalTimeStep, 0, 'g', 12)
+                  .arg(timeStepEditor
+                           ? timeStepEditor->property("text").toString()
+                           : QStringLiteral("<no-editor>"))
+                  .arg(configuredTimeStepSeconds, 0, 'g', 12)
+                  .arg(controller.configuration()
+                           .value(QStringLiteral("timeStepSeconds"))
+                           .toDouble(),
+                       0, 'g', 12);
     controller.setSymbolStyle(QStringLiteral("Rectangle"));
     controller.setTemplateId(QStringLiteral("ieee9-pf"));
     QCoreApplication::processEvents();
@@ -15680,7 +15664,7 @@ int main(int argc, char *argv[]) {
                 ? "passed"
                 : "failed")
         << "; Settings Escape restores the uncommitted timestep "
-        << (configurationEscapeCancels ? "passed" : "failed")
+        << configurationEscapeReport
         << "; Properties and Events Escape cancel edits "
         << (propertyEscapeCancels && eventTimeEscapeCancels &&
                     eventValueEscapeCancels
