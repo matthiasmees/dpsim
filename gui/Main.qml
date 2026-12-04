@@ -2352,6 +2352,8 @@ ApplicationWindow {
 			if (state.canvasY !== undefined && isFinite(Number(state.canvasY))) canvasViewport.contentY = Math.max(0, Number(state.canvasY))
 			rootWindow.applyingWorkspaceState = false
 			rootWindow.workspaceStateReady = true
+			if (rootWindow.plotWorkspaceVisible)
+				rootWindow.requestVisibleWorkspaceRunSnapshots()
 		})
 	}
 	function workspaceRunLabels() {
@@ -2376,17 +2378,30 @@ ApplicationWindow {
 		if (index >= 0 && index < assets.length) {
 			var asset = assets[index], run = plotRuns[asset.runIndex]
 			if (run.loaded) return run.result || {}
-			if (plotWorkspaceVisible && run.available && run.resultReference &&
-				!loadingPlotRunIds[run.runId]) {
-				var loading = {}
-				for (var runId in loadingPlotRunIds) loading[runId] = loadingPlotRunIds[runId]
-				loading[run.runId] = true
-				loadingPlotRunIds = loading
-				guiController.loadPlotRunSnapshotAsync(run.runId, run.resultReference)
-			}
 			return {}
 		}
 		return guiController.results || {}
+	}
+	function requestWorkspaceRunSnapshot(index) {
+		var assets = workspaceRunAssets()
+		if (!plotWorkspaceVisible || index < 0 || index >= assets.length) return
+		var asset = assets[index], run = plotRuns[asset.runIndex]
+		if (!run || run.loaded || !run.available || !run.resultReference ||
+			loadingPlotRunIds[run.runId]) return
+		var loading = {}
+		for (var runId in loadingPlotRunIds) loading[runId] = loadingPlotRunIds[runId]
+		loading[run.runId] = true
+		loadingPlotRunIds = loading
+		guiController.loadPlotRunSnapshotAsync(run.runId, run.resultReference)
+	}
+	function requestVisibleWorkspaceRunSnapshots() {
+		var count = plotWorkspaceRows * plotWorkspaceColumns
+		for (var tileIndex = 0; tileIndex < count; tileIndex++) {
+			var config = tileConfiguration(tileIndex)
+			requestWorkspaceRunSnapshot(config.run)
+			if (config.compareRun >= 0)
+				requestWorkspaceRunSnapshot(config.compareRun)
+		}
 	}
 	function acceptPlotRunSnapshot(runId, result, error) {
 		var updated = plotRuns.slice(0), found = false
@@ -2456,6 +2471,8 @@ ApplicationWindow {
 		copy[key] = value
 		updated[index] = copy
 		plotTileConfigurations = updated
+		if (key === "run" || key === "compareRun")
+			requestWorkspaceRunSnapshot(Number(value))
 		persistProjectWorkspaceState()
 	}
 	function tileSignal(index) {
@@ -2604,6 +2621,10 @@ ApplicationWindow {
 		plotWorkspaceVisible = true
 		plotWorkspaceWindow.show()
 		plotWorkspaceWindow.raise()
+	}
+	onPlotWorkspaceVisibleChanged: {
+		if (plotWorkspaceVisible)
+			requestVisibleWorkspaceRunSnapshots()
 	}
 	function plotWorkspaceCsvColumns() {
 		var columns = [], count = plotWorkspaceRows * plotWorkspaceColumns

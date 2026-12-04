@@ -1214,6 +1214,16 @@ points remain available to integration callers. The macOS Release GUI target
 and `--verify-plot-workspace` passed, including the asynchronous CSV path.
 Interactive image export and Linux/Windows validation remain pending.
 
+## Plot Workspace snapshot loading and binding cleanup (2026-12-04)
+
+QML plot-data getters no longer start archived-run I/O while ComboBox and chart
+bindings are evaluating. Snapshot requests now start from explicit workspace
+open, tile run/compare selection, and workspace restoration actions. The focused
+Plot Workspace verifier now waits for successful and missing-snapshot results
+to resolve asynchronously. Its macOS Release run passed without the repeated
+binding-loop warnings seen before the change; Linux and Windows validation
+remain pending.
+
 ## Canvas drag-preview allocation reduction (2026-12-04)
 
 Canvas drag previews now keep every unchanged bus/component object shared and

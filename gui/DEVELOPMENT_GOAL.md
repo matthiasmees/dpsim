@@ -1897,3 +1897,8 @@ claim that the full scope is complete.
   progress and remains open until completion. The macOS Release GUI target and
   focused `--verify-plot-workspace` check passed, including the async CSV path;
   interactive image export and Linux/Windows validation remain pending.
+- Plot Workspace snapshot loading (2026-12-04): archived-result I/O now starts
+  from explicit open, selection, and restore actions instead of data getters
+  running during QML binding evaluation. The focused macOS verifier passed and
+  no longer emitted the repeated plot-binding warnings. Linux and Windows
+  validation remain pending.

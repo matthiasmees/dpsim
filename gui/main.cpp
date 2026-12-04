@@ -9638,6 +9638,35 @@ int main(int argc, char *argv[]) {
       missingResultState.insert(QStringLiteral("plotRuns"), missingResultRuns);
       controller.setWorkspaceState(missingResultState);
       QCoreApplication::processEvents();
+      const auto missingRunResolved = [&root, missingRunIndex]() {
+        const QVariantList runs = root->property("plotRuns").toList();
+        return missingRunIndex >= 0 && missingRunIndex < runs.size() &&
+               runs[missingRunIndex]
+                   .toMap()
+                   .value(QStringLiteral("loaded"))
+                   .toBool() &&
+               !runs[missingRunIndex]
+                    .toMap()
+                    .value(QStringLiteral("available"))
+                    .toBool();
+      };
+      QEventLoop missingRunLoop;
+      QTimer missingRunPoll, missingRunTimeout;
+      missingRunPoll.setInterval(20);
+      missingRunTimeout.setSingleShot(true);
+      QObject::connect(&missingRunPoll, &QTimer::timeout, &missingRunLoop,
+                       [&]() {
+                         if (missingRunResolved())
+                           missingRunLoop.quit();
+                       });
+      QObject::connect(&missingRunTimeout, &QTimer::timeout, &missingRunLoop,
+                       &QEventLoop::quit);
+      if (!missingRunResolved()) {
+        missingRunPoll.start();
+        missingRunTimeout.start(10000);
+        missingRunLoop.exec();
+        missingRunPoll.stop();
+      }
       QVariant emptyMessageValue;
       const bool emptyMessageRead = QMetaObject::invokeMethod(
           root, "tileEmptyMessage", Q_RETURN_ARG(QVariant, emptyMessageValue),
