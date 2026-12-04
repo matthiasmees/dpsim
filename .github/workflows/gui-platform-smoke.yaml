@@ -85,8 +85,7 @@ jobs:
           if: runner.os != 'Linux'
           shell: bash
           run: ctest --test-dir build-gui --output-on-failure -R 'dpsim-gui-(cim-import|ieee118-open|theme-consistency)'
-        - name: Run Linux parity regression tests
-          if: runner.os == 'Linux'
+        - name: Run cross-platform GUI parity tests
           shell: bash
           run: >-
             ctest --test-dir build-gui --output-on-failure --parallel 2
