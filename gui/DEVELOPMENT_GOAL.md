@@ -37,6 +37,11 @@ claim that the full scope is complete.
 
 ## Current checkpoint
 
+- Imported-grid conversion to the editable C++ export model now lives in
+  `DpsimCppNetworkAdapter`; the controller retains workflow and error handling.
+  The export format is unchanged. Build validation for this extraction is
+  pending.
+
 - Plot-run snapshot archive and JSON loading now live in the standalone
   `GuiPlotRunSnapshots` service. Synchronous and asynchronous controller paths
   share the same parsing and missing-CSV reporting logic while retaining the

@@ -697,3 +697,13 @@ rebuilt successfully. Linux runtime behavior and Windows validation remain
 pending; the existing `build-macos-check` tree could not regenerate because
 `dpsim-fmi/CMakeLists.txt` is absent, so the build used the configured
 `build-macos-gui` tree instead.
+
+## C++ network export conversion extraction (2026-12-04)
+
+The conversion from imported network data into the editable three-phase C++
+export model now lives in `DpsimCppNetworkAdapter`. `GuiController` retains
+export eligibility, file selection, and user-facing errors, while the adapter
+owns the network-to-component mapping and voltage-base conversion. This keeps
+the C++ export representation independently reviewable without changing its
+format or controller workflow. macOS Release build validation is pending for
+this follow-up.
