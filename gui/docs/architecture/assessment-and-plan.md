@@ -1293,3 +1293,13 @@ active, preventing the timer from entering the synchronous attachment packager
 or competing for project state. The focused project-persistence CTest exercises
 the save/autosave overlap; the macOS Release build and test passed. Linux and
 Windows validation remain pending.
+
+## Asynchronous built-in CIM demos (2026-12-04)
+
+The built-in IEEE9/39/118 menu actions now use the existing QtConcurrent CIM
+import path. Profile-verified layout caches are applied before configuration
+signals are released, preserving the single scene update used by the former
+synchronous path. The QML loading overlay now follows actual import completion
+instead of a fixed delay. Synchronous `loadCimDemo` remains for integration
+callers. The macOS Release build and the async layout-cache verifier passed;
+Linux and Windows validation remain pending.

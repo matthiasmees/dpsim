@@ -43,6 +43,7 @@
 #include <QPointer>
 #include <QSaveFile>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QTextStream>
 #include <QTimer>
 #include <QUndoCommand>
@@ -97,6 +98,90 @@ QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
       signature.insert(key, buses);
   }
   return signature;
+}
+
+const QMap<QString, QPair<QString, QString>> &cimDemoCatalog() {
+  static const QMap<QString, QPair<QString, QString>> demos{
+      {QStringLiteral("ieee9"),
+       {QStringLiteral("IEEE 9-bus CIM demo"),
+        QStringLiteral("demo-ieee9.xml")}},
+      {QStringLiteral("ieee39"),
+       {QStringLiteral("IEEE 39-bus CIM demo"),
+        QStringLiteral("demo-ieee39.xml")}},
+      {QStringLiteral("ieee118"),
+       {QStringLiteral("IEEE 118-bus CIM demo"),
+        QStringLiteral("demo-ieee118.xml")}}};
+  return demos;
+}
+
+bool applyCimDemoLayoutCache(const QString &demoId, const QString &profilePath,
+                             QVariantMap &configuration) {
+  QFile profile(profilePath);
+  QFile cache(
+      GuiPaths::dataFile(QStringLiteral("layout-cache/%1.json").arg(demoId)));
+  if (!profile.open(QIODevice::ReadOnly) || !cache.open(QIODevice::ReadOnly))
+    return false;
+
+  const QByteArray profileHash =
+      QCryptographicHash::hash(profile.readAll(), QCryptographicHash::Sha256)
+          .toHex();
+  QJsonParseError parseError;
+  const QJsonDocument cacheDocument =
+      QJsonDocument::fromJson(cache.readAll(), &parseError);
+  const QVariantMap cached = cacheDocument.object().toVariantMap();
+  if (parseError.error != QJsonParseError::NoError ||
+      cached.value(QStringLiteral("schemaVersion")).toInt() != 1 ||
+      cached.value(QStringLiteral("profileSha256")).toByteArray() !=
+          profileHash)
+    return false;
+
+  QVariantList buses = configuration.value(QStringLiteral("buses")).toList();
+  const QVariantList cachedBuses =
+      cached.value(QStringLiteral("buses")).toList();
+  QMap<QString, QVariantMap> cachedBusGeometry;
+  for (const QVariant &value : cachedBuses) {
+    const QVariantMap bus = value.toMap();
+    const QString id = bus.value(QStringLiteral("id")).toString();
+    if (!id.isEmpty())
+      cachedBusGeometry.insert(id, bus);
+  }
+  bool complete = buses.size() == cachedBusGeometry.size();
+  for (QVariant &value : buses) {
+    QVariantMap bus = value.toMap();
+    const QString id = bus.value(QStringLiteral("id")).toString();
+    const QVariantMap geometry = cachedBusGeometry.value(id);
+    if (geometry.isEmpty()) {
+      complete = false;
+      break;
+    }
+    for (const QString &key :
+         {QStringLiteral("x"), QStringLiteral("y"),
+          QStringLiteral("rotationDeg"), QStringLiteral("busbarLength")})
+      if (geometry.contains(key))
+        bus.insert(key, geometry.value(key));
+    value = bus;
+  }
+
+  const QVariantMap positions =
+      cached.value(QStringLiteral("diagramPositions")).toMap();
+  const QVariantMap routes =
+      cached.value(QStringLiteral("diagramRoutes")).toMap();
+  const double canvasWidth =
+      cached.value(QStringLiteral("diagramCanvasWidth")).toDouble();
+  const double canvasHeight =
+      cached.value(QStringLiteral("diagramCanvasHeight")).toDouble();
+  complete = complete && !positions.isEmpty() && !routes.isEmpty() &&
+             std::isfinite(canvasWidth) && canvasWidth > 0.0 &&
+             std::isfinite(canvasHeight) && canvasHeight > 0.0;
+  if (!complete)
+    return false;
+
+  configuration.insert(QStringLiteral("buses"), buses);
+  configuration.insert(QStringLiteral("diagramPositions"), positions);
+  configuration.insert(QStringLiteral("diagramRoutes"), routes);
+  configuration.insert(QStringLiteral("diagramCanvasWidth"), canvasWidth);
+  configuration.insert(QStringLiteral("diagramCanvasHeight"), canvasHeight);
+  return true;
 }
 
 QString layoutBusListKey(const QVariantMap &configuration,
@@ -3195,16 +3280,7 @@ bool GuiController::loadCaseAsync(const QUrl &fileUrl) {
 }
 
 void GuiController::loadCimDemo(const QString &demoId) {
-  static const QMap<QString, QPair<QString, QString>> demos{
-      {QStringLiteral("ieee9"),
-       {QStringLiteral("IEEE 9-bus CIM demo"),
-        QStringLiteral("demo-ieee9.xml")}},
-      {QStringLiteral("ieee39"),
-       {QStringLiteral("IEEE 39-bus CIM demo"),
-        QStringLiteral("demo-ieee39.xml")}},
-      {QStringLiteral("ieee118"),
-       {QStringLiteral("IEEE 118-bus CIM demo"),
-        QStringLiteral("demo-ieee118.xml")}}};
+  const auto &demos = cimDemoCatalog();
   const auto demo = demos.constFind(demoId);
   if (demo == demos.cend()) {
     reportError(QStringLiteral("Unknown CIM demo"),
@@ -3235,74 +3311,11 @@ void GuiController::loadCimDemo(const QString &demoId) {
   m_configuration.insert(QStringLiteral("demoName"), demo->first);
   setMode(QStringLiteral("EMT"));
   const QString profilePath = GuiPaths::dataFile(demo->second);
-  QFile profile(profilePath);
-  QFile cache(
-      GuiPaths::dataFile(QStringLiteral("layout-cache/%1.json").arg(demoId)));
-  if (profile.open(QIODevice::ReadOnly) && cache.open(QIODevice::ReadOnly)) {
-    const QByteArray profileHash =
-        QCryptographicHash::hash(profile.readAll(), QCryptographicHash::Sha256)
-            .toHex();
-    QJsonParseError parseError;
-    const QJsonDocument cacheDocument =
-        QJsonDocument::fromJson(cache.readAll(), &parseError);
-    const QVariantMap cached = cacheDocument.object().toVariantMap();
-    if (parseError.error == QJsonParseError::NoError &&
-        cached.value(QStringLiteral("schemaVersion")).toInt() == 1 &&
-        cached.value(QStringLiteral("profileSha256")).toByteArray() ==
-            profileHash) {
-      QVariantList buses =
-          m_configuration.value(QStringLiteral("buses")).toList();
-      const QVariantList cachedBuses =
-          cached.value(QStringLiteral("buses")).toList();
-      QMap<QString, QVariantMap> cachedBusGeometry;
-      for (const QVariant &value : cachedBuses) {
-        const QVariantMap bus = value.toMap();
-        const QString id = bus.value(QStringLiteral("id")).toString();
-        if (!id.isEmpty())
-          cachedBusGeometry.insert(id, bus);
-      }
-      bool complete = buses.size() == cachedBusGeometry.size();
-      for (QVariant &value : buses) {
-        QVariantMap bus = value.toMap();
-        const QString id = bus.value(QStringLiteral("id")).toString();
-        const QVariantMap geometry = cachedBusGeometry.value(id);
-        if (geometry.isEmpty()) {
-          complete = false;
-          break;
-        }
-        for (const QString &key :
-             {QStringLiteral("x"), QStringLiteral("y"),
-              QStringLiteral("rotationDeg"), QStringLiteral("busbarLength")})
-          if (geometry.contains(key))
-            bus.insert(key, geometry.value(key));
-        value = bus;
-      }
-      const QVariantMap positions =
-          cached.value(QStringLiteral("diagramPositions")).toMap();
-      const QVariantMap routes =
-          cached.value(QStringLiteral("diagramRoutes")).toMap();
-      const double canvasWidth =
-          cached.value(QStringLiteral("diagramCanvasWidth")).toDouble();
-      const double canvasHeight =
-          cached.value(QStringLiteral("diagramCanvasHeight")).toDouble();
-      complete = complete && !positions.isEmpty() && !routes.isEmpty() &&
-                 std::isfinite(canvasWidth) && canvasWidth > 0.0 &&
-                 std::isfinite(canvasHeight) && canvasHeight > 0.0;
-      if (complete) {
-        m_configuration.insert(QStringLiteral("buses"), buses);
-        m_configuration.insert(QStringLiteral("diagramPositions"), positions);
-        m_configuration.insert(QStringLiteral("diagramRoutes"), routes);
-        m_configuration.insert(QStringLiteral("diagramCanvasWidth"),
-                               canvasWidth);
-        m_configuration.insert(QStringLiteral("diagramCanvasHeight"),
-                               canvasHeight);
-        m_lastAutoLayoutTemplateId = m_templateId;
-        m_lastAutoLayoutConfiguration =
-            autoLayoutInputSignature(m_configuration);
-        appendLog(QStringLiteral("Loaded the saved auto layout for %1.")
-                      .arg(demo->first));
-      }
-    }
+  if (applyCimDemoLayoutCache(demoId, profilePath, m_configuration)) {
+    m_lastAutoLayoutTemplateId = m_templateId;
+    m_lastAutoLayoutConfiguration = autoLayoutInputSignature(m_configuration);
+    appendLog(QStringLiteral("Loaded the saved auto layout for %1.")
+                  .arg(demo->first));
   }
   setProjectSaved(QString{});
   appendLog(
@@ -3319,6 +3332,25 @@ void GuiController::loadCimDemo(const QString &demoId) {
     emit modifiedChanged();
     emit projectPathChanged();
   }
+}
+
+bool GuiController::loadCimDemoAsync(const QString &demoId) {
+  const auto &demos = cimDemoCatalog();
+  const auto demo = demos.constFind(demoId);
+  if (demo == demos.cend()) {
+    reportError(QStringLiteral("Unknown CIM demo"),
+                QStringLiteral("No built-in CIM demo is named %1.").arg(demoId),
+                QStringLiteral("Choose IEEE 9, IEEE 39, or IEEE 118."));
+    return false;
+  }
+  if (m_cimImportInProgress) {
+    appendLog(QStringLiteral("A CIM import is already in progress."));
+    return false;
+  }
+  importCimFilesAsyncImpl(QVariantList{QVariant::fromValue(QUrl::fromLocalFile(
+                              GuiPaths::dataFile(demo->second)))},
+                          demoId);
+  return true;
 }
 
 bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
@@ -3466,6 +3498,11 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
 }
 
 void GuiController::importCimFilesAsync(const QVariantList &fileUrls) {
+  importCimFilesAsyncImpl(fileUrls);
+}
+
+void GuiController::importCimFilesAsyncImpl(const QVariantList &fileUrls,
+                                            const QString &demoId) {
   if (fileUrls.isEmpty()) {
     appendLog(QStringLiteral("CIM import cancelled."));
     return;
@@ -3484,9 +3521,7 @@ void GuiController::importCimFilesAsync(const QVariantList &fileUrls) {
 
   auto *watcher = new QFutureWatcher<GuiCimImportJob::Result>(this);
   connect(watcher, &QFutureWatcher<GuiCimImportJob::Result>::finished, this,
-          [this, watcher, caseRevision]() {
-            m_cimImportInProgress = false;
-            emit cimImportingChanged();
+          [this, watcher, caseRevision, demoId]() {
             try {
               const GuiCimImportJob::Result result = watcher->result();
               if (caseRevision != m_caseRevision) {
@@ -3494,7 +3529,46 @@ void GuiController::importCimFilesAsync(const QVariantList &fileUrls) {
                     "Discarded CIM import because the project changed while "
                     "profiles were being read."));
               } else {
-                applyCimImportResult(result);
+                const auto demo = cimDemoCatalog().constFind(demoId);
+                if (!demoId.isEmpty() && demo != cimDemoCatalog().cend() &&
+                    result.errorTitle.isEmpty() && !result.cancelled) {
+                  GuiCimImportJob::Result demoResult = result;
+                  demoResult.configuration.insert(QStringLiteral("demoName"),
+                                                  demo->first);
+                  const QString profilePath = GuiPaths::dataFile(demo->second);
+                  const bool hasCachedLayout = applyCimDemoLayoutCache(
+                      demoId, profilePath, demoResult.configuration);
+                  const bool signalsWereBlocked = signalsBlocked();
+                  {
+                    const QSignalBlocker signalBlocker(this);
+                    applyCimImportResult(demoResult);
+                    setMode(QStringLiteral("EMT"));
+                    if (hasCachedLayout) {
+                      m_lastAutoLayoutTemplateId = m_templateId;
+                      m_lastAutoLayoutConfiguration =
+                          autoLayoutInputSignature(m_configuration);
+                      appendLog(QStringLiteral("Loaded the saved auto layout "
+                                               "for %1.")
+                                    .arg(demo->first));
+                    }
+                    setProjectSaved(QString{});
+                    appendLog(
+                        QStringLiteral("Loaded %1. Changes are temporary until "
+                                       "saved as a separate model.")
+                            .arg(demo->first));
+                  }
+                  if (!signalsWereBlocked) {
+                    emit configurationChanged();
+                    emit templateChanged();
+                    emit modeChanged();
+                    emit statusChanged();
+                    emit logsChanged();
+                    emit modifiedChanged();
+                    emit projectPathChanged();
+                  }
+                } else {
+                  applyCimImportResult(result);
+                }
               }
             } catch (const std::exception &error) {
               reportError(QStringLiteral("Could not import CIM network"),
@@ -3502,6 +3576,8 @@ void GuiController::importCimFilesAsync(const QVariantList &fileUrls) {
                           QStringLiteral("Check the selected profiles and "
                                          "try importing them again."));
             }
+            m_cimImportInProgress = false;
+            emit cimImportingChanged();
             watcher->deleteLater();
           });
   watcher->setFuture(QtConcurrent::run(

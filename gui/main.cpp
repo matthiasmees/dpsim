@@ -300,7 +300,19 @@ int main(int argc, char *argv[]) {
                                std::pair{QStringLiteral("ieee39"), 39},
                                std::pair{QStringLiteral("ieee118"), 118}}) {
         GuiController cachedController;
-        cachedController.loadCimDemo(demo.first);
+        QEventLoop importLoop;
+        QObject::connect(&cachedController, &GuiController::cimImportingChanged,
+                         &importLoop, [&cachedController, &importLoop]() {
+                           if (!cachedController.cimImporting())
+                             importLoop.quit();
+                         });
+        QTimer::singleShot(240000, &importLoop, &QEventLoop::quit);
+        if (!cachedController.loadCimDemoAsync(demo.first))
+          throw std::runtime_error("The built-in CIM demo did not start.");
+        if (cachedController.cimImporting())
+          importLoop.exec();
+        if (cachedController.cimImporting())
+          throw std::runtime_error("The built-in CIM demo did not finish.");
         const QVariantMap before = cachedController.configuration();
         const QVariantMap positions =
             before.value(QStringLiteral("diagramPositions")).toMap();

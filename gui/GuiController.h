@@ -244,6 +244,7 @@ public:
   Q_INVOKABLE void importCimFilesAsync(const QVariantList &fileUrls);
   Q_INVOKABLE void importDpsimCpp(const QUrl &fileUrl);
   Q_INVOKABLE void loadCimDemo(const QString &demoId);
+  Q_INVOKABLE bool loadCimDemoAsync(const QString &demoId);
   Q_INVOKABLE void exportCim(const QUrl &fileUrl);
   Q_INVOKABLE void exportCimAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool exportCpp(const QUrl &fileUrl,
@@ -295,6 +296,8 @@ signals:
 private:
   void invalidateResults();
   void applyCimImportResult(const GuiCimImportJob::Result &result);
+  void importCimFilesAsyncImpl(const QVariantList &fileUrls,
+                               const QString &demoId = {});
   bool applyLoadedProject(const QString &path,
                           const GuiProjectStore::LoadedProject &project);
   QByteArray projectFingerprint() const;

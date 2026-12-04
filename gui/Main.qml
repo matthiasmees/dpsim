@@ -229,12 +229,6 @@ ApplicationWindow {
 	onParameterTableSortKeyChanged: refreshParameterTableView()
 	onParameterTableSortAscendingChanged: refreshParameterTableView()
 	Timer {
-		id: caseLoadingDismissTimer
-		interval: 450
-		repeat: false
-		onTriggered: rootWindow.caseLoading = false
-	}
-	Timer {
 		id: fitCanvasTimer
 		interval: 100
 		repeat: false
@@ -290,6 +284,12 @@ ApplicationWindow {
 
 	Connections {
 		target: guiController
+		function onCimImportingChanged() {
+			if (!guiController.cimImporting && rootWindow.caseLoading) {
+				rootWindow.caseLoading = false
+				rootWindow.fitCanvasView()
+			}
+		}
 		function onWorkspaceStateChanged() {
 			if (!rootWindow.persistingWorkspaceState)
 				rootWindow.restoreProjectWorkspaceState()
@@ -1078,9 +1078,8 @@ ApplicationWindow {
 			rootWindow.caseLoadingName = demoId === "ieee118" ? "IEEE 118-bus" : (demoId === "ieee39" ? "IEEE 39-bus" : "IEEE 9-bus")
 			rootWindow.caseLoading = true
 			Qt.callLater(function() {
-				guiController.loadCimDemo(demoId)
-				rootWindow.fitCanvasView()
-				caseLoadingDismissTimer.restart()
+				if (!guiController.loadCimDemoAsync(demoId))
+					rootWindow.caseLoading = false
 			})
 		} else if (action === "cim-import") {
 			guiController.importCimFilesAsync(rootWindow.pendingCimFiles)
