@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop and component-port verifiers and sharing quarter-turn and anchor geometry; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, three test-only verifiers now live in dedicated translation units, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. These changes do not alter the broader class or frontend/backend boundaries.
+Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop, component-port, layout stress, and undo/redo verifiers and sharing quarter-turn and anchor geometry; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, four test-only verifiers now live in dedicated translation units, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. These changes do not alter the broader class or frontend/backend boundaries.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
@@ -22,6 +22,7 @@ flowchart TB
     StressVerifier[LayoutZoomStressVerifier\ntest-only IEEE9/39/118 interaction stress and workflow]
     DropVerifier[ComponentDropVerifier\ntest-only palette search/drop, placement and drag-preview workflow]
     PortVerifier[ComponentPortConnectionVerifier\ntest-only blank-canvas and IEEE39 terminal/tap connection workflow]
+    UndoVerifier[UndoRedoVerifier\ntest-only document, component, event and undo/redo workflow]
     Controller[GuiController\nQ_PROPERTY / Q_INVOKABLE API, edit commands, lifecycle and coordination]
     Config[GuiController::m_configuration\ncanonical network and simulation configuration QVariantMap]
     Workspace[GuiController::m_workspaceState\nplot workspace snapshot]
@@ -39,6 +40,7 @@ flowchart TB
     Entry -->|dispatches test-only verifiers| StressVerifier
     Entry -->|dispatches test-only verifiers| DropVerifier
     Entry -->|dispatches test-only verifiers| PortVerifier
+    Entry -->|dispatches test-only verifiers| UndoVerifier
     DropVerifier -->|queries model and drives QML interaction API| Controller
     DropVerifier -->|inspects live items and dispatches input| MainQML
     PortVerifier -->|queries model and dispatches canvas input| Controller

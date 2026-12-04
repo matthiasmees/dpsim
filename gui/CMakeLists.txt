@@ -51,7 +51,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		ComponentPortConnectionVerifier.cpp
 		ComponentPortConnectionVerifier.h
 		LayoutZoomStressVerifier.cpp
-		LayoutZoomStressVerifier.h)
+		LayoutZoomStressVerifier.h
+		UndoRedoVerifier.cpp
+		UndoRedoVerifier.h)
 endif()
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui

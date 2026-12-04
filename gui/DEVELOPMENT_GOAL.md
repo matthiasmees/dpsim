@@ -1527,3 +1527,8 @@ claim that the full scope is complete.
   interaction verifier passed ten consecutive offscreen runs and also passed
   directly with XCB. macOS visual anchor review at representative zoom levels
   remains open.
+- Verifier ownership refactor (2026-12-04): moved the self-contained
+  undo/redo verifier out of `main.cpp` into `UndoRedoVerifier.cpp`, preserving
+  the `--verify-undo-redo` route and CTest registration. The GUI target rebuilt
+  successfully, and the undo/redo, layout/zoom stress, and rotated component
+  connection checks passed 3/3 after extraction.
