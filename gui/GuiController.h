@@ -25,7 +25,7 @@ class GuiController final : public QObject {
   Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
   Q_PROPERTY(QString templateId READ templateId WRITE setTemplateId NOTIFY
                  templateChanged)
-  Q_PROPERTY(QVariantList templates READ templates CONSTANT)
+  Q_PROPERTY(QVariantList templates READ templates NOTIFY templatesChanged)
   Q_PROPERTY(QVariantList emt3Components READ emt3Components CONSTANT)
   Q_PROPERTY(
       QVariantMap configuration READ configuration NOTIFY configurationChanged)
@@ -234,6 +234,7 @@ public:
   Q_INVOKABLE void removeCanvasEvent(int index);
 
 signals:
+  void templatesChanged();
   void modeChanged();
   void templateChanged();
   void configurationChanged();

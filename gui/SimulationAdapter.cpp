@@ -22,7 +22,6 @@
 #include <QProcessEnvironment>
 #include <QSaveFile>
 #include <QSet>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QUuid>
@@ -668,7 +667,7 @@ QVariantMap DpsimSimulationAdapter::run(
               .toStdString());
 
     const QString runDirectory =
-        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+        QDir(GuiPaths::appDataDirectory())
             .filePath(
                 QStringLiteral("emt3-canvas/%1")
                     .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
@@ -861,7 +860,7 @@ QVariantMap DpsimSimulationAdapter::run(
     const QString runRoot = previewOnly ? QStringLiteral("cxx-previews")
                                         : QStringLiteral("cxx-runs");
     const QString runDirectory =
-        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+        QDir(GuiPaths::appDataDirectory())
             .filePath(
                 QStringLiteral("%1/%2-%3")
                     .arg(runRoot, target,

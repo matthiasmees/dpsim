@@ -51,7 +51,6 @@
 #include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQmlError>
 #if defined(DPSIM_GUI_ENABLE_QML_PROFILING)
 #include <QQmlDebuggingEnabler>
 #endif
@@ -187,6 +186,17 @@ int main(int argc, char *argv[]) {
   QGuiApplication::setOrganizationName(QStringLiteral("DPsim"));
   QGuiApplication::setDesktopFileName(QStringLiteral("dpsim-gui"));
   QGuiApplication app(argc, argv);
+#ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  const QString testRoot = qEnvironmentVariable("DPSIM_GUI_TEST_ROOT");
+  if (!testRoot.isEmpty()) {
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    const QDir settings(QDir(testRoot).filePath(QStringLiteral("settings")));
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       settings.filePath(QStringLiteral("user")));
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope,
+                       settings.filePath(QStringLiteral("system")));
+  }
+#endif
 #if defined(DPSIM_GUI_ENABLE_QML_PROFILING)
   if (app.arguments().contains(QStringLiteral("--profile-qml"))) {
     QQmlDebuggingEnabler::enableDebugging(true);
@@ -522,7 +532,7 @@ int main(int argc, char *argv[]) {
   }
   if (app.arguments().contains(QStringLiteral("--prune-generated-output"))) {
     const GuiOutputRetentionResult result = GuiOutputRetention::prune(
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        GuiPaths::appDataDirectory());
     QTextStream(stdout) << "Removed " << result.removedFiles
                         << " old result CSVs and " << result.removedDirectories
                         << " old run folders; freed "
@@ -3364,7 +3374,7 @@ int main(int argc, char *argv[]) {
     try {
       QStandardPaths::setTestModeEnabled(true);
       const QString appDataDirectory =
-          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+          GuiPaths::appDataDirectory();
       const QString recoveryPath =
           QDir(appDataDirectory)
               .filePath(QStringLiteral("recovery/unsaved-project.sim"));
@@ -7908,7 +7918,7 @@ int main(int argc, char *argv[]) {
   GuiOutputRetentionResult retainedOutput;
   if (!automatedLaunch) {
     retainedOutput = GuiOutputRetention::prune(
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        GuiPaths::appDataDirectory());
   }
   GuiController controller;
   if (retainedOutput.removedFiles > 0 ||
@@ -8017,11 +8027,6 @@ int main(int argc, char *argv[]) {
           QCoreApplication::exit(EXIT_FAILURE);
       },
       Qt::QueuedConnection);
-  QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
-                   [](const QList<QQmlError> &warnings) {
-                     for (const QQmlError &warning : warnings)
-                       qWarning().noquote() << warning.toString();
-                   });
   engine.loadFromModule("DPsim.Gui", "Main");
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
@@ -16944,7 +16949,7 @@ int main(int argc, char *argv[]) {
   if (!automatedLaunch) {
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, []() {
       GuiOutputRetention::prune(
-          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+          GuiPaths::appDataDirectory());
     });
   }
   return app.exec();

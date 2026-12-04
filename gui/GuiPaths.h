@@ -9,10 +9,20 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <QStandardPaths>
 
 #include <algorithm>
 
 namespace GuiPaths {
+inline QString appDataDirectory() {
+#ifdef DPSIM_GUI_ENABLE_QML_TESTS
+  const QString testRoot = qEnvironmentVariable("DPSIM_GUI_TEST_ROOT");
+  if (!testRoot.isEmpty())
+    return QDir(testRoot).filePath(QStringLiteral("data"));
+#endif
+  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+}
+
 inline QString dataDirectory() {
   const QString sourceDirectory = QStringLiteral(DPSIM_GUI_DATA_DIR);
   const QString applicationDirectory =

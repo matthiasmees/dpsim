@@ -431,13 +431,11 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee118.xml")
 	set_tests_properties(dpsim-gui-cim-parameter-overview-ieee118 PROPERTIES
 		ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
-	if(UNIX AND NOT APPLE)
-		# GUI verifiers must not read or modify the developer's desktop settings,
-		# and parallel tests must not race through the same QSettings file.
-		get_property(DPSIM_GUI_TESTS DIRECTORY PROPERTY TESTS)
-		foreach(gui_test IN LISTS DPSIM_GUI_TESTS)
-			set_property(TEST "${gui_test}" APPEND PROPERTY ENVIRONMENT
-				"XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-config/${gui_test}")
-		endforeach()
-	endif()
+	# Keep every verifier and its subprocesses away from desktop preferences
+	# and app data. Each CTest case gets its own directory on all platforms.
+	get_property(DPSIM_GUI_TESTS DIRECTORY PROPERTY TESTS)
+	foreach(gui_test IN LISTS DPSIM_GUI_TESTS)
+		set_property(TEST "${gui_test}" APPEND PROPERTY ENVIRONMENT
+			"DPSIM_GUI_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-state/${gui_test}")
+	endforeach()
 endif()

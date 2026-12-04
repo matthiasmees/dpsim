@@ -1159,7 +1159,7 @@ private:
 
 GuiController::GuiController(QObject *parent) : QObject(parent) {
   QString appDataDirectory =
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+      GuiPaths::appDataDirectory();
   if (appDataDirectory.isEmpty())
     appDataDirectory =
         QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
@@ -4595,7 +4595,7 @@ QString GuiController::archivePlotRunSnapshot(const QString &runId,
   if (runId.trimmed().isEmpty() || result.isEmpty())
     return {};
   QString dataDirectory =
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+      GuiPaths::appDataDirectory();
   if (dataDirectory.isEmpty())
     dataDirectory =
         QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
@@ -5236,7 +5236,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   quint64 restoredBytes = 0;
   QString embeddedResultsError;
   QString dataDirectory =
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+      GuiPaths::appDataDirectory();
   if (dataDirectory.isEmpty())
     dataDirectory =
         QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
@@ -5579,6 +5579,7 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
         return false;
       }
       m_adapter.registerCppExample(registration);
+      emit templatesChanged();
     }
     appendLog(QStringLiteral("Exported read-only DPsim source to %1.")
                   .arg(QFileInfo(outputPath).fileName()));
@@ -5626,6 +5627,7 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
         return false;
       }
       m_adapter.registerCppExample(registration);
+      emit templatesChanged();
     }
     appendLog(QStringLiteral("Exported built-in example %1 to %2.")
                   .arg(entry.value(QStringLiteral("name")).toString(),
@@ -5702,6 +5704,7 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
       return false;
     }
     m_adapter.registerCppExample(registration);
+    emit templatesChanged();
   }
   appendLog(QStringLiteral("Exported the %1 network as DPsim C++ to %2.")
                 .arg(m_templateId == QStringLiteral("emt3-canvas")
@@ -6285,6 +6288,7 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
         selectedPath);
     if (!entry.isEmpty()) {
       m_adapter.registerCppExample(entry);
+      emit templatesChanged();
       matchingTemplate = entry.value(QStringLiteral("id")).toString();
     }
   }
@@ -7459,6 +7463,7 @@ void GuiController::setDpsimSourceRoot(const QString &path) {
   QSettings().setValue(QStringLiteral("integration/dpsimSourceRoot"),
                        m_dpsimSourceRoot);
   loadIntegratedCppExamples();
+  emit templatesChanged();
   emit dpsimSourceRootChanged();
 }
 

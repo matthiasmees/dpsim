@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Window
-import QtQuick.Controls
+import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import DPsim.Gui
@@ -92,11 +92,22 @@ ApplicationWindow {
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
 	property var networkConfiguration: guiController.configuration
-	// Large-network painting resolves bus endpoints once per edge; cache the
-	// derived id index until the canonical configuration changes.
-	property var busLookupById: ({})
-	property bool busLookupValid: false
-	property var templateByIdCache: null
+	// Rebuild each index only when its input changes. Bindings that read the
+	// indexes during rendering never mutate them.
+	readonly property var busLookupById: {
+		var buses = diagramBuses()
+		var lookup = Object.create(null)
+		for (var i = 0; i < buses.length; i++)
+			if (lookup[buses[i].id] === undefined)
+				lookup[buses[i].id] = buses[i]
+		return lookup
+	}
+	readonly property var templateById: {
+		var templates = guiController.templates
+		var lookup = Object.create(null)
+		for (var i = 0; i < templates.length; i++) lookup[templates[i].id] = templates[i]
+		return lookup
+	}
 	// Template and canvas classifications are read by many bindings in the
 	// overview delegates. Keep the derived values in the QML binding graph so
 	// repeated reads do not rebuild template or bus-list state.
@@ -561,14 +572,7 @@ ApplicationWindow {
 	}
 
 	function currentTemplate() {
-		if (!templateByIdCache) {
-			var templates = guiController.templates
-			var lookup = Object.create(null)
-			for (var i = 0; i < templates.length; i++)
-				lookup[templates[i].id] = templates[i]
-			templateByIdCache = lookup
-		}
-		return templateByIdCache[guiController.templateId] || null
+		return templateById[guiController.templateId] || null
 	}
 
 	function isGenericCxxExample() {
@@ -1269,15 +1273,6 @@ ApplicationWindow {
 	}
 
 	function findBus(busId) {
-		if (!busLookupValid) {
-			var buses = diagramBuses()
-			var lookup = Object.create(null)
-			for (var i = 0; i < buses.length; i++)
-				if (lookup[buses[i].id] === undefined)
-					lookup[buses[i].id] = buses[i]
-			busLookupById = lookup
-			busLookupValid = true
-		}
 		return busLookupById[busId] || null
 	}
 
@@ -3670,7 +3665,6 @@ ApplicationWindow {
 									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
 									rootWindow.networkConfiguration = guiController.configuration
-									rootWindow.busLookupValid = false
 					rootWindow.refreshParameterTableData()
 									networkCanvas.requestPaint()
 									if (rootWindow.selectedComponentId && !rootWindow.isGenericCxxExample() && !rootWindow.selectedComponentData()) {
@@ -4031,12 +4025,13 @@ ApplicationWindow {
 					SplitView.preferredWidth: rootWindow.compact ? 200 : 246; SplitView.minimumWidth: rootWindow.compact ? 180 : 190; SplitView.maximumWidth: 360
 					color: rootWindow.colorPanel
 					ScrollView {
+						id: propertiesScrollView
 						anchors.fill: parent
 						clip: true
 						contentWidth: availableWidth
 						ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 						ColumnLayout {
-							width: parent.width; spacing: 12
+							width: propertiesScrollView.availableWidth; spacing: 12
 							RowLayout {
 								Layout.fillWidth: true
 								Label { text: "PROPERTIES"; color: rootWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1; Layout.fillWidth: true }
