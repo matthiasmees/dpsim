@@ -20,6 +20,7 @@
 
 namespace {
 bool saveCaseAsyncAndWait(GuiController &controller, const QUrl &projectUrl) {
+  controller.discardRecoverySnapshot();
   QEventLoop loop;
   bool finished = false;
   bool succeeded = false;
@@ -31,9 +32,11 @@ bool saveCaseAsyncAndWait(GuiController &controller, const QUrl &projectUrl) {
                    });
   if (!controller.saveCaseAsync(projectUrl))
     return false;
+  const bool recoverySaveStartedDuringProjectSave =
+      controller.autosaveRecoverySnapshot();
   if (!finished)
     loop.exec();
-  return finished && succeeded;
+  return finished && succeeded && !recoverySaveStartedDuringProjectSave;
 }
 
 bool loadCaseAsyncAndWait(GuiController &controller, const QUrl &projectUrl) {

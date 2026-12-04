@@ -1851,3 +1851,8 @@ claim that the full scope is complete.
   is unchanged. Synchronous load remains for recovery and integration callers.
   The macOS Release build and project-persistence CTest passed; Linux and
   Windows validation remain pending.
+- Recovery autosave now defers during background project save/load operations,
+  avoiding synchronous file packaging from the recovery timer while a document
+  operation is active. The focused project-persistence verifier exercises the
+  save/autosave overlap; the macOS Release build and project-persistence CTest
+  passed. Linux and Windows validation remain pending.

@@ -2830,7 +2830,8 @@ bool GuiController::autosaveRecoverySnapshot() {
   // restore or discard it from the startup dialog.
   if ((m_recoveryAvailable && !m_recoveryDecisionMade) || !m_modified)
     return false;
-  if (m_running || m_previewing || m_layouting)
+  if (m_running || m_previewing || m_layouting || m_projectSaveInProgress ||
+      m_projectLoadInProgress)
     return false;
   if (!QDir().mkpath(QFileInfo(m_recoverySnapshotPath).absolutePath())) {
     appendActivityLog(QStringLiteral("Could not create the recovery folder."),

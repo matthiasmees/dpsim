@@ -1287,3 +1287,9 @@ synchronous load remains for recovery and integration callers. The existing
 project-persistence verifier exercises both asynchronous save and load. The
 macOS Release GUI build and focused CTest passed; Linux and Windows validation
 remain pending.
+
+Recovery autosave now defers while asynchronous project save/load work is
+active, preventing the timer from entering the synchronous attachment packager
+or competing for project state. The focused project-persistence CTest exercises
+the save/autosave overlap; the macOS Release build and test passed. Linux and
+Windows validation remain pending.
