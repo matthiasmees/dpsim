@@ -48,9 +48,10 @@ plus every current built-in template (IEEE9 PF, editable slack/PiLine/load,
 IEEE39, and IEEE118). The C++ import-path check exercises QML selection and
 the shared rotate command, then verifies `.sim` save/load. Blank Canvas and
 built-in QML rotate-action paths also pass focused interaction checks. The
-imported-CIM QML verifier now rotates an equipment block after PF, confirms
-electrical configuration is unchanged, and verifies `.sim` save/load for the
-bundled IEEE9/39/118 imports (3/3 passed). Direct mouse/keyboard visual review
+imported-CIM QML verifier now selects an equipment block and invokes the shared
+rotate action after PF, confirms electrical configuration is unchanged, and
+verifies `.sim` save/load for the bundled IEEE9/39/118 imports (3/3 passed).
+Direct mouse/keyboard visual review
 and Linux/Windows validation remain pending. Any genuine domain restriction
 must be consistent across source types and operating systems.
 

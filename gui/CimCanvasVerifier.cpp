@@ -671,7 +671,21 @@ int run(QObject *root, GuiController &controller,
     const QVariantMap beforeRotation = controller.configuration();
     const int originalRotation =
         rotationBlock.value(QStringLiteral("rotationDeg")).toInt();
-    controller.rotateComponent(rotationComponentId);
+    QVariant rotationAvailableValue;
+    const bool rotationSelectionPrepared =
+        QMetaObject::invokeMethod(root, "selectComponent",
+                                  Q_ARG(QVariant, rotationBlock)) &&
+        QMetaObject::invokeMethod(
+            root, "canRotateSelectedComponent",
+            Q_RETURN_ARG(QVariant, rotationAvailableValue)) &&
+        rotationAvailableValue.toBool();
+    QVariant rotationTriggeredValue;
+    const bool rotationActionTriggered =
+        rotationSelectionPrepared &&
+        QMetaObject::invokeMethod(
+            root, "rotateSelectedComponent",
+            Q_RETURN_ARG(QVariant, rotationTriggeredValue)) &&
+        rotationTriggeredValue.toBool();
     const QVariantMap afterRotation = controller.configuration();
     const int expectedRotation =
         ((originalRotation % 360 + 360) % 360 + 90) % 360;
@@ -689,8 +703,9 @@ int run(QObject *root, GuiController &controller,
     }
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const bool cimRotationApplied =
+        rotationActionTriggered &&
         rotatedPosition.value(QStringLiteral("rotationDeg")).toInt() ==
-        expectedRotation;
+            expectedRotation;
     const bool cimElectricalStatePreserved =
         electricalStateBefore == electricalStateAfter;
     bool cimRotationSaved = false;
@@ -738,8 +753,11 @@ int run(QObject *root, GuiController &controller,
     if (!cimRotationRoundTrip)
       throw std::runtime_error(
           QStringLiteral("Imported CIM component rotation verification "
-                         "failed (rotation=%1/%2, electrical state preserved="
-                         "%3, saved=%4, round-trip=%5, differing fields=%6).")
+                         "failed (action available=%1, triggered=%2, "
+                         "rotation=%3/%4, electrical state preserved=%5, "
+                         "saved=%6, round-trip=%7, differing fields=%8).")
+              .arg(rotationSelectionPrepared)
+              .arg(rotationActionTriggered)
               .arg(rotatedPosition.value(QStringLiteral("rotationDeg")).toInt())
               .arg(expectedRotation)
               .arg(cimElectricalStatePreserved)

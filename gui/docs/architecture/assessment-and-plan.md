@@ -1289,8 +1289,9 @@ and Windows validation remain pending.
 The shared rotate command now supports Blank Canvas, built-in networks,
 imported CIM networks, and loaded C++ topology. macOS Release checks cover
 Blank Canvas and all built-in project round-trips, C++ import and project
-round-trip, and QML rotate-action paths. The CIM canvas verifier now rotates an
-equipment block after PF and checks electrical-state preservation plus `.sim`
+round-trip, and QML rotate-action paths. The CIM canvas verifier now selects
+and rotates an equipment block through the shared QML action after PF, then
+checks electrical-state preservation plus `.sim`
 save/load for the bundled IEEE9/39/118 imports (3/3 passed). This exposed a
 QML runtime error where `NetworkCanvasView` attempted to write the route cache
 onto the root window even though `CanvasGeometryState` owns it. Cache resets
