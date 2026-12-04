@@ -169,6 +169,7 @@ qt_add_qml_module(dpsim-gui
 		ProjectDialogs.qml
 		ApplicationHeader.qml
 		NetworkCanvasView.qml
+		CanvasGeometryState.qml
 		PropertiesEditor.qml
 		PropertiesEditorState.qml
 		NetworkLibraryWindow.qml

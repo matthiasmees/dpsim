@@ -1608,3 +1608,13 @@ functions so the results dock and existing automation continue using the same
 surface; result selection state remains host-owned. The macOS Release GUI target
 builds, and `dpsim-gui-plot-workspace` passes (1/1). Linux and Windows build and
 runtime validation remain pending.
+
+## Canvas geometry state extraction follow-up (2026-12-04)
+
+`CanvasGeometryState.qml` now owns one-terminal classification, component port
+side selection, symbol dimensions, port offsets/positions, and rotation mapping.
+`NetworkCanvasView.qml`, canvas hit testing, and editing continue using the same
+host compatibility functions, so all three paths share one geometry policy.
+The macOS Release GUI target builds; the existing component-port-connection and
+layout/zoom-stress scenarios pass (2/2). Linux and Windows build and runtime
+validation remain pending.
