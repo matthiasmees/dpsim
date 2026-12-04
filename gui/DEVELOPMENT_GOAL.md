@@ -1810,3 +1810,9 @@ claim that the full scope is complete.
   integration now share `GuiCppExampleExport`; the controller retains dialog,
   registration, and activity-log behavior. The macOS Release build and C++
   import/export regression passed. Linux and Windows validation remain pending.
+- CIM archive import ownership (2026-12-04): ZIP profile expansion and
+  temporary-directory lifetime now live in `GuiCimArchiveImport`; parsed CIM
+  state and user-facing mode changes remain in the existing importer flow. The
+  macOS Release build passed, and a synthetic IEEE9 profile ZIP completed PF,
+  DP, and EMT import verification. `examples/cim/` remains untouched and
+  unexecuted; Linux and Windows validation remain pending.

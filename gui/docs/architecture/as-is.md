@@ -36,6 +36,7 @@ flowchart TB
     Adapter[SimulationAdapter / DpsimSimulationAdapter\ntemplate listing, C++ example registration, mode dispatch]
     CaseGen[DpsimEmt3CaseGenerator\ncanvas config translation and C++ source generation]
     Preflight[GuiSimulationPreflight\nconfiguration, validation and network translation]
+    CimArchive[GuiCimArchiveImport\nCIM ZIP profile expansion and temporary-file lifetime]
     CppImport[GuiCppExampleImport\nregistered-source resolution and read-only source validation]
     CppExport[GuiCppExampleExport\nC++ source generation/copy, atomic output and optional integration]
     QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
@@ -62,6 +63,7 @@ flowchart TB
     Controller --> Adapter
     Controller --> CaseGen
     Controller --> Preflight
+    Controller --> CimArchive
   end
 
   subgraph SERVICES[Backend services — currently mostly source files/functions]
@@ -159,7 +161,7 @@ flowchart TB
 - `GuiPaths` owns GUI data lookup plus the C++ example source, build-cache, and installed-tree search rules used by the controller. The same Qt path policy supports source/build-tree development and installed Linux/macOS layouts.
 - The controller also owns mode/template selection, logging preferences, run state, progress, current results, undo snapshots, project/recovery state, and user-facing errors. Settings are persisted partly through `QSettings`, project state through `.sim` JSON/ZIP and recovery files, and plot runs through separate snapshots.
 - Saved-network indexing and validation history are handled by `NetworkLibraryStore`, which receives Qt value data and persists through `QSettings`; the controller retains the QML-facing library query and combines built-in, saved, and current-import entries.
-- Simulation input preparation is performed by `GuiSimulationPreflight`. C++ source resolution and export writing/integration are delegated to `GuiCppExampleImport` and `GuiCppExampleExport`; the controller still owns UI status, state transitions, and example registration notifications. CIM RDF/XML parsing/mapping/export and `.sim` document/archive persistence are handled by separate service classes.
+- Simulation input preparation is performed by `GuiSimulationPreflight`. C++ source resolution and export writing/integration are delegated to `GuiCppExampleImport` and `GuiCppExampleExport`; the controller still owns UI status, state transitions, and example registration notifications. `GuiCimArchiveImport` expands CIM profile ZIPs and owns their temporary directories during import. CIM RDF/XML parsing/mapping/export and `.sim` document/archive persistence are handled by separate service classes.
 - `SimulationAdapter` is a useful Qt-valued boundary: QML/controller code can submit a mode, template, and `QVariantMap` without exposing DPsim solver objects. The concrete adapter still performs file/process orchestration and dispatches to in-process or generated/standalone execution paths.
 - No standalone `SystemTopologyRenderer` implementation is present in `gui/` at this revision. Topology layout is performed in `DpsimTopologyLayout`; canvas rendering and much of hit-testing/interaction live in `Main.qml` and QML canvas items, with SVG rasterization in `SvgSymbolImageProvider`.
 

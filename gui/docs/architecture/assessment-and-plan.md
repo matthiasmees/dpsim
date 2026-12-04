@@ -1213,3 +1213,14 @@ the DPsim examples build. `GuiController` retains the output-selection,
 registration notification, and user feedback workflow. The macOS Release GUI
 build and `cpp-import-export` regression passed. Linux and Windows validation
 remain pending.
+
+## CIM archive import ownership (2026-12-04)
+
+`GuiCimArchiveImport` now expands XML/RDF profiles from user-selected ZIP
+archives and owns each temporary extraction directory while the existing CIM
+reader and adapter consume those profiles. Error details and user guidance are
+returned to the controller, which keeps the established import and mode-change
+workflow. The macOS Release GUI build passed. A synthetic ZIP containing the
+local `gui/data/demo-ieee9.xml` fixture completed `--verify-cim-import` across
+PF, DP, and EMT; no `examples/cim/` files were edited or executed. Linux and
+Windows validation remain pending.

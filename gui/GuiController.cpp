@@ -10,6 +10,7 @@
 #include "DpsimCppNetworkAdapter.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
+#include "GuiCimArchiveImport.h"
 #include "GuiCppExampleExport.h"
 #include "GuiCppExampleImport.h"
 #include "GuiCsvExport.h"
@@ -22,7 +23,6 @@
 #include "GuiResultCsvExport.h"
 #include "GuiSettingsStore.h"
 #include "GuiSimulationPreflight.h"
-#include "GuiZipArchive.h"
 #include "NetworkLibraryStore.h"
 #include "SimulationErrorDetails.h"
 #include "SimulationEventSupport.h"
@@ -43,7 +43,6 @@
 #include <QPointer>
 #include <QSaveFile>
 #include <QSet>
-#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
 #include <QUndoCommand>
@@ -3215,51 +3214,21 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
     appendLog(QStringLiteral("CIM import cancelled."));
     return;
   }
-  // Demo networks are distributed as a single ZIP so users can keep each
-  // example together. Expand profiles into a temporary directory and feed
-  // them through the exact same importer used for individual XML files.
-  QVariantList expandedUrls;
-  std::vector<std::unique_ptr<QTemporaryDir>> extractedArchives;
-  bool hasArchive = false;
-  for (const QVariant &fileValue : fileUrls) {
-    const QUrl fileUrl = fileValue.toUrl();
-    QString path = fileUrl.toLocalFile();
-    if (path.isEmpty())
-      path = fileValue.toString();
-    if (QFileInfo(path).suffix().compare(QStringLiteral("zip"),
-                                         Qt::CaseInsensitive) != 0) {
-      expandedUrls.push_back(fileValue);
-      continue;
-    }
-    hasArchive = true;
-    auto extracted = std::make_unique<QTemporaryDir>();
-    if (!extracted->isValid()) {
-      reportError(QStringLiteral("Could not open CIM demo archive"),
-                  QStringLiteral("A temporary folder could not be created."),
-                  QStringLiteral("Check available disk space and try again."));
-      return;
-    }
-    QStringList profiles;
-    try {
-      profiles = GuiZipArchive::extractCimProfiles(path, extracted->path());
-    } catch (const std::exception &error) {
-      reportError(
-          QStringLiteral("Could not open CIM demo archive"),
-          QString::fromUtf8(error.what()),
-          QStringLiteral("Choose a valid ZIP containing XML or RDF profiles."));
-      return;
-    }
-    for (const QString &profile : profiles)
-      expandedUrls.push_back(QVariant::fromValue(QUrl::fromLocalFile(profile)));
-    extractedArchives.push_back(std::move(extracted));
+  // Keep extracted files alive for the duration of the recursive import.
+  auto expanded = GuiCimArchiveImport::expand(fileUrls);
+  if (!expanded.errorTitle.isEmpty()) {
+    reportError(expanded.errorTitle, expanded.errorMessage,
+                expanded.errorGuidance);
+    return;
   }
-  if (hasArchive) {
-    importCimFiles(expandedUrls);
+  if (expanded.containsArchive) {
+    importCimFiles(expanded.files);
     setMode(QStringLiteral("EMT"));
     return;
   }
+  const QVariantList &importFiles = expanded.files;
   QStringList paths;
-  for (const QVariant &fileValue : fileUrls) {
+  for (const QVariant &fileValue : importFiles) {
     const QUrl fileUrl = fileValue.toUrl();
     QString path = fileUrl.toLocalFile();
     if (path.isEmpty())
