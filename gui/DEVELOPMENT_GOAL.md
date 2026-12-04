@@ -1796,3 +1796,9 @@ claim that the full scope is complete.
   sequential-run checks passed. The network-benchmarks subprocess was
   terminated before reporting a result; that validation and Linux/Windows
   behavior remain pending. No `examples/cim/` files were edited or executed.
+- C++ source import resolution (2026-12-04): registered topology lookup,
+  imported-example registration preparation, and standalone source validation
+  now live in `GuiCppExampleImport`; the controller still applies model state
+  and emits UI feedback. The macOS Release GUI build plus read-only import,
+  import-path, and import/export regressions passed. Linux and Windows
+  validation remain pending.

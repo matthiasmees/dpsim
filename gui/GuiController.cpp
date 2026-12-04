@@ -10,6 +10,7 @@
 #include "DpsimCppNetworkAdapter.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
+#include "GuiCppExampleImport.h"
 #include "GuiCsvExport.h"
 #include "GuiPaths.h"
 #include "GuiPlotImageExport.h"
@@ -3338,105 +3339,23 @@ void GuiController::importCim(const QUrl &fileUrl) {
 }
 
 void GuiController::importDpsimCpp(const QUrl &fileUrl) {
-  QString selectedPath = QFileInfo(fileUrl.toLocalFile()).canonicalFilePath();
-  if (selectedPath.isEmpty())
-    selectedPath = QFileInfo(fileUrl.toString()).canonicalFilePath();
-  if (selectedPath.isEmpty() ||
-      QFileInfo(selectedPath)
-              .suffix()
-              .compare(QStringLiteral("cpp"), Qt::CaseInsensitive) != 0) {
-    reportError(
-        QStringLiteral("Could not import DPsim C++ example"),
-        QStringLiteral("Choose an existing DPsim C++ example source file."),
-        QStringLiteral("Select a .cpp example from dpsim/examples/cxx "
-                       "that exposes a SystemTopology."));
+  const GuiCppExampleImport::Result imported = GuiCppExampleImport::resolve(
+      fileUrl, m_adapter.templates(), m_dpsimSourceRoot);
+  if (!imported.errorTitle.isEmpty()) {
+    reportError(imported.errorTitle, imported.errorMessage,
+                imported.errorGuidance);
     return;
   }
+  if (!imported.registration.isEmpty()) {
+    m_adapter.registerCppExample(imported.registration);
+    emit templatesChanged();
+  }
 
-  QString matchingTemplate;
-  for (const QVariant &value : m_adapter.templates()) {
-    const QVariantMap entry = value.toMap();
-    if (!entry.value(QStringLiteral("id"))
-             .toString()
-             .startsWith(QStringLiteral("cpp-")) ||
-        !entry.value(QStringLiteral("hasSystemTopology")).toBool())
-      continue;
-    const QString relativeSource =
-        entry.value(QStringLiteral("source")).toString();
-    QStringList registeredPaths{
-        GuiPaths::cppExampleSourceFile(relativeSource),
-        QFileInfo(entry.value(QStringLiteral("sourcePath")).toString())
-            .canonicalFilePath(),
-        QFileInfo(entry.value(QStringLiteral("originalSourcePath")).toString())
-            .canonicalFilePath()};
-    registeredPaths.removeAll(QString{});
-    if (registeredPaths.contains(selectedPath)) {
-      matchingTemplate = entry.value(QStringLiteral("id")).toString();
-      break;
-    }
-  }
-  if (matchingTemplate.isEmpty() && !m_dpsimSourceRoot.isEmpty()) {
-    const QString importedSource =
-        QDir(m_dpsimSourceRoot)
-            .filePath(QStringLiteral("dpsim/examples/cxx/Imported/") +
-                      QFileInfo(selectedPath).fileName());
-    const QVariantMap entry =
-        DpsimCppExampleIntegration::registrationForImportedSource(
-            m_dpsimSourceRoot,
-            QFileInfo::exists(importedSource) ? importedSource : selectedPath,
-            selectedPath);
-    if (!entry.isEmpty()) {
-      m_adapter.registerCppExample(entry);
-      emit templatesChanged();
-      matchingTemplate = entry.value(QStringLiteral("id")).toString();
-    }
-  }
-  if (matchingTemplate.isEmpty()) {
-    QFile input(selectedPath);
-    constexpr qint64 maxSourceBytes = 8 * 1024 * 1024;
-    if (!input.open(QIODevice::ReadOnly) || input.size() > maxSourceBytes) {
-      reportError(
-          QStringLiteral("Could not import DPsim C++ source"),
-          QStringLiteral(
-              "The source file could not be read or is larger than 8 MiB."),
-          QStringLiteral("Choose a readable DPsim C++ source file."));
-      return;
-    }
-    const QByteArray source = input.readAll();
-    const QString sourceText = QString::fromUtf8(source);
-    const bool looksLikeDpsim =
-        sourceText.contains(QStringLiteral("#include")) &&
-        (sourceText.contains(QStringLiteral("DPsim"), Qt::CaseInsensitive) ||
-         sourceText.contains(QStringLiteral("SystemTopology")) ||
-         sourceText.contains(QStringLiteral("setSystem(")));
-    if (!looksLikeDpsim) {
-      reportError(
-          QStringLiteral("Could not import DPsim C++ source"),
-          QStringLiteral(
-              "The selected source does not look like a DPsim C++ program."),
-          QStringLiteral("Choose a DPsim source file with DPsim headers or "
-                         "simulation setup."));
-      return;
-    }
-    setProjectSaved(QString{});
-    m_templateId = QStringLiteral("cpp-readonly");
+  setProjectSaved(QString{});
+  if (imported.readOnlySource) {
+    m_templateId = imported.templateId;
     m_mode = QStringLiteral("EMT");
-    m_configuration = {
-        {QStringLiteral("demoName"), QFileInfo(selectedPath).fileName()},
-        {QStringLiteral("cppSourcePath"), selectedPath},
-        {QStringLiteral("cppSourceText"), sourceText},
-        {QStringLiteral("readOnlyCpp"), true},
-        {QStringLiteral("buses"), QVariantList{}},
-        {QStringLiteral("layoutBuses"), QVariantList{}},
-        {QStringLiteral("emt3Components"), QVariantList{}},
-        {QStringLiteral("loads"), QVariantList{}},
-        {QStringLiteral("lines"), QVariantList{}},
-        {QStringLiteral("generators"), QVariantList{}},
-        {QStringLiteral("transformers"), QVariantList{}},
-        {QStringLiteral("extraLoads"), QVariantList{}},
-        {QStringLiteral("extraLines"), QVariantList{}},
-        {QStringLiteral("extraTransformers"), QVariantList{}},
-        {QStringLiteral("events"), QVariantList{}}};
+    m_configuration = imported.readOnlyConfiguration;
     m_results.clear();
     invalidateResults();
     emit configurationChanged();
@@ -3445,14 +3364,13 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
     emit statusChanged();
     appendLog(QStringLiteral("Opened DPsim C++ source %1 read-only because it "
                              "cannot be represented as an editable GUI model.")
-                  .arg(QFileInfo(selectedPath).fileName()));
+                  .arg(imported.sourceFileName));
     return;
   }
 
-  setProjectSaved(QString{});
-  setTemplateId(matchingTemplate);
+  setTemplateId(imported.templateId);
   appendLog(QStringLiteral("Imported DPsim C++ topology from %1.")
-                .arg(QFileInfo(selectedPath).fileName()));
+                .arg(imported.sourceFileName));
 }
 
 void GuiController::importCimFiles(const QVariantList &fileUrls) {

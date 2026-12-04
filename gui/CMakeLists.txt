@@ -82,6 +82,8 @@ qt_add_executable(dpsim-gui
 	DpsimIeee9NetworkAdapter.h
 	DpsimCppExampleIntegration.cpp
 	DpsimCppExampleIntegration.h
+	GuiCppExampleImport.cpp
+	GuiCppExampleImport.h
 	DpsimCppNetworkAdapter.cpp
 	DpsimCppNetworkAdapter.h
 	DpsimCimExporter.cpp

@@ -1190,3 +1190,13 @@ passed; the focused Canvas, network-validator, and sequential-run CTests passed.
 The network-benchmarks subprocess was terminated after about 23 seconds before
 reporting a result, so benchmark-path validation is pending. No `examples/cim/`
 files were edited or executed. Linux and Windows validation remain pending.
+
+## C++ source import resolution ownership (2026-12-04)
+
+`GuiCppExampleImport` now resolves a selected source against registered
+topology examples, recognizes and registers imported examples, and validates
+read-only DPsim source files. It returns a prepared read-only model without
+mutating controller state. `GuiController` retains template registration,
+document dirty-state changes, signals, and user-facing errors. The macOS
+Release GUI build passed, along with `cpp-readonly-import`, `cpp-import-path`,
+and `cpp-import-export` (3/3). Linux and Windows validation remain pending.
