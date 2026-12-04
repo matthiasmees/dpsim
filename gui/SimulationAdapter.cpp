@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "SimulationAdapter.h"
+#include "GuiProcessControl.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimTopologyLayout.h"
 
@@ -588,10 +589,9 @@ QVariantMap DpsimSimulationAdapter::run(
               .toStdString());
     while (!builder.waitForFinished(100)) {
       if (stopRequested && stopRequested->load()) {
-        builder.terminate();
-        if (!builder.waitForFinished(2000))
-          builder.kill();
-        builder.waitForFinished(1000);
+        if (!GuiProcessControl::terminateAndWait(builder))
+          throw std::runtime_error(
+              "Could not stop the generated EMT case build process.");
         return {
             {QStringLiteral("executionKind"), QStringLiteral("generated-emt3")},
             {QStringLiteral("cancelled"), true},
@@ -650,10 +650,9 @@ QVariantMap DpsimSimulationAdapter::run(
       drainSimulationOutput();
       if (stopRequested && stopRequested->load()) {
         cancelled = true;
-        child.terminate();
-        if (!child.waitForFinished(2000))
-          child.kill();
-        child.waitForFinished(1000);
+        if (!GuiProcessControl::terminateAndWait(child))
+          throw std::runtime_error(
+              "Could not stop the generated EMT simulation process.");
         break;
       }
     }
@@ -746,10 +745,12 @@ QVariantMap DpsimSimulationAdapter::run(
                 .toStdString());
       while (!builder.waitForFinished(100)) {
         if (stopRequested && stopRequested->load()) {
-          builder.terminate();
-          if (!builder.waitForFinished(2500))
-            builder.kill();
-          builder.waitForFinished(2500);
+          if (!GuiProcessControl::terminateAndWait(builder, 2500, 2500))
+            throw std::runtime_error(
+                QStringLiteral("Could not stop the C++ example build process "
+                               "for %1.")
+                    .arg(target)
+                    .toStdString());
           return {
               {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
               {QStringLiteral("executionKind"),
@@ -894,10 +895,9 @@ QVariantMap DpsimSimulationAdapter::run(
         }
       }
       if (child.state() != QProcess::NotRunning) {
-        child.terminate();
-        if (!child.waitForFinished(1000))
-          child.kill();
-        child.waitForFinished(1000);
+        if (!GuiProcessControl::terminateAndWait(child, 1000, 1000))
+          throw std::runtime_error(
+              "Could not stop the C++ example preview process.");
       }
       if (previewCancelled()) {
         QDir(runDirectory).removeRecursively();
@@ -927,10 +927,11 @@ QVariantMap DpsimSimulationAdapter::run(
     }
     while (!child.waitForFinished(100)) {
       if (stopRequested && stopRequested->load()) {
-        child.terminate();
-        if (!child.waitForFinished(2500))
-          child.kill();
-        child.waitForFinished(2500);
+        if (!GuiProcessControl::terminateAndWait(child, 2500, 2500))
+          throw std::runtime_error(
+              QStringLiteral("Could not stop C++ example %1.")
+                  .arg(target)
+                  .toStdString());
         const CsvSamples partial = loadTimeSeriesCsvs(runDirectory);
         QVariantMap stopped{
             {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},

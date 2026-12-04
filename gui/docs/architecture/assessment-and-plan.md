@@ -854,3 +854,13 @@ C++ path retains its narrower set of supported attributes behind the same
 service, so its established backend limitation stays explicit. The macOS
 Release GUI target rebuilt successfully; interactive simulation behavior and
 Linux/Windows validation remain pending.
+
+## Shared Qt child-process shutdown (2026-12-04)
+
+External build, generated EMT, and imported C++ processes now use one
+`GuiProcessControl` helper for graceful termination, forced termination, and
+the final exit wait. Cancellation reports a clear error if the child remains
+alive after both phases instead of continuing result handling while it may
+still be writing. The helper uses Qt `QProcess` operations only. The macOS
+Release GUI target rebuilt successfully; process-cancellation behavior and
+Linux/Windows validation remain pending.

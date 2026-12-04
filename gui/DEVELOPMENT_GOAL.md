@@ -1659,3 +1659,9 @@ claim that the full scope is complete.
   narrower attribute support through a separate function in the shared event
   policy. macOS Release GUI build passed; interactive DP/EMT behavior and
   Linux/Windows validation remain pending.
+- Shared Qt child-process shutdown (2026-12-04): external builds, generated
+  EMT runs, and imported C++ runs now share graceful/forced termination and
+  exit-wait handling through `GuiProcessControl`. Cancellation now surfaces an
+  error if a child remains alive before results are read. The macOS Release
+  GUI build passed; cancellation behavior and Linux/Windows validation remain
+  pending.
