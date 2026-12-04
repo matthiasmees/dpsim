@@ -735,6 +735,11 @@ construction, and endpoint/extrema-preserving decimation. Existing CSV sampling
 and sequential-run CTests passed 2/2; the macOS Release GUI rebuilt. Linux and
 Windows behavior remains pending.
 
+Canvas RMS phase lookup now builds a first-name-to-series index once, preserving
+the previous first-match rule while avoiding a full series scan for each phase
+of each bus. The reader fixture and focused adapter workflows still pass; no
+performance gain is claimed without a comparison profile.
+
 ## CIM export service extraction (2026-12-04)
 
 Network normalization and RDF/XML serialization now live in

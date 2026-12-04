@@ -1773,6 +1773,8 @@ claim that the full scope is complete.
 - Time-series CSV reader ownership (2026-12-04): CSV discovery, signal parsing,
   display decimation, real/imaginary magnitude combination, and Canvas voltage
   RMS construction now live in `GuiTimeSeriesCsvReader`; the adapter keeps its
-  existing decimation API as a forwarding wrapper. Focused CSV reader, result
-  sampling, and sequential-run checks passed; the macOS Release GUI rebuilt.
-  Linux and Windows behavior remains pending.
+  existing decimation API as a forwarding wrapper. RMS lookup uses a
+  first-match-preserving name index. Focused CSV reader, result sampling, and
+  sequential-run checks passed; the macOS Release GUI rebuilt. Linux and
+  Windows behavior remains pending; no lookup speedup is claimed without a
+  comparison profile.

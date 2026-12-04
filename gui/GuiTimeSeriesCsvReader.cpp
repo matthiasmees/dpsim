@@ -5,6 +5,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QSet>
 #include <QStringList>
 #include <QTextStream>
@@ -179,16 +180,26 @@ void appendCanvasVoltageRmsPu(GuiTimeSeriesCsvSamples &samples,
   if (window < 2 || samples.times.size() < window)
     return;
 
-  const auto findSignal = [&samples](const QString &id, int phase) {
+  QHash<QString, qsizetype> firstSeriesIndex;
+  QVector<QVariantList> seriesValues(samples.series.size());
+  for (qsizetype i = 0; i < samples.series.size(); ++i) {
+    const QVariantMap series = samples.series[i].toMap();
+    const QString name = series.value(QStringLiteral("name")).toString();
+    if (!firstSeriesIndex.contains(name))
+      firstSeriesIndex.insert(name, i);
+    seriesValues[i] = series.value(QStringLiteral("values")).toList();
+  }
+  const auto findSignal = [&firstSeriesIndex, &seriesValues](const QString &id,
+                                                             int phase) {
     const QString base = QStringLiteral("v_%1_%2").arg(id).arg(phase);
-    for (const QVariant &entry : samples.series) {
-      const QVariantMap series = entry.toMap();
-      const QString name = series.value(QStringLiteral("name")).toString();
-      if (name == base ||
-          name == base + QLatin1Char('_') + QString::number(phase))
-        return series;
-    }
-    return QVariantMap{};
+    const QString suffixed = base + QLatin1Char('_') + QString::number(phase);
+    const qsizetype baseIndex = firstSeriesIndex.value(base, -1);
+    const qsizetype suffixedIndex = firstSeriesIndex.value(suffixed, -1);
+    if (baseIndex < 0)
+      return suffixedIndex < 0 ? QVariantList{} : seriesValues[suffixedIndex];
+    if (suffixedIndex < 0 || baseIndex < suffixedIndex)
+      return seriesValues[baseIndex];
+    return seriesValues[suffixedIndex];
   };
   for (const QVariant &entry :
        configuration.value(QStringLiteral("buses")).toList()) {
@@ -202,9 +213,7 @@ void appendCanvasVoltageRmsPu(GuiTimeSeriesCsvSamples &samples,
     if (id.isEmpty() || nominalVoltage <= 0.0)
       continue;
     const std::array<QVariantList, 3> phases{
-        findSignal(id, 0).value(QStringLiteral("values")).toList(),
-        findSignal(id, 1).value(QStringLiteral("values")).toList(),
-        findSignal(id, 2).value(QStringLiteral("values")).toList()};
+        findSignal(id, 0), findSignal(id, 1), findSignal(id, 2)};
     if (std::any_of(phases.cbegin(), phases.cend(),
                     [&samples](const QVariantList &values) {
                       return values.size() != samples.times.size();
