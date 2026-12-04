@@ -22,6 +22,17 @@ QString configuredDisplayName(const QVariantMap &component) {
 
 } // namespace
 
+std::size_t busIndex(const CaseSpec &spec, const QString &id) {
+  for (std::size_t i = 0; i < spec.buses.size(); ++i)
+    if (spec.buses[i].id == id)
+      return i;
+  throw std::logic_error("Validated case contains an unknown bus ID.");
+}
+
+Real nominalVoltageForBus(const CaseSpec &spec, const QString &id) {
+  return spec.buses[busIndex(spec, id)].nominalVoltage;
+}
+
 CaseSpec parse(const QVariantMap &config) {
   CaseSpec spec;
   const QVariantMap loggingOptions =

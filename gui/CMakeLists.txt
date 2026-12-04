@@ -96,6 +96,8 @@ qt_add_executable(dpsim-gui
 	DpsimPowerFlow.h
 	DpsimNetworkCaseSpec.cpp
 	DpsimNetworkCaseSpec.h
+	DpsimNetworkPowerFlow.cpp
+	DpsimNetworkPowerFlow.h
 	DpsimNetworkResultReader.cpp
 	DpsimNetworkResultReader.h
 	DpsimNetworkRunPolicy.cpp

@@ -1821,3 +1821,15 @@ data directory now use `QDir::filePath` rather than hand-built separators.
 The macOS Release GUI target builds, and the existing EMT canvas, inverter
 setpoint-event, network-validator, and sequential-run workflows pass (4/4).
 Linux and Windows validation remain pending.
+
+## Power-flow runner boundary and current-source count fix (2026-12-05)
+
+Single-phase PF model assembly, execution, and result projection now live in
+`DpsimNetworkPowerFlow`. DP/EMT initialization consumes the returned PF model
+and generator map, while dynamic component assembly remains in
+`DpsimNetworkRunner`. Bus lookup helpers now belong to the validated case
+specification. During the extraction, a duplicated PF loop that added every
+current source twice was removed; the existing SSN-RLC PF verifier now checks
+that a 10 kW source changes slack power by 10 kW. The macOS Release GUI builds,
+and the SSN-RLC PF, inverter setpoint-event, network-validator, and sequential-
+run workflows pass (4/4). Linux and Windows validation remain pending.

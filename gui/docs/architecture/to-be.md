@@ -54,7 +54,7 @@ flowchart TB
     CaseSpec[DpsimNetworkCaseSpec\nconfiguration parsing, SI conversion and validation]
     RunPolicy[DpsimNetworkRunPolicy\nmode, model-domain and event support validation]
     Runner[DpsimNetworkRunner\nshared run orchestration and domain assembly]
-    PF[PF assembly and execution]
+    PF[DpsimNetworkPowerFlow\nPF assembly, execution and result mapping]
     DP[DP assembly and execution]
     EMT[EMT assembly and execution]
     CppPath[Standalone / generated C++ execution]
@@ -67,6 +67,8 @@ flowchart TB
     Runner --> PF
     Runner --> DP
     Runner --> EMT
+    PF -->|initialization state| DP
+    PF -->|initialization state| EMT
     PF --> Core
     DP --> Core
     EMT --> Core
@@ -102,6 +104,7 @@ flowchart TB
 1. Keep the network document as the single authoritative editable state. QML owns only presentation and transient gestures; it submits commands and does not maintain a second network model.
 1. Keep `GuiController` as the QML-facing facade while extracting only cohesive implementations with stable tests. Avoid exposing DPsim Core types to QML.
 1. Keep PF, DP, and EMT assembly separate wherever model semantics differ. Share only proven configuration parsing, validation, unit conversion, identifiers, and result metadata.
+1. Keep the single-phase power-flow builder and result projection in `DpsimNetworkPowerFlow`; dynamic runners may consume its solved model as initialization without owning or duplicating PF assembly.
 1. Keep `.sim`, C++ and CIM/CGMES interchange behavior versioned and covered by roundtrip tests before moving serializers or parsers.
 1. Let each run own its cancellation, temporary output, result identity, and cleanup. Publish one completed result payload; retain progress updates at a measured cadence.
 1. Keep macOS, Linux, and Windows UI, simulation, import/export, and model mapping shared. Platform-specific code stays behind packaging/bootstrap adapters.

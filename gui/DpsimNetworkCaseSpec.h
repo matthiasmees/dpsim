@@ -6,6 +6,7 @@
 
 #include <QVariantMap>
 
+#include <cstddef>
 #include <vector>
 
 namespace GuiNetworkCase {
@@ -134,5 +135,7 @@ struct CaseSpec {
 };
 
 CaseSpec parse(const QVariantMap &configuration);
+std::size_t busIndex(const CaseSpec &spec, const QString &id);
+Real nominalVoltageForBus(const CaseSpec &spec, const QString &id);
 
 } // namespace GuiNetworkCase

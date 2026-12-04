@@ -3,6 +3,7 @@
 #include "DpsimNetworkRunner.h"
 #include "ComponentModelRegistry.h"
 #include "DpsimNetworkCaseSpec.h"
+#include "DpsimNetworkPowerFlow.h"
 #include "DpsimNetworkResultReader.h"
 #include "DpsimNetworkRunPolicy.h"
 #include "GfmParameterScaling.h"
@@ -61,10 +62,6 @@
 #include <dpsim-models/EMT/EMT_Ph3_Transformer.h>
 #include <dpsim-models/EMT/EMT_Ph3_VoltageSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_VoltageSourceNorton.h>
-#include <dpsim-models/SP/SP_Ph1_Resistor.h>
-#include <dpsim-models/SP/SP_Ph1_Shunt.h>
-#include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
-#include <dpsim-models/SP/SP_Ph1_Transformer.h>
 #include <dpsim/Event.h>
 #include <dpsim/PFSolver.h>
 
@@ -73,11 +70,8 @@
 #include <QUuid>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <functional>
-#include <map>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -98,16 +92,6 @@ public:
 private:
   std::function<void()> mCallback;
 };
-struct PowerFlowBranchReference {
-  std::size_t fromBus = 0;
-  std::size_t toBus = 0;
-  Attribute<Matrix>::Ptr activePower;
-  Attribute<Matrix>::Ptr reactivePower;
-};
-
-using PowerFlowGeneratorMap =
-    std::map<std::string, std::shared_ptr<SP::Ph1::SynchronGenerator>>;
-
 QString safeName(const QString &value) {
   QString result;
   for (const QChar ch : value)
@@ -115,323 +99,6 @@ QString safeName(const QString &value) {
   return result;
 }
 
-std::size_t indexFor(const CaseSpec &spec, const QString &id) {
-  for (std::size_t i = 0; i < spec.buses.size(); ++i)
-    if (spec.buses[i].id == id)
-      return i;
-  throw std::logic_error("Validated case contains an unknown bus ID.");
-}
-
-Real voltageForBus(const CaseSpec &spec, const QString &id) {
-  return spec.buses[indexFor(spec, id)].nominalVoltage;
-}
-
-SystemTopology makePowerFlow(
-    const CaseSpec &spec, std::vector<SP::SimNode::Ptr> &nodes,
-    PowerFlowGeneratorMap *generatorModels = nullptr,
-    std::vector<PowerFlowBranchReference> *branchReferences = nullptr) {
-  const auto requirePfModel = [](const QString &kind,
-                                 const QString &expectedModel,
-                                 const QString &componentId) {
-    const QString registeredModel =
-        componentModelForDomain(kind, QStringLiteral("PF"));
-    if (registeredModel != expectedModel)
-      throw std::invalid_argument("The PF builder for '" +
-                                  componentId.toStdString() + "' expects '" +
-                                  expectedModel.toStdString() +
-                                  "', but the component registry selects '" +
-                                  registeredModel.toStdString() + "'.");
-  };
-  for (const auto &bus : spec.buses)
-    nodes.push_back(SP::SimNode::make(bus.id.toStdString(), PhaseType::Single));
-  requirePfModel(spec.sourceKind, QStringLiteral("SP::Ph1::NetworkInjection"),
-                 spec.sourceId);
-  auto source = SP::Ph1::NetworkInjection::make("Slack", Logger::Level::off);
-  source->setParameters(spec.voltage);
-  source->setBaseVoltage(voltageForBus(spec, spec.sourceBus));
-  source->modifyPowerFlowBusType(PowerflowBusType::VD);
-  source->connect({nodes[indexFor(spec, spec.sourceBus)]});
-  SystemComponentList components{source};
-  for (const auto &lineSpec : spec.lines) {
-    requirePfModel(lineSpec.modelKind, QStringLiteral("SP::Ph1::PiLine"),
-                   lineSpec.id);
-    auto line =
-        SP::Ph1::PiLine::make(lineSpec.id.toStdString(), Logger::Level::off);
-    Real seriesInductance = lineSpec.inductance;
-    Real shuntCapacitance = lineSpec.capacitance;
-    if (lineSpec.modelKind == QStringLiteral("ssn-rlc")) {
-      const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
-      const Real seriesReactance =
-          omega * lineSpec.inductance - 1.0 / (omega * lineSpec.capacitance);
-      seriesInductance = seriesReactance / omega;
-      // At series resonance the PF equivalent is purely resistive. Keep a
-      // signed near-zero inductance so SP::Ph1::Inductor has a finite value
-      // while its reactance remains negligible relative to the resistance.
-      if (std::abs(seriesInductance) < 1e-12)
-        seriesInductance = std::copysign(1e-12, seriesInductance);
-      shuntCapacitance = 0.0;
-    }
-    line->setParameters(lineSpec.resistance, seriesInductance, shuntCapacitance,
-                        1e-6);
-    line->setBaseVoltage(voltageForBus(spec, lineSpec.from));
-    line->connect({nodes[indexFor(spec, lineSpec.from)],
-                   nodes[indexFor(spec, lineSpec.to)]});
-    if (branchReferences)
-      branchReferences->push_back(
-          {indexFor(spec, lineSpec.from), indexFor(spec, lineSpec.to),
-           line->mActivePowerBranch, line->mReactivePowerBranch});
-    components.push_back(line);
-  }
-  for (const auto &transformerSpec : spec.transformers) {
-    requirePfModel(transformerSpec.modelKind,
-                   QStringLiteral("SP::Ph1::Transformer"), transformerSpec.id);
-    auto transformer = SP::Ph1::Transformer::make(
-        transformerSpec.id.toStdString(), transformerSpec.id.toStdString(),
-        Logger::Level::off, true);
-    transformer->setParameters(
-        transformerSpec.primaryVoltage, transformerSpec.secondaryVoltage,
-        transformerSpec.ratedPower, transformerSpec.ratio,
-        transformerSpec.phase, transformerSpec.resistance,
-        transformerSpec.inductance);
-    // SP::Ph1::Transformer defaults to its higher-voltage winding as the
-    // reference side; use that same base here so imported tap-changing
-    // transformers do not start with a lower-side base that Core has to
-    // replace during per-unit initialization.
-    transformer->setBaseVoltage(std::max(transformerSpec.primaryVoltage,
-                                         transformerSpec.secondaryVoltage));
-    transformer->setMagnetizingBranch(transformerSpec.noLoadCurrent,
-                                      transformerSpec.noLoadLoss);
-    transformer->connect({nodes[indexFor(spec, transformerSpec.from)],
-                          nodes[indexFor(spec, transformerSpec.to)]});
-    if (branchReferences)
-      branchReferences->push_back({indexFor(spec, transformerSpec.from),
-                                   indexFor(spec, transformerSpec.to),
-                                   transformer->mActivePowerBranch,
-                                   transformer->mReactivePowerBranch});
-    components.push_back(transformer);
-  }
-  for (const auto &resistorSpec : spec.resistors) {
-    if (!resistorSpec.from.isEmpty() && !resistorSpec.to.isEmpty()) {
-      requirePfModel(QStringLiteral("resistive-branch"),
-                     QStringLiteral("SP::Ph1::PiLine"), resistorSpec.id);
-      auto branch = SP::Ph1::PiLine::make(resistorSpec.id.toStdString(),
-                                          Logger::Level::off);
-      branch->setParameters(resistorSpec.resistance, 1e-12, 1e-12, 1e-6);
-      branch->setBaseVoltage(voltageForBus(spec, resistorSpec.from));
-      branch->connect({nodes[indexFor(spec, resistorSpec.from)],
-                       nodes[indexFor(spec, resistorSpec.to)]});
-      components.push_back(branch);
-    } else {
-      requirePfModel(QStringLiteral("resistor"),
-                     QStringLiteral("SP::Ph1::Shunt"), resistorSpec.id);
-      const QString bus =
-          resistorSpec.from.isEmpty() ? resistorSpec.to : resistorSpec.from;
-      auto resistor = SP::Ph1::Shunt::make(resistorSpec.id.toStdString(),
-                                           Logger::Level::off);
-      resistor->setParameters(1.0 / resistorSpec.resistance, 0.0);
-      resistor->setBaseVoltage(voltageForBus(spec, bus));
-      resistor->connect({nodes[indexFor(spec, bus)]});
-      components.push_back(resistor);
-    }
-  }
-  for (const auto &passive : spec.passives) {
-    requirePfModel(passive.kind, QStringLiteral("SP::Ph1::Shunt"), passive.id);
-    const bool capacitor = passive.kind == QStringLiteral("capacitor") ||
-                           passive.kind == QStringLiteral("ssn-capacitor");
-    const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
-    const Real susceptance =
-        capacitor ? omega * passive.value : -1.0 / (omega * passive.value);
-    auto shunt =
-        SP::Ph1::Shunt::make(passive.id.toStdString(), Logger::Level::off);
-    shunt->setParameters(0.0, susceptance);
-    shunt->setBaseVoltage(voltageForBus(spec, passive.bus));
-    shunt->connect({nodes[indexFor(spec, passive.bus)]});
-    components.push_back(shunt);
-  }
-  for (const auto &shuntSpec : spec.shunts) {
-    requirePfModel(QStringLiteral("shunt"), QStringLiteral("SP::Ph1::Shunt"),
-                   shuntSpec.id);
-    auto shunt =
-        SP::Ph1::Shunt::make(shuntSpec.id.toStdString(), Logger::Level::off);
-    shunt->setParameters(shuntSpec.conductance, shuntSpec.susceptance);
-    shunt->setBaseVoltage(voltageForBus(spec, shuntSpec.bus));
-    shunt->connect({nodes[indexFor(spec, shuntSpec.bus)]});
-    components.push_back(shunt);
-  }
-  for (const auto &sw : spec.switches) {
-    if (!sw.closed)
-      continue;
-    requirePfModel(QStringLiteral("switch"), QStringLiteral("SP::Ph1::PiLine"),
-                   sw.id);
-    auto branch =
-        SP::Ph1::PiLine::make(sw.id.toStdString(), Logger::Level::off);
-    // A milliohm switch equivalent can make the Newton power-flow Jacobian
-    // ill-conditioned. Keep the PF approximation numerically resolvable; DP
-    // and EMT still use the exact configured switch model below.
-    branch->setParameters(std::max(sw.closedResistance, 0.01), 1e-9, 1e-12,
-                          1e-6);
-    branch->setBaseVoltage(voltageForBus(spec, sw.from));
-    branch->connect(
-        {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
-    components.push_back(branch);
-  }
-  for (const auto &generator : spec.generators) {
-    requirePfModel(generator.modelKind,
-                   QStringLiteral("SP::Ph1::SynchronGenerator"), generator.id);
-    const Real baseVoltage = voltageForBus(spec, generator.bus);
-    if (generator.voltage / baseVoltage < 0.5 ||
-        generator.voltage / baseVoltage > 1.5)
-      throw std::invalid_argument(
-          "A PV generator voltage setpoint must be between 0.5 and 1.5 per "
-          "unit of its bus base.");
-    auto component = SP::Ph1::SynchronGenerator::make(
-        generator.id.toStdString(), Logger::Level::off);
-    component->setParameters(generator.ratedPower, baseVoltage,
-                             generator.activePower, generator.voltage,
-                             PowerflowBusType::PV, generator.reactivePower);
-    component->setBaseVoltage(baseVoltage);
-    component->modifyPowerFlowBusType(PowerflowBusType::PV);
-    component->connect({nodes[indexFor(spec, generator.bus)]});
-    components.push_back(component);
-    if (generatorModels)
-      generatorModels->insert_or_assign(generator.id.toStdString(), component);
-  }
-  for (const auto &loadSpec : spec.loads) {
-    requirePfModel(loadSpec.modelKind, QStringLiteral("SP::Ph1::Load"),
-                   loadSpec.id);
-    auto load =
-        SP::Ph1::Load::make(loadSpec.id.toStdString(), Logger::Level::off);
-    load->setParameters(loadSpec.activePower, loadSpec.reactivePower,
-                        voltageForBus(spec, loadSpec.bus));
-    load->modifyPowerFlowBusType(PowerflowBusType::PQ);
-    load->connect({nodes[indexFor(spec, loadSpec.bus)]});
-    components.push_back(load);
-  }
-  for (const auto &currentSource : spec.currentSources) {
-    auto load =
-        SP::Ph1::Load::make(currentSource.id.toStdString(), Logger::Level::off);
-    load->setParameters(currentSource.activePower, currentSource.reactivePower,
-                        voltageForBus(spec, currentSource.bus));
-    load->modifyPowerFlowBusType(PowerflowBusType::PQ);
-    load->connect({nodes[indexFor(spec, currentSource.bus)]});
-    components.push_back(load);
-  }
-  for (const auto &currentSource : spec.currentSources) {
-    auto load =
-        SP::Ph1::Load::make(currentSource.id.toStdString(), Logger::Level::off);
-    load->setParameters(currentSource.activePower, currentSource.reactivePower,
-                        voltageForBus(spec, currentSource.bus));
-    load->modifyPowerFlowBusType(PowerflowBusType::PQ);
-    load->connect({nodes[indexFor(spec, currentSource.bus)]});
-    components.push_back(load);
-  }
-  return SystemTopology(spec.frequency,
-                        SystemNodeList(nodes.begin(), nodes.end()), components);
-}
-
-QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
-                  const QString &name) {
-  std::vector<SP::SimNode::Ptr> nodes;
-  std::vector<PowerFlowBranchReference> branchReferences;
-  SystemTopology system =
-      makePowerFlow(spec, nodes, nullptr, &branchReferences);
-  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
-  Simulation simulation(name.toStdString(), Logger::Level::off);
-  simulation.setSystem(system);
-  simulation.setTimeStep(0.01);
-  simulation.setFinalTime(0.01);
-  simulation.setDomain(Domain::SP);
-  simulation.setSolverType(Solver::Type::NRP);
-  simulation.run();
-  bool hasPowerFlowSolver = false;
-  bool powerFlowConverged = true;
-  double maximumPowerMismatchPu = 0.0;
-  double powerMismatchTolerancePu = 0.0;
-  for (const auto &solver : simulation.solvers()) {
-    const auto powerFlowSolver = std::dynamic_pointer_cast<PFSolver>(solver);
-    if (!powerFlowSolver)
-      continue;
-    hasPowerFlowSolver = true;
-    powerFlowConverged = powerFlowConverged && powerFlowSolver->converged();
-    maximumPowerMismatchPu = std::max(
-        maximumPowerMismatchPu, powerFlowSolver->maximumPowerMismatchPu());
-    powerMismatchTolerancePu = std::max(
-        powerMismatchTolerancePu, powerFlowSolver->powerMismatchTolerancePu());
-  }
-  QVariantList voltage, voltageAngleDeg, active, reactive, loadConsumption,
-      labels, branchFlows;
-  std::vector<double> loadByBus(spec.buses.size(), 0.0);
-  for (const auto &load : spec.loads)
-    loadByBus[indexFor(spec, load.bus)] += load.activePower;
-  for (std::size_t i = 0; i < nodes.size(); ++i) {
-    const double v =
-        std::abs(nodes[i]->singleVoltage()) / spec.buses[i].nominalVoltage;
-    const double angleDeg =
-        std::arg(nodes[i]->singleVoltage()) * 180.0 / std::acos(-1.0);
-    const Complex power = (**nodes[i]->mApparentPower)(0, 0);
-    if (!std::isfinite(v) || v <= 0 || !std::isfinite(angleDeg) ||
-        !std::isfinite(power.real()) || !std::isfinite(power.imag()))
-      throw std::runtime_error("PF returned invalid bus results.");
-    voltage.push_back(v);
-    voltageAngleDeg.push_back(angleDeg);
-    active.push_back(power.real() / 1e6);
-    reactive.push_back(power.imag() / 1e6);
-    loadConsumption.push_back(-loadByBus[i] / 1e6);
-    labels.push_back(spec.buses[i].name);
-  }
-  using BranchKey = std::pair<int, int>;
-  using BranchFlow = std::array<double, 4>;
-  std::map<BranchKey, BranchFlow> branchFlowsByEndpoint;
-  const auto busNumber = [](const QString &label) {
-    qsizetype firstDigit = label.size();
-    while (firstDigit > 0 && label.at(firstDigit - 1).isDigit())
-      --firstDigit;
-    bool ok = false;
-    const int value = label.mid(firstDigit).toInt(&ok);
-    return ok ? value : 0;
-  };
-  for (const auto &branch : branchReferences) {
-    if (branch.activePower.isNull() || branch.reactivePower.isNull())
-      throw std::runtime_error("PF omitted branch-flow attributes.");
-    const int fromNumber = busNumber(spec.buses.at(branch.fromBus).name);
-    const int toNumber = busNumber(spec.buses.at(branch.toBus).name);
-    if (fromNumber <= 0 || toNumber <= 0 || fromNumber == toNumber)
-      continue;
-    const bool forward = fromNumber < toNumber;
-    const BranchKey key{std::min(fromNumber, toNumber),
-                        std::max(fromNumber, toNumber)};
-    auto &flow = branchFlowsByEndpoint[key];
-    const Matrix &activeFlow = **branch.activePower;
-    const Matrix &reactiveFlow = **branch.reactivePower;
-    const Eigen::Index fromTerminal = forward ? 0 : 1;
-    const Eigen::Index toTerminal = forward ? 1 : 0;
-    flow[0] += activeFlow.coeff(fromTerminal, 0) / 1e6;
-    flow[1] += reactiveFlow.coeff(fromTerminal, 0) / 1e6;
-    flow[2] += activeFlow.coeff(toTerminal, 0) / 1e6;
-    flow[3] += reactiveFlow.coeff(toTerminal, 0) / 1e6;
-  }
-  for (const auto &[endpoints, flow] : branchFlowsByEndpoint)
-    branchFlows.push_back(
-        QVariantMap{{QStringLiteral("fromBusNumber"), endpoints.first},
-                    {QStringLiteral("toBusNumber"), endpoints.second},
-                    {QStringLiteral("pFromMw"), flow[0]},
-                    {QStringLiteral("qFromMvar"), flow[1]},
-                    {QStringLiteral("pToMw"), flow[2]},
-                    {QStringLiteral("qToMvar"), flow[3]}});
-  return {{"mode", "PF"},
-          {"caseName", "Editable DPsim network"},
-          {"xAxisLabel", "Bus number"},
-          {"labels", labels},
-          {"voltagePu", voltage},
-          {"voltageAngleDeg", voltageAngleDeg},
-          {"activePowerMw", active},
-          {"reactivePowerMvar", reactive},
-          {"branchFlows", branchFlows},
-          {"loadConsumptionMw", loadConsumption},
-          {"powerFlowMismatchPu", maximumPowerMismatchPu},
-          {"powerFlowMismatchTolerancePu", powerMismatchTolerancePu},
-          {"converged", hasPowerFlowSolver && powerFlowConverged}};
-}
 
 QVariantMap
 runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
@@ -440,7 +107,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
                 const std::function<void(double)> &progress, Real step,
                 Real duration, int stepCount, SystemTopology &pfSystem,
                 const std::vector<SP::SimNode::Ptr> &pfNodes,
-                const PowerFlowGeneratorMap &powerFlowGenerators,
+                const GuiNetworkPowerFlow::GeneratorMap &powerFlowGenerators,
                 const QVariantMap &powerFlowInitialization) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument("Three-phase DP SSN runs require the "
@@ -509,10 +176,10 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
   auto source = DP::Ph3::SSN::TheveninSource::make(spec.sourceId.toStdString(),
                                                    Logger::Level::off);
   const Complex sourceBusVoltage =
-      pfNodes[indexFor(spec, spec.sourceBus)]->singleVoltage();
+      pfNodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]->singleVoltage();
   const Complex sourceVoltage = RMS3PH_TO_PEAK1PH * sourceBusVoltage;
   source->setParameters(sourceVoltage, spec.frequency, spec.sourceResistance);
-  source->connect({DP::SimNode::GND, nodes[indexFor(spec, spec.sourceBus)]});
+  source->connect({DP::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
 
   SystemComponentList components{source};
   std::vector<SimPowerComp<Complex>::Ptr> lines;
@@ -552,8 +219,8 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
           "No registered three-phase DP SSN line model for " +
           lineSpec.id.toStdString() + ".");
     }
-    line->connect({nodes[indexFor(spec, lineSpec.from)],
-                   nodes[indexFor(spec, lineSpec.to)]});
+    line->connect({nodes[GuiNetworkCase::busIndex(spec, lineSpec.from)],
+                   nodes[GuiNetworkCase::busIndex(spec, lineSpec.to)]});
     components.push_back(line);
     lines.push_back(line);
   }
@@ -580,8 +247,8 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
           "No registered three-phase DP SSN transformer model for " +
           transformerSpec.id.toStdString() + ".");
     }
-    transformer->connect({nodes[indexFor(spec, transformerSpec.from)],
-                          nodes[indexFor(spec, transformerSpec.to)]});
+    transformer->connect({nodes[GuiNetworkCase::busIndex(spec, transformerSpec.from)],
+                          nodes[GuiNetworkCase::busIndex(spec, transformerSpec.to)]});
     components.push_back(transformer);
     transformers.push_back(transformer);
   }
@@ -598,9 +265,9 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
     resistor->setParameters(resistorSpec.resistance * Matrix::Identity(3, 3));
     resistor->connect(
         {resistorSpec.from.isEmpty() ? DP::SimNode::GND
-                                     : nodes[indexFor(spec, resistorSpec.from)],
+                                     : nodes[GuiNetworkCase::busIndex(spec, resistorSpec.from)],
          resistorSpec.to.isEmpty() ? DP::SimNode::GND
-                                   : nodes[indexFor(spec, resistorSpec.to)]});
+                                   : nodes[GuiNetworkCase::busIndex(spec, resistorSpec.to)]});
     components.push_back(resistor);
     resistors.push_back(resistor);
   }
@@ -615,7 +282,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
                                                      Logger::Level::off);
       component->setParameters(passive.value * Matrix::Identity(3, 3));
       component->connect(
-          {nodes[indexFor(spec, passive.bus)], DP::SimNode::GND});
+          {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], DP::SimNode::GND});
       components.push_back(component);
     } else if (capacitor) {
       throw std::invalid_argument(
@@ -640,14 +307,14 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
       component->setParameters(spec.frequency, {0.0, kneeFlux, saturationFlux},
                                {0.0, kneeCurrent, saturationCurrent});
       component->connect(
-          {nodes[indexFor(spec, passive.bus)], DP::SimNode::GND});
+          {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], DP::SimNode::GND});
       components.push_back(component);
     } else if (model == QStringLiteral("DP::Ph3::SSN::Inductor")) {
       auto component = DP::Ph3::SSN::Inductor::make(passive.id.toStdString(),
                                                     Logger::Level::off);
       component->setParameters(passive.value * Matrix::Identity(3, 3));
       component->connect(
-          {nodes[indexFor(spec, passive.bus)], DP::SimNode::GND});
+          {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], DP::SimNode::GND});
       components.push_back(component);
     } else {
       throw std::invalid_argument(
@@ -672,7 +339,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
           p.value(QStringLiteral("mutualInductanceH"), 0.15).toDouble(),
           p.value(QStringLiteral("rotorInertiaKgM2"), 0.05).toDouble(),
           p.value(QStringLiteral("mechanicalDampingNmS"), 0.003).toDouble());
-      motor->connect({DP::SimNode::GND, nodes[indexFor(spec, loadSpec.bus)]});
+      motor->connect({DP::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, loadSpec.bus)]});
       components.push_back(motor);
       inductionMotors.push_back(motor);
       loads.push_back(nullptr);
@@ -680,8 +347,8 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
       auto load = DP::Ph3::SSN::ImpedanceLoad::make(loadSpec.id.toStdString(),
                                                     Logger::Level::off);
       load->setParameters(loadSpec.activePower, loadSpec.reactivePower,
-                          voltageForBus(spec, loadSpec.bus));
-      load->connect({nodes[indexFor(spec, loadSpec.bus)]});
+                          GuiNetworkCase::nominalVoltageForBus(spec, loadSpec.bus));
+      load->connect({nodes[GuiNetworkCase::busIndex(spec, loadSpec.bus)]});
       components.push_back(load);
       loads.push_back(load);
       inductionMotors.push_back(nullptr);
@@ -756,7 +423,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
               parameters.value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
                   .toDouble());
       converter->connect(
-          {DP::SimNode::GND, nodes[indexFor(spec, generatorSpec.bus)]});
+          {DP::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});
       components.push_back(converter);
       gridFormingConverters.push_back(converter);
       continue;
@@ -783,7 +450,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
           value(QStringLiteral("currentKp"), 0.2),
           value(QStringLiteral("currentKi"), 100.0));
       converter->connect(
-          {DP::SimNode::GND, nodes[indexFor(spec, generatorSpec.bus)]});
+          {DP::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});
       components.push_back(converter);
       gridFollowingConverters.push_back(converter);
       continue;
@@ -812,7 +479,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
           value(QStringLiteral("currentKp"), 0.25),
           value(QStringLiteral("currentKi"), 1.0));
       converter->connect(
-          {DP::SimNode::GND, nodes[indexFor(spec, generatorSpec.bus)]});
+          {DP::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});
       components.push_back(converter);
       stateSpaceGridFollowingConverters.push_back(converter);
       continue;
@@ -845,7 +512,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
         nominalPower, nominalVoltage, spec.frequency, inertia, resistance,
         xdTransient, xqTransient, xd, xq, td0Transient, tq0Transient, damping);
     const Complex pfVoltage =
-        pfNodes[indexFor(spec, generatorSpec.bus)]->singleVoltage();
+        pfNodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]->singleVoltage();
     const Complex pfPower = pfGenerator->second->getApparentPower();
     const Real basePhasePeakVoltage = nominalVoltage * std::sqrt(2.0 / 3.0);
     generator->setPowerflowInitialValues(
@@ -853,7 +520,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
         std::abs(pfVoltage) * RMS3PH_TO_PEAK1PH / basePhasePeakVoltage,
         std::arg(pfVoltage));
     generator->connect(
-        {DP::SimNode::GND, nodes[indexFor(spec, generatorSpec.bus)]});
+        {DP::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});
     components.push_back(generator);
     generators.push_back(generator);
   }
@@ -871,8 +538,8 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
                              switchSpec.closedResistance *
                                  Matrix::Identity(3, 3),
                              switchSpec.closed);
-    component->connect({nodes[indexFor(spec, switchSpec.from)],
-                        nodes[indexFor(spec, switchSpec.to)]});
+    component->connect({nodes[GuiNetworkCase::busIndex(spec, switchSpec.from)],
+                        nodes[GuiNetworkCase::busIndex(spec, switchSpec.to)]});
     components.push_back(component);
     switches.push_back(component);
   }
@@ -884,7 +551,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
           shuntSpec.id.toStdString() + "_G", Logger::Level::off);
       resistor->setParameters(Matrix::Identity(3, 3) / shuntSpec.conductance);
       resistor->connect(
-          {nodes[indexFor(spec, shuntSpec.bus)], DP::SimNode::GND});
+          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], DP::SimNode::GND});
       components.push_back(resistor);
       resistors.push_back(resistor);
     }
@@ -894,7 +561,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
       capacitor->setParameters(Matrix::Identity(3, 3) *
                                (shuntSpec.susceptance / omega));
       capacitor->connect(
-          {nodes[indexFor(spec, shuntSpec.bus)], DP::SimNode::GND});
+          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], DP::SimNode::GND});
       components.push_back(capacitor);
     } else if (shuntSpec.susceptance < 0.0) {
       auto inductor = DP::Ph3::SSN::Inductor::make(
@@ -902,7 +569,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
       inductor->setParameters(Matrix::Identity(3, 3) *
                               (-1.0 / (omega * shuntSpec.susceptance)));
       inductor->connect(
-          {nodes[indexFor(spec, shuntSpec.bus)], DP::SimNode::GND});
+          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], DP::SimNode::GND});
       components.push_back(inductor);
     }
   }
@@ -911,7 +578,7 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
                         SystemNodeList(nodes.begin(), nodes.end()), components);
   system.initWithPowerflow(pfSystem, Domain::DP);
   auto logger = DataLogger::make(name.toStdString());
-  const std::size_t plotIndex = indexFor(spec, spec.plotBus);
+  const std::size_t plotIndex = GuiNetworkCase::busIndex(spec, spec.plotBus);
   if (spec.logBusVoltages)
     logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
   if (spec.logBusVoltages)
@@ -1177,9 +844,11 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                        const std::function<void(double)> &progress) {
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
     GuiNetworkRunPolicy::validateDynamicModelSupport(spec, mode);
-  std::vector<SP::SimNode::Ptr> pfNodes;
-  PowerFlowGeneratorMap powerFlowGenerators;
-  SystemTopology pfSystem = makePowerFlow(spec, pfNodes, &powerFlowGenerators);
+  GuiNetworkPowerFlow::Model powerFlowModel =
+      GuiNetworkPowerFlow::build(spec);
+  const auto &pfNodes = powerFlowModel.nodes;
+  const auto &powerFlowGenerators = powerFlowModel.generators;
+  SystemTopology &pfSystem = powerFlowModel.system;
   Logger::setLogDirPath(GuiPaths::nativePath(logDir));
   Simulation pf(name.toStdString() + "_PF", Logger::Level::off);
   pf.setSystem(pfSystem);
@@ -1255,11 +924,11 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     auto ssnNetworkSource = EMT::Ph3::SSN::TheveninSource::make(
         spec.sourceId.toStdString(), Logger::Level::off);
     const Complex sourceBusVoltage =
-        pfNodes[indexFor(spec, spec.sourceBus)]->singleVoltage();
+        pfNodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]->singleVoltage();
     ssnNetworkSource->setParameters(RMS3PH_TO_PEAK1PH * sourceBusVoltage,
                                     spec.frequency, spec.sourceResistance);
     ssnNetworkSource->connect(
-        {EMT::SimNode::GND, nodes[indexFor(spec, spec.sourceBus)]});
+        {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
     SystemComponentList components;
     components.push_back(ssnNetworkSource);
     std::vector<SimPowerComp<Real>::Ptr> lines;
@@ -1303,7 +972,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
             ls.id.toStdString() + ".");
       }
       line->connect(
-          {nodes[indexFor(spec, ls.from)], nodes[indexFor(spec, ls.to)]});
+          {nodes[GuiNetworkCase::busIndex(spec, ls.from)], nodes[GuiNetworkCase::busIndex(spec, ls.to)]});
       components.push_back(line);
       lines.push_back(line);
     }
@@ -1322,7 +991,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           Math::singlePhaseParameterToThreePhase(ts.inductance));
       transformer->setMagnetizingBranch(ts.noLoadCurrent, ts.noLoadLoss);
       transformer->connect(
-          {nodes[indexFor(spec, ts.from)], nodes[indexFor(spec, ts.to)]});
+          {nodes[GuiNetworkCase::busIndex(spec, ts.from)], nodes[GuiNetworkCase::busIndex(spec, ts.to)]});
       components.push_back(transformer);
       transformers.push_back(transformer);
     }
@@ -1339,8 +1008,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           Math::singlePhaseParameterToThreePhase(rs.resistance));
       resistor->connect(
           {rs.from.isEmpty() ? EMT::SimNode::GND
-                             : nodes[indexFor(spec, rs.from)],
-           rs.to.isEmpty() ? EMT::SimNode::GND : nodes[indexFor(spec, rs.to)]});
+                             : nodes[GuiNetworkCase::busIndex(spec, rs.from)],
+           rs.to.isEmpty() ? EMT::SimNode::GND : nodes[GuiNetworkCase::busIndex(spec, rs.to)]});
       components.push_back(resistor);
       resistors.push_back(resistor);
     }
@@ -1356,7 +1025,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           component->setParameters(
               Math::singlePhaseParameterToThreePhase(passive.value));
           component->connect(
-              {nodes[indexFor(spec, passive.bus)], EMT::SimNode::GND});
+              {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], EMT::SimNode::GND});
           components.push_back(component);
           continue;
         }
@@ -1370,7 +1039,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           component->setParameters(
               Math::singlePhaseParameterToThreePhase(passive.value));
           component->connect(
-              {nodes[indexFor(spec, passive.bus)], EMT::SimNode::GND});
+              {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], EMT::SimNode::GND});
           components.push_back(component);
           continue;
         }
@@ -1396,7 +1065,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           component->setParameters({0.0, kneeFlux, saturationFlux},
                                    {0.0, kneeCurrent, saturationCurrent});
           component->connect(
-              {EMT::SimNode::GND, nodes[indexFor(spec, passive.bus)]});
+              {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, passive.bus)]});
           components.push_back(component);
           continue;
         }
@@ -1412,7 +1081,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
             shuntSpec.id.toStdString() + "_G", Logger::Level::off);
         resistor->setParameters(Matrix::Identity(3, 3) / shuntSpec.conductance);
         resistor->connect(
-            {nodes[indexFor(spec, shuntSpec.bus)], EMT::SimNode::GND});
+            {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
         components.push_back(resistor);
       }
       if (shuntSpec.susceptance > 0.0) {
@@ -1421,7 +1090,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
         capacitor->setParameters(Matrix::Identity(3, 3) *
                                  (shuntSpec.susceptance / omega));
         capacitor->connect(
-            {nodes[indexFor(spec, shuntSpec.bus)], EMT::SimNode::GND});
+            {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
         components.push_back(capacitor);
       } else if (shuntSpec.susceptance < 0.0) {
         auto inductor = EMT::Ph3::SSN::Inductor::make(
@@ -1429,7 +1098,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
         inductor->setParameters(Matrix::Identity(3, 3) *
                                 (-1.0 / (omega * shuntSpec.susceptance)));
         inductor->connect(
-            {nodes[indexFor(spec, shuntSpec.bus)], EMT::SimNode::GND});
+            {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
         components.push_back(inductor);
       }
     }
@@ -1446,7 +1115,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                                Matrix::Identity(3, 3) * sw.closedResistance,
                                sw.closed);
       component->connect(
-          {nodes[indexFor(spec, sw.from)], nodes[indexFor(spec, sw.to)]});
+          {nodes[GuiNetworkCase::busIndex(spec, sw.from)], nodes[GuiNetworkCase::busIndex(spec, sw.to)]});
       components.push_back(component);
       switchComponents.push_back(component);
     }
@@ -1457,8 +1126,8 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
         auto load = EMT::Ph3::SSN::ImpedanceLoad::make(ls.id.toStdString(),
                                                        Logger::Level::off);
         load->setParameters(ls.activePower, ls.reactivePower,
-                            voltageForBus(spec, ls.bus));
-        load->connect({nodes[indexFor(spec, ls.bus)]});
+                            GuiNetworkCase::nominalVoltageForBus(spec, ls.bus));
+        load->connect({nodes[GuiNetworkCase::busIndex(spec, ls.bus)]});
         components.push_back(load);
         ssnLoads.push_back(load);
         inductionMotors.push_back(nullptr);
@@ -1476,7 +1145,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
             p.value(QStringLiteral("rotorInertiaKgM2"), 0.05).toDouble(),
             p.value(QStringLiteral("mechanicalDampingNmS"), 0.003).toDouble(),
             p.value(QStringLiteral("mechanicalTorqueNm"), 0.0).toDouble());
-        motor->connect({EMT::SimNode::GND, nodes[indexFor(spec, ls.bus)]});
+        motor->connect({EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, ls.bus)]});
         components.push_back(motor);
         inductionMotors.push_back(motor);
         ssnLoads.push_back(nullptr);
@@ -1487,7 +1156,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
     }
 
     for (const auto &generator : spec.generators) {
-      const auto bus = nodes[indexFor(spec, generator.bus)];
+      const auto bus = nodes[GuiNetworkCase::busIndex(spec, generator.bus)];
       const QString emtSsnModel =
           componentModelForDomain(generator.modelKind, QStringLiteral("EMT"));
       if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFM")) {
@@ -1665,7 +1334,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
               "Power-flow initialization did not create a solved model for " +
               generator.id.toStdString() + ".");
         const Complex pfVoltage =
-            pfNodes[indexFor(spec, generator.bus)]->singleVoltage();
+            pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]->singleVoltage();
         const Complex pfPower = pfGenerator->second->getApparentPower();
         component->setPowerflowInitialValues(
             pfPower.real() / generator.ratedPower,
@@ -1680,7 +1349,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
         spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
     system.initWithPowerflow(pfSystem, Domain::EMT);
     auto logger = DataLogger::make(name.toStdString());
-    const auto plotIndex = indexFor(spec, spec.plotBus);
+    const auto plotIndex = GuiNetworkCase::busIndex(spec, spec.plotBus);
     if (spec.logBusVoltages)
       logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
     if (spec.logBusVoltages)
@@ -1964,7 +1633,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
 
   const NetworkCsvResults samples =
       GuiNetworkResults::read(resultPath, spec, mode, step);
-  const auto plotBus = spec.buses[indexFor(spec, spec.plotBus)].name;
+  const auto plotBus = spec.buses[GuiNetworkCase::busIndex(spec, spec.plotBus)].name;
   return {{"mode", mode},
           {"caseName", "Editable DPsim network"},
           {"powerFlowInitialization", powerFlowInitialization},
@@ -2006,7 +1675,7 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
           .arg(safeName(mode),
                QUuid::createUuid().toString(QUuid::WithoutBraces));
   if (mode == QStringLiteral("PF"))
-    return runPF(spec, logDir, name);
+    return GuiNetworkPowerFlow::run(spec, logDir, name);
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
     return runDynamic(mode, spec, logDir, name, stopRequested, progress);
   throw std::invalid_argument("Unknown simulation mode.");

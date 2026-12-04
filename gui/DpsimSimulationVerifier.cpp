@@ -125,10 +125,39 @@ int verifySsnRlcPowerFlow() {
     if (!zeroCapacitanceRejected)
       throw std::runtime_error(
           "Series RLC PF accepted a zero series-capacitance value.");
+    QVariantMap noCurrentSource = makeConfiguration(
+        50.0, 0.5, 0.01, 0.0005, QStringLiteral("ssn-rlc"));
+    noCurrentSource.remove(QStringLiteral("loads"));
+    const QVariantMap sourceBaseline = DpsimNetworkRunner{}.run(
+        QStringLiteral("PF"), noCurrentSource);
+    QVariantMap singleCurrentSource = noCurrentSource;
+    singleCurrentSource.insert(
+        QStringLiteral("currentSources"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("current_source")},
+            {QStringLiteral("bus"), QStringLiteral("bus2")},
+            {QStringLiteral("activePowerKw"), 10.0},
+            {QStringLiteral("reactivePowerKvar"), 0.0}}});
+    const QVariantMap sourceResult = DpsimNetworkRunner{}.run(
+        QStringLiteral("PF"), singleCurrentSource);
+    const QVariantList basePowers =
+        sourceBaseline.value(QStringLiteral("activePowerMw")).toList();
+    const QVariantList sourcePowers =
+        sourceResult.value(QStringLiteral("activePowerMw")).toList();
+    if (!sourceBaseline.value(QStringLiteral("converged")).toBool() ||
+        !sourceResult.value(QStringLiteral("converged")).toBool() ||
+        basePowers.size() != 2 || sourcePowers.size() != 2)
+      throw std::runtime_error(
+          "Current-source PF verification did not converge.");
+    const double slackPowerIncrease =
+        sourcePowers.first().toDouble() - basePowers.first().toDouble();
+    if (std::abs(slackPowerIncrease - 0.01) > 1e-6)
+      throw std::runtime_error(
+          "PF must account for each current source exactly once.");
     QTextStream(stdout)
         << "Series RLC PF mapping: capacitive and inductive net reactance at "
            "50/60 Hz matches the equivalent series impedance; invalid "
-           "capacitance rejected.\n";
+           "capacitance rejected; current-source active power is counted once.\n";
     return EXIT_SUCCESS;
   } catch (const std::exception &error) {
     std::cerr << "Series RLC PF verification failed: " << error.what()
