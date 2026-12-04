@@ -1187,9 +1187,13 @@ and translates Canvas and benchmark network inputs before execution. The
 controller retains error highlighting, validation history, user-facing
 messages, and the asynchronous worker lifecycle. The macOS Release GUI build
 passed; the focused Canvas, network-validator, and sequential-run CTests passed.
-The network-benchmarks subprocess was terminated after about 23 seconds before
-reporting a result, so benchmark-path validation is pending. No `examples/cim/`
-files were edited or executed. Linux and Windows validation remain pending.
+The first CTest network-benchmarks subprocess was terminated after about 23
+seconds before reporting a result. The standalone verifier then completed the
+IEEE39/IEEE118 PF, DP, EMT, load-step, setpoint, switch-event, and added-GFM
+checks in 300.53 seconds on macOS. `/usr/bin/time -l` reported a maximum
+resident set size of 2.12 GiB and zero swaps. The CTest wrapper termination
+remains unexplained. No `examples/cim/` files were edited or executed. Linux
+and Windows validation remain pending.
 
 ## C++ source import resolution ownership (2026-12-04)
 

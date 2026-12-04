@@ -1793,9 +1793,12 @@ claim that the full scope is complete.
   validation, CGMES SSN warnings, and Canvas/benchmark network translation now
   live in `GuiSimulationPreflight`; the controller retains UI feedback and run
   lifecycle. The macOS Release GUI build and focused Canvas, validator, and
-  sequential-run checks passed. The network-benchmarks subprocess was
-  terminated before reporting a result; that validation and Linux/Windows
-  behavior remain pending. No `examples/cim/` files were edited or executed.
+  sequential-run checks passed. The standalone network-benchmarks verifier
+  completed its IEEE39/IEEE118 PF/DP/EMT and event checks in 300.53 seconds;
+  peak resident memory was 2.12 GiB with no swap. One CTest wrapper attempt
+  was terminated after about 23 seconds, and the cause remains unexplained.
+  Linux/Windows behavior remains pending. No `examples/cim/` files were edited
+  or executed.
 - C++ source import resolution (2026-12-04): registered topology lookup,
   imported-example registration preparation, and standalone source validation
   now live in `GuiCppExampleImport`; the controller still applies model state
