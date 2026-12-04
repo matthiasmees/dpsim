@@ -118,7 +118,8 @@ ApplicationWindow {
 	// projection per configuration/template so paint, hit testing, and selection
 	// do not each rebuild the same network records independently.
 	readonly property var componentBlockSnapshot: CanvasModel.componentBlocks(
-		guiController.templateId, networkConfiguration, genericCxxExampleCached)
+		guiController.templateId, networkConfiguration, genericCxxExampleCached,
+		busLookupById)
 	readonly property bool largeNetworkViewCached: {
 		var id = guiController.templateId
 		var busCount = diagramBuses().length

@@ -1738,9 +1738,10 @@ claim that the full scope is complete.
   pending.
 - Cached Canvas component projection (2026-12-04): `CanvasModel.componentBlocks`
   now feeds a QML-derived snapshot keyed by template, network configuration,
-  and C++ example classification. Paint, hit-testing, and selection reuse that
-  projection until one of its inputs changes. The macOS Release GUI build
-  passed; no runtime speedup is claimed without a measured comparison.
+  C++ example classification, and the shared bus-ID index. Paint, hit-testing,
+  and selection reuse that projection until one of its inputs changes; the
+  Canvas model no longer builds a duplicate bus index. The macOS Release GUI
+  build passed; no runtime speedup is claimed without a measured comparison.
 - Indexed Canvas bus endpoints (2026-12-04): the non-tiled Canvas now creates
   one first-match-preserving bus-id lookup per paint and uses it for cable
   endpoints, removing a full bus-list scan for every endpoint. The lookup is

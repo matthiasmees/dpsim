@@ -1,12 +1,4 @@
-function storedDiagramBuses(templateId, configuration, genericCxxExample) {
-	if (genericCxxExample) {
-		var topology = configuration.genericTopology || {}
-		return topology.buses || []
-	}
-	return templateId === "ieee9-pf" ? configuration.layoutBuses : configuration.buses
-}
-
-function componentBlocks(templateId, configuration, genericCxxExample) {
+function componentBlocks(templateId, configuration, genericCxxExample, busesById) {
 	if (templateId === "emt3-canvas") {
 		var nativeComponents = configuration.emt3Components || []
 		var nativeBlocks = []
@@ -54,9 +46,6 @@ function componentBlocks(templateId, configuration, genericCxxExample) {
 	var config = configuration
 	var blocks = []
 	var isIeee9 = templateId === "ieee9-pf"
-	var buses = storedDiagramBuses(templateId, configuration, genericCxxExample)
-	var busesById = Object.create(null)
-	for (var bi = 0; bi < buses.length; bi++) busesById[buses[bi].id] = buses[bi]
 	function busById(id) {
 		return busesById[id] || null
 	}

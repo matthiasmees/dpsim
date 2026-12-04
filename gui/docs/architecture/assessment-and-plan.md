@@ -891,9 +891,11 @@ The Canvas component projection is now a readonly QML-derived snapshot whose
 inputs are the selected template, configuration, and C++ example
 classification. Repeated paint, hit-test, and selection calls reuse the same
 projected block records; a configuration or template change reevaluates the
-binding. This removes repeated projection work without changing model data or
-drag-preview ownership. The macOS Release GUI target rebuilt successfully;
-runtime performance comparison and Linux/Windows validation remain pending.
+binding. The projection consumes the root's shared bus-ID index instead of
+constructing a duplicate map. This removes repeated projection work without
+changing model data or drag-preview ownership. The macOS Release GUI target
+rebuilt successfully; runtime performance comparison and Linux/Windows
+validation remain pending.
 
 ## Index Canvas bus endpoints (2026-12-04)
 
