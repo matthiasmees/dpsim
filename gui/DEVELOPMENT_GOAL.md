@@ -1940,3 +1940,9 @@ claim that the full scope is complete.
   auto-layout completion retain their existing behavior. The macOS Release
   GUI build and layout/zoom stress workflow passed; Linux and Windows
   validation remain pending.
+- Canvas drag ownership (2026-12-04): `CanvasEditingState.qml` now owns drag
+  preview projection, large-network movable hit selection, scene-coordinate
+  mapping, and drag completion state. `Main.qml` keeps compatibility functions
+  and aliases for existing canvas bindings. The macOS Release GUI build and
+  focused component-drop and large-network interaction CTests passed (2/2);
+  Linux and Windows validation remain pending.

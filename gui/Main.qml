@@ -301,8 +301,8 @@ ApplicationWindow {
 	property string paletteDragKind: ""
 	property real paletteDragX: 0
 	property real paletteDragY: 0
-	property var dragPreview: null
-	property bool dragCommitInProgress: false
+	property alias dragPreview: canvasEditingState.dragPreview
+	property alias dragCommitInProgress: canvasEditingState.dragCommitInProgress
 	property alias fitCanvasAfterLayout: canvasViewportState.fitCanvasAfterLayout
 	property alias fitCanvasViewActive: canvasViewportState.fitCanvasViewActive
 	property alias canvasViewInteractionGeneration: canvasViewportState.interactionGeneration
@@ -733,67 +733,22 @@ ApplicationWindow {
 	}
 
 	function applyDragPreview(items, kind) {
-		var preview = dragPreview
-		if (!preview || preview.kind !== kind) return items
-		var previewIndex = -1
-		for (var i = 0; i < items.length; i++) {
-			if (items[i].id === preview.id) {
-				previewIndex = i
-				break
-			}
-		}
-		if (previewIndex < 0) return items
-
-		// A pointer move repaints the whole canvas. Preserve untouched model
-		// objects and copy only the item whose position is being previewed.
-		var result = items.slice(0)
-		var source = items[previewIndex], copy = {}
-		for (var key in source) copy[key] = source[key]
-		copy.x = preview.x
-		copy.y = preview.y
-		result[previewIndex] = copy
-		return result
+		return canvasEditingState.applyDragPreview(items, kind)
 	}
 
 	function previewDraggedBlock(kind, id, x, y) {
-		if (dragCommitInProgress) return
-		dragPreview = {kind: kind, id: id, x: x, y: y}
-		networkCanvas.requestPaint()
+		canvasEditingState.previewDraggedBlock(kind, id, x, y)
 	}
 
 	function largeNetworkScenePoint(x, y) {
-		var point = largeNetworkHitArea.mapToItem(canvasScene, x, y)
-		return {x: point.x, y: point.y}
+		return canvasEditingState.largeNetworkScenePoint(x, y)
 	}
 	function largeNetworkMovableAt(x, y) {
-		var point = rootWindow.largeNetworkScenePoint(x, y)
-		var blocks = rootWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
-		for (var i = 0; i < blocks.length; i++) {
-			var block = blocks[i]
-			var dx = block.x * networkCanvas.sceneWidth - point.x
-			var dy = block.y * networkCanvas.sceneHeight - point.y
-			var distance = dx * dx + dy * dy
-			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
-		}
-		if (nearest && nearestDistance <= 64 * 64)
-			return {kind: "component", componentKind: nearest.kind, id: nearest.id, x: nearest.x, y: nearest.y}
-		var buses = rootWindow.diagramBuses()
-		nearest = null; nearestDistance = Infinity
-		for (var j = 0; j < buses.length; j++) {
-			var bus = buses[j]
-			var bx = bus.x * networkCanvas.sceneWidth - point.x
-			var by = bus.y * networkCanvas.sceneHeight - point.y
-			var busDistance = bx * bx + by * by
-			if (busDistance < nearestDistance) { nearest = bus; nearestDistance = busDistance }
-		}
-		return nearest && nearestDistance <= 76 * 76
-			? {kind: "bus", componentKind: "", id: nearest.id, x: nearest.x, y: nearest.y} : null
+		return canvasEditingState.largeNetworkMovableAt(x, y)
 	}
 
 	function normalizedCanvasCenter(item) {
-		var center = canvasScene.mapFromItem(item, item.width / 2, item.height / 2)
-		return {x: center.x / Math.max(1, networkCanvas.sceneWidth),
-			y: center.y / Math.max(1, networkCanvas.sceneHeight)}
+		return canvasEditingState.normalizedCanvasCenter(item)
 	}
 
 	function routeForPaint(block, busId, routes) {
@@ -832,9 +787,7 @@ ApplicationWindow {
 	}
 
 	function finishDraggedBlock() {
-		dragPreview = null
-		dragCommitInProgress = true
-		networkCanvas.requestPaint()
+		canvasEditingState.finishDraggedBlock()
 	}
 
 	function currentTemplate() {
