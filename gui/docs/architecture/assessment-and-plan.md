@@ -1599,3 +1599,12 @@ row formatting/editability, component title lookup, and selected-value lookup.
 selection and edit commands remain in the host, with parameter validation in the
 controller. The macOS Release GUI target builds with the extracted QML type.
 Linux and Windows builds and editor interaction validation remain pending.
+
+## Plot result projection extraction follow-up (2026-12-04)
+
+`PlotResultState.qml` now owns mode/metric series selection, unit and range
+projection, and logged-signal list access. `Main.qml` retains compatibility
+functions so the results dock and existing automation continue using the same
+surface; result selection state remains host-owned. The macOS Release GUI target
+builds, and `dpsim-gui-plot-workspace` passes (1/1). Linux and Windows build and
+runtime validation remain pending.

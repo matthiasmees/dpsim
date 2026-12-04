@@ -109,6 +109,11 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
+	PlotResultState {
+		id: plotResultState
+		hostWindow: rootWindow
+		controller: guiController
+	}
 	PlotWorkspaceState {
 		id: plotWorkspaceState
 		hostWindow: rootWindow
@@ -1857,83 +1862,15 @@ ApplicationWindow {
 
 	function selectedComponentValue(key, fallback) { return propertiesEditorState.selectedComponentValue(key, fallback) }
 
-	function currentSeries() {
-		var r = guiController.results
-		if (guiController.mode === "PF") {
-			if (resultMetric === "Active power") return r.activePowerMw || []
-			if (resultMetric === "Reactive power") return r.reactivePowerMvar || []
-			return r.voltagePu || []
-		}
-		if (resultMetric === "Current") return r.current || []
-		if (resultMetric === "Active power") return r.activePower || []
-		if (resultMetric === "Reactive power") return r.reactivePower || []
-		if (resultMetric === "Frequency") return r.frequency || []
-		return r.voltage || []
-	}
-
-	function currentUnit() {
-		if (guiController.mode !== "PF") {
-			if (resultMetric === "Current") return "A"
-			if (resultMetric === "Active power") return "MW"
-			if (resultMetric === "Reactive power") return "Mvar"
-			if (resultMetric === "Frequency") return "Hz"
-			return guiController.mode === "EMT" ? "V" : "V rms"
-		}
-		if (resultMetric === "Active power") return "MW"
-		if (resultMetric === "Reactive power") return "Mvar"
-		return "pu"
-	}
-
-	function currentRange(values) {
-		if (guiController.mode === "PF" && resultMetric === "Voltage magnitude") return [0.9, 1.1]
-		if (!values || values.length === 0) return [-1, 1]
-		var low = Number(values[0]), high = Number(values[0])
-		for (var i = 1; i < values.length; i++) {
-			low = Math.min(low, Number(values[i]))
-			high = Math.max(high, Number(values[i]))
-		}
-		var pad = (high - low) * 0.12
-		if (pad === 0) pad = Math.max(Math.abs(high) * 0.1, 1)
-		return [low - pad, high + pad]
-	}
-
-	function secondarySeries() {
-		var r = guiController.results
-		if (guiController.mode === "PF") {
-			if (resultMetric === "Voltage angle") return r.voltageAngleDeg || []
-			if (resultMetric === "Reactive power") return r.reactivePowerMvar || []
-			if (resultMetric === "Load consumption") return r.loadConsumptionMw || []
-			return r.activePowerMw || []
-		}
-		if (resultMetric === "Current") return r.current || []
-		if (resultMetric === "Active power") return r.activePower || []
-		if (resultMetric === "Reactive power") return r.reactivePower || []
-		if (resultMetric === "Frequency") return r.frequency || []
-		return r.current || []
-	}
-
-	function secondaryUnit() {
-		if (guiController.mode === "PF") {
-			if (resultMetric === "Voltage angle") return "deg"
-			return resultMetric === "Reactive power" ? "Mvar" : "MW"
-		}
-		if (resultMetric === "Active power") return "MW"
-		if (resultMetric === "Reactive power") return "Mvar"
-		if (resultMetric === "Frequency") return "Hz"
-		return "A"
-	}
-
-	function genericSeriesList() { return guiController.results.plotSeries || [] }
-	function usesLoggedSignalPlots() { return isGenericCxxExample() || genericSeriesList().length > 0 }
-	function genericSeriesLabels() {
-		var list = genericSeriesList(), labels = []
-		for (var i = 0; i < list.length; i++) labels.push(list[i].name)
-		return labels
-	}
-	function genericSeries(index) {
-		var list = genericSeriesList()
-		return index >= 0 && index < list.length ? list[index] : ({name:"Logged signal", unit:"", values:[], times:[]})
-	}
+	function currentSeries() { return plotResultState.currentSeries() }
+	function currentUnit() { return plotResultState.currentUnit() }
+	function currentRange(values) { return plotResultState.currentRange(values) }
+	function secondarySeries() { return plotResultState.secondarySeries() }
+	function secondaryUnit() { return plotResultState.secondaryUnit() }
+	function genericSeriesList() { return plotResultState.genericSeriesList() }
+	function usesLoggedSignalPlots() { return plotResultState.usesLoggedSignalPlots() }
+	function genericSeriesLabels() { return plotResultState.genericSeriesLabels() }
+	function genericSeries(index) { return plotResultState.genericSeries(index) }
 
 	function signalCategory(signal) { return plotWorkspaceState.signalCategory(signal) }
 	function signalGroup(signal) { return plotWorkspaceState.signalGroup(signal) }
