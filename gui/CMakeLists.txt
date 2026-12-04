@@ -19,6 +19,8 @@ qt_add_executable(dpsim-gui
 	GuiPaths.h
 	GuiZipArchive.cpp
 	GuiZipArchive.h
+	NetworkLibraryStore.cpp
+	NetworkLibraryStore.h
 	NetworkValidator.cpp
 	NetworkValidator.h
 	NetworkValidatorVerifier.cpp
@@ -190,6 +192,17 @@ elseif(APPLE)
 	target_sources(dpsim-gui PRIVATE dpsim-dock-v2.icns)
 endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
+	add_executable(dpsim-gui-network-library-store-tests
+		NetworkLibraryStoreTests.cpp
+		NetworkLibraryStore.cpp
+		NetworkLibraryStore.h)
+	target_link_libraries(dpsim-gui-network-library-store-tests PRIVATE
+		Qt6::Core)
+	target_compile_features(dpsim-gui-network-library-store-tests
+		PRIVATE cxx_std_17)
+	add_test(NAME dpsim-gui-network-library-store
+		COMMAND $<TARGET_FILE:dpsim-gui-network-library-store-tests>)
+	set_tests_properties(dpsim-gui-network-library-store PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-zip-archive-tests
 		GuiZipArchiveTests.cpp
 		GuiZipArchive.cpp

@@ -61,6 +61,7 @@ flowchart TB
   subgraph SERVICES[Backend services — currently mostly source files/functions]
     ImportExport[GuiController.cpp import/export paths\n.sim JSON + bundled plot data, CIM/CGMES XML, C++ import and export]
     ProjectIO[GuiZipArchive + QSaveFile + QJsonDocument\nproject archive, atomic project/result writes]
+    Library[NetworkLibraryStore\nsaved-network index, summaries and validation history]
     Settings[QSettings\nlogging and appearance preferences]
     ResultIO[Result CSV reader, display decimation, result-map assembly\nin SimulationAdapter.cpp and DpsimNetworkRunner.cpp]
     Files[GuiPaths + filesystem\ncase data, generated source, logs, result CSV and plot snapshots]
@@ -68,6 +69,8 @@ flowchart TB
     Layout
     Controller --> ImportExport
     ImportExport --> ProjectIO
+    Controller --> Library
+    Library --> Settings
     ImportExport --> Files
     Controller --> Settings
     Controller --> ResultIO
@@ -138,6 +141,7 @@ flowchart TB
 - `GuiController::m_configuration` is the authoritative mutable network/configuration value. `Main.qml` binds `networkConfiguration` to `guiController.configuration`; edits go back through invokable controller methods. QML separately owns transient interaction state and mirrors the plot workspace, which is serialized through `workspaceState`.
 - `GuiPaths` owns GUI data lookup plus the C++ example source, build-cache, and installed-tree search rules used by the controller. The same Qt path policy supports source/build-tree development and installed Linux/macOS layouts.
 - The controller also owns mode/template selection, logging preferences, run state, progress, current results, undo snapshots, project/recovery state, and user-facing errors. Settings are persisted partly through `QSettings`, project state through `.sim` JSON/ZIP and recovery files, and plot runs through separate snapshots.
+- Saved-network indexing and validation history are handled by `NetworkLibraryStore`, which receives Qt value data and persists through `QSettings`; the controller retains the QML-facing library query and combines built-in, saved, and current-import entries.
 - `SimulationAdapter` is a useful Qt-valued boundary: QML/controller code can submit a mode, template, and `QVariantMap` without exposing DPsim solver objects. The concrete adapter still performs file/process orchestration and dispatches to in-process or generated/standalone execution paths.
 - No standalone `SystemTopologyRenderer` implementation is present in `gui/` at this revision. Topology layout is performed in `DpsimTopologyLayout`; canvas rendering and much of hit-testing/interaction live in `Main.qml` and QML canvas items, with SVG rasterization in `SvgSymbolImageProvider`.
 

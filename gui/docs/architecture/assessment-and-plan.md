@@ -340,3 +340,21 @@ Linux reruns against this revision are pending, as are all Windows build,
 runtime, and functional checks. No feature should be called fully
 cross-platform validated until tests exercise its actual behavior on all three
 native operating systems.
+
+## Network Library storage extraction (2026-12-04)
+
+Saved-network indexing, validation history, category selection, compatibility
+with older preview records, and available-mode fallback moved from
+`GuiController.cpp` into `NetworkLibraryStore`. The QML-facing controller API
+and entry map remain in place. Built-in, imported, and saved networks now use
+one shared bus/component summary rule. The store accepts an explicit `QSettings`
+instance for tests and retains convenience methods using the application’s
+standard settings scope.
+
+The Release GUI rebuilt successfully. Three isolated store checks cover
+save/update ordering and summary retention, validation history and entry
+construction, and stale-file filtering with legacy mode fallback. The focused
+macOS CTest group passed 4/4: the new store test, case-file roundtrip, project
+persistence, and large-network interactions (which also checks the Network
+Library QML save/reopen flow). Linux and Windows execution of this extraction
+remain pending. No DPsim Core or numerical solver code changed.

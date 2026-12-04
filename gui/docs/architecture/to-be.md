@@ -32,6 +32,7 @@ flowchart TB
     Validation[Network validation]
     Layout[Topology layout service]
     Persistence[Project and recovery persistence\n.sim compatibility, atomic writes, plot snapshots]
+    Library[NetworkLibraryStore\nsaved network index and validation history]
     Interchange[Import/export service\nC++ and CIM/CGMES roundtrips]
     Adapter[SimulationAdapter\nQt-value boundary and dispatch]
     Results[Result and logging service\nCSV extraction, signal metadata, display sampling]
@@ -40,6 +41,7 @@ flowchart TB
     Document --> Validation
     Document --> Layout
     Facade --> Persistence
+    Facade --> Library
     Facade --> Interchange
     Facade --> Adapter
     Adapter --> Results
@@ -77,6 +79,7 @@ flowchart TB
     Mac[macOS app bundle\nQt/QML deployment and bundle metadata]
     Windows[Windows packaging\nQt deployment and native executable metadata]
     Persistence <--> Files
+    Library --> Preferences
     Interchange <--> Files
     UiPrefs <--> Preferences
     Bootstrap --> Linux

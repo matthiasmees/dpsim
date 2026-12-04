@@ -4,6 +4,7 @@
 #include "ComponentGeometry.h"
 #include "GuiPaths.h"
 #include "GuiZipArchive.h"
+#include "NetworkLibraryStore.h"
 #include "NetworkValidator.h"
 #include "SimulationErrorDetails.h"
 
@@ -890,113 +891,6 @@ QString undoMergeKey(const QVariantMap &before, const QVariantMap &after) {
   return paths.first();
 }
 
-QString networkLibraryCategory(const QString &templateId) {
-  return templateId == QStringLiteral("cim-import")
-             ? QStringLiteral("Imported Networks")
-             : QStringLiteral("My Networks");
-}
-
-void rememberNetworkLibraryProject(const QString &path,
-                                   const QString &templateId,
-                                   const QVariantMap &configuration) {
-  if (path.isEmpty() || templateId.isEmpty())
-    return;
-  QSettings settings;
-  QVariantList projects =
-      settings.value(QStringLiteral("networkLibrary/projects")).toList();
-  QVariantMap record;
-  for (const QVariant &value : std::as_const(projects)) {
-    const QVariantMap existing = value.toMap();
-    if (existing.value(QStringLiteral("path")).toString() == path) {
-      record = existing;
-      break;
-    }
-  }
-  record.insert(QStringLiteral("path"), path);
-  record.insert(QStringLiteral("templateId"), templateId);
-  record.insert(QStringLiteral("category"), networkLibraryCategory(templateId));
-  record.insert(QStringLiteral("name"), QFileInfo(path).completeBaseName());
-  QVariantList buses = configuration.value(QStringLiteral("buses")).toList();
-  if (buses.isEmpty())
-    buses = configuration.value(QStringLiteral("layoutBuses")).toList();
-  int componentCount = 0;
-  for (const QString &key :
-       {QStringLiteral("lines"), QStringLiteral("transformers"),
-        QStringLiteral("loads"), QStringLiteral("generators"),
-        QStringLiteral("currentSources"), QStringLiteral("resistors"),
-        QStringLiteral("shunts"), QStringLiteral("switches"),
-        QStringLiteral("passives"), QStringLiteral("emt3Components")})
-    componentCount += configuration.value(key).toList().size();
-  if (componentCount == 0)
-    componentCount =
-        configuration.value(QStringLiteral("baseComponents")).toList().size();
-  record.insert(QStringLiteral("busCount"), buses.size());
-  record.insert(QStringLiteral("componentCount"), componentCount);
-  record.insert(QStringLiteral("previewBuses"), buses);
-  record.insert(QStringLiteral("previewLines"),
-                configuration.value(QStringLiteral("lines")));
-  record.insert(QStringLiteral("previewTransformers"),
-                configuration.value(QStringLiteral("transformers")));
-  record.remove(QStringLiteral("configuration"));
-  if (!record.contains(QStringLiteral("validatedModes")))
-    record.insert(QStringLiteral("validatedModes"), QStringList{});
-  if (!record.contains(QStringLiteral("validationStatus")))
-    record.insert(QStringLiteral("validationStatus"),
-                  QStringLiteral("Not run"));
-  projects.erase(
-      std::remove_if(
-          projects.begin(), projects.end(),
-          [&path](const QVariant &value) {
-            return value.toMap().value(QStringLiteral("path")).toString() ==
-                   path;
-          }),
-      projects.end());
-  projects.prepend(record);
-  while (projects.size() > 50)
-    projects.removeLast();
-  settings.setValue(QStringLiteral("networkLibrary/projects"), projects);
-}
-
-void rememberNetworkLibraryValidation(const QString &path,
-                                      const QString &templateId,
-                                      const QString &mode,
-                                      const QString &status) {
-  QSettings settings;
-  const QString key = path.isEmpty() ? templateId : path;
-  if (key.isEmpty())
-    return;
-  QVariantMap validation =
-      settings.value(QStringLiteral("networkLibrary/validation/") + key)
-          .toMap();
-  QStringList modes =
-      validation.value(QStringLiteral("validatedModes")).toStringList();
-  if (!mode.isEmpty() && status == QStringLiteral("Validated") &&
-      !modes.contains(mode))
-    modes.push_back(mode);
-  validation.insert(QStringLiteral("validatedModes"), modes);
-  validation.insert(QStringLiteral("lastMode"), mode);
-  validation.insert(QStringLiteral("lastStatus"), status);
-  validation.insert(QStringLiteral("checkedAt"),
-                    QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-  settings.setValue(QStringLiteral("networkLibrary/validation/") + key,
-                    validation);
-  if (path.isEmpty())
-    return;
-  QVariantList projects =
-      settings.value(QStringLiteral("networkLibrary/projects")).toList();
-  for (QVariant &value : projects) {
-    QVariantMap record = value.toMap();
-    if (record.value(QStringLiteral("path")).toString() != path)
-      continue;
-    record.insert(QStringLiteral("validatedModes"), modes);
-    record.insert(QStringLiteral("validationStatus"), status);
-    record.insert(QStringLiteral("lastValidatedMode"), mode);
-    value = record;
-    break;
-  }
-  settings.setValue(QStringLiteral("networkLibrary/projects"), projects);
-}
-
 QVariantMap graphvizInputForTemplate(const QString &templateId,
                                      const QVariantMap &configuration) {
   if (!templateId.startsWith(QStringLiteral("cpp-")))
@@ -1355,25 +1249,7 @@ void GuiController::setProjectSaved(const QString &path) {
 }
 
 QVariantList GuiController::networkLibraryEntries() const {
-  const auto countsFor = [](const QVariantMap &configuration) {
-    QVariantList buses = configuration.value(QStringLiteral("buses")).toList();
-    if (buses.isEmpty())
-      buses = configuration.value(QStringLiteral("layoutBuses")).toList();
-    int components = 0;
-    for (const QString &key :
-         {QStringLiteral("lines"), QStringLiteral("transformers"),
-          QStringLiteral("loads"), QStringLiteral("generators"),
-          QStringLiteral("currentSources"), QStringLiteral("resistors"),
-          QStringLiteral("shunts"), QStringLiteral("switches"),
-          QStringLiteral("passives"), QStringLiteral("emt3Components")})
-      components += configuration.value(key).toList().size();
-    if (components == 0)
-      components =
-          configuration.value(QStringLiteral("baseComponents")).toList().size();
-    return qMakePair(buses, components);
-  };
   QVariantList entries;
-  QSettings settings;
   const QVariantList availableTemplates = m_adapter.templates();
   for (const QVariant &templateValue : availableTemplates) {
     const QVariantMap item = templateValue.toMap();
@@ -1386,10 +1262,10 @@ QVariantList GuiController::networkLibraryEntries() const {
     const bool current = id == m_templateId;
     if (current)
       configuration = m_configuration;
-    const auto [buses, components] = countsFor(configuration);
+    const auto [buses, components] =
+        NetworkLibraryStore::countsFor(configuration);
     const QVariantMap validation =
-        settings.value(QStringLiteral("networkLibrary/validation/") + id)
-            .toMap();
+        NetworkLibraryStore::templateValidation(id);
     entries.push_back(QVariantMap{
         {QStringLiteral("id"), id},
         {QStringLiteral("templateId"), id},
@@ -1412,55 +1288,12 @@ QVariantList GuiController::networkLibraryEntries() const {
         {QStringLiteral("previewTransformers"),
          configuration.value(QStringLiteral("transformers"))}});
   }
-  QVariantList projects =
-      settings.value(QStringLiteral("networkLibrary/projects")).toList();
-  for (const QVariant &value : std::as_const(projects)) {
-    const QVariantMap record = value.toMap();
-    const QString path = record.value(QStringLiteral("path")).toString();
-    if (path.isEmpty() || !QFileInfo::exists(path))
-      continue;
-    QVariantList buses = record.value(QStringLiteral("previewBuses")).toList();
-    if (buses.isEmpty())
-      buses = record.value(QStringLiteral("configuration"))
-                  .toMap()
-                  .value(QStringLiteral("buses"))
-                  .toList();
-    const int components =
-        record.value(QStringLiteral("componentCount")).toInt();
-    const QString templateId =
-        record.value(QStringLiteral("templateId")).toString();
-    QStringList availableModes;
-    for (const QVariant &templateValue : availableTemplates) {
-      const QVariantMap templateEntry = templateValue.toMap();
-      if (templateEntry.value(QStringLiteral("id")).toString() == templateId) {
-        availableModes =
-            templateEntry.value(QStringLiteral("modes")).toStringList();
-        break;
-      }
-    }
-    if (availableModes.isEmpty())
-      availableModes = {QStringLiteral("PF"), QStringLiteral("DP"),
-                        QStringLiteral("EMT")};
-    QVariantMap entry = record;
-    entry.insert(QStringLiteral("id"), path);
-    entry.insert(QStringLiteral("fileUrl"), QUrl::fromLocalFile(path));
-    entry.insert(QStringLiteral("category"),
-                 networkLibraryCategory(templateId));
-    entry.insert(QStringLiteral("description"), path);
-    entry.insert(QStringLiteral("current"), path == m_projectPath);
-    entry.insert(QStringLiteral("busCount"),
-                 record.value(QStringLiteral("busCount"), buses.size()));
-    entry.insert(QStringLiteral("componentCount"), components);
-    entry.insert(QStringLiteral("availableModes"), availableModes);
-    entry.insert(QStringLiteral("previewBuses"), buses);
-    entry.insert(QStringLiteral("previewLines"),
-                 record.value(QStringLiteral("previewLines")));
-    entry.insert(QStringLiteral("previewTransformers"),
-                 record.value(QStringLiteral("previewTransformers")));
-    entries.push_back(entry);
-  }
+  entries.append(NetworkLibraryStore::projectEntries(availableTemplates,
+                                                     m_projectPath));
+
   if (m_templateId == QStringLiteral("cim-import") && m_projectPath.isEmpty()) {
-    const auto [buses, components] = countsFor(m_configuration);
+    const auto [buses, components] =
+        NetworkLibraryStore::countsFor(m_configuration);
     const bool currentImportValidated =
         m_status.contains(QStringLiteral("run complete"),
                           Qt::CaseInsensitive) ||
@@ -1478,8 +1311,9 @@ QVariantList GuiController::networkLibraryEntries() const {
         {QStringLiteral("templateId"), m_templateId},
         {QStringLiteral("name"),
          m_configuration.value(QStringLiteral("demoName"),
-                               QStringLiteral("Current imported network"))},
-        {QStringLiteral("category"), QStringLiteral("Imported Networks")},
+                                QStringLiteral("Current imported network"))},
+        {QStringLiteral("category"),
+         NetworkLibraryStore::categoryForTemplate(m_templateId)},
         {QStringLiteral("description"),
          QStringLiteral("Current unsaved CGMES import")},
         {QStringLiteral("path"), QString{}},
@@ -4507,7 +4341,7 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Autosaved an unsaved recovery copy."));
   } else {
     setProjectSaved(path);
-    rememberNetworkLibraryProject(path, m_templateId, m_configuration);
+    NetworkLibraryStore::rememberProject(path, m_templateId, m_configuration);
     discardRecoverySnapshot();
     appendLog(QStringLiteral("Saved case to %1").arg(path));
   }
@@ -5409,7 +5243,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   }
   emit configurationChanged();
   setProjectSaved(path);
-  rememberNetworkLibraryProject(path, templateId, m_configuration);
+  NetworkLibraryStore::rememberProject(path, templateId, m_configuration);
   if (!m_restoringRecoverySnapshot)
     discardRecoverySnapshot();
   m_undoStack.clear();
@@ -7580,7 +7414,7 @@ void GuiController::runSimulation() {
       };
   if (!validationErrors.isEmpty()) {
     m_status = QStringLiteral("Model needs correction before simulation");
-    rememberNetworkLibraryValidation(m_projectPath, m_templateId, m_mode,
+    NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, m_mode,
                                      QStringLiteral("Failed"));
     emit statusChanged();
     const double timeStep =
@@ -7611,7 +7445,7 @@ void GuiController::runSimulation() {
       if (!errors.isEmpty()) {
         highlightComponentsForErrors(errors);
         m_status = QStringLiteral("Canvas case needs correction");
-        rememberNetworkLibraryValidation(m_projectPath, m_templateId, m_mode,
+        NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, m_mode,
                                          QStringLiteral("Failed"));
         emit statusChanged();
         reportError(
@@ -7898,12 +7732,12 @@ void GuiController::runSimulation() {
                                .toList()
                                .isEmpty()
                     : samples > 0;
-            rememberNetworkLibraryValidation(m_projectPath, m_templateId, mode,
+            NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
                                              validationSucceeded
                                                  ? QStringLiteral("Validated")
                                                  : QStringLiteral("Failed"));
           } else {
-            rememberNetworkLibraryValidation(m_projectPath, m_templateId, mode,
+            NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
                                              QStringLiteral("Stopped"));
           }
           if (!stopped && !m_progressIndeterminate)
@@ -8018,7 +7852,7 @@ void GuiController::runSimulation() {
           emit resultsChanged();
         } catch (const std::exception &error) {
           m_status = QStringLiteral("Simulation failed");
-          rememberNetworkLibraryValidation(m_projectPath, m_templateId, mode,
+          NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
                                            QStringLiteral("Failed"));
           const QString cause = SimulationErrorDetails::format(error);
           appendLog(
@@ -8095,7 +7929,7 @@ void GuiController::runSimulation() {
           reportError(summary, details, guidance);
         } catch (...) {
           m_status = QStringLiteral("Simulation failed");
-          rememberNetworkLibraryValidation(m_projectPath, m_templateId, mode,
+          NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
                                            QStringLiteral("Failed"));
           const QString details =
               QStringLiteral(
