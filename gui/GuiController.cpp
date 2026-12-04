@@ -1275,6 +1275,12 @@ void GuiController::setComponentValue(const QString &kind,
   appendLog(result.logMessage);
 }
 
+bool GuiController::isComponentParameterEditable(
+    const QString &componentId, const QString &key) const {
+  return ComponentParameterEditor::isEditable(m_configuration, m_templateId,
+                                               componentId, key);
+}
+
 bool GuiController::setComponentValues(const QVariantList &edits) {
   if (edits.isEmpty() || m_running || m_previewing)
     return false;
@@ -1282,8 +1288,8 @@ bool GuiController::setComponentValues(const QVariantList &edits) {
   const QVariantMap before = editorSnapshot();
   const QVariantMap beforeConfiguration = m_configuration;
   for (const QVariant &entry : edits) {
-    if (!ComponentParameterEditor::isValidBatchEdit(beforeConfiguration,
-                                                    entry.toMap()))
+    if (!ComponentParameterEditor::isValidBatchEdit(
+            beforeConfiguration, m_templateId, entry.toMap()))
       return false;
   }
 

@@ -17,9 +17,13 @@ public:
                                             const QString &kind,
                                             const QString &componentId,
                                             const QString &key, double value);
+  static bool isEditable(const QVariantMap &configuration,
+                         const QString &templateId,
+                         const QString &componentId, const QString &key);
   static QVariant currentValue(const QVariantMap &configuration,
                                const QString &componentId,
                                const QString &key);
   static bool isValidBatchEdit(const QVariantMap &configuration,
+                               const QString &templateId,
                                const QVariantMap &edit);
 };

@@ -1785,7 +1785,8 @@ ApplicationWindow {
 		return ParameterTableModel.buildRows(rootWindow.networkConfiguration, {
 			genericCxx: rootWindow.isGenericCxxExample(),
 			templateId: guiController.templateId,
-			modelLabel: function(kind) { return guiController.componentModelDisplayLabel(kind) }
+			modelLabel: function(kind) { return guiController.componentModelDisplayLabel(kind) },
+			isEditable: function(id, key) { return guiController.isComponentParameterEditable(id, key) }
 		})
 	}
 	function allParameterTableRows() {
@@ -1925,7 +1926,11 @@ ApplicationWindow {
 		var rows = selectedParameterTableRows()
 		if (!rows.length) return []
 		return rows[0].editable.filter(function(parameter) {
-			return rows.every(function(row) { return row.editable.some(function(candidate) { return candidate.key === parameter.key }) })
+			return parameter.editable !== false && rows.every(function(row) {
+				return row.editable.some(function(candidate) {
+					return candidate.key === parameter.key && candidate.editable !== false
+				})
+			})
 		}).map(function(parameter) { return parameter.key })
 	}
 	function applyParameterBulk(key, operation, amount) {
@@ -1933,7 +1938,7 @@ ApplicationWindow {
 		if (!rows.length || !isFinite(amount)) error = "Select components and enter a valid numeric change."
 		for (var i = 0; !error && i < rows.length; i++) {
 			var row = rows[i], found = row.editable.find(function(parameter) { return parameter.key === key })
-			if (!found) { error = "The selected components do not share this parameter."; break }
+			if (!found || found.editable === false) { error = "The selected components do not share an editable version of this parameter."; break }
 			var current = Number(found.value), value = operation === "Increase by %" ? current * (1 + amount / 100) : (operation === "Add value" ? current + amount : amount)
 			if (!isFinite(value) || (value < 0 && key !== "susceptanceS") || value > 1e12 ||
 				((key.endsWith("Ohm") || key.endsWith("H") || key === "ratioAbs" || (row.kind === "ssn-rlc" && key === "capacitanceF")) && value <= 0)) {

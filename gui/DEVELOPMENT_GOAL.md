@@ -1700,3 +1700,9 @@ claim that the full scope is complete.
   CSV and solver-diagnostic writers use filesystem path joins. Windows reads
   the environment path in wide form. macOS Release GUI build passed;
   Unicode-path and Linux/Windows validation remain pending.
+- Parameter edit capability (2026-12-04): Parameter Overview edit controls
+  now consult the controller's backend edit rules, show unsupported fields as
+  read-only, reject unsupported batch edits before any mutation, and exclude
+  read-only fields from bulk edits. macOS GUI build passed; runtime parameter
+  interaction and Linux/Windows validation remain
+  pending.

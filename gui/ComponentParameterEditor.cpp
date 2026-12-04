@@ -466,6 +466,124 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
   return {};
 }
 
+bool ComponentParameterEditor::isEditable(const QVariantMap &configuration,
+                                          const QString &templateId,
+                                          const QString &componentId,
+                                          const QString &key) {
+  const auto itemForId = [&configuration, &componentId](
+                             const QString &listKey) -> QVariantMap {
+    for (const QVariant &entry : configuration.value(listKey).toList()) {
+      const QVariantMap item = entry.toMap();
+      if (item.value(QStringLiteral("id")).toString() == componentId)
+        return item;
+    }
+    return {};
+  };
+  const auto hasNumericValue = [&key](const QVariantMap &item,
+                                      bool nestedParameters) {
+    const QVariantMap values = nestedParameters
+                                   ? item.value(QStringLiteral("parameters"))
+                                         .toMap()
+                                   : item;
+    const QVariant value = values.value(key);
+    return value.isValid() && value.metaType().id() != QMetaType::Bool &&
+           value.canConvert<double>();
+  };
+
+  const QVariantMap canvasComponent =
+      itemForId(QStringLiteral("emt3Components"));
+  if (!canvasComponent.isEmpty())
+    return hasNumericValue(canvasComponent, true);
+
+  if (templateId == QStringLiteral("ieee9-pf")) {
+    const QVariantMap component = itemForId(QStringLiteral("baseComponents"));
+    if (!component.isEmpty() && hasNumericValue(component, false)) {
+      const QString kind =
+          component.value(QStringLiteral("kind")).toString();
+      const QSet<QString> supported =
+          kind == QStringLiteral("load")
+              ? QSet<QString>{QStringLiteral("activePowerMw"),
+                              QStringLiteral("reactivePowerMvar")}
+          : kind == QStringLiteral("line")
+              ? QSet<QString>{QStringLiteral("resistanceOhm"),
+                              QStringLiteral("inductanceH"),
+                              QStringLiteral("capacitanceF"),
+                              QStringLiteral("conductanceS")}
+          : kind == QStringLiteral("transformer")
+              ? QSet<QString>{QStringLiteral("nominalVoltagePrimaryV"),
+                              QStringLiteral("nominalVoltageSecondaryV"),
+                              QStringLiteral("ratioAbs"),
+                              QStringLiteral("resistanceOhm"),
+                              QStringLiteral("inductanceH")}
+          : kind == QStringLiteral("source")
+              ? QSet<QString>{QStringLiteral("activePowerKw"),
+                              QStringLiteral("voltageV"),
+                              QStringLiteral("ratedPowerKVA")}
+              : QSet<QString>{};
+      if (kind == QStringLiteral("source") &&
+          key == QStringLiteral("activePowerKw") &&
+          component.value(QStringLiteral("busType")).toString() ==
+              QStringLiteral("Slack"))
+        return false;
+      return supported.contains(key);
+    }
+  }
+
+  const QVariantMap load = itemForId(QStringLiteral("loads"));
+  if (!load.isEmpty() && hasNumericValue(load, false)) {
+    static const QSet<QString> keys{
+        QStringLiteral("activePowerW"), QStringLiteral("activePowerKw"),
+        QStringLiteral("activePowerMw"), QStringLiteral("reactivePowerVar"),
+        QStringLiteral("reactivePowerKvar"),
+        QStringLiteral("reactivePowerMvar"), QStringLiteral("resistanceOhm"),
+        QStringLiteral("reactanceOhm")};
+    return keys.contains(key);
+  }
+
+  const QVariantMap generator = itemForId(QStringLiteral("generators"));
+  if (!generator.isEmpty() && hasNumericValue(generator, false) &&
+      templateId != QStringLiteral("ieee9-pf")) {
+    static const QSet<QString> keys{
+        QStringLiteral("activePowerW"),
+        QStringLiteral("activePowerKw"),
+        QStringLiteral("activePowerMw"),
+        QStringLiteral("reactivePowerVar"),
+        QStringLiteral("reactivePowerKvar"),
+        QStringLiteral("reactivePowerMvar"),
+        QStringLiteral("activePowerSetpointW"),
+        QStringLiteral("activePowerSetpointKw"),
+        QStringLiteral("activePowerSetpointMw"),
+        QStringLiteral("reactivePowerSetpointVar"),
+        QStringLiteral("reactivePowerSetpointKvar"),
+        QStringLiteral("reactivePowerSetpointMvar"),
+        QStringLiteral("voltageV"), QStringLiteral("voltageSetpointV"),
+        QStringLiteral("ratedPowerVA"), QStringLiteral("ratedPowerKVA"),
+        QStringLiteral("ratedPowerMVA"), QStringLiteral("resistanceOhm"),
+        QStringLiteral("reactanceOhm"), QStringLiteral("reactancePu")};
+    return keys.contains(key);
+  }
+
+  const QVariantMap line = itemForId(QStringLiteral("lines"));
+  const QVariantMap extraLine = itemForId(QStringLiteral("extraLines"));
+  if ((!line.isEmpty() && hasNumericValue(line, false)) ||
+      (!extraLine.isEmpty() && hasNumericValue(extraLine, false)))
+    return key == QStringLiteral("resistanceOhm") ||
+           key == QStringLiteral("inductanceH") ||
+           key == QStringLiteral("capacitanceF");
+
+  const QVariantMap transformer = itemForId(QStringLiteral("transformers"));
+  const QVariantMap extraTransformer =
+      itemForId(QStringLiteral("extraTransformers"));
+  if (((!transformer.isEmpty() && hasNumericValue(transformer, false)) ||
+       (!extraTransformer.isEmpty() &&
+        hasNumericValue(extraTransformer, false))) &&
+      templateId == QStringLiteral("ieee9-pf"))
+    return key == QStringLiteral("resistanceOhm") ||
+           key == QStringLiteral("inductanceH");
+
+  return false;
+}
+
 QVariant ComponentParameterEditor::currentValue(
     const QVariantMap &configuration, const QString &componentId,
     const QString &key) {
@@ -490,13 +608,15 @@ QVariant ComponentParameterEditor::currentValue(
 }
 
 bool ComponentParameterEditor::isValidBatchEdit(
-    const QVariantMap &configuration, const QVariantMap &edit) {
+    const QVariantMap &configuration, const QString &templateId,
+    const QVariantMap &edit) {
   const QString componentId = edit.value(QStringLiteral("id")).toString();
   const QString key = edit.value(QStringLiteral("key")).toString();
   bool ok = false;
   const double value = edit.value(QStringLiteral("value")).toDouble(&ok);
   const QVariant current = currentValue(configuration, componentId, key);
   return ok && !componentId.isEmpty() && !key.isEmpty() && current.isValid() &&
+         isEditable(configuration, templateId, componentId, key) &&
          current.metaType().id() != QMetaType::Bool && std::isfinite(value) &&
          value <= 1e12 && value >= -1e12 &&
          (key == QStringLiteral("susceptanceS") || value >= 0.0) &&

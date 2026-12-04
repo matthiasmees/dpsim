@@ -935,3 +935,18 @@ using filesystem paths instead of rebuilding them from narrow strings. The
 legacy string setter remains for existing C++ examples and clients. The macOS
 Release GUI build passed; Linux and Windows path behavior, including Unicode
 user directories, remains pending native validation.
+
+## Shared parameter edit eligibility (2026-12-04)
+
+The Parameter Overview now asks `ComponentParameterEditor` whether each
+displayed value is actually editable for the current network source and
+component. Values that the backend rejects are shown read-only, including
+IEEE9 slack active power and parameters unsupported by the current template.
+Bulk-edit choices now include only parameters that every selected component
+can edit. The same capability check now runs during batch validation, before
+any edits are applied, so one unsupported field cannot cause a partially
+applied bulk operation. This removes a separate QML allowlist from the
+effective editability decision while preserving its existing presentation and
+candidate fields. The macOS Release GUI target rebuilt successfully. Runtime
+parameter interaction and Linux/Windows validation remain pending; this change
+has not been exercised through the UI in this pass.

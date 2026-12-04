@@ -267,7 +267,8 @@ function buildRows(configuration, options) {
 						label: label,
 						displayLabel: label,
 						displayValue: parameterTableDisplayValue(val),
-						displayFactor: 1
+						displayFactor: 1,
+						editable: !!(options.isEditable && options.isEditable(id, key, kind, listKey))
 					});
 				}
 			}
