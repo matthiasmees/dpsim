@@ -42,26 +42,14 @@ function parameterBusDisplayName(id, config) {
 			return String(buses[i].displayName || buses[i].name || ("Bus " + (i + 1)));
 	return String(id || "");
 }
-function parameterModelLabel(kind) {
-	var known = {
-		"network-injection": "Grid source · SSN",
-		"ssn-pi-line": "AC line · SSN",
-		"ssn-rlc": "Series RLC line · SSN",
-		"ssn-transformer": "Transformer · SSN",
-		"ssn-impedance-load": "Impedance load · SSN",
-		"ssn-gfm": "Grid-forming converter · SSN",
-		"ssn-gfl": "Grid-following converter · SSN",
-		"ssn-gfl-split": "Grid-following converter · SSN",
-		"ssn-synchronous-generator": "Synchronous generator · SSN",
-		"ssn-induction-motor": "Induction motor · SSN"
-	};
-	if (known[kind])
-		return known[kind];
+function parameterModelLabel(kind, registryLabel) {
+	if (registryLabel)
+		return registryLabel;
 	return String(kind || "Other").replace(/-/g, " ").replace(/\\b\\w/g, function (letter) {
 		return letter.toUpperCase();
 	});
 }
-function parameterDisplayName(kind, item, index, config) {
+function parameterDisplayName(kind, item, index, config, registryLabel) {
 	var id = String(item.id || ""), chosen = String(item.title || item.displayName || item.name || "");
 	if (chosen && chosen !== id && !/^[0-9a-f-]{30,}$/i.test(chosen))
 		return chosen;
@@ -87,7 +75,7 @@ function parameterDisplayName(kind, item, index, config) {
 		return "Resistor · " + (bus && otherBus ? bus + "–" + otherBus : bus);
 	if (kind.indexOf("network-injection") >= 0)
 		return "Grid source";
-	return parameterModelLabel(kind) + " " + (index + 1);
+	return parameterModelLabel(kind, registryLabel) + " " + (index + 1);
 }
 function parameterValueLabel(key) {
 	var known = {
@@ -213,6 +201,12 @@ function parameterTableDisplayValue(value) {
 
 function buildRows(configuration, options) {
 	var config = configuration, rows = [], seen = ({}), keys = ["buses", "extraBuses", "layoutBuses", "emt3Components", "baseComponents", "lines", "extraLines", "transformers", "extraTransformers", "loads", "extraLoads", "generators", "switches"];
+	var modelLabels = Object.create(null);
+	function modelLabel(kind) {
+		if (modelLabels[kind] === undefined)
+			modelLabels[kind] = options.modelLabel ? options.modelLabel(kind) : "";
+		return parameterModelLabel(kind, modelLabels[kind]);
+	}
 	if (options.genericCxx) {
 		var topology = config.genericTopology || {};
 		config = Object.assign({}, config, {
@@ -279,10 +273,10 @@ function buildRows(configuration, options) {
 			}
 			rows.push({
 				id: id,
-				name: parameterDisplayName(kind, item, i, config),
+				name: parameterDisplayName(kind, item, i, config, modelLabel(kind)),
 				connected: String(connected),
 				kind: kind,
-				modelLabel: importedCxx ? (item.modelType || parameterModelLabel(kind)) : parameterModelLabel(kind),
+				modelLabel: importedCxx ? (item.modelType || modelLabel(kind)) : modelLabel(kind),
 				category: parameterTableCategory(kind),
 				editable: editable,
 				listKey: listKey

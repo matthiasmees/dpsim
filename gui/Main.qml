@@ -1832,14 +1832,15 @@ ApplicationWindow {
 	function parameterTableCategory(kind) { return ParameterTableModel.parameterTableCategory(kind) }
 	function parameterTableKind(item, listKey) { return ParameterTableModel.parameterTableKind(item, listKey) }
 	function parameterBusDisplayName(id, config) { return ParameterTableModel.parameterBusDisplayName(id, config) }
-	function parameterModelLabel(kind) { return ParameterTableModel.parameterModelLabel(kind) }
-	function parameterDisplayName(kind, item, index, config) { return ParameterTableModel.parameterDisplayName(kind, item, index, config) }
+	function parameterModelLabel(kind) { return guiController.componentModelDisplayLabel(kind) || ParameterTableModel.parameterModelLabel(kind) }
+	function parameterDisplayName(kind, item, index, config) { return ParameterTableModel.parameterDisplayName(kind, item, index, config, guiController.componentModelDisplayLabel(kind)) }
 	function parameterValueLabel(key) { return ParameterTableModel.parameterValueLabel(key) }
 	function parameterTableDisplayValue(value) { return ParameterTableModel.parameterTableDisplayValue(value) }
 	function buildParameterTableRows() {
 		return ParameterTableModel.buildRows(rootWindow.networkConfiguration, {
 			genericCxx: rootWindow.isGenericCxxExample(),
-			templateId: guiController.templateId
+			templateId: guiController.templateId,
+			modelLabel: function(kind) { return guiController.componentModelDisplayLabel(kind) }
 		})
 	}
 	function allParameterTableRows() {

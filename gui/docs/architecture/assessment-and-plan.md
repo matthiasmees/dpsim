@@ -660,3 +660,14 @@ with Qt standard keys and removes startup warnings that indicated alternate
 platform bindings were being dropped. The macOS Release GUI rebuilt, and the
 canvas settings launch verifier passed without the shortcut binding warnings.
 Linux and Windows native shortcut presentation remains pending.
+
+## Shared component model labels (2026-12-04)
+
+The SSN parameter overview labels now come from `ComponentModelRegistry`, the
+same registry the simulation runner uses to validate PF/DP/EMT model support.
+`GuiController` exposes the registry label to QML, and the parameter table
+caches one lookup per component kind while building rows. This removes the
+duplicated SSN label map from `ParameterTableModel.js` while preserving the
+existing labels and generic fallback. The macOS Release GUI rebuilt, and the
+focused EMT canvas UI check passed, including Parameter Overview labels and
+SSN editing. Linux and Windows runtime and numerical validation remain pending.

@@ -2,6 +2,7 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
 #include "ComponentGeometry.h"
+#include "ComponentModelRegistry.h"
 #include "GuiCsvExport.h"
 #include "GuiSettingsStore.h"
 #include "GuiPaths.h"
@@ -1141,6 +1142,12 @@ QVariantList GuiController::networkLibraryEntries() const {
          m_configuration.value(QStringLiteral("transformers"))}});
   }
   return entries;
+}
+
+QString GuiController::componentModelDisplayLabel(const QString &kind) const {
+  return componentModelMapping(kind)
+      .value(QStringLiteral("parameterLabel"))
+      .toString();
 }
 
 void GuiController::setProgress(double progress) {

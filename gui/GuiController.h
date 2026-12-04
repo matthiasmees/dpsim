@@ -76,6 +76,7 @@ public:
   void setTemplateId(const QString &templateId);
   QVariantList templates() const { return m_adapter.templates(); }
   Q_INVOKABLE QVariantList networkLibraryEntries() const;
+  Q_INVOKABLE QString componentModelDisplayLabel(const QString &kind) const;
   QVariantList emt3Components() const { return emt3ComponentCatalog(); }
   QVariantMap configuration() const { return m_configuration; }
   QVariantMap loggingOptions() const { return m_loggingOptions; }
