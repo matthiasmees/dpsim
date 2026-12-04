@@ -1470,3 +1470,12 @@ the edit module, while parameter and event policy continue to use their
 existing shared services. The macOS Release GUI built, and the canvas-settings,
 component-drop, port-connection, and undo/redo checks passed (4/4). Linux and
 Windows validation remain pending.
+
+## Controller document state extraction (2026-12-04)
+
+Project fingerprints, modified/saved state, template and mode transitions,
+blank/starter model setup, and snapshot-based undo/redo now live in
+`GuiControllerDocument.cpp`. The startup controller retains construction and
+service wiring; undo merge behavior and emitted state signals are unchanged.
+The macOS Release GUI built, and the benchmark-switching, project-persistence,
+and undo/redo checks passed (3/3). Linux and Windows validation remain pending.
