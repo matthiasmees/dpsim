@@ -2960,8 +2960,8 @@ QString GuiController::saveResultsCsv() {
     return {};
   }
   m_status = saved.fullResolution
-                 ? QStringLiteral("Full-resolution run CSV saved to Downloads")
-                 : QStringLiteral("Results CSV saved to Downloads");
+                 ? QStringLiteral("Full-resolution run CSV saved")
+                 : QStringLiteral("Results CSV saved");
   appendLog(
       saved.fullResolution
           ? QStringLiteral("Saved full-resolution run CSV to %1")
@@ -3002,11 +3002,9 @@ bool GuiController::saveResultsCsvAsync() {
                               : saved.error);
                 m_status = QStringLiteral("Results CSV export failed");
               } else {
-                m_status =
-                    saved.fullResolution
-                        ? QStringLiteral(
-                              "Full-resolution run CSV saved to Downloads")
-                        : QStringLiteral("Results CSV saved to Downloads");
+                m_status = saved.fullResolution
+                               ? QStringLiteral("Full-resolution run CSV saved")
+                               : QStringLiteral("Results CSV saved");
                 appendLog(
                     saved.fullResolution
                         ? QStringLiteral("Saved full-resolution run CSV to %1")

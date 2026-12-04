@@ -1903,3 +1903,9 @@ claim that the full scope is complete.
   no longer emitted the repeated plot-binding warnings. Closing the separate
   workspace window now clears its active state. Linux and Windows validation
   remain pending.
+- Result CSV location fallback (2026-12-04): the GUI now tries Qt's Downloads,
+  Documents, and home paths in order when no explicit destination is given,
+  continuing when a directory cannot be created or opened. Status messages
+  describe the save without assuming Downloads was selected. The macOS Release
+  build and focused CSV export CTest passed; Linux/Windows filesystem behavior
+  remains pending.

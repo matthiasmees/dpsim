@@ -11,8 +11,11 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTextStream>
 #include <QVariantList>
+
+#include <memory>
 
 namespace GuiResultCsvExport {
 
@@ -20,20 +23,17 @@ SaveResult saveToDownloads(const QString &templateId, const QString &mode,
                            const QVariantMap &results,
                            const QString &destinationDirectory) {
   SaveResult result;
-  QString downloads = destinationDirectory;
-  if (downloads.isEmpty()) {
-    downloads =
-        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    if (downloads.isEmpty())
-      downloads =
-          QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (downloads.isEmpty())
-      downloads = QDir::homePath();
-  }
-  if (!QDir().mkpath(downloads)) {
-    result.error =
-        QStringLiteral("Could not create the Downloads folder for the CSV.");
-    return result;
+  QStringList destinationCandidates;
+  if (!destinationDirectory.isEmpty()) {
+    destinationCandidates.push_back(destinationDirectory);
+  } else {
+    for (const QString &candidate :
+         {QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+          QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+          QDir::homePath()}) {
+      if (!candidate.isEmpty() && !destinationCandidates.contains(candidate))
+        destinationCandidates.push_back(candidate);
+    }
   }
 
   QString caseName = templateId;
@@ -43,12 +43,29 @@ SaveResult saveToDownloads(const QString &templateId, const QString &mode,
       QStringLiteral("dpsim-%1-%2.csv")
           .arg(caseName, QDateTime::currentDateTime().toString(
                              QStringLiteral("yyyyMMdd-HHmmss")));
-  const QString path = QDir(downloads).filePath(fileName);
-  QSaveFile output(path);
-  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
+
+  QString path;
+  QString lastOpenError;
+  std::unique_ptr<QSaveFile> output;
+  for (const QString &candidate : destinationCandidates) {
+    if (!QDir().mkpath(candidate))
+      continue;
+    const QString candidatePath = QDir(candidate).filePath(fileName);
+    auto candidateOutput = std::make_unique<QSaveFile>(candidatePath);
+    if (!candidateOutput->open(QIODevice::WriteOnly | QIODevice::Text)) {
+      lastOpenError = candidateOutput->errorString();
+      continue;
+    }
+    path = candidatePath;
+    output = std::move(candidateOutput);
+    break;
+  }
+  if (!output) {
     result.error =
-        QStringLiteral("Could not save results CSV: %1")
-            .arg(output.errorString());
+        lastOpenError.isEmpty()
+            ? QStringLiteral("Could not create a writable CSV destination.")
+            : QStringLiteral("Could not save results CSV: %1")
+                  .arg(lastOpenError);
     return result;
   }
 
@@ -65,23 +82,24 @@ SaveResult saveToDownloads(const QString &templateId, const QString &mode,
         while (!source.atEnd()) {
           const QByteArray chunk = source.read(1024 * 1024);
           if (chunk.isEmpty() && source.error() != QFileDevice::NoError) {
-            output.cancelWriting();
+            output->cancelWriting();
             result.error =
                 QStringLiteral("Could not read the full-resolution run CSV: %1")
                     .arg(source.errorString());
             return result;
           }
-          if (output.write(chunk) != chunk.size()) {
-            output.cancelWriting();
+          if (output->write(chunk) != chunk.size()) {
+            output->cancelWriting();
             result.error =
-                QStringLiteral("Could not write the full-resolution run CSV: %1")
-                    .arg(output.errorString());
+                QStringLiteral(
+                    "Could not write the full-resolution run CSV: %1")
+                    .arg(output->errorString());
             return result;
           }
         }
-        if (!output.commit()) {
+        if (!output->commit()) {
           result.error = QStringLiteral("Could not finish results CSV: %1")
-                             .arg(output.errorString());
+                             .arg(output->errorString());
           return result;
         }
         result.path = path;
@@ -91,14 +109,13 @@ SaveResult saveToDownloads(const QString &templateId, const QString &mode,
     }
   }
 
-  QTextStream stream(&output);
-  if (!GuiCsvExport::writeRunResultsCsv(stream, mode, results,
-                                        &result.error))
+  QTextStream stream(output.get());
+  if (!GuiCsvExport::writeRunResultsCsv(stream, mode, results, &result.error))
     return result;
   stream.flush();
-  if (stream.status() != QTextStream::Ok || !output.commit()) {
+  if (stream.status() != QTextStream::Ok || !output->commit()) {
     result.error = QStringLiteral("Could not finish results CSV: %1")
-                       .arg(output.errorString());
+                       .arg(output->errorString());
     return result;
   }
   result.path = path;

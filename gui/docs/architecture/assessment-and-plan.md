@@ -1202,6 +1202,15 @@ The synchronous controller entry point remains available to integration
 callers. The macOS Release GUI target rebuilt successfully; interactive export
 and Linux/Windows validation remain pending.
 
+## Result CSV destination fallback (2026-12-04)
+
+When no explicit destination is supplied, result CSV saving now tries Qt's
+Downloads, Documents, and home locations in order, continuing if a location
+cannot be created or opened for atomic output. Status text no longer claims the
+file was saved in Downloads when a fallback directory was used. The macOS
+Release GUI build and focused CSV export CTest passed; native Linux/Windows
+directory behavior remains pending.
+
 ## Asynchronous Plot Workspace exports (2026-12-04)
 
 Plot Workspace CSV serialization and atomic file output now run on Qt's worker
