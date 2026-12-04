@@ -31,6 +31,8 @@ qt_add_executable(dpsim-gui
 	GuiCsvLineReader.h
 	GuiProcessControl.cpp
 	GuiProcessControl.h
+	GuiProcessOutputCapture.cpp
+	GuiProcessOutputCapture.h
 	GuiOutputRetention.cpp
 	GuiOutputRetention.h
 	GuiOutputRetentionVerifier.cpp
@@ -336,6 +338,17 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-csv-export
 		COMMAND $<TARGET_FILE:dpsim-gui-csv-export-tests>)
 	set_tests_properties(dpsim-gui-csv-export PROPERTIES TIMEOUT 30)
+	add_executable(dpsim-gui-process-output-capture-tests
+		GuiProcessOutputCaptureTests.cpp
+		GuiProcessOutputCapture.cpp
+		GuiProcessOutputCapture.h)
+	target_link_libraries(dpsim-gui-process-output-capture-tests PRIVATE
+		Qt6::Core Qt6::Test)
+	target_compile_features(dpsim-gui-process-output-capture-tests PRIVATE
+		cxx_std_17)
+	add_test(NAME dpsim-gui-process-output-capture
+		COMMAND $<TARGET_FILE:dpsim-gui-process-output-capture-tests>)
+	set_tests_properties(dpsim-gui-process-output-capture PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-time-series-csv-reader-tests
 		GuiTimeSeriesCsvReaderTests.cpp
 		GuiTimeSeriesCsvReader.cpp

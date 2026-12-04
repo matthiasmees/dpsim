@@ -1910,3 +1910,8 @@ claim that the full scope is complete.
   run/export IDs so repeated saves do not overwrite each other. The macOS
   Release build and focused CSV export CTest passed; Linux/Windows filesystem
   behavior remains pending.
+- Bounded child-process output (2026-12-04): generated EMT, C++ build, preview,
+  and standalone run paths drain output while active and retain a bounded 1 MiB
+  diagnostic tail. The progress-line buffer is bounded too. The macOS Release
+  GUI build and focused output-capture CTest passed; no runtime memory gain is
+  claimed without measurement, and Linux/Windows validation remains pending.

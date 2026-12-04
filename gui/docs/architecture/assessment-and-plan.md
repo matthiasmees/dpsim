@@ -1212,6 +1212,17 @@ Release GUI build and focused CSV export CTest passed; native Linux/Windows
 directory behavior remains pending. Filenames also include the run ID and a
 per-export UUID, so repeated saves cannot overwrite an earlier run export.
 
+## Bounded simulation process output (2026-12-04)
+
+Generated EMT, standalone C++ build, preview, and run processes now have their
+stdout/stderr drained while active. Diagnostics retain a 1 MiB tail with an
+explicit truncation marker; the generated EMT progress parser also caps an
+unfinished line buffer. This prevents process logs from growing without bound
+in `QProcess` and completed result maps while keeping recent failure context.
+The macOS Release GUI rebuilt and the focused output-capture CTest passed.
+No runtime memory reduction is claimed without a process-level measurement;
+Linux/Windows validation remains pending.
+
 ## Asynchronous Plot Workspace exports (2026-12-04)
 
 Plot Workspace CSV serialization and atomic file output now run on Qt's worker

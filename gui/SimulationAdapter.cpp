@@ -5,6 +5,7 @@
 #include "DpsimTopologyLayout.h"
 #include "GuiCppExamplePreviewWorkspace.h"
 #include "GuiProcessControl.h"
+#include "GuiProcessOutputCapture.h"
 #include "GuiTimeSeriesCsvReader.h"
 
 #include "DpsimNetworkRunner.h"
@@ -301,19 +302,25 @@ QVariantMap DpsimSimulationAdapter::run(
           QStringLiteral("Could not build the generated EMT case: %1")
               .arg(builder.errorString())
               .toStdString());
+    GuiProcessOutputCapture buildOutput;
+    const auto drainBuildOutput = [&]() {
+      buildOutput.append(builder.readAll());
+    };
     while (!builder.waitForFinished(100)) {
+      drainBuildOutput();
       if (stopRequested && stopRequested->load()) {
         if (!GuiProcessControl::terminateAndWait(builder))
           throw std::runtime_error(
               "Could not stop the generated EMT case build process.");
+        drainBuildOutput();
         return {
             {QStringLiteral("executionKind"), QStringLiteral("generated-emt3")},
             {QStringLiteral("cancelled"), true},
-            {QStringLiteral("externalLog"),
-             QString::fromUtf8(builder.readAll())}};
+            {QStringLiteral("externalLog"), buildOutput.text()}};
       }
     }
-    const QString buildLog = QString::fromUtf8(builder.readAll());
+    drainBuildOutput();
+    const QString buildLog = buildOutput.text();
     if (builder.exitStatus() != QProcess::NormalExit || builder.exitCode() != 0)
       throw std::runtime_error(
           QStringLiteral("Building the generated EMT case failed:\n%1")
@@ -339,13 +346,13 @@ QVariantMap DpsimSimulationAdapter::run(
               .arg(child.errorString())
               .toStdString());
     bool cancelled = false;
-    QByteArray simulationOutput;
+    GuiProcessOutputCapture simulationOutput;
     QByteArray pendingProgressOutput;
     const auto drainSimulationOutput = [&]() {
       const QByteArray chunk = child.readAll();
       if (chunk.isEmpty())
         return;
-      simulationOutput += chunk;
+      simulationOutput.append(chunk);
       pendingProgressOutput += chunk;
       qsizetype lineEnd = -1;
       while ((lineEnd = pendingProgressOutput.indexOf('\n')) >= 0) {
@@ -359,6 +366,10 @@ QVariantMap DpsimSimulationAdapter::run(
         if (ok)
           progress(qBound(0, percent, 100) / 100.0);
       }
+      constexpr qsizetype maxPendingProgressBytes = 64 * 1024;
+      if (pendingProgressOutput.size() > maxPendingProgressBytes)
+        pendingProgressOutput.remove(0, pendingProgressOutput.size() -
+                                            maxPendingProgressBytes);
     };
     while (!child.waitForFinished(100)) {
       drainSimulationOutput();
@@ -371,7 +382,7 @@ QVariantMap DpsimSimulationAdapter::run(
       }
     }
     drainSimulationOutput();
-    const QString simulationLog = QString::fromUtf8(simulationOutput);
+    const QString simulationLog = simulationOutput.text();
     if (!cancelled &&
         (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0))
       throw std::runtime_error(
@@ -456,7 +467,12 @@ QVariantMap DpsimSimulationAdapter::run(
             QStringLiteral("Could not build C++ example %1: %2")
                 .arg(target, builder.errorString())
                 .toStdString());
+      GuiProcessOutputCapture buildOutput;
+      const auto drainBuildOutput = [&]() {
+        buildOutput.append(builder.readAll());
+      };
       while (!builder.waitForFinished(100)) {
+        drainBuildOutput();
         if (stopRequested && stopRequested->load()) {
           if (!GuiProcessControl::terminateAndWait(builder, 2500, 2500))
             throw std::runtime_error(
@@ -464,21 +480,22 @@ QVariantMap DpsimSimulationAdapter::run(
                                "for %1.")
                     .arg(target)
                     .toStdString());
+          drainBuildOutput();
           return {
               {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
               {QStringLiteral("executionKind"),
                QStringLiteral("standalone-cxx")},
-              {QStringLiteral("externalLog"),
-               QString::fromUtf8(builder.readAll())},
+              {QStringLiteral("externalLog"), buildOutput.text()},
               {QStringLiteral("cancelled"), true}};
         }
       }
-      const QString buildOutput = QString::fromUtf8(builder.readAll());
+      drainBuildOutput();
+      const QString buildLog = buildOutput.text();
       if (builder.exitStatus() != QProcess::NormalExit ||
           builder.exitCode() != 0)
         throw std::runtime_error(
             QStringLiteral("Building C++ example %1 failed:\n%2")
-                .arg(target, buildOutput)
+                .arg(target, buildLog)
                 .toStdString());
       executable = entry.value(QStringLiteral("executable")).toString();
     }
@@ -561,6 +578,10 @@ QVariantMap DpsimSimulationAdapter::run(
           QStringLiteral("Could not launch C++ example %1: %2")
               .arg(target, child.errorString())
               .toStdString());
+    GuiProcessOutputCapture childOutput;
+    const auto drainChildOutput = [&]() {
+      childOutput.append(child.readAll());
+    };
     QByteArray usableSvgSnapshot;
     auto snapshotUsableTopology = [&]() {
       QFile candidateFile(svgPath);
@@ -587,6 +608,7 @@ QVariantMap DpsimSimulationAdapter::run(
       while (child.state() != QProcess::NotRunning && !previewCancelled() &&
              !QFileInfo::exists(readyPath) && previewTimer.elapsed() < 30000) {
         child.waitForFinished(50);
+        drainChildOutput();
       }
       // C++ examples can call setSystem repeatedly while sweeping parameters.
       // Import the first complete, usable topology rather than waiting for
@@ -601,6 +623,7 @@ QVariantMap DpsimSimulationAdapter::run(
           if (snapshotUsableTopology())
             break;
           child.waitForFinished(25);
+          drainChildOutput();
         }
       }
       if (child.state() != QProcess::NotRunning) {
@@ -608,6 +631,7 @@ QVariantMap DpsimSimulationAdapter::run(
           throw std::runtime_error(
               "Could not stop the C++ example preview process.");
       }
+      drainChildOutput();
       if (previewCancelled()) {
         QDir(runDirectory).removeRecursively();
         return {};
@@ -625,7 +649,7 @@ QVariantMap DpsimSimulationAdapter::run(
           {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
           {QStringLiteral("executionKind"),
            QStringLiteral("standalone-cxx-preview")},
-          {QStringLiteral("externalLog"), QString::fromUtf8(child.readAll())}};
+          {QStringLiteral("externalLog"), childOutput.text()}};
       if (QFileInfo::exists(svgPath)) {
         preview.insert(QStringLiteral("topology"),
                        DpsimTopologyLayout{}.parseRenderedTopology(
@@ -635,18 +659,20 @@ QVariantMap DpsimSimulationAdapter::run(
       return preview;
     }
     while (!child.waitForFinished(100)) {
+      drainChildOutput();
       if (stopRequested && stopRequested->load()) {
         if (!GuiProcessControl::terminateAndWait(child, 2500, 2500))
           throw std::runtime_error(
               QStringLiteral("Could not stop C++ example %1.")
                   .arg(target)
                   .toStdString());
+        drainChildOutput();
         const GuiTimeSeriesCsvSamples partial =
             GuiTimeSeriesCsvReader::read(runDirectory);
         QVariantMap stopped{
             {QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
             {QStringLiteral("executionKind"), QStringLiteral("standalone-cxx")},
-            {QStringLiteral("externalLog"), QString::fromUtf8(child.readAll())},
+            {QStringLiteral("externalLog"), childOutput.text()},
             {QStringLiteral("cancelled"), true},
             {QStringLiteral("time"), partial.times},
             {QStringLiteral("plotSeries"), partial.series},
@@ -661,7 +687,8 @@ QVariantMap DpsimSimulationAdapter::run(
         return stopped;
       }
     }
-    const QString output = QString::fromUtf8(child.readAll());
+    drainChildOutput();
+    const QString output = childOutput.text();
     if (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0)
       throw std::runtime_error(
           QStringLiteral("C++ example %1 failed (exit %2):\n%3")
