@@ -52,6 +52,7 @@ flowchart TB
   subgraph SIM[Simulation services — distinct domain paths]
     CanvasMap[Canvas network translation\nshared model mapping, unit conversion and signal names]
     CaseSpec[DpsimNetworkCaseSpec\nconfiguration parsing, SI conversion and validation]
+    RunPolicy[DpsimNetworkRunPolicy\nmode, model-domain and event support validation]
     Runner[DpsimNetworkRunner\nshared run orchestration and domain assembly]
     PF[PF assembly and execution]
     DP[DP assembly and execution]
@@ -60,7 +61,8 @@ flowchart TB
     Core[DPsim Core numerical models and solvers\nunchanged algorithms]
     Adapter --> CanvasMap
     CanvasMap --> CaseSpec
-    CaseSpec --> Runner
+    CaseSpec --> RunPolicy
+    RunPolicy --> Runner
     CanvasMap --> CppPath
     Runner --> PF
     Runner --> DP
@@ -103,6 +105,7 @@ flowchart TB
 1. Keep `.sim`, C++ and CIM/CGMES interchange behavior versioned and covered by roundtrip tests before moving serializers or parsers.
 1. Let each run own its cancellation, temporary output, result identity, and cleanup. Publish one completed result payload; retain progress updates at a measured cadence.
 1. Keep macOS, Linux, and Windows UI, simulation, import/export, and model mapping shared. Platform-specific code stays behind packaging/bootstrap adapters.
+1. Keep mode, dynamic model-domain, and scheduled-event applicability checks in `DpsimNetworkRunPolicy`; keep solver model creation and numerical execution in the distinct runner paths.
 
 ## Changes from AS-IS
 

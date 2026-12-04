@@ -1810,3 +1810,14 @@ service and direct command-line verifier calls. The macOS Release GUI builds,
 and the existing EMT canvas, C++ import/export, C++ import path, network
 validation, and sequential-run workflows pass (5/5). Linux and Windows
 validation remain pending.
+
+## Editable-network run policy boundary (2026-12-05)
+
+Dynamic-model support checks and run/event applicability validation now live
+in `DpsimNetworkRunPolicy`, separated from PF/DP/EMT model assembly. The runner
+still owns domain-specific solver construction and result mapping; validation
+messages and dispatch order are preserved. Result paths under the application
+data directory now use `QDir::filePath` rather than hand-built separators.
+The macOS Release GUI target builds, and the existing EMT canvas, inverter
+setpoint-event, network-validator, and sequential-run workflows pass (4/4).
+Linux and Windows validation remain pending.
