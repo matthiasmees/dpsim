@@ -37,6 +37,11 @@ claim that the full scope is complete.
 
 ## Current checkpoint
 
+- CIM network normalization and RDF/XML serialization now live in
+  `DpsimCimExporter`; the controller retains dialog and status handling. The
+  export format and numeric mappings are unchanged. The macOS Release GUI
+  target rebuilt; Linux and Windows import/export validation remains pending.
+
 - Project loading now shares `GuiProjectStore` for size checks, JSON/schema
   validation, template/collection validation, and embedded result restoration.
   The controller updates live model state only after the load succeeds. The

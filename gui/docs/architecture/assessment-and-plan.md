@@ -723,3 +723,12 @@ controller applies the loaded model to live UI state only after that operation
 succeeds, preserving the existing no-partial-load behavior. The macOS Release
 GUI target rebuilt after the save/load extraction; Linux project workflows and
 Windows validation remain pending.
+
+## CIM export service extraction (2026-12-04)
+
+Network normalization and RDF/XML serialization now live in
+`DpsimCimExporter`. The controller retains output selection, error presentation,
+and success status; the exporter receives the selected template and model data
+and returns structured errors. The CIM document mappings and numeric values are
+unchanged. The macOS Release GUI target rebuilt successfully. Linux import/export
+behavior and Windows validation remain pending.
