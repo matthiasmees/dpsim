@@ -1695,3 +1695,8 @@ claim that the full scope is complete.
   paints; configuration/template changes clear the cache. Off-screen routes
   avoid repeated point scans. macOS Release GUI build passed; visual/performance
   comparison and Linux/Windows validation remain pending.
+- Native simulation log paths (2026-12-04): GUI result directories now enter
+  DPsim through `setLogDirPath`; text logs use a native filesystem sink, and
+  CSV and solver-diagnostic writers use filesystem path joins. Windows reads
+  the environment path in wide form. macOS Release GUI build passed;
+  Unicode-path and Linux/Windows validation remain pending.

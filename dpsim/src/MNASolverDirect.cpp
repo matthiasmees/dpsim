@@ -818,8 +818,8 @@ template <typename VarType> void MnaSolverDirect<VarType>::logLUTimes() {
                        averageNs * 1e-3, measurement.minimum.count() * 1e-3,
                        measurement.maximum.count() * 1e-3, measurement.count);
   }
-  std::ofstream phaseFile(CPS::Logger::logDir() + "/" + safeName +
-                          "_SolverPhaseTimes.csv");
+  std::ofstream phaseFile(CPS::Logger::logDirPath() /
+                          (safeName + "_SolverPhaseTimes.csv"));
   phaseFile << "phase,total_s,avg_us,min_us,max_us,calls\n";
   for (const auto &entry : mProfileMeasurements) {
     const auto &measurement = entry.second;
@@ -842,12 +842,12 @@ template <typename VarType> void MnaSolverDirect<VarType>::logLUTimes() {
     dense->writeDetailedProfile(phaseFile);
   if (auto dense = std::dynamic_pointer_cast<DenseLUAdapter>(
           mDirectLinearSolverVariableSystemMatrix)) {
-    std::ofstream diagnostics(CPS::Logger::logDir() + "/" + safeName +
-                              "_SolverDiagnostics.csv");
+    std::ofstream diagnostics(CPS::Logger::logDirPath() /
+                              (safeName + "_SolverDiagnostics.csv"));
     dense->writeDetailedDiagnostics(diagnostics);
   }
-  std::ofstream matrixFile(CPS::Logger::logDir() + "/" + safeName +
-                           "_SolverMatrixStats.csv");
+  std::ofstream matrixFile(CPS::Logger::logDirPath() /
+                           (safeName + "_SolverMatrixStats.csv"));
   const SparseMatrix *profiledMatrix = &mVariableSystemMatrix;
   const char *matrixSource = "variable_system_matrix";
   if (!mSystemMatrixRecomputationEnabled) {

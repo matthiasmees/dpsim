@@ -24,7 +24,7 @@ DataLogger::DataLogger(String name, Bool enabled, UInt downsampling)
   if (!mEnabled)
     return;
 
-  mFilename = CPS::Logger::logDir() + "/" + name + ".csv";
+  mFilename = CPS::Logger::logDirPath() / (name + ".csv");
 
   if (mFilename.has_parent_path() && !fs::exists(mFilename.parent_path()))
     fs::create_directory(mFilename.parent_path());

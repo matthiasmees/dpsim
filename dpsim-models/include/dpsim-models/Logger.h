@@ -22,6 +22,7 @@
 #include <spdlog/fmt/ostr.h>
 
 #include <dpsim-models/Attribute.h>
+#include <dpsim-models/Filesystem.h>
 #include <dpsim-models/Definitions.h>
 #include <dpsim-models/MathUtils.h>
 
@@ -43,7 +44,9 @@ public:
 
   static String prefix();
   static String logDir();
+  static fs::path logDirPath();
   static void setLogDir(String path);
+  static void setLogDirPath(fs::path path);
 
   // #### SPD log wrapper ####
   ///

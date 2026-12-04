@@ -2,6 +2,7 @@
 
 #include "DpsimPowerFlow.h"
 #include "GuiCsvLineReader.h"
+#include "GuiPaths.h"
 
 #include "Examples.h"
 #include <DPsim.h>
@@ -230,7 +231,7 @@ QVariantMap DpsimPowerFlow::solveIeee9(const QVariantMap &configuration) const {
       QStringLiteral("/results");
   if (!QDir().mkpath(logDirectory))
     throw std::runtime_error("Could not create the DPsim results folder.");
-  Logger::setLogDir(logDirectory.toStdString());
+  Logger::setLogDirPath(GuiPaths::nativePath(logDirectory));
 
   CPS::CIM::Examples::Grids::IEEE9::ScenarioConfig data(60.0);
   applyBaseComponentValues(data, configuration);
@@ -791,10 +792,10 @@ runDynamic(const QString &mode, const QVariantMap &configuration,
   const std::size_t plotIndex = static_cast<std::size_t>(plotBusNumber - 1);
   std::vector<SP::SimNode::Ptr> pfNodes;
   SystemTopology pfSystem = makePowerFlow(d, pfNodes, configuration);
-  Logger::setLogDir(
-      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-          .toStdString() +
-      "/results");
+  Logger::setLogDirPath(GuiPaths::nativePath(
+      QDir(QStandardPaths::writableLocation(
+               QStandardPaths::AppLocalDataLocation))
+          .filePath(QStringLiteral("results"))));
   Simulation pf("DPsimGUI_IEEE9_Init_" + mode.toStdString(),
                 Logger::Level::off);
   pf.setSystem(pfSystem);

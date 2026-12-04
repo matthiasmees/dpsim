@@ -924,3 +924,14 @@ cached normalized values at draw time. Off-screen routes can therefore be
 rejected without rescanning their route points on every paint. The macOS
 Release GUI target rebuilt successfully; visual/performance comparison and
 Linux/Windows validation remain pending, so no runtime speedup is claimed.
+
+## Native simulation log paths (2026-12-04)
+
+The GUI now converts its Qt result directory to a native filesystem path before
+passing it to the shared DPsim logger. The logger exposes a `setLogDirPath`
+API, reads the Windows environment value in its native wide form, and uses a
+native-path file sink. DPsim CSV and solver-diagnostic outputs join filenames
+using filesystem paths instead of rebuilding them from narrow strings. The
+legacy string setter remains for existing C++ examples and clients. The macOS
+Release GUI build passed; Linux and Windows path behavior, including Unicode
+user directories, remains pending native validation.

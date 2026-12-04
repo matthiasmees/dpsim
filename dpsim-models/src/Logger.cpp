@@ -6,9 +6,12 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  *********************************************************************************/
 
+#include <fstream>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
@@ -16,6 +19,37 @@
 #include <dpsim-models/Logger.h>
 
 using namespace CPS;
+
+namespace {
+class FilesystemFileSink final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  FilesystemFileSink(const fs::path &path, bool truncate)
+      : mFile(path, std::ios_base::out |
+                         (truncate ? std::ios_base::trunc : std::ios_base::app)) {
+    if (!mFile.is_open())
+      throw spdlog::spdlog_ex("Failed to open DPsim log file.");
+  }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &message) override {
+    spdlog::memory_buf_t formatted;
+    this->formatter_->format(message, formatted);
+    mFile.write(formatted.data(),
+                static_cast<std::streamsize>(formatted.size()));
+    if (!mFile)
+      throw spdlog::spdlog_ex("Failed to write DPsim log file.");
+  }
+
+  void flush_() override {
+    mFile.flush();
+    if (!mFile)
+      throw spdlog::spdlog_ex("Failed to flush DPsim log file.");
+  }
+
+private:
+  std::ofstream mFile;
+};
+} // namespace
 
 void Logger::setLogLevel(std::shared_ptr<spdlog::logger> logger,
                          Logger::Level level) {
@@ -84,11 +118,29 @@ String Logger::logDir() {
   return p ? p : "logs";
 }
 
+fs::path Logger::logDirPath() {
+#ifdef _WIN32
+  if (const wchar_t *path = _wgetenv(L"CPS_LOG_DIR"))
+    return fs::path(path);
+#else
+  if (const char *path = getenv("CPS_LOG_DIR"))
+    return fs::path(path);
+#endif
+  return fs::path("logs");
+}
+
 /// Set env variable CPS_LOG_DIR and overwrite
 void Logger::setLogDir(String path) {
 #ifdef _WIN32
-  String var = "CPS_LOG_DIR=" + path;
-  _putenv(var.c_str());
+  _putenv_s("CPS_LOG_DIR", path.c_str());
+#else
+  setenv("CPS_LOG_DIR", path.c_str(), 1);
+#endif
+}
+
+void Logger::setLogDirPath(fs::path path) {
+#ifdef _WIN32
+  _wputenv_s(L"CPS_LOG_DIR", path.c_str());
 #else
   setenv("CPS_LOG_DIR", path.c_str(), 1);
 #endif
@@ -149,15 +201,13 @@ Logger::Log Logger::get(const std::string &name, Level filelevel,
 
 Logger::Log Logger::create(const std::string &name, Level filelevel,
                            Level clilevel) {
-  String logDir = Logger::logDir();
-  String filename = logDir + "/" + name + ".log";
+  const fs::path filename = Logger::logDirPath() / (name + ".log");
   std::vector<spdlog::sink_ptr> sinks;
   Logger::Log ret;
 
   // Create log folder if it does not exist
-  fs::path p = filename;
-  if (p.has_parent_path() && !fs::exists(p.parent_path()))
-    fs::create_directories(p.parent_path());
+  if (filename.has_parent_path() && !fs::exists(filename.parent_path()))
+    fs::create_directories(filename.parent_path());
 
   if (clilevel != Logger::Level::off) {
     auto console_sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
@@ -168,8 +218,7 @@ Logger::Log Logger::create(const std::string &name, Level filelevel,
   }
 
   if (filelevel != Logger::Level::off) {
-    auto file_sink =
-        std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename, true);
+    auto file_sink = std::make_shared<FilesystemFileSink>(filename, true);
     file_sink->set_level(filelevel);
     file_sink->set_pattern(prefix() + "[%L] %v");
     sinks.push_back(file_sink);

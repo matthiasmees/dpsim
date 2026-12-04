@@ -5,6 +5,7 @@
 #include "SimulationEventSupport.h"
 #include "ComponentModelRegistry.h"
 #include "GfmParameterScaling.h"
+#include "GuiPaths.h"
 #include "SimulationAdapter.h"
 
 #include <DPsim.h>
@@ -1996,7 +1997,7 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
   std::vector<PowerFlowBranchReference> branchReferences;
   SystemTopology system =
       makePowerFlow(spec, nodes, nullptr, &branchReferences);
-  Logger::setLogDir(logDir.toStdString());
+  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
   Simulation simulation(name.toStdString(), Logger::Level::off);
   simulation.setSystem(system);
   simulation.setTimeStep(0.01);
@@ -2953,7 +2954,7 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   std::vector<SP::SimNode::Ptr> pfNodes;
   PowerFlowGeneratorMap powerFlowGenerators;
   SystemTopology pfSystem = makePowerFlow(spec, pfNodes, &powerFlowGenerators);
-  Logger::setLogDir(logDir.toStdString());
+  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
   Simulation pf(name.toStdString() + "_PF", Logger::Level::off);
   pf.setSystem(pfSystem);
   pf.setTimeStep(0.01);
@@ -3789,7 +3790,7 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
     throw std::runtime_error("Could not create the DPsim results folder.");
   // DPsim creates component loggers while the model is being assembled, so
   // choose a writable destination before constructing any components.
-  Logger::setLogDir(logDir.toStdString());
+  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
   const QString name =
       QStringLiteral("DPsimGUI_Editable_%1_%2")
           .arg(safeName(mode),

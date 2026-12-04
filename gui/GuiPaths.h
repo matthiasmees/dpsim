@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QCoreApplication>
+#include <QByteArray>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,8 +13,18 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <filesystem>
 
 namespace GuiPaths {
+inline std::filesystem::path nativePath(const QString &path) {
+#ifdef Q_OS_WIN
+  return std::filesystem::path(path.toStdWString());
+#else
+  const QByteArray utf8 = path.toUtf8();
+  return std::filesystem::path(utf8.constData());
+#endif
+}
+
 inline bool runningFromBuildTree(const QString &applicationDirectory,
                                  const QString &buildGuiDirectory) {
   const QString application = QDir::fromNativeSeparators(
