@@ -1485,3 +1485,13 @@ claim that the full scope is complete.
   installed package passed `VerifyGuiInstall.cmake`, theme startup, and IEEE9
   PF; its registered desktop entry launched the packaged executable and kept
   it open for a four-second startup check.
+- Terminal-anchor parity follow-up (2026-12-04): moved component port and
+  busbar tap offsets into `ComponentGeometry`, then used those shared helpers
+  from the QML canvas and topology layout/router. The power-flow-role verifier
+  compares rectangle-style QML offsets with the shared C++ results across all
+  sides and quarter-turn rotations; IEC symbol, busbar, route, and benchmark
+  checks remain green. The full Linux Release suite passed 59/59 in 303.36
+  seconds. The refreshed installed package passed runtime/install checks,
+  power-flow-role verification, benchmark switching, IEEE9 PF, and a
+  four-second desktop-entry startup check. No DPsim Core numerical code
+  changed.

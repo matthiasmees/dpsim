@@ -439,9 +439,17 @@ ComponentLayoutGeometry componentLayoutGeometry(const LayoutDevice &device,
                labelWidth, 16.0);
   QVector<QPointF> anchors;
   if (verticalTerminals) {
-    anchors = {center + QPointF(0.0, -50.0), center + QPointF(0.0, 50.0)};
+    anchors = {
+        center + ComponentGeometry::componentPortOffset(
+                     true, true, rotationDeg, 2, 1.0, 1.0),
+        center + ComponentGeometry::componentPortOffset(
+                     true, true, rotationDeg, 3, 1.0, 1.0)};
   } else {
-    anchors = {center + QPointF(-50.0, 0.0), center + QPointF(50.0, 0.0)};
+    anchors = {
+        center + ComponentGeometry::componentPortOffset(
+                     true, true, rotationDeg, 0, 1.0, 1.0),
+        center + ComponentGeometry::componentPortOffset(
+                     true, true, rotationDeg, 1, 1.0, 1.0)};
   }
   // The legacy canvas card keeps a fixed outer footprint even when its
   // symbol artwork rotates. Reserve that footprint alongside the IEC symbol
@@ -1616,7 +1624,9 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
       case 2: direction = QPointF(0.0, -1.0); break;
       default: direction = QPointF(0.0, 1.0); break;
       }
-      const QRectF corridor(center + direction * 50.0,
+      const QPointF anchor = ComponentGeometry::componentPortOffset(
+          true, true, componentRotations.value(id, 0), side, 1.0, 1.0);
+      const QRectF corridor(center + anchor,
                             center + direction * 120.0);
       // Include extra placement clearance so a later symbol cannot occupy
       // the router's 20-unit terminal exit corridor.
@@ -1761,14 +1771,18 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
   auto connectionKey = [](const QString &componentId, const QString &busId) {
     return componentId + QLatin1Char('|') + busId;
   };
-  auto branchPortDistance = [&](const QString &busId,
+  auto branchPortDistance = [&](const LayoutDevice &device,
+                                const QString &busId,
                                 const QPointF &componentCenter,
                                 int componentPort) {
     const QPointF busCenter = settledBuses.value(busId);
-    const QPointF busAnchor =
-        busCenter + directionFor(busSide(busId, componentCenter)) * 4.0;
-    const QPointF componentAnchor =
-        componentCenter + directionFor(componentPort) * 50.0;
+    const QPointF busAnchor = busCenter + ComponentGeometry::busbarPortOffset(
+        busSide(busId, componentCenter), busRotations.value(busId, 0), 1.0,
+        1.0);
+    const QPointF componentAnchor = componentCenter +
+        ComponentGeometry::componentPortOffset(
+            true, true, componentRotations.value(device.id, 0), componentPort,
+            1.0, 1.0);
     return std::abs(busAnchor.x() - componentAnchor.x()) +
            std::abs(busAnchor.y() - componentAnchor.y());
   };
@@ -1784,11 +1798,11 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
     const int fromPreferred = componentSide(device, 0, device.from);
     const int toPreferred = componentSide(device, 1, device.to);
     const double directCost =
-        branchPortDistance(device.from, center, ports[0]) +
-        branchPortDistance(device.to, center, ports[1]);
+        branchPortDistance(device, device.from, center, ports[0]) +
+        branchPortDistance(device, device.to, center, ports[1]);
     const double swappedCost =
-        branchPortDistance(device.from, center, ports[1]) +
-        branchPortDistance(device.to, center, ports[0]);
+        branchPortDistance(device, device.from, center, ports[1]) +
+        branchPortDistance(device, device.to, center, ports[0]);
     const int directPreferenceMatches =
         static_cast<int>(ports[0] == fromPreferred) +
         static_cast<int>(ports[1] == toPreferred);
@@ -1838,12 +1852,12 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
     QVector<BusTapRequest> &requests = group.value();
     const BusTapRequest &first = requests.front();
     const QPointF busCenter = settledBuses.value(first.busId);
-    const QPointF normal = directionFor(first.side);
     // IEC bus symbols expose one connector at the midpoint of each long
     // edge. Keep wires on that actual port instead of spreading taps along
     // the bar, where they do not meet the visible connector markers.
     for (const BusTapRequest &request : requests) {
-      const QPointF anchor = busCenter + normal * 4.0;
+      const QPointF anchor = busCenter + ComponentGeometry::busbarPortOffset(
+          first.side, busRotations.value(first.busId, 0), 1.0, 1.0);
       const QString key = request.componentId + QLatin1Char('|') +
                           request.busId + QLatin1Char('|') +
                           QString::number(request.side);

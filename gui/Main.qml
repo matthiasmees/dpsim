@@ -369,10 +369,9 @@ ApplicationWindow {
 	}
 
 	function busPortOffset(bus, side, scale) {
-		var reach = 4 * blockSizeScale * (scale === undefined ? 1 : scale)
-		if (busRotationSteps(bus) % 2)
-			return Qt.point(side === 0 ? -reach : reach, 0)
-		return Qt.point(0, side === 2 ? -reach : reach)
+		return guiController.busbarPortOffset(
+			side, Number(bus && bus.rotationDeg || 0),
+			scale === undefined ? 1 : scale)
 	}
 
 	function busPortMarkerX(bus, side, width) {
@@ -1293,21 +1292,11 @@ ApplicationWindow {
 		var side = forcedSide === undefined
 			? componentPortSide(block, port)
 			: forcedSide
-		var steps = guiController.rotationSteps(Number(block.rotationDeg || 0))
-		var verticalBox = steps % 2 === 1
-		var horizontalPort = side === 0 || side === 1
-		var reach = 0
-		if (isIecSymbolStyle() && usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind))
-			reach = 50
-		else if (isIecSymbolStyle())
-			reach = horizontalPort ? (verticalBox ? 25 : 43) : (verticalBox ? 43 : 25)
-		else
-			reach = horizontalPort ? 43 : 25
-		reach *= blockSizeScale * (additionalScale === undefined ? 1 : additionalScale)
-		if (side === 0) return Qt.point(-reach, 0)
-		if (side === 1) return Qt.point(reach, 0)
-		if (side === 2) return Qt.point(0, -reach)
-		return Qt.point(0, reach)
+		return guiController.componentPortOffset(
+			isIecSymbolStyle(),
+			isIecSymbolStyle() && usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind),
+			Number(block.rotationDeg || 0), side,
+			additionalScale === undefined ? 1 : additionalScale)
 	}
 
 	function componentPortPosition(block, port, additionalScale) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QPointF>
+
 #include <cmath>
 
 namespace ComponentGeometry {
@@ -34,6 +36,43 @@ inline bool componentPortsAreVertical(bool verticalArtwork,
 
 inline bool busbarIsVertical(double rotationDegrees) noexcept {
   return hasOddQuarterTurn(rotationDegrees);
+}
+
+inline QPointF componentPortOffset(bool iecStyle, bool orientedAsset,
+                                   double rotationDegrees, int side,
+                                   double blockSizeScale,
+                                   double additionalScale) noexcept {
+  if (side < 0 || side > 3)
+    return {};
+  const bool horizontalPort = side < 2;
+  double reach = 0.0;
+  if (iecStyle && orientedAsset) {
+    reach = 50.0;
+  } else if (iecStyle) {
+    const bool verticalBox = hasOddQuarterTurn(rotationDegrees);
+    reach = horizontalPort ? (verticalBox ? 25.0 : 43.0)
+                           : (verticalBox ? 43.0 : 25.0);
+  } else {
+    reach = horizontalPort ? 43.0 : 25.0;
+  }
+  reach *= blockSizeScale * additionalScale;
+  switch (side) {
+  case 0: return QPointF(-reach, 0.0);
+  case 1: return QPointF(reach, 0.0);
+  case 2: return QPointF(0.0, -reach);
+  default: return QPointF(0.0, reach);
+  }
+}
+
+inline QPointF busbarPortOffset(int side, double rotationDegrees,
+                                double blockSizeScale,
+                                double additionalScale) noexcept {
+  if (side < 0 || side > 3)
+    return {};
+  const double reach = 4.0 * blockSizeScale * additionalScale;
+  if (busbarIsVertical(rotationDegrees))
+    return QPointF(side == 0 ? -reach : reach, 0.0);
+  return QPointF(0.0, side == 2 ? -reach : reach);
 }
 
 } // namespace ComponentGeometry

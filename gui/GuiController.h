@@ -7,6 +7,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QObject>
+#include <QPointF>
 #include <QStringList>
 #include <QUndoStack>
 #include <QUrl>
@@ -144,6 +145,11 @@ public:
   Q_INVOKABLE int rotatePortSide(int side, double rotationDegrees) const;
   Q_INVOKABLE bool componentPortsAreVertical(bool verticalArtwork,
                                              double rotationDegrees) const;
+  Q_INVOKABLE QPointF componentPortOffset(bool iecStyle, bool orientedAsset,
+                                          double rotationDegrees, int side,
+                                          double additionalScale = 1.0) const;
+  Q_INVOKABLE QPointF busbarPortOffset(int side, double rotationDegrees,
+                                       double additionalScale = 1.0) const;
   Q_INVOKABLE void setSymbolStyle(const QString &style);
   Q_INVOKABLE bool loggingOptionEnabled(const QString &key) const;
   Q_INVOKABLE void setLoggingOption(const QString &key, bool enabled);

@@ -1695,6 +1695,20 @@ bool GuiController::componentPortsAreVertical(bool verticalArtwork,
                                                        rotationDegrees);
 }
 
+QPointF GuiController::componentPortOffset(bool iecStyle, bool orientedAsset,
+                                           double rotationDegrees, int side,
+                                           double additionalScale) const {
+  return ComponentGeometry::componentPortOffset(
+      iecStyle, orientedAsset, rotationDegrees, side, m_blockSizeScale,
+      additionalScale);
+}
+
+QPointF GuiController::busbarPortOffset(int side, double rotationDegrees,
+                                        double additionalScale) const {
+  return ComponentGeometry::busbarPortOffset(
+      side, rotationDegrees, m_blockSizeScale, additionalScale);
+}
+
 void GuiController::setSymbolStyle(const QString &style) {
   const QString normalizedStyle =
       style == QStringLiteral("IEEE") ? QStringLiteral("IEC") : style;

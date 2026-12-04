@@ -14736,19 +14736,23 @@ int main(int argc, char *argv[]) {
     };
     const auto symbolPortOffset = [window, &symbolSide](const QString &kind,
                                                         int rotation,
-                                                        int terminal) {
+                                                        int terminal,
+                                                        int forcedSide = -1,
+                                                        double additionalScale = 1.0) {
       const QVariantMap fixture{{QStringLiteral("kind"), kind},
                                 {QStringLiteral("terminalCount"), 2},
                                 {QStringLiteral("x"), 0.5},
                                 {QStringLiteral("y"), 0.5},
                                 {QStringLiteral("rotationDeg"), rotation}};
       QVariant result;
-      const int side = symbolSide(kind, rotation, terminal);
+      const int side = forcedSide >= 0
+                           ? forcedSide
+                           : symbolSide(kind, rotation, terminal);
       if (!window ||
           !QMetaObject::invokeMethod(
               window, "componentPortOffset", Q_RETURN_ARG(QVariant, result),
               Q_ARG(QVariant, QVariant::fromValue(fixture)),
-              Q_ARG(QVariant, terminal), Q_ARG(QVariant, 1.0),
+              Q_ARG(QVariant, terminal), Q_ARG(QVariant, additionalScale),
               Q_ARG(QVariant, side)))
         return QPointF(0.0, 0.0);
       return result.toPointF();
@@ -14777,6 +14781,23 @@ int main(int argc, char *argv[]) {
         symbolPortOffset(QStringLiteral("transformer"), 0, 0);
     const QPointF verticalTransformerPort =
         symbolPortOffset(QStringLiteral("transformer"), 90, 0);
+    controller.setSymbolStyle(QStringLiteral("Rectangle"));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    bool rectanglePortOffsetsUseSharedGeometry = true;
+    for (const int rotation : {0, 90, 180, 270}) {
+      for (int side = 0; side < 4; ++side) {
+        const QPointF qmlOffset = symbolPortOffset(
+            QStringLiteral("transformer"), rotation, 0, side, 1.25);
+        const QPointF cppOffset = controller.componentPortOffset(
+            false, false, rotation, side, 1.25);
+        rectanglePortOffsetsUseSharedGeometry =
+            rectanglePortOffsetsUseSharedGeometry &&
+            std::abs(qmlOffset.x() - cppOffset.x()) < 1e-9 &&
+            std::abs(qmlOffset.y() - cppOffset.y()) < 1e-9;
+      }
+    }
+    controller.setSymbolStyle(QStringLiteral("IEC"));
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     const bool symbolAxesCorrect =
         symbolUrlFor(QStringLiteral("resistor"), 0) ==
             QStringLiteral("iec_resistor_horizontal") &&
@@ -14823,6 +14844,7 @@ int main(int argc, char *argv[]) {
         std::abs(verticalTransformerPort.x()) < 1e-9 &&
         std::abs(verticalTransformerPort.y() + 50.0 * guiBlockSizeScale) <
             1e-9 &&
+        rectanglePortOffsetsUseSharedGeometry &&
         symbolSide(QStringLiteral("generator"), 0, 0) == 2 &&
         symbolSide(QStringLiteral("generator"), 0, 1) == 3 &&
         symbolSide(QStringLiteral("generator"), 90, 0) == 1 &&
