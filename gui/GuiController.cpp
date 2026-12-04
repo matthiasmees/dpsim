@@ -2966,6 +2966,66 @@ QString GuiController::saveResultsCsv() {
   return saved.path;
 }
 
+bool GuiController::saveResultsCsvAsync() {
+  if (m_resultsExportInProgress) {
+    appendLog(QStringLiteral("A results CSV export is already in progress."));
+    return false;
+  }
+  if (m_running || m_results.isEmpty()) {
+    appendLog(
+        QStringLiteral("There is no completed simulation run to export."));
+    return false;
+  }
+
+  m_resultsExportInProgress = true;
+  emit resultsExportingChanged();
+  m_status = QStringLiteral("Saving run CSV…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Saving the completed run to a CSV file."));
+
+  const QString templateId = m_templateId;
+  const QString mode = m_mode;
+  const QVariantMap results = m_results;
+  auto *watcher = new QFutureWatcher<GuiResultCsvExport::SaveResult>(this);
+  connect(watcher, &QFutureWatcher<GuiResultCsvExport::SaveResult>::finished,
+          this, [this, watcher]() {
+            try {
+              const GuiResultCsvExport::SaveResult saved = watcher->result();
+              if (saved.path.isEmpty()) {
+                appendLog(saved.error.isEmpty()
+                              ? QStringLiteral("Could not save results CSV.")
+                              : saved.error);
+                m_status = QStringLiteral("Results CSV export failed");
+              } else {
+                m_status =
+                    saved.fullResolution
+                        ? QStringLiteral(
+                              "Full-resolution run CSV saved to Downloads")
+                        : QStringLiteral("Results CSV saved to Downloads");
+                appendLog(
+                    saved.fullResolution
+                        ? QStringLiteral("Saved full-resolution run CSV to %1")
+                              .arg(saved.path)
+                        : QStringLiteral("Saved current run results to %1")
+                              .arg(saved.path));
+              }
+              emit statusChanged();
+            } catch (const std::exception &error) {
+              m_status = QStringLiteral("Results CSV export failed");
+              appendLog(QStringLiteral("Could not save results CSV: %1")
+                            .arg(QString::fromUtf8(error.what())));
+              emit statusChanged();
+            }
+            m_resultsExportInProgress = false;
+            emit resultsExportingChanged();
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([templateId, mode, results]() {
+    return GuiResultCsvExport::saveToDownloads(templateId, mode, results);
+  }));
+  return true;
+}
+
 bool GuiController::exportPlotWorkspaceCsv(const QString &path,
                                            const QVariantList &columns) {
   if (path.isEmpty() || columns.isEmpty()) {
@@ -3662,6 +3722,11 @@ void GuiController::loadIntegratedCppExamples() {
 }
 
 void GuiController::runSimulation() {
+  if (m_resultsExportInProgress) {
+    appendLog(
+        QStringLiteral("Wait for the current results CSV export to finish."));
+    return;
+  }
   if (m_running || m_previewing)
     return;
   // Remove the previous run from the result dock immediately. The new results

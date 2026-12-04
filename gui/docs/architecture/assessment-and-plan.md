@@ -1192,6 +1192,16 @@ The focused CSV export test passed for an exact full-resolution source copy;
 the macOS Release GUI target rebuilt successfully. Interactive export and
 Linux/Windows validation remain pending.
 
+## Asynchronous run CSV export (2026-12-04)
+
+The GUI's Save Run as CSV action now snapshots the completed results and sends
+file copying/serialization to Qt's worker pool. The UI shows a saving state,
+prevents closing the application or starting a new simulation until the export
+finishes, and reports success or failure in the existing status and log areas.
+The synchronous controller entry point remains available to integration
+callers. The macOS Release GUI target rebuilt successfully; interactive export
+and Linux/Windows validation remain pending.
+
 ## Canvas drag-preview allocation reduction (2026-12-04)
 
 Canvas drag previews now keep every unchanged bus/component object shared and

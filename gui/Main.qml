@@ -19,7 +19,10 @@ ApplicationWindow {
 	minimumHeight: Math.min(520, Screen.height)
 	title: "DPsim · Power System Studio" + (guiController.modified ? " *" : "")
 	onClosing: function(close) {
-		if (guiController.projectSaving || guiController.projectLoading) {
+		if (guiController.projectSaving || guiController.projectLoading ||
+			guiController.cimImporting || guiController.cppImporting ||
+			guiController.cppExporting || guiController.resultsExporting ||
+			guiController.cimExporting) {
 			close.accepted = false
 			return
 		}
@@ -296,6 +299,10 @@ ApplicationWindow {
 		}
 		function onCppExportingChanged() {
 			if (!guiController.cppExporting && rootWindow.caseLoading)
+				rootWindow.caseLoading = false
+		}
+		function onResultsExportingChanged() {
+			if (!guiController.resultsExporting && rootWindow.caseLoading)
 				rootWindow.caseLoading = false
 		}
 		function onWorkspaceStateChanged() {
@@ -4994,11 +5001,20 @@ ApplicationWindow {
 						}
 						Button {
 							visible: rootWindow.resultsExpanded
-							text: "Save Run as CSV"
-							enabled: !guiController.running && (guiController.mode === "PF"
-								? (guiController.results.voltagePu || []).length > 0
-								: (guiController.results.plotSeries || []).length > 0 || (guiController.results.time || []).length > 0)
-							onClicked: guiController.saveResultsCsv()
+							text: guiController.resultsExporting ? "Saving CSV…" : "Save Run as CSV"
+							enabled: !guiController.running && !guiController.resultsExporting &&
+								(guiController.mode === "PF"
+									? (guiController.results.voltagePu || []).length > 0
+									: (guiController.results.plotSeries || []).length > 0 ||
+										(guiController.results.time || []).length > 0)
+							onClicked: {
+								rootWindow.caseLoadingMessage = "Saving results CSV…"
+								rootWindow.caseLoading = true
+								Qt.callLater(function() {
+									if (!guiController.saveResultsCsvAsync())
+										rootWindow.caseLoading = false
+								})
+							}
 						}
 						Button {
 							objectName: "plotWorkspaceButton"

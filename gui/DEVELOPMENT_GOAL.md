@@ -1885,3 +1885,9 @@ claim that the full scope is complete.
   the loading overlay. The macOS Release build and the 128-example C++ import,
   layout, parameter, and editable-export verifier passed. Linux and Windows
   validation remain pending.
+- Asynchronous run CSV export (2026-12-04): the GUI snapshots completed run
+  results and writes the full-resolution solver CSV or serialized result CSV on
+  Qt's worker pool. The UI shows progress, retains the synchronous entry point
+  for integration callers, and blocks application close/new simulation while
+  the export is active. The macOS Release GUI target rebuilt successfully;
+  interactive export and Linux/Windows validation remain pending.

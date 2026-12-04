@@ -52,6 +52,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(bool cimImporting READ cimImporting NOTIFY cimImportingChanged)
   Q_PROPERTY(bool cppImporting READ cppImporting NOTIFY cppImportingChanged)
   Q_PROPERTY(bool cppExporting READ cppExporting NOTIFY cppExportingChanged)
+  Q_PROPERTY(bool resultsExporting READ resultsExporting NOTIFY
+                 resultsExportingChanged)
   Q_PROPERTY(bool cimExporting READ cimExporting NOTIFY cimExportingChanged)
   Q_PROPERTY(bool projectSaving READ projectSaving NOTIFY projectSavingChanged)
   Q_PROPERTY(
@@ -107,6 +109,7 @@ public:
   bool cimImporting() const { return m_cimImportInProgress; }
   bool cppImporting() const { return m_cppImportInProgress; }
   bool cppExporting() const { return m_cppExportInProgress; }
+  bool resultsExporting() const { return m_resultsExportInProgress; }
   bool cimExporting() const { return m_cimExportInProgress; }
   bool projectSaving() const { return m_projectSaveInProgress; }
   bool projectLoading() const { return m_projectLoadInProgress; }
@@ -233,6 +236,7 @@ public:
   Q_INVOKABLE void loadPlotRunSnapshotAsync(const QString &runId,
                                             const QString &filePath);
   Q_INVOKABLE QString saveResultsCsv();
+  Q_INVOKABLE bool saveResultsCsvAsync();
   Q_INVOKABLE bool exportPlotWorkspaceCsv(const QString &path,
                                           const QVariantList &columns);
   Q_INVOKABLE bool exportPlotWorkspaceImage(const QString &pngPath,
@@ -284,6 +288,7 @@ signals:
   void cimImportingChanged();
   void cppImportingChanged();
   void cppExportingChanged();
+  void resultsExportingChanged();
   void cimExportingChanged();
   void projectSavingChanged();
   void projectSaveFinished(bool success);
@@ -396,6 +401,7 @@ private:
   bool m_cimImportInProgress = false;
   bool m_cppImportInProgress = false;
   bool m_cppExportInProgress = false;
+  bool m_resultsExportInProgress = false;
   bool m_cimExportInProgress = false;
   bool m_projectSaveInProgress = false;
   bool m_projectLoadInProgress = false;
