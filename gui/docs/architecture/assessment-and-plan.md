@@ -782,3 +782,13 @@ paint instead of once per connection where applicable. The macOS Release GUI
 target rebuilt successfully. Runtime visual/performance comparison and Linux
 and Windows validation remain pending; no speedup is claimed from the build
 alone.
+
+## Large-network canvas viewport culling (2026-12-04)
+
+The tiled large-network Canvas now skips component and bus glyphs outside the
+visible scene rectangle and omits connection paths whose complete routed bounds
+fall outside an expanded viewport. The full model and route data remain
+available while panning; only paint work is culled. The canvas also reads zoom,
+symbol style, and theme once per paint for the overlay loops. The macOS Release
+GUI target rebuilt successfully. Interactive viewport behavior and runtime
+performance comparison, plus Linux and Windows validation, remain pending.

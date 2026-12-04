@@ -1617,3 +1617,9 @@ claim that the full scope is complete.
   styling. The macOS Release GUI target rebuilt successfully. This was an
   implementation/build check only; runtime visual/performance comparison and
   Linux/Windows validation remain pending.
+- Large-network viewport culling (2026-12-04): tiled Canvas painting now skips
+  off-screen bus/component glyphs and connection paths fully outside the
+  expanded viewport, consistent with the existing SVG delegate virtualization.
+  The full network and route model remain intact for panning. macOS Release GUI
+  build passed; interactive visual/performance comparison and Linux/Windows
+  validation remain pending.

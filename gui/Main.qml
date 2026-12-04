@@ -3211,6 +3211,12 @@ ApplicationWindow {
 										}
 						var canvasScale = Math.max(0.01, diagram.scaleFactor)
 						var inverseCanvasScale = 1 / canvasScale
+						var viewportMargin = 72 * inverseCanvasScale
+						var cullToViewport = viewportTiled
+						var visibleSceneLeft = viewOriginX - viewportMargin
+						var visibleSceneTop = viewOriginY - viewportMargin
+						var visibleSceneRight = viewOriginX + canvasViewport.width * inverseCanvasScale + viewportMargin
+						var visibleSceneBottom = viewOriginY + canvasViewport.height * inverseCanvasScale + viewportMargin
 						var glyphScale = rootWindow.canvasGlyphScale()
 						var iecSymbols = rootWindow.isIecSymbolStyle()
 						var darkCanvas = rootWindow.dark
@@ -3260,6 +3266,16 @@ ApplicationWindow {
 								path.push({x:midX, y:start.y}, {x:midX, y:end.y})
 							}
 							path.push(end)
+							if (cullToViewport) {
+								var minX = path[0].x, maxX = path[0].x
+								var minY = path[0].y, maxY = path[0].y
+								for (var bp = 1; bp < path.length; bp++) {
+									minX = Math.min(minX, path[bp].x); maxX = Math.max(maxX, path[bp].x)
+									minY = Math.min(minY, path[bp].y); maxY = Math.max(maxY, path[bp].y)
+								}
+								if (maxX < visibleSceneLeft || minX > visibleSceneRight ||
+									maxY < visibleSceneTop || minY > visibleSceneBottom) return
+							}
 							var dashed = block.kind === "transformer"
 							var group = connectionGroups.length ? connectionGroups[connectionGroups.length - 1] : null
 							if (!group || group.color !== color || group.dashed !== dashed) {
@@ -3299,17 +3315,19 @@ ApplicationWindow {
 										for (var ci2 = 0; ci2 < blocks.length; ci2++) {
 											var component = blocks[ci2], componentCenter = centers[component.id]
 											if (!componentCenter) continue
+											if (cullToViewport && (componentCenter.x < visibleSceneLeft || componentCenter.x > visibleSceneRight ||
+												componentCenter.y < visibleSceneTop || componentCenter.y > visibleSceneBottom)) continue
 											var componentWidth = 86, componentHeight = 40
 											var componentColor = component.kind === "source" || component.kind === "transformer"
-												? (rootWindow.dark ? "#6398d7" : "#467fc2")
-												: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-											if (rootWindow.isIecSymbolStyle() && diagram.scaleFactor < 0.08) {
+												? (darkCanvas ? "#6398d7" : "#467fc2")
+												: (darkCanvas ? "#3d9f91" : "#188b7c")
+											if (iecSymbols && canvasScale < 0.08) {
 												ctx.beginPath()
-												ctx.arc(componentCenter.x, componentCenter.y, 2.5 / Math.max(0.02, diagram.scaleFactor), 0, Math.PI * 2)
+												ctx.arc(componentCenter.x, componentCenter.y, 2.5 / Math.max(0.02, canvasScale), 0, Math.PI * 2)
 												ctx.fillStyle = componentColor; ctx.fill()
 												continue
 											}
-							if (!rootWindow.isIecSymbolStyle()) {
+							if (!iecSymbols) {
 								roundedRect(componentCenter.x - componentWidth / 2, componentCenter.y - componentHeight / 2, componentWidth, componentHeight, 5)
 								ctx.fillStyle = component.kind === "source" ? rootWindow.colorAccentSoft : rootWindow.colorRaised; ctx.fill()
 								ctx.lineWidth = component.id === rootWindow.selectedComponentId ? 3 : 1.5
@@ -3320,7 +3338,7 @@ ApplicationWindow {
 											else if (componentLabel === "Transformer") componentLabel = "Transformer " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "PQ Load") componentLabel = "Load " + (component.id.match(/\d+$/) || [""])[0]
 											else if (componentLabel === "Generator") componentLabel = "Generator " + (component.id.match(/\d+$/) || [""])[0]
-							if (!rootWindow.isIecSymbolStyle()) {
+							if (!iecSymbols) {
 								ctx.fillStyle = rootWindow.colorText; ctx.font = "13px sans-serif"; ctx.fillText(componentLabel, componentCenter.x, componentCenter.y, componentWidth - 8)
 							}
 										}
@@ -3331,8 +3349,10 @@ ApplicationWindow {
 										ctx.textAlign = "center"; ctx.textBaseline = "middle"
 										for (var ni = 0; ni < buses.length; ni++) {
 											var node = buses[ni], point = points[node.id]
+											if (cullToViewport && (point.x < visibleSceneLeft || point.x > visibleSceneRight ||
+												point.y < visibleSceneTop || point.y > visibleSceneBottom)) continue
 											var busWidth = 112, busHeight = 52
-												if (rootWindow.isIecSymbolStyle() && diagram.scaleFactor < 0.08) {
+												if (iecSymbols && canvasScale < 0.08) {
 													var busHalfLength = Math.max(50, Number(node.busbarLength || 100)) / 2
 													ctx.beginPath()
 														if (rootWindow.busRotationSteps(node) % 2) {
@@ -3341,10 +3361,10 @@ ApplicationWindow {
 														ctx.moveTo(point.x - busHalfLength, point.y); ctx.lineTo(point.x + busHalfLength, point.y)
 													}
 													ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue
-													ctx.lineWidth = 2 / Math.max(0.02, diagram.scaleFactor); ctx.stroke()
+													ctx.lineWidth = 2 / Math.max(0.02, canvasScale); ctx.stroke()
 													continue
 												}
-							if (!rootWindow.isIecSymbolStyle()) {
+							if (!iecSymbols) {
 								roundedRect(point.x - busWidth / 2, point.y - busHeight / 2, busWidth, busHeight, 6)
 								ctx.fillStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccentSoft : rootWindow.colorPanel; ctx.fill()
 								ctx.lineWidth = 2; ctx.strokeStyle = node.id === rootWindow.selectedBusId ? rootWindow.colorAccent : rootWindow.colorBlue; ctx.stroke()
