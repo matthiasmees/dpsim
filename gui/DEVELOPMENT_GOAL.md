@@ -1561,3 +1561,12 @@ claim that the full scope is complete.
   passed 59/59 in 180.10 s. The XCB IEEE118 heartbeat gap was 141 ms and zoom
   button latency 94 ms, still above the 50 ms target; overall responsiveness
   remains under investigation.
+- Installed Linux verification at `251d285d8` (2026-12-04): installed the
+  `DPsimGUI` component into a fresh isolated prefix. `VerifyGuiInstall.cmake`
+  confirmed required app/data/license files, desktop launcher/icon references,
+  resolved runtime libraries, and no build-tree library dependency. The
+  installed binary passed theme verification, IEEE9 PF, and the complete
+  IEEE9/39/118 layout/zoom stress workflow. `gio launch` started the installed
+  desktop entry and the app stayed alive through a three-second startup check;
+  the process was cleaned up. The standard Release build keeps QML profiling
+  disabled.

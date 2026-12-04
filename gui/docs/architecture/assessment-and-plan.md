@@ -205,3 +205,12 @@ in 180.10 seconds. An XCB stress run passed with IEEE118 at 4,553 ms layout,
 1,312 ms request/zoom/pan batch, 141 ms maximum heartbeat gap, and 94 ms
 maximum zoom-button latency. The 50 ms interaction target and visible freeze
 reproduction remain open.
+
+After the source change, the `DPsimGUI` component from `251d285d8` was
+installed into a fresh isolated Linux prefix. `VerifyGuiInstall.cmake` passed
+with the launcher/icon, required data and license files, resolved runtime
+libraries, and no build-tree library dependency. The installed binary passed
+theme verification, IEEE9 PF, and the complete IEEE9/39/118 layout/zoom stress
+workflow. Its registered desktop entry launched through `gio` and remained
+alive for the three-second startup check; the test process was then cleaned
+up. The checked build has QML profiling disabled.
