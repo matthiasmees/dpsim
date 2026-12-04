@@ -568,3 +568,14 @@ window/controller boundary, so this is a presentation extraction without a
 data-model rewrite. The macOS Release GUI built and the focused Blank Canvas
 integration verifier passed, including parameter tabs, editing, and sizing.
 Linux and Windows runtime validation remain pending.
+
+## Plot Workspace presentation extraction (2026-12-04)
+
+The multi-plot workspace and its export dialog now live in
+`PlotWorkspaceWindow.qml`. The host exposes the existing workspace state and
+commands; the component owns its visual tree and provides an explicit image
+capture method for export. The first focused run revealed the old host-side
+export path reaching directly into a QML child ID, so that dependency was
+replaced by the component method. The macOS Release GUI rebuilt and the
+`plot-workspace` integration verifier passed, including export and persistence
+flows. Linux and Windows runtime validation remain pending.

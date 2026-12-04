@@ -82,6 +82,7 @@ qt_add_qml_module(dpsim-gui
 		Main.qml
 		NetworkLibraryWindow.qml
 		ParameterTableWindow.qml
+		PlotWorkspaceWindow.qml
 		EngineeringUnits.js
 		SymbolImage.qml
 		ResultPlot.qml
