@@ -56,6 +56,8 @@ class GuiController final : public QObject {
                  resultsExportingChanged)
   Q_PROPERTY(bool plotWorkspaceCsvExporting READ plotWorkspaceCsvExporting
                  NOTIFY plotWorkspaceCsvExportingChanged)
+  Q_PROPERTY(bool plotWorkspaceImageExporting READ plotWorkspaceImageExporting
+                 NOTIFY plotWorkspaceImageExportingChanged)
   Q_PROPERTY(bool cimExporting READ cimExporting NOTIFY cimExportingChanged)
   Q_PROPERTY(bool projectSaving READ projectSaving NOTIFY projectSavingChanged)
   Q_PROPERTY(
@@ -114,6 +116,9 @@ public:
   bool resultsExporting() const { return m_resultsExportInProgress; }
   bool plotWorkspaceCsvExporting() const {
     return m_plotWorkspaceCsvExportInProgress;
+  }
+  bool plotWorkspaceImageExporting() const {
+    return m_plotWorkspaceImageExportInProgress;
   }
   bool cimExporting() const { return m_cimExportInProgress; }
   bool projectSaving() const { return m_projectSaveInProgress; }
@@ -248,6 +253,8 @@ public:
                                                const QVariantList &columns);
   Q_INVOKABLE bool exportPlotWorkspaceImage(const QString &pngPath,
                                             const QString &path);
+  Q_INVOKABLE bool exportPlotWorkspaceImageAsync(const QString &pngPath,
+                                                 const QString &path);
   Q_INVOKABLE QString temporaryPlotWorkspaceImagePath() const;
   Q_INVOKABLE void removeTemporaryPlotWorkspaceImage(const QString &path);
   Q_INVOKABLE QStringList plotWorkspaceLayoutNames() const;
@@ -297,6 +304,7 @@ signals:
   void cppExportingChanged();
   void resultsExportingChanged();
   void plotWorkspaceCsvExportingChanged();
+  void plotWorkspaceImageExportingChanged();
   void cimExportingChanged();
   void projectSavingChanged();
   void projectSaveFinished(bool success);
@@ -411,6 +419,7 @@ private:
   bool m_cppExportInProgress = false;
   bool m_resultsExportInProgress = false;
   bool m_plotWorkspaceCsvExportInProgress = false;
+  bool m_plotWorkspaceImageExportInProgress = false;
   bool m_cimExportInProgress = false;
   bool m_projectSaveInProgress = false;
   bool m_projectLoadInProgress = false;

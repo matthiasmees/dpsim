@@ -23,6 +23,7 @@ ApplicationWindow {
 			guiController.cimImporting || guiController.cppImporting ||
 			guiController.cppExporting || guiController.resultsExporting ||
 			guiController.plotWorkspaceCsvExporting ||
+			guiController.plotWorkspaceImageExporting ||
 			guiController.cimExporting) {
 			close.accepted = false
 			return
@@ -2635,8 +2636,8 @@ ApplicationWindow {
 				guiController.appendLog("Could not render the Plot Workspace export image.")
 				return
 			}
-			guiController.exportPlotWorkspaceImage(imagePath, path)
-			guiController.removeTemporaryPlotWorkspaceImage(imagePath)
+			if (!guiController.exportPlotWorkspaceImageAsync(imagePath, path))
+				guiController.removeTemporaryPlotWorkspaceImage(imagePath)
 		})
 		return true
 	}

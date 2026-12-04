@@ -74,6 +74,11 @@ struct GuiProjectLoadResult {
   bool success = false;
 };
 
+struct GuiPlotImageExportResult {
+  bool success = false;
+  QString error;
+};
+
 QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   QVariantMap signature = configuration;
   for (const QString &key :
@@ -3100,6 +3105,47 @@ bool GuiController::exportPlotWorkspaceImage(const QString &pngPath,
     return false;
   }
   appendLog(QStringLiteral("Exported Plot Workspace snapshot to %1").arg(path));
+  return true;
+}
+
+bool GuiController::exportPlotWorkspaceImageAsync(const QString &pngPath,
+                                                  const QString &path) {
+  if (m_plotWorkspaceImageExportInProgress) {
+    appendLog(QStringLiteral(
+        "A Plot Workspace image export is already in progress."));
+    GuiPlotImageExport::removeTemporarySnapshot(pngPath);
+    return false;
+  }
+  m_plotWorkspaceImageExportInProgress = true;
+  emit plotWorkspaceImageExportingChanged();
+  auto *watcher = new QFutureWatcher<GuiPlotImageExportResult>(this);
+  connect(watcher, &QFutureWatcher<GuiPlotImageExportResult>::finished, this,
+          [this, watcher, path]() {
+            const GuiPlotImageExportResult result = watcher->result();
+            if (result.success) {
+              appendLog(QStringLiteral("Exported Plot Workspace snapshot to %1")
+                            .arg(path));
+            } else {
+              appendLog(result.error);
+            }
+            m_plotWorkspaceImageExportInProgress = false;
+            emit plotWorkspaceImageExportingChanged();
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([pngPath, path]() {
+    GuiPlotImageExportResult result;
+    try {
+      result.success =
+          GuiPlotImageExport::exportSnapshot(pngPath, path, &result.error);
+    } catch (const std::exception &error) {
+      result.error = QStringLiteral("Could not export Plot Workspace image: %1")
+                         .arg(QString::fromUtf8(error.what()));
+    } catch (...) {
+      result.error = QStringLiteral("Could not export Plot Workspace image.");
+    }
+    GuiPlotImageExport::removeTemporarySnapshot(pngPath);
+    return result;
+  }));
   return true;
 }
 

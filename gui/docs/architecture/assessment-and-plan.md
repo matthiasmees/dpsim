@@ -1202,15 +1202,17 @@ The synchronous controller entry point remains available to integration
 callers. The macOS Release GUI target rebuilt successfully; interactive export
 and Linux/Windows validation remain pending.
 
-## Asynchronous Plot Workspace CSV export (2026-12-04)
+## Asynchronous Plot Workspace exports (2026-12-04)
 
 Plot Workspace CSV serialization and atomic file output now run on Qt's worker
-pool from a captured column snapshot. The Plot Workspace window displays an
-export overlay, prevents duplicate exports and stays open until the write
-finishes. File-writing ownership is shared through `GuiCsvExport`; the existing
-synchronous entry point remains available to integration callers. The macOS
-Release GUI target rebuilt successfully; interactive export and Linux/Windows
-validation remain pending.
+pool from a captured column snapshot. PNG/PDF/SVG snapshot conversion and file
+output also run on the worker after QML captures the image. The Plot Workspace
+window displays an export overlay and stays open until the active write
+finishes; temporary snapshots are cleaned up on completion and failed startup.
+CSV file-writing ownership is shared through `GuiCsvExport`; synchronous entry
+points remain available to integration callers. The macOS Release GUI target
+and `--verify-plot-workspace` passed, including the asynchronous CSV path.
+Interactive image export and Linux/Windows validation remain pending.
 
 ## Canvas drag-preview allocation reduction (2026-12-04)
 

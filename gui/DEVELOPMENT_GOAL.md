@@ -1891,8 +1891,9 @@ claim that the full scope is complete.
   for integration callers, and blocks application close/new simulation while
   the export is active. The macOS Release GUI target rebuilt successfully;
   interactive export and Linux/Windows validation remain pending.
-- Asynchronous Plot Workspace CSV export (2026-12-04): selected plot columns
-  are snapshotted and serialized to an atomic CSV file on Qt's worker pool. The
-  Plot Workspace shows progress, prevents duplicate exports, and remains open
-  until completion. The macOS Release GUI target rebuilt successfully;
-  interactive export and Linux/Windows validation remain pending.
+- Asynchronous Plot Workspace exports (2026-12-04): selected plot columns are
+  serialized to atomic CSV on Qt's worker pool, and captured PNG/PDF/SVG images
+  are converted and written on the worker pool. The Plot Workspace shows
+  progress and remains open until completion. The macOS Release GUI target and
+  focused `--verify-plot-workspace` check passed, including the async CSV path;
+  interactive image export and Linux/Windows validation remain pending.

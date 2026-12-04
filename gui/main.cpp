@@ -9496,6 +9496,24 @@ int main(int argc, char *argv[]) {
           !csvExportValue.toBool())
         throw std::runtime_error(
             "The selected Plot Workspace data could not be exported as CSV.");
+      if (controller.plotWorkspaceCsvExporting()) {
+        QEventLoop exportLoop;
+        QTimer exportTimeout;
+        exportTimeout.setSingleShot(true);
+        QObject::connect(&controller,
+                         &GuiController::plotWorkspaceCsvExportingChanged,
+                         &exportLoop, [&controller, &exportLoop]() {
+                           if (!controller.plotWorkspaceCsvExporting())
+                             exportLoop.quit();
+                         });
+        QObject::connect(&exportTimeout, &QTimer::timeout, &exportLoop,
+                         &QEventLoop::quit);
+        exportTimeout.start(30000);
+        exportLoop.exec();
+        if (controller.plotWorkspaceCsvExporting())
+          throw std::runtime_error(
+              "The Plot Workspace CSV export did not finish in time.");
+      }
       QFile exportedCsv(csvPath);
       if (!exportedCsv.open(QIODevice::ReadOnly | QIODevice::Text))
         throw std::runtime_error(

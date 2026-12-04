@@ -21,7 +21,8 @@ Window {
 	minimumHeight: 520
 	color: hostWindow.colorWindow
 	onClosing: function(close) {
-		if (controller.plotWorkspaceCsvExporting)
+		if (controller.plotWorkspaceCsvExporting ||
+			controller.plotWorkspaceImageExporting)
 			close.accepted = false
 	}
 	modality: Qt.NonModal
@@ -466,7 +467,8 @@ Window {
 	}
 	Rectangle {
 		anchors.fill: parent
-		visible: controller.plotWorkspaceCsvExporting
+		visible: controller.plotWorkspaceCsvExporting ||
+			controller.plotWorkspaceImageExporting
 		color: "#99000000"
 		z: 1000
 		MouseArea { anchors.fill: parent }
@@ -476,7 +478,8 @@ Window {
 			BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: true }
 			Label {
 				anchors.horizontalCenter: parent.horizontalCenter
-				text: "Exporting CSV…"
+				text: controller.plotWorkspaceCsvExporting
+					? "Exporting CSV…" : "Exporting image…"
 				color: "white"
 			}
 		}
