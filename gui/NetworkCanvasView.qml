@@ -595,7 +595,7 @@ Rectangle {
 									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
 									hostWindow.networkConfiguration = controller.configuration
-									hostWindow.routeGeometryCache = Object.create(null)
+									hostWindow.clearRouteGeometryCache()
 					hostWindow.refreshParameterTableData()
 									networkCanvas.requestPaint()
 									if (hostWindow.selectedComponentId && !hostWindow.isGenericCxxExample() && !hostWindow.selectedComponentData()) {
@@ -604,9 +604,8 @@ Rectangle {
 									}
 								}
 									function onTemplateChanged() {
-									hostWindow.routeGeometryCache = Object.create(null)
-										hostWindow.selectedComponentId = ""
-										hostWindow.selectedComponentKind = ""
+									hostWindow.clearRouteGeometryCache()
+						hostWindow.clearCanvasSelection()
 										hostWindow.pendingWire = null
 										if (hostWindow.isCppReadonly()) {
 											hostWindow.selectedBusId = ""

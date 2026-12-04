@@ -13,6 +13,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
@@ -654,13 +655,106 @@ int run(QObject *root, GuiController &controller,
                          controller.errorTitle())
                     .toStdString()
               : controller.errorDetails().toStdString());
+    QVariantMap rotationBlock;
+    for (const QVariant &blockValue : blocks) {
+      const QVariantMap block = blockValue.toMap();
+      if (block.value(QStringLiteral("rotationSupported")).toBool()) {
+        rotationBlock = block;
+        break;
+      }
+    }
+    const QString rotationComponentId =
+        rotationBlock.value(QStringLiteral("id")).toString();
+    if (rotationComponentId.isEmpty())
+      throw std::runtime_error(
+          "Imported CIM topology did not expose a rotatable component.");
+    const QVariantMap beforeRotation = controller.configuration();
+    const int originalRotation =
+        rotationBlock.value(QStringLiteral("rotationDeg")).toInt();
+    controller.rotateComponent(rotationComponentId);
+    const QVariantMap afterRotation = controller.configuration();
+    const int expectedRotation =
+        ((originalRotation % 360 + 360) % 360 + 90) % 360;
+    const QVariantMap rotatedPosition =
+        afterRotation.value(QStringLiteral("diagramPositions"))
+            .toMap()
+            .value(rotationComponentId)
+            .toMap();
+    QVariantMap electricalStateBefore = beforeRotation;
+    QVariantMap electricalStateAfter = afterRotation;
+    for (const QString &field : {QStringLiteral("diagramPositions"),
+                                 QStringLiteral("diagramRoutes")}) {
+      electricalStateBefore.remove(field);
+      electricalStateAfter.remove(field);
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    const bool cimRotationApplied =
+        rotatedPosition.value(QStringLiteral("rotationDeg")).toInt() ==
+        expectedRotation;
+    const bool cimElectricalStatePreserved =
+        electricalStateBefore == electricalStateAfter;
+    bool cimRotationSaved = false;
+    bool cimRotationRoundTrip = false;
+    QStringList cimRoundTripDifferences;
+    QTemporaryDir rotationProjectDirectory;
+    const QUrl rotationProject = QUrl::fromLocalFile(
+        rotationProjectDirectory.filePath(QStringLiteral("rotated-cim.sim")));
+    if (cimRotationApplied && cimElectricalStatePreserved &&
+        rotationProjectDirectory.isValid() &&
+        controller.saveCase(rotationProject)) {
+      cimRotationSaved = true;
+      GuiController restoredCimProject;
+      const bool loaded = restoredCimProject.loadCase(rotationProject);
+      const QVariantMap restoredConfiguration =
+          restoredCimProject.configuration();
+      QVariantMap expectedPersistedConfiguration = afterRotation;
+      QVariantMap actualPersistedConfiguration = restoredConfiguration;
+      const QStringList importOnlyMetadata{
+          QStringLiteral("cgmesCompatibilityWarnings"),
+          QStringLiteral("cgmesObservedCimSchemas"),
+          QStringLiteral("cgmesProfileReleases"),
+          QStringLiteral("cgmesProfileUris")};
+      for (const QString &field : importOnlyMetadata) {
+        expectedPersistedConfiguration.remove(field);
+        actualPersistedConfiguration.remove(field);
+      }
+      for (auto it = afterRotation.cbegin(); it != afterRotation.cend(); ++it) {
+        if (importOnlyMetadata.contains(it.key()))
+          continue;
+        if (restoredConfiguration.value(it.key()) != it.value())
+          cimRoundTripDifferences.append(it.key());
+      }
+      for (auto it = restoredConfiguration.cbegin();
+           it != restoredConfiguration.cend(); ++it) {
+        if (!afterRotation.contains(it.key()) &&
+            !importOnlyMetadata.contains(it.key()))
+          cimRoundTripDifferences.append(it.key() + QStringLiteral(" (added)"));
+      }
+      cimRotationRoundTrip =
+          loaded &&
+          restoredCimProject.templateId() == QStringLiteral("cim-import") &&
+          actualPersistedConfiguration == expectedPersistedConfiguration;
+    }
+    if (!cimRotationRoundTrip)
+      throw std::runtime_error(
+          QStringLiteral("Imported CIM component rotation verification "
+                         "failed (rotation=%1/%2, electrical state preserved="
+                         "%3, saved=%4, round-trip=%5, differing fields=%6).")
+              .arg(rotatedPosition.value(QStringLiteral("rotationDeg")).toInt())
+              .arg(expectedRotation)
+              .arg(cimElectricalStatePreserved)
+              .arg(cimRotationSaved)
+              .arg(cimRotationRoundTrip)
+              .arg(cimRoundTripDifferences.join(QStringLiteral(", ")))
+              .toStdString());
     QTextStream(stdout) << "Real CIM canvas: " << buses.size() << " buses, "
                         << blocks.size() << " equipment blocks, "
                         << mappedGenerators
                         << " generator symbols; PF produced "
                         << voltagePu.size() << " finite bus voltages; layout "
                         << layoutWidth << " x " << layoutHeight
-                        << " logical units.\n";
+                        << " logical units; component rotation and .sim "
+                           "round-trip passed\n";
     return EXIT_SUCCESS;
   } catch (const std::exception &error) {
     std::cerr << "CIM canvas verification failed: " << error.what() << '\n';

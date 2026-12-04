@@ -463,10 +463,7 @@ ApplicationWindow {
 				rootWindow.continuePendingDocumentAction()
 		}
 		function onProjectLoadFinished(success) {
-			if (success) {
-				rootWindow.selectedComponentId = ""
-				rootWindow.selectedBusId = ""
-			}
+			if (success) rootWindow.clearCanvasSelection()
 		}
 	}
 	Connections {
@@ -541,6 +538,12 @@ ApplicationWindow {
 
 	function routeForPaint(block, busId, routes) {
 		return canvasGeometryState.routeForPaint(block, busId, routes)
+	}
+	function clearCanvasSelection() {
+		canvasSelectionState.clearSelection()
+	}
+	function clearRouteGeometryCache() {
+		canvasGeometryState.clearRouteGeometryCache()
 	}
 	function routeGeometryForPaint(componentId, busId, route, sceneWidth, sceneHeight) {
 		return canvasGeometryState.routeGeometryForPaint(

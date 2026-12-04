@@ -1284,6 +1284,24 @@ resident set size of 2.12 GiB and zero swaps. The CTest wrapper termination
 remains unexplained. No `examples/cim/` files were edited or executed. Linux
 and Windows validation remain pending.
 
+## Cross-source component rotation and CIM canvas cache repair (2026-12-04)
+
+The shared rotate command now supports Blank Canvas, built-in networks,
+imported CIM networks, and loaded C++ topology. macOS Release checks cover
+Blank Canvas and all built-in project round-trips, C++ import and project
+round-trip, and QML rotate-action paths. The CIM canvas verifier now rotates an
+equipment block after PF and checks electrical-state preservation plus `.sim`
+save/load for the bundled IEEE9/39/118 imports (3/3 passed). This exposed a
+QML runtime error where `NetworkCanvasView` attempted to write the route cache
+onto the root window even though `CanvasGeometryState` owns it. Cache resets
+now call through the existing state boundary, restoring successful imported
+CIM auto-layout. Interactive mouse/keyboard review and Linux/Windows validation
+remain pending. Replacing the document now clears the full canvas selection,
+including its displayed name and type, even when a new model reuses the same
+bus or component ID. The combined benchmark, component-drop, project-persistence,
+C++ import, and IEEE9/39/118 CIM canvas checks passed (7/7);
+`examples/cim/` was not touched or executed.
+
 ## C++ source import resolution ownership (2026-12-04)
 
 `GuiCppExampleImport` now resolves a selected source against registered

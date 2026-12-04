@@ -5,6 +5,15 @@ QtObject {
 	property var hostWindow
 	property var controller
 
+	function clearSelection() {
+		hostWindow.selectedBusId = ""
+		hostWindow.selectedComponentId = ""
+		hostWindow.selectedComponentKind = ""
+		hostWindow.selectedName = ""
+		hostWindow.selectedType = ""
+		hostWindow.networkCanvas.requestPaint()
+	}
+
 	function selectNode(busId, name) {
 		hostWindow.selectedComponentId = ""
 		hostWindow.selectedComponentKind = ""
