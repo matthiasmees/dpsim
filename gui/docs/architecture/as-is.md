@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop, component-port, layout stress, and undo/redo verifiers and sharing quarter-turn and anchor geometry; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, four test-only verifiers now live in dedicated translation units, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. These changes do not alter the broader class or frontend/backend boundaries.
+Architecture map refreshed at `codex/gui-mvp` after extracting component-drop, component-port, layout stress, undo/redo, and other verification flows, and sharing quarter-turn and anchor geometry. The controller coalesces overlapping topology-layout requests, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. Simulation preflight and C++ source import/export are now cohesive services, while the controller remains the application facade and owns UI-facing state transitions.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
@@ -35,6 +35,9 @@ flowchart TB
     Geometry[ComponentGeometry.h\nquarter-turn normalization, port-side rotation and axis rules]
     Adapter[SimulationAdapter / DpsimSimulationAdapter\ntemplate listing, C++ example registration, mode dispatch]
     CaseGen[DpsimEmt3CaseGenerator\ncanvas config translation and C++ source generation]
+    Preflight[GuiSimulationPreflight\nconfiguration, validation and network translation]
+    CppImport[GuiCppExampleImport\nregistered-source resolution and read-only source validation]
+    CppExport[GuiCppExampleExport\nC++ source generation/copy, atomic output and optional integration]
     QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
     Entry -->|constructs and owns| Controller
     Entry -->|registers| QMLBridge
@@ -58,22 +61,31 @@ flowchart TB
     Controller --> Geometry
     Controller --> Adapter
     Controller --> CaseGen
+    Controller --> Preflight
   end
 
   subgraph SERVICES[Backend services — currently mostly source files/functions]
-    ImportExport[GuiController.cpp import/export paths\n.sim JSON + bundled plot data, CIM/CGMES XML, C++ import and export]
-    ProjectIO[GuiZipArchive + QSaveFile + QJsonDocument\nproject archive, atomic project/result writes]
+    ProjectIO[GuiProjectStore + GuiProjectDocument + GuiProjectAttachments\n.sim JSON/ZIP, schema, recovery and embedded results]
+    Interchange[DpsimCimRdfReader / DpsimCimNetworkAdapter / DpsimCimExporter\nCIM/CGMES parsing, mapping and export]
+    CppIntegration[DpsimCppExampleIntegration\nregistered C++ source and build integration]
     Library[NetworkLibraryStore\nsaved-network index, summaries and validation history]
     Settings[QSettings\nlogging and appearance preferences]
     ResultIO[Result CSV reader, display decimation, result-map assembly\nin SimulationAdapter.cpp and DpsimNetworkRunner.cpp]
     Files[GuiPaths + filesystem\ncase data, generated source, logs, result CSV and plot snapshots]
     SvgProvider[SvgSymbolImageProvider\nQML image requests → SVG raster images]
     Layout
-    Controller --> ImportExport
-    ImportExport --> ProjectIO
+    Controller --> ProjectIO
+    Controller --> Interchange
+    Controller --> CppImport
+    Controller --> CppExport
+    CppImport --> CppIntegration
+    CppExport --> CppIntegration
     Controller --> Library
     Library --> Settings
-    ImportExport --> Files
+    ProjectIO --> Files
+    Interchange --> Files
+    CppImport --> Files
+    CppExport --> Files
     Controller --> Settings
     Controller --> ResultIO
     Controller --> Files
@@ -127,10 +139,13 @@ flowchart TB
     Demos[Bundled IEEE 9 / 39 / 118 data and layout cache]
     CPPExamples[Integrated C++ example manifest and executables]
     ProjectIO <--> UserFiles
-    ImportExport <--> UserFiles
+    Interchange <--> UserFiles
+    CppImport <--> UserFiles
+    CppExport <--> UserFiles
     Files <--> Recovery
     Files --> Demos
     Adapter --> CPPExamples
+    CppIntegration --> CPPExamples
   end
 
   classDef risk fill:#fff0d6,stroke:#a45b00,color:#3d2b12;
@@ -144,6 +159,7 @@ flowchart TB
 - `GuiPaths` owns GUI data lookup plus the C++ example source, build-cache, and installed-tree search rules used by the controller. The same Qt path policy supports source/build-tree development and installed Linux/macOS layouts.
 - The controller also owns mode/template selection, logging preferences, run state, progress, current results, undo snapshots, project/recovery state, and user-facing errors. Settings are persisted partly through `QSettings`, project state through `.sim` JSON/ZIP and recovery files, and plot runs through separate snapshots.
 - Saved-network indexing and validation history are handled by `NetworkLibraryStore`, which receives Qt value data and persists through `QSettings`; the controller retains the QML-facing library query and combines built-in, saved, and current-import entries.
+- Simulation input preparation is performed by `GuiSimulationPreflight`. C++ source resolution and export writing/integration are delegated to `GuiCppExampleImport` and `GuiCppExampleExport`; the controller still owns UI status, state transitions, and example registration notifications. CIM RDF/XML parsing/mapping/export and `.sim` document/archive persistence are handled by separate service classes.
 - `SimulationAdapter` is a useful Qt-valued boundary: QML/controller code can submit a mode, template, and `QVariantMap` without exposing DPsim solver objects. The concrete adapter still performs file/process orchestration and dispatches to in-process or generated/standalone execution paths.
 - No standalone `SystemTopologyRenderer` implementation is present in `gui/` at this revision. Topology layout is performed in `DpsimTopologyLayout`; canvas rendering and much of hit-testing/interaction live in `Main.qml` and QML canvas items, with SVG rasterization in `SvgSymbolImageProvider`.
 
