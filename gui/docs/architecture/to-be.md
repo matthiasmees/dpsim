@@ -1,6 +1,6 @@
 # DPsim GUI architecture — TO-BE proposal
 
-This is a low-risk target for incremental extraction, not a claim about the current code. Keep one shared Qt/C++ implementation across Linux and macOS, retain the adapter boundary, preserve all file formats and solver paths, and avoid moving DPsim Core algorithms. Do not start a structural change until its current behavior has a regression check.
+This is a low-risk target for incremental extraction, not a claim about the current code. Keep one shared Qt 6/QML/C++ implementation and CMake build across macOS, Linux, and Windows; retain the adapter boundary, preserve all file formats and solver paths, and avoid moving DPsim Core algorithms. Isolate native packaging and unavoidable platform behavior behind small adapters. Do not start a structural change until its current behavior has a regression check.
 
 ```mermaid
 flowchart TB
@@ -75,11 +75,13 @@ flowchart TB
     Preferences[QSettings]
     Linux[Linux packaging\nsystem Qt, executable, desktop file and icon]
     Mac[macOS app bundle\nQt/QML deployment and bundle metadata]
+    Windows[Windows packaging\nQt deployment and native executable metadata]
     Persistence <--> Files
     Interchange <--> Files
     UiPrefs <--> Preferences
     Bootstrap --> Linux
     Bootstrap --> Mac
+    Bootstrap --> Windows
   end
 
   RunState -->|signals and properties| Main
@@ -91,11 +93,11 @@ flowchart TB
 ## Intended ownership rules
 
 1. Keep the network document as the single authoritative editable state. QML owns only presentation and transient gestures; it submits commands and does not maintain a second network model.
-2. Keep `GuiController` as the QML-facing facade while extracting only cohesive implementations with stable tests. Avoid exposing DPsim Core types to QML.
-3. Keep PF, DP, and EMT assembly separate wherever model semantics differ. Share only proven configuration parsing, validation, unit conversion, identifiers, and result metadata.
-4. Keep `.sim`, C++ and CIM/CGMES interchange behavior versioned and covered by roundtrip tests before moving serializers or parsers.
-5. Let each run own its cancellation, temporary output, result identity, and cleanup. Publish one completed result payload; retain progress updates at a measured cadence.
-6. Keep Linux and macOS UI, simulation, import/export, and model mapping shared. Platform-specific code stays in packaging/bootstrap boundaries.
+1. Keep `GuiController` as the QML-facing facade while extracting only cohesive implementations with stable tests. Avoid exposing DPsim Core types to QML.
+1. Keep PF, DP, and EMT assembly separate wherever model semantics differ. Share only proven configuration parsing, validation, unit conversion, identifiers, and result metadata.
+1. Keep `.sim`, C++ and CIM/CGMES interchange behavior versioned and covered by roundtrip tests before moving serializers or parsers.
+1. Let each run own its cancellation, temporary output, result identity, and cleanup. Publish one completed result payload; retain progress updates at a measured cadence.
+1. Keep macOS, Linux, and Windows UI, simulation, import/export, and model mapping shared. Platform-specific code stays behind packaging/bootstrap adapters.
 
 ## Changes from AS-IS
 

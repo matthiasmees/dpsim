@@ -291,3 +291,52 @@ The refreshed `~/.local` Linux installation passed `VerifyGuiInstall.cmake`,
 including runtime-library resolution and all manifest-listed C++ example
 sources/executables; the installed theme check passed and the updated desktop
 application launched in the active Linux session for interactive review.
+
+## Cross-platform GUI stabilization and validation (2026-12-04)
+
+The target remains one Qt 6/QML/C++ application and CMake build for macOS,
+Linux, and Windows. UI behavior, network/domain rules, persistence, and
+simulation assembly stay shared. Native packaging and unavoidable OS
+integration belong behind small platform boundaries. The same source/domain
+limitations for imported or registered C++ examples must apply on every OS;
+the GUI must not reinterpret authored example behavior as a different editable
+network.
+
+The macOS Release GUI built successfully with Qt 6.12.1. The 22-test GUI parity
+group passed locally (54.13 seconds), including C++ import/export and
+read-only-import behavior, `.sim` and project roundtrips, component drop and
+port connections, IEEE9/39/118 layout interaction, PF roles, logging, plots,
+sequential runs, EMT canvas editing, CIM fixtures, and theme consistency. All
+59 registered tests have passed across the full-suite run and follow-up runs:
+the initial full invocation had two KLU executables that had not been built
+and the network benchmark exceeded its 240-second timeout; both KLU tests
+passed after building their targets, and the benchmark passed in 334.46 seconds
+with a 480-second test timeout. They were not all green in one invocation.
+
+The macOS run exposed QML lifetime and notification issues that are fixed in
+the shared code. The parameter editor now snapshots row identity and parameter
+metadata before committing an edit, so virtualized delegates cannot change the
+target during the update. Event delegates retain their model, controller, and
+window context explicitly instead of depending on recycled delegate context.
+The artwork cache now mutates plain JavaScript bookkeeping without notifying a
+QML property from inside the binding that reads it; this removes the observed
+symbol and port-label binding loops. The EMT canvas verifier now selects the
+Converters table and enters edit mode before checking the GFM parameter,
+matching actual UI state.
+
+The macOS IEEE9/39/118 interaction stress test passed. IEEE118 layout took
+6,857 ms, the request/zoom/pan batch 118 ms, the longest zoom call 3 ms, and the
+longest Canvas paint 4 ms. Its heartbeat gap peaked at 28 ms. These are one
+offscreen run, not a controlled comparison; CPU and RSS telemetry are not
+available from this verifier on macOS. An offscreen theme-verifier launch and
+check took 0.70 seconds and peaked at 222,265,344 bytes RSS; this is not a
+measurement of interactive app startup. Qt emitted a non-fatal `Sans Serif`
+font fallback warning in that environment.
+
+The GitHub Actions parity selection now runs on the macOS, Linux, and Windows
+matrix jobs. This change was validated only on the current macOS host. The
+existing Linux results above are the pre-change baseline; Linux CI and local
+Linux reruns against this revision are pending, as are all Windows build,
+runtime, and functional checks. No feature should be called fully
+cross-platform validated until tests exercise its actual behavior on all three
+native operating systems.
