@@ -724,6 +724,17 @@ succeeds, preserving the existing no-partial-load behavior. The macOS Release
 GUI target rebuilt after the save/load extraction; Linux project workflows and
 Windows validation remain pending.
 
+## Time-series CSV reader service (2026-12-04)
+
+CSV discovery/parsing, signal-unit classification, real/imaginary magnitude
+combination, display decimation, and optional canvas voltage RMS construction
+now live in `GuiTimeSeriesCsvReader`. `DpsimSimulationAdapter` retains its
+existing decimation API as a forwarding wrapper and owns process orchestration.
+The focused reader fixture passed for parsed series, unit ordering, RMS-per-unit
+construction, and endpoint/extrema-preserving decimation. Existing CSV sampling
+and sequential-run CTests passed 2/2; the macOS Release GUI rebuilt. Linux and
+Windows behavior remains pending.
+
 ## CIM export service extraction (2026-12-04)
 
 Network normalization and RDF/XML serialization now live in

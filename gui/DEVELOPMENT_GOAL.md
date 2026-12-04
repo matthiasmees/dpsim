@@ -1770,3 +1770,9 @@ claim that the full scope is complete.
   verifiers passed on macOS, and the Release GUI rebuilt. No frame-time gain is
   claimed without a controlled profile; Linux/Windows validation remains
   pending.
+- Time-series CSV reader ownership (2026-12-04): CSV discovery, signal parsing,
+  display decimation, real/imaginary magnitude combination, and Canvas voltage
+  RMS construction now live in `GuiTimeSeriesCsvReader`; the adapter keeps its
+  existing decimation API as a forwarding wrapper. Focused CSV reader, result
+  sampling, and sequential-run checks passed; the macOS Release GUI rebuilt.
+  Linux and Windows behavior remains pending.

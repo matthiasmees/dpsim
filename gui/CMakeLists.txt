@@ -68,6 +68,8 @@ qt_add_executable(dpsim-gui
 	NetworkValidatorVerifier.cpp
 	NetworkValidatorVerifier.h
 	SimulationAdapter.cpp
+	GuiTimeSeriesCsvReader.cpp
+	GuiTimeSeriesCsvReader.h
 	DpsimPowerFlow.cpp
 	DpsimPowerFlow.h
 	DpsimNetworkRunner.cpp
@@ -316,6 +318,17 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-csv-export
 		COMMAND $<TARGET_FILE:dpsim-gui-csv-export-tests>)
 	set_tests_properties(dpsim-gui-csv-export PROPERTIES TIMEOUT 30)
+	add_executable(dpsim-gui-time-series-csv-reader-tests
+		GuiTimeSeriesCsvReaderTests.cpp
+		GuiTimeSeriesCsvReader.cpp
+		GuiTimeSeriesCsvReader.h)
+	target_link_libraries(dpsim-gui-time-series-csv-reader-tests PRIVATE
+		Qt6::Core Qt6::Test)
+	target_compile_features(dpsim-gui-time-series-csv-reader-tests PRIVATE
+		cxx_std_17)
+	add_test(NAME dpsim-gui-time-series-csv-reader
+		COMMAND $<TARGET_FILE:dpsim-gui-time-series-csv-reader-tests>)
+	set_tests_properties(dpsim-gui-time-series-csv-reader PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-settings-store-tests
 		GuiSettingsStoreTests.cpp
 		GuiSettingsStore.cpp
