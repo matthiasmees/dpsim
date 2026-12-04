@@ -16,10 +16,17 @@
 namespace GuiPaths {
 inline bool runningFromBuildTree(const QString &applicationDirectory,
                                  const QString &buildGuiDirectory) {
-  const QString application = QDir::cleanPath(applicationDirectory);
-  const QString buildGui = QDir::cleanPath(buildGuiDirectory);
-  return application == buildGui ||
-         application.startsWith(buildGui + QDir::separator());
+  const QString application = QDir::fromNativeSeparators(
+      QDir::cleanPath(applicationDirectory));
+  const QString buildGui = QDir::fromNativeSeparators(
+      QDir::cleanPath(buildGuiDirectory));
+#ifdef Q_OS_WIN
+  constexpr Qt::CaseSensitivity sensitivity = Qt::CaseInsensitive;
+#else
+  constexpr Qt::CaseSensitivity sensitivity = Qt::CaseSensitive;
+#endif
+  return application.compare(buildGui, sensitivity) == 0 ||
+         application.startsWith(buildGui + QLatin1Char('/'), sensitivity);
 }
 
 inline bool runningFromBuildTree() {

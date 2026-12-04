@@ -1665,3 +1665,8 @@ claim that the full scope is complete.
   error if a child remains alive before results are read. The macOS Release
   GUI build passed; cancellation behavior and Linux/Windows validation remain
   pending.
+- Windows build-tree path classification (2026-12-04): native path separators
+  are normalized before build-tree detection, with case-insensitive comparison
+  on Windows and case-sensitive comparison on macOS/Linux. macOS Release GUI
+  build passed; Windows compile-time and resource-path validation remain
+  pending.

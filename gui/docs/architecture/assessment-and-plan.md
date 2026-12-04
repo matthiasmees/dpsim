@@ -864,3 +864,13 @@ alive after both phases instead of continuing result handling while it may
 still be writing. The helper uses Qt `QProcess` operations only. The macOS
 Release GUI target rebuilt successfully; process-cancellation behavior and
 Linux/Windows validation remain pending.
+
+## Windows build-tree path classification (2026-12-04)
+
+`GuiPaths::runningFromBuildTree` now normalizes native separators before
+checking whether the executable lives in the build GUI directory, and uses
+case-insensitive comparison on Windows while keeping case-sensitive behavior
+on macOS and Linux. This prevents drive-letter or directory-case differences
+from selecting installed resource paths for a build-tree executable. macOS
+Release GUI build passed; Windows compile-time and runtime validation remain
+pending.
