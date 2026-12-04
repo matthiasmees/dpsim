@@ -1460,3 +1460,13 @@ now live in `GuiControllerLayout.cpp`. Graphviz computation still runs through
 Shared layout configuration cleanup stays in `GuiLayoutConfiguration`. The
 macOS Release GUI built, and the layout/zoom stress plus large-network
 interaction checks passed (2/2). Linux and Windows validation remain pending.
+
+## Controller canvas-editing extraction (2026-12-04)
+
+Component properties, events, bus/line/load/transformer edits, component
+placement/connections/movement/deletion/rotation, and C++ topology preview
+orchestration now live in `GuiControllerCanvas.cpp`. ID allocation is local to
+the edit module, while parameter and event policy continue to use their
+existing shared services. The macOS Release GUI built, and the canvas-settings,
+component-drop, port-connection, and undo/redo checks passed (4/4). Linux and
+Windows validation remain pending.
