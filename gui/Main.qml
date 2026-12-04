@@ -3441,12 +3441,17 @@ ApplicationWindow {
 									}
 									var busesForPaint = rootWindow.applyDragPreview(rootWindow.diagramBuses(), "bus")
 									var blocksForPaint = rootWindow.applyDragPreview(rootWindow.componentBlocks(), "component")
+									var busesForPaintById = Object.create(null)
+									for (var busIndex = 0; busIndex < busesForPaint.length; busIndex++) {
+										var indexedBus = busesForPaint[busIndex]
+										if (busesForPaintById[indexedBus.id] === undefined)
+											busesForPaintById[indexedBus.id] = indexedBus
+									}
 			var genericTopology = rootWindow.networkConfiguration.genericTopology || {}
 								var routesForPaint = rootWindow.isGenericCxxExample() ? (genericTopology.routes || {}) : (rootWindow.networkConfiguration.diagramRoutes || {})
 									function busPort(busId, nearX, nearY, explicitPort) {
-										for (var bi = 0; bi < busesForPaint.length; bi++) {
-											var bus = busesForPaint[bi]
-											if (bus.id === busId) {
+										var bus = busesForPaintById[busId]
+										if (bus) {
 				if (rootWindow.isIecSymbolStyle())
 									var portSide = explicitPort
 									var allowedSides = rootWindow.busPortIndices(bus)
@@ -3462,8 +3467,7 @@ ApplicationWindow {
 							if (port === 1) return {x:bus.x * sceneWidth + 32, y:bus.y * sceneHeight}
 							if (port === 2) return {x:bus.x * sceneWidth, y:bus.y * sceneHeight - 17}
 							return {x:bus.x * sceneWidth, y:bus.y * sceneHeight + 17}
-											}
-										}
+						}
 										return null
 									}
 					function cable(a, b, color, route, bus, block, terminal) {

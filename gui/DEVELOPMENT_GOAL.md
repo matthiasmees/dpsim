@@ -1741,3 +1741,9 @@ claim that the full scope is complete.
   and C++ example classification. Paint, hit-testing, and selection reuse that
   projection until one of its inputs changes. The macOS Release GUI build
   passed; no runtime speedup is claimed without a measured comparison.
+- Indexed Canvas bus endpoints (2026-12-04): the non-tiled Canvas now creates
+  one first-match-preserving bus-id lookup per paint and uses it for cable
+  endpoints, removing a full bus-list scan for every endpoint. The lookup is
+  built from drag-preview data so live bus movement still redraws correctly.
+  The macOS Release GUI build passed; runtime performance comparison remains
+  pending.

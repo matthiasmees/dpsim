@@ -895,6 +895,16 @@ binding. This removes repeated projection work without changing model data or
 drag-preview ownership. The macOS Release GUI target rebuilt successfully;
 runtime performance comparison and Linux/Windows validation remain pending.
 
+## Index Canvas bus endpoints (2026-12-04)
+
+The non-tiled Canvas previously searched the displayed bus array once for each
+cable endpoint. It now builds one bus-id lookup from the current per-paint bus
+array and uses direct lookups when deriving endpoint positions. The index keeps
+the previous first-match behavior for duplicate bus IDs and is built after drag
+preview projection, so moving a bus continues to update cable endpoints during
+the drag. The macOS Release GUI target rebuilt successfully; runtime
+performance comparison and Linux/Windows validation remain pending.
+
 ## Shared Qt child-process shutdown (2026-12-04)
 
 External build, generated EMT, and imported C++ processes now use one
