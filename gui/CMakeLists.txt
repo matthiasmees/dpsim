@@ -184,6 +184,7 @@ qt_add_qml_module(dpsim-gui
 		LoggingSettingsPopup.qml
 		SimulationSettingsPopup.qml
 		ScheduledEventsPopup.qml
+		ScheduledEventsState.qml
 		ResultsDock.qml
 		EngineeringUnits.js
 		SymbolImage.qml

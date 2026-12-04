@@ -1657,3 +1657,13 @@ existing action, menu, canvas, and verifier entry points delegate into the new
 state object. The macOS Release GUI builds, and component-port-connection,
 undo-redo, and large-network-interactions pass (3/3). Linux and Windows build
 and runtime validation remain pending.
+
+## Scheduled event projection extraction follow-up (2026-12-04)
+
+`ScheduledEventsState.qml` now owns event-support availability, target discovery,
+allowed-parameter projection, labels, engineering units, and display conversion.
+`ScheduledEventsPopup.qml` and context-menu callers retain the same host
+functions; controller edits and shared event execution policy are unchanged.
+The macOS Release GUI builds, and `emt3-canvas-ui` plus
+`inverter-setpoint-events` pass (2/2). Linux and Windows build and event runtime
+validation remain pending.
