@@ -706,15 +706,18 @@ CsvData readCsv(const QString &path) {
       continue;
     std::vector<double> row;
     row.reserve(cells.size());
-    try {
-      for (const auto &cell : cells)
-        row.push_back(std::stod(cell));
-    } catch (...) {
-      continue;
+    bool validRow = true;
+    for (const auto &cell : cells) {
+      const double value = GuiCsvLineReader::parseNumber(cell);
+      if (!std::isfinite(value)) {
+        validRow = false;
+        break;
+      }
+      row.push_back(value);
     }
-    if (std::all_of(row.begin(), row.end(),
-                    [](double x) { return std::isfinite(x); }))
-      result.rows.push_back(std::move(row));
+    if (!validRow)
+      continue;
+    result.rows.push_back(std::move(row));
   }
   if (result.rows.empty())
     throw std::runtime_error(

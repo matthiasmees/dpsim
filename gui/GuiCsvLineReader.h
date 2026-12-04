@@ -15,6 +15,7 @@ public:
   bool readLine(std::string &line);
   bool rewind();
   QString errorString() const;
+  static double parseNumber(const std::string &cell);
 
 private:
   QFile m_file;

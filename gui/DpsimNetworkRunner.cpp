@@ -75,11 +75,8 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
-#include <limits>
-#include <locale>
 #include <map>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1353,13 +1350,7 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
     return cells;
   };
   const auto number = [](const std::string &cell) {
-    std::istringstream input(cell);
-    input.imbue(std::locale::classic());
-    double value = std::numeric_limits<double>::quiet_NaN();
-    input >> value;
-    if (!input || input.peek() != std::char_traits<char>::eof())
-      return std::numeric_limits<double>::quiet_NaN();
-    return value;
+    return GuiCsvLineReader::parseNumber(cell);
   };
   GuiCsvLineReader input(path);
   if (!input.open())

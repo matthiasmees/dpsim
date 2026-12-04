@@ -905,3 +905,12 @@ directories with non-ASCII names usable across platforms while preserving the
 existing row parsing and numeric calculations. The macOS Release GUI target
 rebuilt successfully; result loading under non-ASCII paths and Linux/Windows
 validation remain pending.
+
+## Shared locale-independent CSV numbers (2026-12-04)
+
+CSV numeric cells now use one classic-locale parser in both the network and
+IEEE9 power-flow readers. The IEEE9 reader no longer uses locale-sensitive
+`std::stod`, which could interpret decimal points differently under regional
+settings; malformed or trailing text is rejected consistently. macOS Release
+GUI build passed; runtime results under non-default locales and Linux/Windows
+validation remain pending.

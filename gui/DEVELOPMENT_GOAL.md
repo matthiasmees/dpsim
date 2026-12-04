@@ -1685,3 +1685,8 @@ claim that the full scope is complete.
   path conversion while leaving row parsing and numerical processing intact.
   macOS Release GUI build passed; Unicode-path and Linux/Windows validation
   remain pending.
+- Shared CSV number parsing (2026-12-04): network and IEEE9 power-flow results
+  now use the same classic-locale numeric parser, avoiding region-dependent
+  decimal interpretation and rejecting partially parsed cells. macOS Release
+  GUI build passed; non-default-locale behavior and Linux/Windows validation
+  remain pending.
