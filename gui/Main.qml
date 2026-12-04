@@ -309,10 +309,12 @@ ApplicationWindow {
 			(kind === "ssn-rlc" && key === "capacitanceF")
 		if (!isFinite(numeric) || numeric > 1e12 || numeric < -1e12 ||
 			(key !== "susceptanceS" && key !== "phaseShiftRad" && numeric < 0) ||
-			(requiresPositive && numeric <= 0))
+			(requiresPositive && numeric <= 0)) {
+			guiController.appendLog("Could not update " + key + " on " + id +
+				": value is outside the supported range.")
 			return false
-		guiController.setComponentValue(kind, id, key, value)
-		return true
+		}
+		return guiController.setComponentValue(kind, id, key, numeric)
 	}
 	function applyConfigurationValue(key, value) {
 		guiController.setConfigurationValue(key, value)

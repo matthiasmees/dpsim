@@ -1703,6 +1703,16 @@ them; PF/DP translation preserves the value. The macOS Release GUI rebuilt,
 and the existing network-validator check passed with the signed propagation
 case. Linux and Windows validation remain pending.
 
+## Explicit component-parameter edit outcomes (2026-12-04)
+
+`GuiController::setComponentValue` now returns whether the edit was accepted;
+unchanged valid values still count as accepted, while unsupported keys,
+invalid numbers, and invalid values return false and add a useful activity-log
+message. The QML editor returns the controller's outcome and reports values
+rejected by its display-range guard. The macOS Release build passed, along with
+the existing network-validator and EMT canvas UI checks (2/2). Linux and
+Windows validation remain pending.
+
 ## Scheduled event projection extraction follow-up (2026-12-04)
 
 `ScheduledEventsState.qml` now owns event-support availability, target discovery,

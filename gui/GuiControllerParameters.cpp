@@ -17,17 +17,27 @@ void GuiController::setConfigurationValue(const QString &key, double value) {
       QStringLiteral("Case parameter changed: %1 = %2").arg(key).arg(value));
 }
 
-void GuiController::setComponentValue(const QString &kind,
+bool GuiController::setComponentValue(const QString &kind,
                                       const QString &componentId,
                                       const QString &key, double value) {
-  if (!std::isfinite(value))
-    return;
+  if (!std::isfinite(value)) {
+    appendLog(QStringLiteral("Could not update %1 on %2: value must be finite.")
+                  .arg(key, componentId));
+    return false;
+  }
   const ComponentParameterEditResult result = ComponentParameterEditor::apply(
       m_configuration, m_templateId, kind, componentId, key, value);
+  if (!result.accepted) {
+    appendLog(QStringLiteral("Could not update %1 on %2: parameter is not "
+                             "editable or value is invalid.")
+                  .arg(key, componentId));
+    return false;
+  }
   if (!result.changed)
-    return;
+    return true;
   emit configurationChanged();
   appendLog(result.logMessage);
+  return true;
 }
 
 bool GuiController::isComponentParameterEditable(const QString &componentId,

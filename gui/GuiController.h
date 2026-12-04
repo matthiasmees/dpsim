@@ -188,7 +188,7 @@ public:
   Q_INVOKABLE void setLoggingOption(const QString &key, bool enabled);
   Q_INVOKABLE void setConfigurationString(const QString &key,
                                           const QString &value);
-  Q_INVOKABLE void setComponentValue(const QString &kind,
+  Q_INVOKABLE bool setComponentValue(const QString &kind,
                                      const QString &componentId,
                                      const QString &key, double value);
   Q_INVOKABLE bool isComponentParameterEditable(const QString &componentId,

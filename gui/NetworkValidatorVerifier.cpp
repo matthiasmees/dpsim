@@ -360,9 +360,17 @@ int verifyNetworkValidator() {
                                               phaseLine, phaseBusA, 0);
   signedPhaseShiftController.connectComponent(QStringLiteral("pi-line"),
                                               phaseLine, phaseBusB, 1);
-  signedPhaseShiftController.setComponentValue(
-      QStringLiteral("transformer"), phaseTransformer,
-      QStringLiteral("phaseShiftRad"), -0.25);
+  const bool signedPhaseShiftAccepted =
+      signedPhaseShiftController.setComponentValue(
+          QStringLiteral("transformer"), phaseTransformer,
+          QStringLiteral("phaseShiftRad"), -0.25);
+  const bool invalidComponentEditReported =
+      !signedPhaseShiftController.setComponentValue(
+          QStringLiteral("transformer"), phaseTransformer,
+          QStringLiteral("unsupportedParameter"), 1.0) &&
+      signedPhaseShiftController.logs()
+          .join(QLatin1Char('\n'))
+          .contains(QStringLiteral("unsupportedParameter"));
   const QVariantMap phaseNetwork =
       DpsimEmt3CaseGenerator::toNetworkConfiguration(
           signedPhaseShiftController.configuration());
@@ -384,6 +392,7 @@ int verifyNetworkValidator() {
                         .join(QLatin1Char(',')));
   }
   const bool signedPhaseShiftPropagated =
+      signedPhaseShiftAccepted &&
       phaseNetwork.value(QStringLiteral("errors")).toStringList().isEmpty() &&
       translatedTransformers.size() == 1 &&
       translatedTransformers.front()
@@ -399,7 +408,7 @@ int verifyNetworkValidator() {
       !missingPowerFlowReferenceRejected || !gfmPowerFlowReferenceAccepted ||
       !benchmarkValidationErrors.isEmpty() || !unsupportedComponentRejected ||
       !disconnectedComponentHighlighted || !invalidParameterHighlighted ||
-      !signedPhaseShiftPropagated) {
+      !signedPhaseShiftPropagated || !invalidComponentEditReported) {
     std::cerr
         << "Network validator failed: valid=" << validAccepted
         << ", invalid=" << invalidRejected << ", PF events=" << pfEventRejected
@@ -424,6 +433,7 @@ int verifyNetworkValidator() {
         << ", invalid parameter highlighted=" << invalidParameterHighlighted
         << ", signed transformer phase shift propagated="
         << signedPhaseShiftPropagated
+        << ", rejected component edit reported=" << invalidComponentEditReported
         << ", phase connections=" << phaseBusA.toStdString() << ","
         << phaseBusB.toStdString() << ", source=" << phaseSource.toStdString()
         << ", transformer=" << phaseTransformer.toStdString()
