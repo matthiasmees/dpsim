@@ -54,8 +54,6 @@
 #include <utility>
 
 namespace {
-constexpr quint32 MaximumEmbeddedArtifactBytes = 128u * 1024u * 1024u;
-constexpr quint64 MaximumEmbeddedProjectBytes = 256ull * 1024ull * 1024ull;
 constexpr qint64 MaximumProjectFileBytes = 512ll * 1024ll * 1024ll;
 
 QVariantMap importedCppRegistration(const QString &sourceRootPath,
@@ -510,35 +508,6 @@ QString layoutBusListKey(const QVariantMap &configuration,
                       .isEmpty()
              ? QStringLiteral("layoutBuses")
              : QStringLiteral("buses");
-}
-
-bool decompressBase64(const QString &encoded, QByteArray *bytes,
-                      QString *error) {
-  const QByteArray base64 = encoded.toLatin1();
-  const QByteArray compressed = QByteArray::fromBase64(base64);
-  if (compressed.size() < 4 || compressed.toBase64() != base64) {
-    *error =
-        QStringLiteral("An embedded result attachment is not valid base64.");
-    return false;
-  }
-  const auto byte = [&compressed](qsizetype index) {
-    return static_cast<quint32>(
-        static_cast<unsigned char>(compressed.at(index)));
-  };
-  const quint32 expectedSize =
-      (byte(0) << 24) | (byte(1) << 16) | (byte(2) << 8) | byte(3);
-  if (expectedSize > MaximumEmbeddedArtifactBytes) {
-    *error = QStringLiteral("An embedded result attachment exceeds the "
-                            "128 MiB project limit.");
-    return false;
-  }
-  *bytes = qUncompress(compressed);
-  if (bytes->size() != static_cast<qsizetype>(expectedSize)) {
-    *error = QStringLiteral("An embedded result attachment is truncated or "
-                            "corrupt.");
-    return false;
-  }
-  return true;
 }
 
 bool supportsMechanicalPowerEvent(const QString &kind) {
@@ -4561,162 +4530,19 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     return false;
   }
   QVariantMap workspaceToLoad = workspace;
-  QVariantList plotRunsToLoad =
-      workspaceToLoad.value(QStringLiteral("plotRuns")).toList();
-  QStringList extractedRawFiles;
-  QStringList materializedSnapshots;
-  quint64 restoredBytes = 0;
   QString embeddedResultsError;
-  const QString dataDirectory = GuiPaths::appDataDirectory();
-  for (QVariant &plotRunValue : plotRunsToLoad) {
-    QVariantMap plotRun = plotRunValue.toMap();
-    const QString encodedSnapshot =
-        plotRun.value(QStringLiteral("embeddedSnapshotZ")).toString();
-    if (encodedSnapshot.isEmpty())
-      continue;
-    const QString runId = plotRun.value(QStringLiteral("runId")).toString();
-    QByteArray snapshotBytes;
-    if (runId.isEmpty() || !decompressBase64(encodedSnapshot, &snapshotBytes,
-                                             &embeddedResultsError)) {
-      if (embeddedResultsError.isEmpty())
-        embeddedResultsError =
-            QStringLiteral("An embedded result has no run identifier.");
-      break;
-    }
-    restoredBytes += static_cast<quint64>(snapshotBytes.size());
-    if (restoredBytes > MaximumEmbeddedProjectBytes) {
-      embeddedResultsError = QStringLiteral(
-          "Embedded result attachments exceed the 256 MiB `.sim` project "
-          "limit.");
-      break;
-    }
-    QJsonParseError snapshotParseError{};
-    const QJsonDocument snapshotDocument =
-        QJsonDocument::fromJson(snapshotBytes, &snapshotParseError);
-    if (snapshotParseError.error != QJsonParseError::NoError ||
-        !snapshotDocument.isObject() ||
-        snapshotDocument.object().value(QStringLiteral("runId")).toString() !=
-            runId) {
-      embeddedResultsError =
-          QStringLiteral(
-              "Embedded plot data is invalid or does not match run %1.")
-              .arg(runId);
-      break;
-    }
-    QVariantMap snapshot = snapshotDocument.object().toVariantMap();
-    QVariantList rawSources =
-        snapshot.value(QStringLiteral("rawDataSources")).toList();
-    QMap<qsizetype, QString> restoredRawPaths;
-    const QVariantList embeddedRawFiles =
-        plotRun.value(QStringLiteral("embeddedRawFiles")).toList();
-    for (const QVariant &rawFileValue : embeddedRawFiles) {
-      const QVariantMap rawFile = rawFileValue.toMap();
-      bool sourceIndexOk = false;
-      const qsizetype sourceIndex = rawFile.value(QStringLiteral("sourceIndex"))
-                                        .toLongLong(&sourceIndexOk);
-      QByteArray rawBytes;
-      if (!sourceIndexOk || sourceIndex < 0 ||
-          sourceIndex >= rawSources.size() ||
-          restoredRawPaths.contains(sourceIndex) ||
-          !decompressBase64(
-              rawFile.value(QStringLiteral("contentsZ")).toString(), &rawBytes,
-              &embeddedResultsError)) {
-        if (embeddedResultsError.isEmpty())
-          embeddedResultsError = QStringLiteral(
-              "An embedded full-resolution result file has an invalid index.");
-        break;
-      }
-      restoredBytes += static_cast<quint64>(rawBytes.size());
-      if (restoredBytes > MaximumEmbeddedProjectBytes) {
-        embeddedResultsError = QStringLiteral(
-            "Embedded result attachments exceed the 256 MiB `.sim` project "
-            "limit.");
-        break;
-      }
-      const QString sourceRunId = [&runId]() {
-        QString safe = runId;
-        safe.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
-                     QStringLiteral("-"));
-        return safe;
-      }();
-      QString suffix =
-          QFileInfo(rawFile.value(QStringLiteral("fileName")).toString())
-              .suffix()
-              .toLower();
-      static const QRegularExpression safeSuffix(
-          QStringLiteral("^[a-z0-9]{1,8}$"));
-      if (!safeSuffix.match(suffix).hasMatch())
-        suffix = QStringLiteral("dat");
-      const QString rawDirectory =
-          QDir(dataDirectory).filePath(QStringLiteral("plot-results/raw"));
-      if (!QDir().mkpath(rawDirectory)) {
-        embeddedResultsError =
-            QStringLiteral("Could not create the result-data folder.");
-        break;
-      }
-      const QString rawPath = QDir(rawDirectory)
-                                  .filePath(QStringLiteral("%1-%2.%3")
-                                                .arg(sourceRunId)
-                                                .arg(sourceIndex)
-                                                .arg(suffix));
-      QSaveFile rawOutput(rawPath);
-      if (!rawOutput.open(QIODevice::WriteOnly) ||
-          rawOutput.write(rawBytes) != rawBytes.size() || !rawOutput.commit()) {
-        embeddedResultsError =
-            QStringLiteral("Could not restore full-resolution result data: "
-                           "%1")
-                .arg(rawOutput.errorString());
-        break;
-      }
-      extractedRawFiles.push_back(rawPath);
-      restoredRawPaths.insert(sourceIndex, rawPath);
-    }
-    if (!embeddedResultsError.isEmpty())
-      break;
-    for (qsizetype sourceIndex = 0; sourceIndex < rawSources.size();
-         ++sourceIndex) {
-      QVariantMap source = rawSources[sourceIndex].toMap();
-      if (restoredRawPaths.contains(sourceIndex)) {
-        source.insert(QStringLiteral("path"),
-                      restoredRawPaths.value(sourceIndex));
-        source.remove(QStringLiteral("embeddedRawIndex"));
-        rawSources[sourceIndex] = source;
-      } else if (source.contains(QStringLiteral("embeddedRawIndex"))) {
-        embeddedResultsError = QStringLiteral(
-            "Embedded plot data refers to a missing full-resolution result "
-            "file.");
-        break;
-      }
-    }
-    if (!embeddedResultsError.isEmpty())
-      break;
-    snapshot.insert(QStringLiteral("rawDataSources"), rawSources);
-    const QString resultReference = archivePlotRunSnapshot(runId, snapshot);
-    if (resultReference.isEmpty()) {
-      embeddedResultsError =
-          QStringLiteral("Could not materialize archived plot data for run "
-                         "%1.")
-              .arg(runId);
-      break;
-    }
-    materializedSnapshots.push_back(resultReference);
-    plotRun.insert(QStringLiteral("resultReference"), resultReference);
-    plotRun.remove(QStringLiteral("embeddedSnapshotZ"));
-    plotRun.remove(QStringLiteral("embeddedRawFiles"));
-    plotRunValue = plotRun;
-  }
-  if (!embeddedResultsError.isEmpty()) {
-    for (const QString &path : extractedRawFiles)
-      QFile::remove(path);
-    for (const QString &path : materializedSnapshots)
-      QFile::remove(path);
+  if (!GuiProjectAttachments::restoreWorkspace(
+          &workspaceToLoad, GuiPaths::appDataDirectory(),
+          [this](const QString &runId, const QVariantMap &snapshot) {
+            return archivePlotRunSnapshot(runId, snapshot);
+          },
+          &embeddedResultsError)) {
     reportError(QStringLiteral("Could not restore project results"),
                 embeddedResultsError,
                 QStringLiteral("The current model was left unchanged. Check "
                                "that the `.sim` file is intact."));
     return false;
   }
-  workspaceToLoad.insert(QStringLiteral("plotRuns"), plotRunsToLoad);
   const bool previewWillComplete = m_previewing || m_templateId != templateId;
   setTemplateId(templateId);
   setMode(mode);

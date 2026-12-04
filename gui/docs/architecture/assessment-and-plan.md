@@ -616,7 +616,10 @@ Linux and Windows verifier execution remain pending.
 referenced plot snapshots and full-resolution result files, while enforcing the
 existing per-file and project size limits. `GuiController::saveCase()` retains
 the QML-facing save workflow, user error reporting, project serialization, and
-atomic file write. The attachment helper uses Qt file, JSON, compression, and
-container APIs and does not depend on operating-system-specific paths. The
+atomic file write. The same service restores attachments and rolls back any
+partially materialized result files if a project cannot be loaded; the
+controller supplies its snapshot archive callback and applies state only after
+restoration succeeds. The attachment service uses Qt file, JSON, compression,
+and container APIs and does not depend on operating-system-specific paths. The
 macOS Release GUI rebuilt successfully. Linux and Windows builds and project
 save/load runtime validation remain pending.
