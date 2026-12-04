@@ -35,7 +35,7 @@ flowchart TB
     Library[NetworkLibraryStore\nsaved network index and validation history]
     Interchange[Import/export services\nC++ source resolution/export and asynchronous CIM/CGMES import/export]
     Adapter[SimulationAdapter\nQt-value boundary and dispatch]
-    Results[Result and logging service\nCSV extraction, signal metadata, display sampling]
+    Results[DpsimNetworkResultReader and result services\nCSV extraction, signal metadata, display sampling]
     Renderer[Canvas rendering in QML\nshared orientation and anchor calculations]
     Document --> Registry
     Document --> Validation
@@ -51,14 +51,16 @@ flowchart TB
 
   subgraph SIM[Simulation services — distinct domain paths]
     CanvasMap[Canvas network translation\nshared model mapping, unit conversion and signal names]
-    Runner[DpsimNetworkRunner\nconfiguration parsing and common orchestration]
+    CaseSpec[DpsimNetworkCaseSpec\nconfiguration parsing, SI conversion and validation]
+    Runner[DpsimNetworkRunner\nshared run orchestration and domain assembly]
     PF[PF assembly and execution]
     DP[DP assembly and execution]
     EMT[EMT assembly and execution]
     CppPath[Standalone / generated C++ execution]
     Core[DPsim Core numerical models and solvers\nunchanged algorithms]
     Adapter --> CanvasMap
-    CanvasMap --> Runner
+    CanvasMap --> CaseSpec
+    CaseSpec --> Runner
     CanvasMap --> CppPath
     Runner --> PF
     Runner --> DP

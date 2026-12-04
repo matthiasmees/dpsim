@@ -1786,3 +1786,14 @@ This establishes a clear shared-input boundary without merging domain-specific
 solver behavior. The macOS Release GUI target builds, and the existing network
 validator, sequential-run workflow, and inverter setpoint-event checks pass
 (3/3). Linux and Windows validation remain pending.
+
+## Shared simulation result reader boundary (2026-12-04)
+
+DPsim CSV interpretation, signal labeling, complex-value projection, EMT
+rolling RMS calculation, finite-sample checks, and display decimation now live
+in `DpsimNetworkResultReader`. `DpsimNetworkRunner.cpp` retains model assembly
+and calls the reader after DP or EMT output is complete; PF/DP/EMT paths still
+publish the same result-map fields. The macOS Release GUI target builds, and
+the existing network-validator, sequential-runs, inverter-setpoint-events,
+and IEEE9 EMT controller workflows pass (4/4). Linux and Windows validation
+remain pending.
