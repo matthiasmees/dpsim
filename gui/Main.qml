@@ -3877,6 +3877,7 @@ ApplicationWindow {
 									}
 									MouseArea {
 										id: componentMouseArea
+										objectName: "networkComponentDragArea-" + block.id
 						property real pressDelegateX: 0
 						property real pressDelegateY: 0
 										anchors.fill: parent

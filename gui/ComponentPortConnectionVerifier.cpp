@@ -35,6 +35,7 @@ int verifyComponentPortConnection(GuiController &controller,
       controller.createComponent(QStringLiteral("bus"), 0.75, 0.50);
   const QString gfl =
       controller.createComponent(QStringLiteral("gfl"), 0.50, 0.40);
+  controller.rotateComponent(gfl);
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
   if (window) {
     window->setVisibility(QWindow::Windowed);
@@ -47,11 +48,12 @@ int verifyComponentPortConnection(GuiController &controller,
                               QStringLiteral("networkComponent-%1").arg(gfl))
              : nullptr;
   QQuickItem *componentPortItem =
-      window
-          ? findComponentPortConnectionVisualItem(
-                window->contentItem(),
-                QStringLiteral("networkComponentPortHitArea-%1-0").arg(gfl))
-          : nullptr;
+      nullptr;
+  QQuickItem *componentDragArea =
+      window ? findComponentPortConnectionVisualItem(
+                   window->contentItem(),
+                   QStringLiteral("networkComponentDragArea-%1").arg(gfl))
+             : nullptr;
   QQuickItem *busItem =
       window ? findComponentPortConnectionVisualItem(window->contentItem(),
                               QStringLiteral("networkBus-%1").arg(leftBus))
@@ -60,15 +62,133 @@ int verifyComponentPortConnection(GuiController &controller,
   const bool blocksRead = window && QMetaObject::invokeMethod(
                                         window, "componentBlocks",
                                         Q_RETURN_ARG(QVariant, blocksValue));
+  window->requestActivate();
+  const bool windowActive =
+      window && QTest::qWaitForWindowActive(window, 1000);
+  QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+  QVariantMap componentBeforeDrag;
+  for (const QVariant &entry : controller.configuration()
+                                   .value(QStringLiteral("emt3Components"))
+                                   .toList()) {
+    const QVariantMap component = entry.toMap();
+    if (component.value(QStringLiteral("id")).toString() == gfl)
+      componentBeforeDrag = component;
+  }
+  bool dragPreviewStayedLocal = false;
+  bool dragCommittedOnRelease = false;
+  bool movementUndoRedoWorked = false;
+  if (window && componentDragArea && !componentBeforeDrag.isEmpty()) {
+    const QPointF startLocal(componentDragArea->width() / 2.0,
+                             componentDragArea->height() / 2.0);
+    const QPoint start = window->mapFromGlobal(
+        componentDragArea->mapToGlobal(startLocal).toPoint());
+    const QPoint target = start + QPoint(38, 24);
+    const QPointF areaStart =
+        componentDragArea->mapFromGlobal(window->mapToGlobal(start));
+    QMouseEvent pressEvent(QEvent::MouseButtonPress, areaStart,
+                           componentDragArea->mapToGlobal(areaStart).toPoint(),
+                           Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(componentDragArea, &pressEvent);
+    QTest::qWait(80);
+    for (int step = 1; step <= 6; ++step) {
+      const QPoint point = start + (target - start) * step / 6;
+      const QPointF areaPoint = componentDragArea->mapFromGlobal(
+          window->mapToGlobal(point));
+      QMouseEvent moveEvent(QEvent::MouseMove, areaPoint,
+                            componentDragArea->mapToGlobal(areaPoint).toPoint(),
+                            Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+      QCoreApplication::sendEvent(componentDragArea, &moveEvent);
+      QTest::qWait(15);
+    }
+    const QVariantMap preview = window->property("dragPreview").toMap();
+    QVariantMap componentDuringDrag;
+    for (const QVariant &entry : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == gfl)
+        componentDuringDrag = component;
+    }
+    dragPreviewStayedLocal =
+        preview.value(QStringLiteral("kind")).toString() ==
+            QStringLiteral("component") &&
+        preview.value(QStringLiteral("id")).toString() == gfl &&
+        std::abs(componentDuringDrag.value(QStringLiteral("x")).toDouble() -
+                 componentBeforeDrag.value(QStringLiteral("x")).toDouble()) <
+            1e-9 &&
+        std::abs(componentDuringDrag.value(QStringLiteral("y")).toDouble() -
+                 componentBeforeDrag.value(QStringLiteral("y")).toDouble()) <
+            1e-9;
+    const QPointF areaTarget = componentDragArea->mapFromGlobal(
+        window->mapToGlobal(target));
+    QMouseEvent releaseEvent(
+        QEvent::MouseButtonRelease, areaTarget,
+        componentDragArea->mapToGlobal(areaTarget).toPoint(), Qt::LeftButton,
+        Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(componentDragArea, &releaseEvent);
+    QTest::qWait(100);
+    QVariantMap componentAfterDrag;
+    for (const QVariant &entry : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == gfl)
+        componentAfterDrag = component;
+    }
+    dragCommittedOnRelease =
+        window->property("dragPreview").toMap().isEmpty() &&
+        componentAfterDrag.value(QStringLiteral("rotationDeg")).toInt() == 90 &&
+        std::abs(componentAfterDrag.value(QStringLiteral("x")).toDouble() -
+                 componentBeforeDrag.value(QStringLiteral("x")).toDouble()) >
+            1e-4;
+    controller.undo();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    QVariantMap componentAfterUndo;
+    for (const QVariant &entry : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == gfl)
+        componentAfterUndo = component;
+    }
+    const bool undoRestoredPosition =
+        std::abs(componentAfterUndo.value(QStringLiteral("x")).toDouble() -
+                 componentBeforeDrag.value(QStringLiteral("x")).toDouble()) <
+            1e-9 &&
+        std::abs(componentAfterUndo.value(QStringLiteral("y")).toDouble() -
+                 componentBeforeDrag.value(QStringLiteral("y")).toDouble()) <
+            1e-9 &&
+        componentAfterUndo.value(QStringLiteral("rotationDeg")).toInt() == 90;
+    controller.redo();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    QVariantMap componentAfterRedo;
+    for (const QVariant &entry : controller.configuration()
+                                     .value(QStringLiteral("emt3Components"))
+                                     .toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == gfl)
+        componentAfterRedo = component;
+    }
+    movementUndoRedoWorked =
+        undoRestoredPosition &&
+        std::abs(componentAfterRedo.value(QStringLiteral("x")).toDouble() -
+                 componentAfterDrag.value(QStringLiteral("x")).toDouble()) <
+            1e-9 &&
+        std::abs(componentAfterRedo.value(QStringLiteral("y")).toDouble() -
+                 componentAfterDrag.value(QStringLiteral("y")).toDouble()) <
+            1e-9 &&
+        componentAfterRedo.value(QStringLiteral("rotationDeg")).toInt() == 90;
+  }
+  componentPortItem =
+      window ? findComponentPortConnectionVisualItem(
+                   window->contentItem(),
+                   QStringLiteral("networkComponentPortHitArea-%1-0").arg(gfl))
+             : nullptr;
   const QPointF componentPort =
       componentPortItem ? componentPortItem->mapToScene(
                               QPointF(componentPortItem->width() / 2.0,
                                       componentPortItem->height() / 2.0))
                         : QPointF{};
-  window->requestActivate();
-  const bool windowActive =
-      window && QTest::qWaitForWindowActive(window, 1000);
-  QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
   if (window && componentPortItem)
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                       componentPort.toPoint());
@@ -117,6 +237,33 @@ int verifyComponentPortConnection(GuiController &controller,
                                 Q_RETURN_ARG(QVariant, pendingActiveValue)) &&
       !pendingActiveValue.toBool();
   const bool connected = connectedBus == leftBus && pendingCleared;
+  controller.undo();
+  QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+  bool connectionUndoCleared = false;
+  for (const QVariant &entry : controller.configuration()
+                                   .value(QStringLiteral("emt3Components"))
+                                   .toList()) {
+    const QVariantMap component = entry.toMap();
+    if (component.value(QStringLiteral("id")).toString() == gfl)
+      connectionUndoCleared = component.value(QStringLiteral("connections"))
+                                  .toList()
+                                  .value(0)
+                                  .toString()
+                                  .isEmpty();
+  }
+  controller.redo();
+  QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+  bool connectionRedoRestored = false;
+  for (const QVariant &entry : controller.configuration()
+                                   .value(QStringLiteral("emt3Components"))
+                                   .toList()) {
+    const QVariantMap component = entry.toMap();
+    if (component.value(QStringLiteral("id")).toString() == gfl)
+      connectionRedoRestored = component.value(QStringLiteral("connections"))
+                                   .toList()
+                                   .value(0)
+                                   .toString() == leftBus;
+  }
   bool largeNetworkConnected = false;
   if (connected) {
     controller.setTemplateId(QStringLiteral("ieee39"));
@@ -233,21 +380,29 @@ int verifyComponentPortConnection(GuiController &controller,
     }
   }
   if (leftBus.isEmpty() || rightBus.isEmpty() || gfl.isEmpty() ||
-      !blocksRead || !componentItem || !componentPortItem || !busItem ||
+      !blocksRead || !componentItem || !componentDragArea ||
+      !dragPreviewStayedLocal || !dragCommittedOnRelease ||
+      !movementUndoRedoWorked || !componentPortItem || !busItem ||
       !componentPortStartedWire || !busTargetReady ||
-      !connected || !largeNetworkConnected) {
+      !connected || !connectionUndoCleared || !connectionRedoRestored ||
+      !largeNetworkConnected) {
     QTextStream(stderr)
         << "Component port connection verification failed: terminal item="
         << (componentPortItem != nullptr)
         << ", pending=" << componentPortStartedWire
         << ", window-active=" << windowActive
         << ", bus target=" << busTargetReady << ", connected=" << connected
+        << ", rotated drag preview/commit=" << dragPreviewStayedLocal << "/"
+        << dragCommittedOnRelease << ", move undo/redo="
+        << movementUndoRedoWorked << ", connection undo/redo="
+        << connectionUndoCleared << "/" << connectionRedoRestored
         << ", large-network=" << largeNetworkConnected << '\n';
     return EXIT_FAILURE;
   }
   QTextStream(stdout)
-      << "Component port connection: GFL terminal and busbar midpoint clicks "
-         "connected successfully on blank and large-network canvases\n";
+      << "Rotated GFL drag preview/commit, movement and connection undo/redo, "
+         "and busbar midpoint connection passed on blank and large-network "
+         "canvases\n";
   return EXIT_SUCCESS;
 
 }

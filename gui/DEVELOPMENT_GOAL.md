@@ -1517,3 +1517,13 @@ claim that the full scope is complete.
   heartbeat gap was 189 ms. The 16-request changed-input burst retained one
   concurrent layout worker. The reported system wait/force-quit issue did not
   reproduce, so obtaining a backtrace during an actual freeze remains open.
+- Rotated component interaction acceptance (2026-12-04): the Linux connection
+  verifier now rotates a GFL, drags it through the real canvas preview and
+  commit path, checks movement undo/redo while retaining its rotation, and
+  connects terminal zero at its rotated position. It then verifies connection
+  undo/redo and the large-network busbar connection. The focused set covering
+  benchmark switching, component drop/connection, layout persistence, undo/redo,
+  large-network interaction, and power-flow roles passed 7/7; the rotated
+  interaction verifier passed ten consecutive offscreen runs and also passed
+  directly with XCB. macOS visual anchor review at representative zoom levels
+  remains open.
