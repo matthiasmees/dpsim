@@ -534,3 +534,13 @@ installed-prefix calculations. The path functions accept explicit roots and
 bundle-layout flags, so both bundle and non-bundle path rules can be checked on
 the current host. The macOS Release GUI rebuilt and the focused `dpsim-gui-paths`
 test passed. Linux and Windows native layout validation remains pending.
+
+## IEEE9 shared-network source adapter (2026-12-04)
+
+The legacy IEEE9 base-component conversion and its unit conversions are now
+isolated in `DpsimIeee9NetworkAdapter`; `GuiController::runSimulation()` keeps
+validation, user-facing errors, and result lifecycle while delegating the
+source-specific network input mapping. The adapter returns the same generic
+network runner input and leaves shared simulation and solver paths unchanged.
+The macOS Release GUI and adapter test built, and the focused conversion test
+passed. Linux and Windows execution of this source adapter remain pending.

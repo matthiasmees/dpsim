@@ -38,6 +38,8 @@ qt_add_executable(dpsim-gui
 	DpsimPowerFlow.h
 	DpsimNetworkRunner.cpp
 	DpsimNetworkRunner.h
+	DpsimIeee9NetworkAdapter.cpp
+	DpsimIeee9NetworkAdapter.h
 	DpsimIeee9Runner.h
 	DpsimEmt3CaseGenerator.cpp
 	DpsimEmt3CaseGenerator.h
@@ -266,6 +268,17 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-settings-store
 		COMMAND $<TARGET_FILE:dpsim-gui-settings-store-tests>)
 	set_tests_properties(dpsim-gui-settings-store PROPERTIES TIMEOUT 30)
+	add_executable(dpsim-gui-network-source-adapter-tests
+		DpsimIeee9NetworkAdapterTests.cpp
+		DpsimIeee9NetworkAdapter.cpp
+		DpsimIeee9NetworkAdapter.h)
+	target_link_libraries(dpsim-gui-network-source-adapter-tests PRIVATE
+		Qt6::Core Qt6::Test)
+	target_compile_features(dpsim-gui-network-source-adapter-tests PRIVATE
+		cxx_std_17)
+	add_test(NAME dpsim-gui-network-source-adapter
+		COMMAND $<TARGET_FILE:dpsim-gui-network-source-adapter-tests>)
+	set_tests_properties(dpsim-gui-network-source-adapter PROPERTIES TIMEOUT 30)
 	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
 	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
 endif()
