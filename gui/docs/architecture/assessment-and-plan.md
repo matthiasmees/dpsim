@@ -1618,3 +1618,21 @@ host compatibility functions, so all three paths share one geometry policy.
 The macOS Release GUI target builds; the existing component-port-connection and
 layout/zoom-stress scenarios pass (2/2). Linux and Windows build and runtime
 validation remain pending.
+
+## Large-network connection rendering and drag recovery (2026-12-04)
+
+The large-network canvas now caches route points as flat scene-coordinate arrays
+with matching bounds, avoiding reconstruction of a coordinate object for every
+route point on each repaint. The cache is invalidated when the controller
+replaces the network configuration and rebuilt when scene dimensions change;
+this also fixes the prior bounds cache's same-point-count stale-route case.
+
+The `large-network-interactions` workflow then exposed a missing hit-area alias
+left by the earlier `NetworkCanvasView.qml` extraction. The host still used the
+moved hit area to map pointer coordinates, causing component dragging to fail.
+An explicit component/host alias restores that interaction. The macOS Release
+GUI builds, and `component-port-connection`, `large-network-interactions`, and
+`layout-zoom-stress` pass (3/3). The stress scenario's profiled Canvas frame did
+not include stored route points, so these checks do not establish a quantified
+route-render speedup; route-heavy profiling remains pending. Linux and Windows
+build/runtime validation remain pending.

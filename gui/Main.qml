@@ -15,6 +15,7 @@ ApplicationWindow {
 	property alias gridCanvas: canvasView.gridCanvasItem
 	property alias canvasScene: canvasView.sceneItem
 	property alias componentSearchField: canvasView.searchField
+	property alias largeNetworkHitArea: canvasView.largeNetworkHitAreaItem
 	readonly property string primaryShortcutModifier: Qt.platform.os === "osx" ? "Meta+" : "Ctrl+"
 	visible: true
 	visibility: Window.Maximized
@@ -131,6 +132,10 @@ ApplicationWindow {
 	property bool dark: guiController.theme === "Dark" ||
 		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
 	property var networkConfiguration: guiController.configuration
+	// Diagram routes are immutable members of a configuration snapshot. Drop
+	// their derived render geometry whenever the controller replaces that
+	// snapshot so edits, layout, undo, and project loads cannot reuse stale bounds.
+	onNetworkConfigurationChanged: routeGeometryCache = Object.create(null)
 	// Rebuild each index only when its input changes. Bindings that read the
 	// indexes during rendering never mutate them.
 	readonly property var busLookupById: {
@@ -174,7 +179,7 @@ ApplicationWindow {
 	// from componentArtworkName while a delegate binding is evaluating causes
 	// QML to invalidate that same binding and report a binding loop.
 	property var componentArtworkCacheState: ({values:Object.create(null), size:0})
-	property var routeBoundsCache: Object.create(null)
+	property var routeGeometryCache: Object.create(null)
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
 	property color colorRaised: dark ? "#202a36" : "#e7e5df"
@@ -777,26 +782,25 @@ ApplicationWindow {
 			return null
 		return routes[block.id + "|" + busId]
 	}
-	function routeBoundsForPaint(componentId, busId, route) {
+	function routeGeometryForPaint(componentId, busId, route, sceneWidth, sceneHeight) {
 		var key = componentId + "|" + busId
-		var cached = routeBoundsCache[key]
-		if (cached && cached.pointCount === route.length) return cached
-		var first = route[0]
-		var bounds = {
-			pointCount:route.length,
-			minX:Number(first.x), maxX:Number(first.x),
-			minY:Number(first.y), maxY:Number(first.y)
-		}
+		var cached = routeGeometryCache[key]
+		if (cached && cached.pointCount === route.length &&
+			cached.sceneWidth === sceneWidth && cached.sceneHeight === sceneHeight) return cached
+		var first = route[0], firstX = Number(first.x) * sceneWidth, firstY = Number(first.y) * sceneHeight
+		var geometry = {pointCount:route.length, sceneWidth:sceneWidth, sceneHeight:sceneHeight,
+			points:[firstX, firstY], minX:firstX, maxX:firstX, minY:firstY, maxY:firstY}
 		for (var i = 1; i < route.length; i++) {
 			var point = route[i]
-			var x = Number(point.x), y = Number(point.y)
-			bounds.minX = Math.min(bounds.minX, x)
-			bounds.maxX = Math.max(bounds.maxX, x)
-			bounds.minY = Math.min(bounds.minY, y)
-			bounds.maxY = Math.max(bounds.maxY, y)
+			var x = Number(point.x) * sceneWidth, y = Number(point.y) * sceneHeight
+			geometry.points.push(x, y)
+			geometry.minX = Math.min(geometry.minX, x)
+			geometry.maxX = Math.max(geometry.maxX, x)
+			geometry.minY = Math.min(geometry.minY, y)
+			geometry.maxY = Math.max(geometry.maxY, y)
 		}
-		routeBoundsCache[key] = bounds
-		return bounds
+		routeGeometryCache[key] = geometry
+		return geometry
 	}
 
 	function finishDraggedBlock() {

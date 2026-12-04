@@ -14,6 +14,7 @@ Rectangle {
     property alias gridCanvasItem: gridCanvas
     property alias sceneItem: canvasScene
     property alias searchField: componentSearchField
+    property alias largeNetworkHitAreaItem: largeNetworkHitArea
 
 					SplitView.fillWidth: true; SplitView.fillHeight: true; SplitView.minimumWidth: hostWindow.compact ? 300 : 360
 					color: hostWindow.colorCanvas
@@ -226,24 +227,20 @@ Rectangle {
 							// from the live ports instead of a layout-time route.
 							var route = hostWindow.isOneTerminalBlock(block) ? null : hostWindow.routeForPaint(block, busId, routes)
 							var hasRoute = route && route.length >= 2
+							var routeGeometry = hasRoute ? hostWindow.routeGeometryForPaint(
+								block.id, busId, route, sceneWidth, sceneHeight) : null
 							if (stressPaintStart && hasRoute) {
 								stressRoutedConnectionCount++
 								stressRoutePointCount += route.length
 							}
 							var start, end
 							if (hasRoute) {
-								start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
-								var finalRoutePoint = route[route.length - 1]
-								end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
+								start = {x:routeGeometry.points[0], y:routeGeometry.points[1]}
+								var finalPointOffset = routeGeometry.points.length - 2
+								end = {x:routeGeometry.points[finalPointOffset], y:routeGeometry.points[finalPointOffset + 1]}
 								if (cullToViewport) {
-									var routeBounds = hostWindow.routeBoundsForPaint(
-										block.id, busId, route)
-									var routeMinX = routeBounds.minX * sceneWidth
-									var routeMaxX = routeBounds.maxX * sceneWidth
-									var routeMinY = routeBounds.minY * sceneHeight
-									var routeMaxY = routeBounds.maxY * sceneHeight
-									if (routeMaxX < visibleSceneLeft || routeMinX > visibleSceneRight ||
-										routeMaxY < visibleSceneTop || routeMinY > visibleSceneBottom) return
+									if (routeGeometry.maxX < visibleSceneLeft || routeGeometry.minX > visibleSceneRight ||
+										routeGeometry.maxY < visibleSceneTop || routeGeometry.minY > visibleSceneBottom) return
 								}
 							} else if (iecSymbols) {
 								var bus = hostWindow.findBus(busId)
@@ -255,26 +252,26 @@ Rectangle {
 								start = rectangleEdge(busPoint, componentPoint, 56, 26)
 								end = rectangleEdge(componentPoint, busPoint, 43, 20)
 							}
-							var path = [start]
+							var path = [start.x, start.y]
 							if (hasRoute) {
-								for (var ri = 1; ri < route.length - 1; ri++)
-									path.push({x:route[ri].x * sceneWidth, y:route[ri].y * sceneHeight})
+								for (var routePointOffset = 2; routePointOffset < finalPointOffset; routePointOffset++)
+									path.push(routeGeometry.points[routePointOffset])
 							} else if (iecSymbols) {
 								// Follow the rotated symbol axis with a single local elbow.
 								var componentSide = hostWindow.componentPortSide(block, terminal)
-								if (componentSide === 0 || componentSide === 1) path.push({x:start.x, y:end.y})
-								else path.push({x:end.x, y:start.y})
+								if (componentSide === 0 || componentSide === 1) path.push(start.x, end.y)
+								else path.push(end.x, start.y)
 							} else {
 								var midX = (start.x + end.x) / 2
-								path.push({x:midX, y:start.y}, {x:midX, y:end.y})
+								path.push(midX, start.y, midX, end.y)
 							}
-							path.push(end)
+							path.push(end.x, end.y)
 							if (cullToViewport && !hasRoute) {
-								var minX = path[0].x, maxX = path[0].x
-								var minY = path[0].y, maxY = path[0].y
-								for (var bp = 1; bp < path.length; bp++) {
-									minX = Math.min(minX, path[bp].x); maxX = Math.max(maxX, path[bp].x)
-									minY = Math.min(minY, path[bp].y); maxY = Math.max(maxY, path[bp].y)
+								var minX = path[0], maxX = path[0]
+								var minY = path[1], maxY = path[1]
+								for (var bp = 2; bp < path.length; bp += 2) {
+									minX = Math.min(minX, path[bp]); maxX = Math.max(maxX, path[bp])
+									minY = Math.min(minY, path[bp + 1]); maxY = Math.max(maxY, path[bp + 1])
 								}
 								if (maxX < visibleSceneLeft || minX > visibleSceneRight ||
 									maxY < visibleSceneTop || minY > visibleSceneBottom) return
@@ -299,9 +296,9 @@ Rectangle {
 							ctx.beginPath()
 							for (var gp = 0; gp < connectionGroup.paths.length; gp++) {
 								var connectionPath = connectionGroup.paths[gp]
-								ctx.moveTo(connectionPath[0].x, connectionPath[0].y)
-								for (var gpi = 1; gpi < connectionPath.length; gpi++)
-									ctx.lineTo(connectionPath[gpi].x, connectionPath[gpi].y)
+								ctx.moveTo(connectionPath[0], connectionPath[1])
+								for (var gpi = 2; gpi < connectionPath.length; gpi += 2)
+									ctx.lineTo(connectionPath[gpi], connectionPath[gpi + 1])
 							}
 							ctx.strokeStyle = connectionGroup.color
 							ctx.lineWidth = 1.5 * inverseCanvasScale
@@ -598,7 +595,7 @@ Rectangle {
 									function onCanvasAppearanceChanged() { networkCanvas.requestPaint() }
 								function onConfigurationChanged() {
 									hostWindow.networkConfiguration = controller.configuration
-									hostWindow.routeBoundsCache = Object.create(null)
+									hostWindow.routeGeometryCache = Object.create(null)
 					hostWindow.refreshParameterTableData()
 									networkCanvas.requestPaint()
 									if (hostWindow.selectedComponentId && !hostWindow.isGenericCxxExample() && !hostWindow.selectedComponentData()) {
@@ -607,7 +604,7 @@ Rectangle {
 									}
 								}
 									function onTemplateChanged() {
-									hostWindow.routeBoundsCache = Object.create(null)
+									hostWindow.routeGeometryCache = Object.create(null)
 										hostWindow.selectedComponentId = ""
 										hostWindow.selectedComponentKind = ""
 										hostWindow.pendingWire = null

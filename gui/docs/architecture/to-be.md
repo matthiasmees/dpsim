@@ -119,6 +119,7 @@ flowchart TB
 - Keep compact results, signal selection, plots, and activity-log presentation in `ResultsDock.qml`; `Main.qml` provides the host window state and controller facade.
 - Keep the application header and menu presentation in `ApplicationHeader.qml`; action objects and platform-native shortcut resolution remain owned by `Main.qml` and are passed as grouped maps.
 - Keep canvas rendering, scene layers, port hit targets, and canvas-local controls in `NetworkCanvasView.qml`; host window logic remains the shared command/state owner and the canvas component exposes stable visual aliases for zoom, selection, and view persistence.
+- Cache derived route coordinates and bounds by the current network configuration, and invalidate them when that snapshot changes; keep the cached data flat so repainting does not allocate an object for every route point.
 - Keep symbol sizing, port-side selection, port offsets, and rotated-connection geometry in `CanvasGeometryState.qml`; rendering, hit testing, and connection editing use the host's compatibility functions to share those rules.
 - Keep selected component properties and case-level parameter controls in `PropertiesEditor.qml`; build selected component data and display rows in `PropertiesEditorState.qml`, while the host window owns selection, validation, and edit commands.
 - Keep parameter overview row building, filtering, sorting, selection, sizing, and validated bulk edits in `ParameterTableState.qml`; the root window exposes compatibility aliases for persisted view state and existing UI commands.
