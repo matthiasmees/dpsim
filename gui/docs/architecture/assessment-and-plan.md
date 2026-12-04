@@ -771,3 +771,14 @@ selection, interaction, and rendering. This creates a single reviewable model
 projection boundary without changing source restrictions or block metadata.
 macOS QML build validation is pending; Linux and Windows canvas behavior remain
 pending.
+
+## Large-network canvas stroke batching (2026-12-04)
+
+The large-network canvas now accumulates connection geometry in draw order and
+strokes adjacent connections together when their color and dash style match.
+Route selection, endpoint calculation, bends, colors, and transformer dash
+patterns are preserved. Canvas scale, symbol style, and theme are read once per
+paint instead of once per connection where applicable. The macOS Release GUI
+target rebuilt successfully. Runtime visual/performance comparison and Linux
+and Windows validation remain pending; no speedup is claimed from the build
+alone.

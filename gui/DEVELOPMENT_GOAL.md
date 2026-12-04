@@ -1611,3 +1611,9 @@ claim that the full scope is complete.
   desktop entry and the app stayed alive through a three-second startup check;
   the process was cleaned up. The standard Release build keeps QML profiling
   disabled.
+- Large-network connection paint batching (2026-12-04): the Canvas renderer
+  now emits adjacent same-style connection paths in one stroke while retaining
+  their existing routes, elbows, draw order, colors, and transformer dash
+  styling. The macOS Release GUI target rebuilt successfully. This was an
+  implementation/build check only; runtime visual/performance comparison and
+  Linux/Windows validation remain pending.

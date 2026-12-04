@@ -3209,63 +3209,88 @@ ApplicationWindow {
 											var scale = Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / halfHeight, 1e-6)
 											return {x:center.x + dx / scale, y:center.y + dy / scale}
 										}
+						var canvasScale = Math.max(0.01, diagram.scaleFactor)
+						var inverseCanvasScale = 1 / canvasScale
+						var glyphScale = rootWindow.canvasGlyphScale()
+						var iecSymbols = rootWindow.isIecSymbolStyle()
+						var darkCanvas = rootWindow.dark
+						var connectionGroups = []
 						function drawConnection(block, busId, terminal) {
-											var busPoint = points[busId], componentPoint = centers[block.id]
-											if (!busPoint || !componentPoint) return
-									if (stressPaintStart) stressConnectionCount++
+							var busPoint = points[busId], componentPoint = centers[block.id]
+							if (!busPoint || !componentPoint) return
+							if (stressPaintStart) stressConnectionCount++
 							var color = block.kind === "transformer" || block.kind === "source"
-								? (rootWindow.dark ? "#6398d7" : "#467fc2")
-								: (rootWindow.dark ? "#3d9f91" : "#188b7c")
-				// One-terminal assets can switch between horizontal and vertical
-				// artwork as the bus moves, so their short connections are rebuilt
-				// from the live ports instead of a layout-time route.
-				var route = rootWindow.isOneTerminalBlock(block) ? null : rootWindow.routeForPaint(block, busId, routes)
-				var hasRoute = route && route.length >= 2
-								if (stressPaintStart && hasRoute) {
-									stressRoutedConnectionCount++
-									stressRoutePointCount += route.length
-								}
-				var start, end
-				if (hasRoute) {
-					start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
-					var finalRoutePoint = route[route.length - 1]
-					end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
-				} else {
-					var glyphScale = rootWindow.canvasGlyphScale()
-					if (rootWindow.isIecSymbolStyle()) {
-						var bus = rootWindow.findBus(busId)
-						var side = rootWindow.busPortSide(bus, block.x, block.y)
-						var offset = rootWindow.busPortOffset(bus, side, glyphScale)
-						start = {x: busPoint.x + offset.x, y: busPoint.y + offset.y}
-						end = rootWindow.componentPortPosition(block, terminal, glyphScale)
-					} else {
-					start = rectangleEdge(busPoint, componentPoint, 56, 26)
-					end = rectangleEdge(componentPoint, busPoint, 43, 20)
-				}
-				}
-										ctx.beginPath(); ctx.moveTo(start.x, start.y)
-										if (hasRoute) {
-											for (var ri = 1; ri < route.length - 1; ri++)
-												ctx.lineTo(route[ri].x * sceneWidth, route[ri].y * sceneHeight)
-								} else if (rootWindow.isIecSymbolStyle()) {
-									// Follow the rotated symbol axis with a single local elbow.
-									var side = rootWindow.componentPortSide(block, terminal)
-									if (side === 0 || side === 1) ctx.lineTo(start.x, end.y)
-									else ctx.lineTo(end.x, start.y)
-								} else {
-									var midX = (start.x + end.x) / 2
-									ctx.lineTo(midX, start.y); ctx.lineTo(midX, end.y)
-								}
-										ctx.lineTo(end.x, end.y); ctx.strokeStyle = color
-										ctx.lineWidth = 1.5 / Math.max(0.01, diagram.scaleFactor); ctx.setLineDash(block.kind === "transformer" ? [6 / Math.max(0.01, diagram.scaleFactor), 4 / Math.max(0.01, diagram.scaleFactor)] : []); ctx.stroke(); ctx.setLineDash([])
-										}
-										for (var wi = 0; wi < blocks.length; wi++) {
-											var wiredBlock = blocks[wi]
-											if (wiredBlock.from && wiredBlock.to) {
+								? (darkCanvas ? "#6398d7" : "#467fc2")
+								: (darkCanvas ? "#3d9f91" : "#188b7c")
+							// One-terminal assets can switch between horizontal and vertical
+							// artwork as the bus moves, so rebuild their short connections
+							// from the live ports instead of a layout-time route.
+							var route = rootWindow.isOneTerminalBlock(block) ? null : rootWindow.routeForPaint(block, busId, routes)
+							var hasRoute = route && route.length >= 2
+							if (stressPaintStart && hasRoute) {
+								stressRoutedConnectionCount++
+								stressRoutePointCount += route.length
+							}
+							var start, end
+							if (hasRoute) {
+								start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
+								var finalRoutePoint = route[route.length - 1]
+								end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
+							} else if (iecSymbols) {
+								var bus = rootWindow.findBus(busId)
+								var side = rootWindow.busPortSide(bus, block.x, block.y)
+								var offset = rootWindow.busPortOffset(bus, side, glyphScale)
+								start = {x: busPoint.x + offset.x, y: busPoint.y + offset.y}
+								end = rootWindow.componentPortPosition(block, terminal, glyphScale)
+							} else {
+								start = rectangleEdge(busPoint, componentPoint, 56, 26)
+								end = rectangleEdge(componentPoint, busPoint, 43, 20)
+							}
+							var path = [start]
+							if (hasRoute) {
+								for (var ri = 1; ri < route.length - 1; ri++)
+									path.push({x:route[ri].x * sceneWidth, y:route[ri].y * sceneHeight})
+							} else if (iecSymbols) {
+								// Follow the rotated symbol axis with a single local elbow.
+								var componentSide = rootWindow.componentPortSide(block, terminal)
+								if (componentSide === 0 || componentSide === 1) path.push({x:start.x, y:end.y})
+								else path.push({x:end.x, y:start.y})
+							} else {
+								var midX = (start.x + end.x) / 2
+								path.push({x:midX, y:start.y}, {x:midX, y:end.y})
+							}
+							path.push(end)
+							var dashed = block.kind === "transformer"
+							var group = connectionGroups.length ? connectionGroups[connectionGroups.length - 1] : null
+							if (!group || group.color !== color || group.dashed !== dashed) {
+								group = {color:color, dashed:dashed, paths:[]}
+								connectionGroups.push(group)
+							}
+							group.paths.push(path)
+						}
+						for (var wi = 0; wi < blocks.length; wi++) {
+							var wiredBlock = blocks[wi]
+							if (wiredBlock.from && wiredBlock.to) {
 								drawConnection(wiredBlock, wiredBlock.from, 0)
 								drawConnection(wiredBlock, wiredBlock.to, 1)
 							} else if (wiredBlock.bus) drawConnection(wiredBlock, wiredBlock.bus, 0)
-										}
+						}
+						for (var gi = 0; gi < connectionGroups.length; gi++) {
+							var connectionGroup = connectionGroups[gi]
+							ctx.beginPath()
+							for (var gp = 0; gp < connectionGroup.paths.length; gp++) {
+								var connectionPath = connectionGroup.paths[gp]
+								ctx.moveTo(connectionPath[0].x, connectionPath[0].y)
+								for (var gpi = 1; gpi < connectionPath.length; gpi++)
+									ctx.lineTo(connectionPath[gpi].x, connectionPath[gpi].y)
+							}
+							ctx.strokeStyle = connectionGroup.color
+							ctx.lineWidth = 1.5 * inverseCanvasScale
+							ctx.setLineDash(connectionGroup.dashed ? [6 * inverseCanvasScale, 4 * inverseCanvasScale] : [])
+							ctx.stroke()
+						}
+						ctx.setLineDash([])
+
 						if (stressPaintStart) {
 							stressPhases.connectionsMs = Date.now() - stressPhaseStart
 							stressPhaseStart = Date.now()
