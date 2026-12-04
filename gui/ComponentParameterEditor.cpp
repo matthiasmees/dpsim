@@ -584,6 +584,120 @@ bool ComponentParameterEditor::isEditable(const QVariantMap &configuration,
   return false;
 }
 
+bool ComponentParameterEditor::isDisplayable(
+    const QVariantMap &configuration, const QString &componentId,
+    const QString &key, const QString &kind, const QString &listKey) {
+  QVariantMap component;
+  for (const QVariant &entry : configuration.value(listKey).toList()) {
+    const QVariantMap candidate = entry.toMap();
+    if (candidate.value(QStringLiteral("id")).toString() == componentId) {
+      component = candidate;
+      break;
+    }
+  }
+  if (component.isEmpty())
+    return false;
+
+  const QVariantMap parameters =
+      component.value(QStringLiteral("parameters")).toMap();
+  const QVariant value = component.contains(QStringLiteral("parameters"))
+                             ? parameters.value(key)
+                             : component.value(key);
+  if (!value.isValid() || value.metaType().id() == QMetaType::Bool ||
+      !value.canConvert<double>())
+    return false;
+
+  if (listKey == QStringLiteral("emt3Components")) {
+    static const QSet<QString> kinds{
+        QStringLiteral("pi-line"),
+        QStringLiteral("ssn-pi-line"),
+        QStringLiteral("ssn-rlc"),
+        QStringLiteral("half-decoupling-line"),
+        QStringLiteral("rx-line"),
+        QStringLiteral("resistor"),
+        QStringLiteral("series-resistor"),
+        QStringLiteral("transformer"),
+        QStringLiteral("ssn-transformer"),
+        QStringLiteral("inductor"),
+        QStringLiteral("piecewise-linear-inductor"),
+        QStringLiteral("ssn-inductor"),
+        QStringLiteral("ssn-capacitor"),
+        QStringLiteral("capacitor"),
+        QStringLiteral("shunt"),
+        QStringLiteral("series-switch"),
+        QStringLiteral("switch"),
+        QStringLiteral("synchronous-generator-ideal"),
+        QStringLiteral("synchronous-generator-transient-stability"),
+        QStringLiteral("ssn-synchronous-generator"),
+        QStringLiteral("ssn-gfm"),
+        QStringLiteral("ssn-induction-motor"),
+        QStringLiteral("gfl"),
+        QStringLiteral("ssn-gfl"),
+        QStringLiteral("ssn-gfl-split"),
+        QStringLiteral("vsi-average-dq"),
+        QStringLiteral("vsi-state-space"),
+        QStringLiteral("vsi-voltage-control-vco"),
+        QStringLiteral("pq-load"),
+        QStringLiteral("rx-load"),
+        QStringLiteral("current-source"),
+        QStringLiteral("controlled-current-source"),
+        QStringLiteral("ssn-impedance-load"),
+        QStringLiteral("network-injection"),
+        QStringLiteral("voltage-source"),
+        QStringLiteral("controlled-voltage-source"),
+        QStringLiteral("voltage-source-norton")};
+    return kinds.contains(kind);
+  }
+
+  if (kind == QStringLiteral("load"))
+    return QSet<QString>{QStringLiteral("activePowerW"),
+                         QStringLiteral("activePowerKw"),
+                         QStringLiteral("activePowerMw"),
+                         QStringLiteral("reactivePowerVar"),
+                         QStringLiteral("reactivePowerKvar"),
+                         QStringLiteral("reactivePowerMvar"),
+                         QStringLiteral("resistanceOhm"),
+                         QStringLiteral("reactanceOhm"),
+                         QStringLiteral("impedanceOhm")}
+        .contains(key);
+  if (kind == QStringLiteral("line"))
+    return QSet<QString>{QStringLiteral("resistanceOhm"),
+                         QStringLiteral("inductanceH"),
+                         QStringLiteral("capacitanceF"),
+                         QStringLiteral("conductanceS")}
+        .contains(key);
+  if (kind == QStringLiteral("transformer"))
+    return QSet<QString>{QStringLiteral("resistanceOhm"),
+                         QStringLiteral("inductanceH"),
+                         QStringLiteral("nominalVoltagePrimaryV"),
+                         QStringLiteral("nominalVoltageSecondaryV"),
+                         QStringLiteral("ratioAbs")}
+        .contains(key);
+  if (kind == QStringLiteral("source"))
+    return QSet<QString>{QStringLiteral("activePowerW"),
+                         QStringLiteral("activePowerKw"),
+                         QStringLiteral("activePowerMw"),
+                         QStringLiteral("reactivePowerVar"),
+                         QStringLiteral("reactivePowerKvar"),
+                         QStringLiteral("reactivePowerMvar"),
+                         QStringLiteral("activePowerSetpointW"),
+                         QStringLiteral("activePowerSetpointKw"),
+                         QStringLiteral("activePowerSetpointMw"),
+                         QStringLiteral("reactivePowerSetpointVar"),
+                         QStringLiteral("reactivePowerSetpointKvar"),
+                         QStringLiteral("reactivePowerSetpointMvar"),
+                         QStringLiteral("voltageV"),
+                         QStringLiteral("voltageSetpointV"),
+                         QStringLiteral("ratedPowerVA"),
+                         QStringLiteral("ratedPowerKVA"),
+                         QStringLiteral("ratedPowerMVA"),
+                         QStringLiteral("resistanceOhm"),
+                         QStringLiteral("reactanceOhm"),
+                         QStringLiteral("reactancePu")}
+        .contains(key);
+  return false;
+}
+
 QVariant ComponentParameterEditor::currentValue(
     const QVariantMap &configuration, const QString &componentId,
     const QString &key) {

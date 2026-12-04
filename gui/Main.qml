@@ -1786,7 +1786,8 @@ ApplicationWindow {
 			genericCxx: rootWindow.isGenericCxxExample(),
 			templateId: guiController.templateId,
 			modelLabel: function(kind) { return guiController.componentModelDisplayLabel(kind) },
-			isEditable: function(id, key) { return guiController.isComponentParameterEditable(id, key) }
+			isEditable: function(id, key) { return guiController.isComponentParameterEditable(id, key) },
+			isDisplayable: function(id, key, kind, listKey) { return guiController.isComponentParameterDisplayable(id, key, kind, listKey) }
 		})
 	}
 	function allParameterTableRows() {

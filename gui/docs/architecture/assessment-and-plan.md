@@ -962,3 +962,15 @@ Release GUI target rebuilt successfully. The focused canvas UI verifier showed
 the timestep text returning to its original value and the configuration
 remaining unchanged, but could not activate the top-level window (`active=0`,
 no focus object), so native interactive validation remains pending.
+
+## Shared Parameter Overview projection (2026-12-04)
+
+The QML parameter table previously carried its own candidate-field lists for
+base networks and native EMT components while `ComponentParameterEditor`
+separately determined whether a displayed field could be changed. Candidate
+projection now runs through `ComponentParameterEditor::isDisplayable`, exposed
+to QML by `GuiController`; this keeps model-source and component-kind display
+rules in the C++ domain/editor boundary. The QML layer continues to format
+labels and values, and uses `isEditable` for write availability. The macOS
+Release GUI target rebuilt successfully. Interactive presentation and native
+Linux/Windows validation remain pending.

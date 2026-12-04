@@ -1281,6 +1281,13 @@ bool GuiController::isComponentParameterEditable(
                                                componentId, key);
 }
 
+bool GuiController::isComponentParameterDisplayable(
+    const QString &componentId, const QString &key, const QString &kind,
+    const QString &listKey) const {
+  return ComponentParameterEditor::isDisplayable(
+      m_configuration, componentId, key, kind, listKey);
+}
+
 bool GuiController::setComponentValues(const QVariantList &edits) {
   if (edits.isEmpty() || m_running || m_previewing)
     return false;

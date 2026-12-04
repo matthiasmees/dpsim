@@ -256,10 +256,7 @@ function buildRows(configuration, options) {
 					});
 					continue;
 				}
-				var isNative = listKey === "emt3Components";
-				var baseEditable = (kind === "load" && ["activePowerW", "activePowerKw", "activePowerMw", "reactivePowerVar", "reactivePowerKvar", "reactivePowerMvar", "resistanceOhm", "reactanceOhm", "impedanceOhm"].includes(key)) || (kind === "line" && ["resistanceOhm", "inductanceH", "capacitanceF", "conductanceS"].includes(key)) || (kind === "transformer" && ["resistanceOhm", "inductanceH", "nominalVoltagePrimaryV", "nominalVoltageSecondaryV", "ratioAbs"].includes(key)) || (kind === "source" && ["activePowerW", "activePowerKw", "activePowerMw", "reactivePowerVar", "reactivePowerKvar", "reactivePowerMvar", "activePowerSetpointW", "activePowerSetpointKw", "activePowerSetpointMw", "reactivePowerSetpointVar", "reactivePowerSetpointKvar", "reactivePowerSetpointMvar", "voltageV", "voltageSetpointV", "ratedPowerVA", "ratedPowerKVA", "ratedPowerMVA", "resistanceOhm", "reactanceOhm", "reactancePu"].includes(key));
-				var canvasEditable = isNative && ["pi-line", "ssn-pi-line", "ssn-rlc", "half-decoupling-line", "rx-line", "resistor", "series-resistor", "transformer", "ssn-transformer", "inductor", "piecewise-linear-inductor", "ssn-inductor", "ssn-capacitor", "capacitor", "shunt", "series-switch", "switch", "synchronous-generator-ideal", "synchronous-generator-transient-stability", "ssn-synchronous-generator", "ssn-gfm", "ssn-induction-motor", "gfl", "ssn-gfl", "ssn-gfl-split", "vsi-average-dq", "vsi-state-space", "vsi-voltage-control-vco", "pq-load", "rx-load", "current-source", "controlled-current-source", "ssn-impedance-load", "network-injection", "voltage-source", "controlled-voltage-source", "voltage-source-norton"].includes(kind);
-				if ((isNative && canvasEditable) || baseEditable) {
+				if (options.isDisplayable && options.isDisplayable(id, key, kind, listKey)) {
 					var label = parameterValueLabel(key);
 					editable.push({
 						key: key,

@@ -162,6 +162,9 @@ public:
                                      const QString &key, double value);
   Q_INVOKABLE bool isComponentParameterEditable(const QString &componentId,
                                                const QString &key) const;
+  Q_INVOKABLE bool isComponentParameterDisplayable(
+      const QString &componentId, const QString &key, const QString &kind,
+      const QString &listKey) const;
   Q_INVOKABLE bool setComponentValues(const QVariantList &edits);
   Q_INVOKABLE void setComponentName(const QString &componentId,
                                     const QString &name);

@@ -20,6 +20,9 @@ public:
   static bool isEditable(const QVariantMap &configuration,
                          const QString &templateId,
                          const QString &componentId, const QString &key);
+  static bool isDisplayable(const QVariantMap &configuration,
+                            const QString &componentId, const QString &key,
+                            const QString &kind, const QString &listKey);
   static QVariant currentValue(const QVariantMap &configuration,
                                const QString &componentId,
                                const QString &key);
