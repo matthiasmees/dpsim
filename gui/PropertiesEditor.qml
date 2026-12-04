@@ -48,7 +48,7 @@ Rectangle {
 								spacing: 3
 								Label { Layout.fillWidth: true; text: modelData.label; color: hostWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WrapAnywhere }
 								CheckBox {
-									visible: modelData.booleanValue
+						visible: modelData.booleanValue === true
 								text: modelData.value === "true" ? "Closed" : "Open"
 								checked: modelData.value === "true"
 								onToggled: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, modelData.key, checked ? 1 : 0)

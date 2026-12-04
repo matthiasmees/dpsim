@@ -9616,9 +9616,51 @@ int main(int argc, char *argv[]) {
                                .value(QStringLiteral("genericTopology"))
                                .toMap();
     const int buses = topology.value(QStringLiteral("buses")).toList().size();
-    const QVariantList importedComponents =
+    QVariantList importedComponents =
         topology.value(QStringLiteral("components")).toList();
     const int components = importedComponents.size();
+    bool importedAutoLayoutApplied = false;
+    if (window && buses > 0 && components > 0) {
+      const QVariantMap layoutComponent = importedComponents.first().toMap();
+      const QString layoutComponentId =
+          layoutComponent.value(QStringLiteral("id")).toString();
+      const double originalX =
+          layoutComponent.value(QStringLiteral("x"), 0.5).toDouble();
+      const double originalY =
+          layoutComponent.value(QStringLiteral("y"), 0.5).toDouble();
+      const double displacedX =
+          originalX < 0.72 ? originalX + 0.18 : originalX - 0.18;
+      controller.moveComponent(QStringLiteral("component"), layoutComponentId,
+                               displacedX, originalY);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      const bool autoLayoutTriggered =
+          QMetaObject::invokeMethod(window, "performAutoLayout");
+      QEventLoop layoutLoop;
+      QObject::connect(&controller, &GuiController::layoutingChanged,
+                       &layoutLoop, [&controller, &layoutLoop]() {
+                         if (!controller.layouting())
+                           layoutLoop.quit();
+                       });
+      QTimer::singleShot(30000, &layoutLoop, &QEventLoop::quit);
+      if (autoLayoutTriggered && controller.layouting())
+        layoutLoop.exec();
+      topology = controller.configuration()
+                     .value(QStringLiteral("genericTopology"))
+                     .toMap();
+      importedComponents =
+          topology.value(QStringLiteral("components")).toList();
+      const QVariantList laidOutBuses =
+          topology.value(QStringLiteral("buses")).toList();
+      const QVariantList laidOutComponents =
+          topology.value(QStringLiteral("components")).toList();
+      importedAutoLayoutApplied =
+          autoLayoutTriggered && !controller.layouting() &&
+          controller.errorTitle().isEmpty() && laidOutBuses.size() == buses &&
+          laidOutComponents.size() == components &&
+          !topology.value(QStringLiteral("routes")).toMap().isEmpty() &&
+          topology.value(QStringLiteral("canvasWidth")).toDouble() > 0.0 &&
+          topology.value(QStringLiteral("canvasHeight")).toDouble() > 0.0;
+    }
     const QString rotationComponentId = importedComponents.isEmpty()
                                             ? QString{}
                                             : importedComponents.first()
@@ -9721,14 +9763,15 @@ int main(int argc, char *argv[]) {
     const bool passed =
         importStarted && importFinished && !sourcePath.isEmpty() &&
         controller.errorTitle().isEmpty() && buses > 0 && components > 0 &&
-        canvasReady && importedComponentRotates && cppRotationRoundTrip &&
-        zoomResponsive && zoomLatencyMs < 1200;
+        canvasReady && importedAutoLayoutApplied && importedComponentRotates &&
+        cppRotationRoundTrip && zoomResponsive && zoomLatencyMs < 1200;
     QTextStream(stdout) << "DPsim C++ import " << (passed ? "passed" : "failed")
                         << " (source=" << sourcePath
                         << ", template=" << controller.templateId()
                         << ", buses/components=" << buses << "/" << components
                         << ", canvas ready=" << canvasReady
                         << ", tiled=" << tiledCanvas
+                        << ", auto layout applied=" << importedAutoLayoutApplied
                         << ", C++ GUI rotate enabled/triggered="
                         << rotationAvailable << "/" << rotationTriggerInvoked
                         << ", C++ component rotates="

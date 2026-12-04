@@ -156,21 +156,21 @@ or widget alone does not count as a source-specific test. C++ examples remain
 restricted to operations their authored executable and imported topology can
 safely support.
 
-| Capability | Built-in networks | Imported C++ examples | Blank Canvas |
-|---|---|---|---|
-| Open/create and render topology | Covered by `benchmark-switching`, `ieee118-open`, and `network-benchmarks` | Covered for read-only topology and source roundtrip by `cpp-readonly-import` and `cpp-import-export`; exact installed source catalog also checked by `cpp-import-path` | Covered by `emt3-canvas-ui`, `component-drop`, and `component-port-connection` |
-| Select, inspect, and edit supported properties | Covered by `power-flow-roles`, `benchmark-switching`, and `network-benchmarks` | Topology editing is intentionally read-only; a source-specific editable parameter propagation test is pending | Covered for component placement, parameter/settings editing, and event paths by `emt3-canvas-ui`, `canvas-settings`, and `large-network-interactions` |
-| Simulation configuration and PF/DP/EMT behavior | Covered for supported template/domain combinations by `network-benchmarks` and `sequential-runs`; unsupported combinations remain explicitly rejected | Authored execution is supported, but GUI controls do not reconstruct arbitrary C++ source. Exact per-example domain and editable-parameter coverage remains pending | Covered for supported registry-backed components and events by `network-benchmarks`, `emt3-canvas-ui`, `sequential-runs`, and the SSN regressions |
-| Save/reopen, results, and plotting | Project, layout, and plot persistence are covered by `project-persistence`, `layout-persistence`, and `plot-workspace`; built-in-specific plot-run switching coverage remains partial | Shared project format can store imported state, but C++-source-specific save/reopen plus results reload coverage is pending | Covered by integrated save/reopen, repeated-run, and plot checks in `layout-zoom-stress`, `project-persistence`, and `plot-workspace` |
-| Auto-layout, zoom, and canvas interaction | Covered for built-in switching and large networks by `layout-zoom-stress` and `large-network-interactions` | Imported topology is read-only; viewport controls and layout behavior for imported C++ topology need a source-specific check | Covered by `layout-zoom-stress`, `component-port-connection`, and `large-network-interactions` |
-| Rotate 90° and preserve project state | `project-persistence` covers IEEE9, slack/PiLine/load, IEEE39, and IEEE118; `benchmark-switching` exercises the shared GUI rotate command | `cpp-import-path` exercises QML selection/rotation and `.sim` save/load for an imported example | `component-drop` exercises the shared QML rotate command; `project-persistence` covers Blank Canvas `.sim` save/load |
+| Capability | Built-in networks | Imported CIM networks | Imported C++ examples | Blank Canvas |
+|---|---|---|---|---|
+| Open/create and render topology | Covered by `benchmark-switching`, `ieee118-open`, and `network-benchmarks` | Bundled IEEE9/39/118 canvas import and render checks pass in `cim-canvas-ieee9/39/118` | Read-only topology and source roundtrip are covered by `cpp-readonly-import` and `cpp-import-export`; the loaded IEEE9 example is checked by `cpp-import-path` | Covered by `emt3-canvas-ui`, `component-drop`, and `component-port-connection` |
+| Select, inspect, and edit supported properties | Covered by `power-flow-roles`, `benchmark-switching`, and `network-benchmarks` | Canvas parameter overview and imported equipment details are covered by `cim-canvas` and `cim-parameter-overview-ieee118`; edit propagation coverage remains partial | Imported topology and parameters are intentionally read-only because the authored executable cannot accept arbitrary GUI edits; the property panel exposes values as non-editable and says the run uses the authored model | Covered for component placement, parameter/settings editing, and event paths by `emt3-canvas-ui`, `canvas-settings`, and `large-network-interactions` |
+| Simulation configuration and PF/DP/EMT behavior | Covered for supported template/domain combinations by `network-benchmarks` and `sequential-runs`; unsupported combinations remain explicitly rejected | Bundled imported cases have PF/DP/EMT checks in `cim-import-ieee9/39/118` and `cim-dp-pf-initialization-ieee9/39/118`, `cim-emt-pf-initialization-ieee9/39/118`; profile/domain limitations are reported by import validation | Authored execution is supported; the GUI does not claim to reconstruct or switch the domain of arbitrary C++ source. Per-example domain coverage remains partial | Covered for supported registry-backed components and events by `network-benchmarks`, `emt3-canvas-ui`, `sequential-runs`, and the SSN regressions |
+| Save/reopen, results, and plotting | Project, layout, and plot persistence are covered by `project-persistence`, `layout-persistence`, and `plot-workspace`; built-in-specific plot-run switching coverage remains partial | CIM canvas verifier saves and reloads a rotated imported project; result reload/plot coverage across every profile remains partial | `cpp-import-path` saves and reloads the rotated imported topology; source-specific result reload and plot coverage remains pending | Covered by integrated save/reopen, repeated-run, and plot checks in `layout-zoom-stress`, `project-persistence`, and `plot-workspace` |
+| Auto-layout, zoom, and canvas interaction | Covered for built-in switching and large networks by `layout-zoom-stress` and `large-network-interactions` | Canvas import checks cover completed auto-layout and fit-to-view; source-specific zoom/pan interaction coverage remains partial | `cpp-import-path` moves an imported block, triggers the shared Auto Layout action, verifies resulting routes/canvas dimensions, and checks zoom responsiveness | Covered by `layout-zoom-stress`, `component-port-connection`, and `large-network-interactions` |
+| Rotate 90° and preserve project state | `project-persistence` covers IEEE9, slack/PiLine/load, IEEE39, and IEEE118; `benchmark-switching` exercises the shared GUI rotate command | `cim-canvas-ieee9/39/118` selects equipment, invokes the shared QML rotate action, checks electrical-state preservation, and round-trips `.sim` | `cpp-import-path` exercises QML selection/rotation and `.sim` save/load for an imported example | `component-drop` exercises the shared QML rotate command; `project-persistence` covers Blank Canvas `.sim` save/load |
 
 Cross-cutting logging, themes, and result sampling have separate checks
 (`logging-settings`, `theme-consistency`, and `csv-result-sampling`). This
 matrix is a current coverage record, not a parity-complete claim. Linux has
-the broadest integrated platform validation; the macOS checks recorded in
-this continuation are focused. Windows builds and all source-specific gaps
-above remain pending.
+the broadest integrated platform validation; the latest macOS changes have
+focused Release checks. Windows builds and the explicitly partial/pending
+source-specific behaviors above remain pending.
 
 - The same Qt/C++ GUI target and QML module are used across platforms. CMake has macOS-specific bundle deployment, Windows deployment, and Linux desktop file/icon installation; Linux expects system Qt libraries.
 - The Fedora developer dependency script omitted all Qt GUI development packages, and the documented Fedora install command omitted Qt Svg. Both now include `qt6-qtsvg-devel`.
@@ -1293,6 +1293,20 @@ voltage labels and inputs should appear. That UI policy now lives in
 shared list also removes a duplicate `synchronous-generator-4pcm` entry. The
 macOS Release GUI build, EMT canvas UI, and network-validator checks passed
 (2/2); Linux and Windows validation remain pending.
+
+## Imported C++ auto-layout parity (2026-12-04)
+
+The C++ example parity check previously verified the imported canvas and zoom
+but did not invoke Auto Layout on that source. `cpp-import-path` now moves one
+imported topology block, triggers the shared QML Auto Layout action, waits for
+the background layout, and verifies that routes and canvas dimensions are
+applied while bus/component counts remain stable. That workflow exposed a
+missing boolean metadata value in read-only C++ parameter rows; the property
+checkbox now treats only explicit `true` as visible, removing the QML runtime
+warning without enabling an unsupported edit. The macOS Release build plus the
+C++ import-path and Blank Canvas UI checks passed (2/2). Linux and Windows
+validation remain pending; the verifier uses
+`examples/cxx/Imported/ieee9_roundtrip.cpp` and does not touch `examples/cim/`.
 
 ## Cross-source component rotation and CIM canvas cache repair (2026-12-04)
 

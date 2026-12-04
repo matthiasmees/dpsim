@@ -2035,3 +2035,11 @@ must be consistent across source types and operating systems.
   `synchronous-generator-4pcm` entry from the prior inline lists. The macOS
   Release GUI build, EMT canvas UI, and network-validator checks passed (2/2).
   Linux and Windows validation remain pending.
+- Imported C++ auto-layout parity (2026-12-04): `cpp-import-path` now moves a
+  loaded IEEE9 C++ topology block, invokes the shared Auto Layout action, and
+  checks that the worker applies routes and canvas dimensions without changing
+  the imported bus/component counts. The same source check covers QML rotation,
+  project round-trip, and zoom. The C++ property view also no longer emits a
+  QML bool-binding warning when read-only rows omit boolean metadata. The macOS
+  Release build plus C++ import-path and Blank Canvas UI checks passed (2/2);
+  Linux and Windows validation remain pending.
