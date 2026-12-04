@@ -632,3 +632,12 @@ to coordinate popup visibility and mutual exclusion, while the component owns
 the logging controls and presentation. The macOS Release GUI rebuilt, and the
 focused logging checkbox interaction passed, including disabled-child state
 and preference changes. Linux and Windows runtime validation remain pending.
+
+## Simulation settings popup extraction (2026-12-04)
+
+Simulation appearance, symbol style, and canvas sizing controls now live in
+`SimulationSettingsPopup.qml`. The host window and controller are explicit
+inputs; `Main.qml` continues to own popup coordination and persisted visibility
+state. The macOS Release GUI rebuilt, and the focused EMT canvas UI check passed
+with the settings popup visible while the canvas and results dock remained
+available. Linux and Windows runtime validation remain pending.

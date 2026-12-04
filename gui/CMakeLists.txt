@@ -91,6 +91,7 @@ qt_add_qml_module(dpsim-gui
 		ParameterTableModel.js
 		PlotWorkspaceWindow.qml
 		LoggingSettingsPopup.qml
+		SimulationSettingsPopup.qml
 		EngineeringUnits.js
 		SymbolImage.qml
 		ResultPlot.qml

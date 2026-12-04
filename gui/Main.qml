@@ -5144,41 +5144,10 @@ ApplicationWindow {
 		controller: guiController
 	}
 
-	Popup {
+	SimulationSettingsPopup {
 		id: settingsPopup
-		objectName: "settingsPopup"
-		parent: rootWindow.contentItem
-		x: Math.max(12, rootWindow.width - width - 16)
-		y: 68
-		width: Math.min(430, rootWindow.width - 24)
-		height: Math.min(520, rootWindow.height - 100)
-		padding: 16
-		modal: false
-		focus: true
-		closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-		background: Rectangle { color: rootWindow.colorPanel; border.color: rootWindow.colorLine; radius: 8 }
-		onOpened: rootWindow.settingsPanelOpen = true
-		onClosed: rootWindow.settingsPanelOpen = false
-		ColumnLayout {
-			anchors.fill: parent; spacing: 10
-			RowLayout { Label { text: "Simulation & canvas settings"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: settingsPopup.close() } }
-			Label { Layout.fillWidth: true; text: "Time step and duration are always available beside Run and Stop. Solver choice is determined by the simulation domain and model."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
-			Label { text: "Canvas label size · " + Math.round(guiController.canvasFontScale * 100) + "%"; color: rootWindow.colorText }
-			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.canvasFontScale; onMoved: guiController.setCanvasFontScale(value) }
-			Label { text: "Component size · " + Math.round(guiController.blockSizeScale * 100) + "%"; color: rootWindow.colorText }
-			Slider { Layout.fillWidth: true; from: 0.75; to: 1.5; value: guiController.blockSizeScale; onMoved: guiController.setBlockSizeScale(value) }
-			RowLayout { Label { text: "Appearance"; color: rootWindow.colorText } ComboBox { model: ["System", "Light", "Dark"]; currentIndex: model.indexOf(guiController.theme); onActivated: guiController.theme = currentText } }
-			RowLayout {
-				Label { text: "Canvas symbols"; color: rootWindow.colorText }
-				ComboBox {
-					model: ["Rectangle blocks", "IEC teaching symbols"]
-					currentIndex: rootWindow.isIecSymbolStyle() ? 1 : 0
-					onActivated: guiController.setSymbolStyle(currentIndex === 1 ? "IEC" : "Rectangle")
-				}
-			}
-			Item { Layout.fillHeight: true }
-			Button { text: "Reset canvas sizes"; onClicked: { guiController.setCanvasFontScale(1.0); guiController.setBlockSizeScale(1.0) } }
-		}
+		hostWindow: rootWindow
+		controller: guiController
 	}
 
 	Dialog {
