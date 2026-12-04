@@ -246,14 +246,14 @@ passes its build root so the same check runs in CI.
 The Release GUI rebuilt successfully, and the five C++ import/export, read-only
 import, source-path, `.sim`, and project-persistence regressions passed. The
 install verifier passed a lightweight symlink fixture containing all 139
-manifest sources and executables.
-A full local component install with all examples enabled could not complete:
-copying the 139 standalone example executables exceeded the host's disk quota.
-The temporary partial install was removed. The CI package uses
-`DPSIM_BUILD_EXAMPLES=OFF`, so it checks the GUI and empty manifest path without
-installing the large executable set; this CI configuration has not yet run
-remotely. A complete examples-enabled install still needs validation on a host
-with sufficient package space.
+manifest sources and executables. An examples-enabled `DPsimGUI` component
+installed into a fresh `/home` prefix and passed `VerifyGuiInstall.cmake`,
+including dependency checks and all 139 source/executable entries. Its installed
+theme check, IEEE9 PF run, and packaged standalone C++ PF example also passed.
+The first staging attempt under `/tmp` exceeded that filesystem's quota; its
+partial install was removed before rerunning on `/home`. The Linux CI job uses
+`DPSIM_BUILD_EXAMPLES=OFF` to avoid building/installing the large executable
+set, so its empty-manifest path still awaits a remote CI run.
 
 ## Linux CI parity regression expansion (2026-12-04)
 
