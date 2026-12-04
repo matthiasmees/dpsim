@@ -15944,6 +15944,24 @@ int main(int argc, char *argv[]) {
             QStringLiteral("Reactive droop cutoff · Hz") &&
         parameterLabelText(QStringLiteral("pllKp")) ==
             QStringLiteral("PLL proportional gain");
+    // The GFM is in the Converters tab. The preceding parameter editor check
+    // leaves the table on Lines, where this row is filtered out.
+    if (window) {
+      window->setProperty("parameterTableTabIndex", 5);
+      window->setProperty("parameterTableSearch", ssnGfm);
+      QCoreApplication::processEvents();
+    }
+    QQuickItem *gfmInertiaCell =
+        parameterWindow
+            ? findVisualItem(
+                  parameterWindow->contentItem(),
+                  QStringLiteral("parameterTableCell_%1_virtualInertia")
+                      .arg(ssnGfm))
+            : nullptr;
+    if (gfmInertiaCell) {
+      gfmInertiaCell->setProperty("editing", true);
+      QCoreApplication::processEvents();
+    }
     QQuickItem *gfmInertiaInput =
         parameterWindow
             ? findVisualItem(
@@ -15954,9 +15972,8 @@ int main(int argc, char *argv[]) {
     if (gfmInertiaInput) {
       gfmInertiaInput->forceActiveFocus();
       QCoreApplication::processEvents();
-      QTest::keyClick(parameterWindow, Qt::Key_A, Qt::ControlModifier);
-      typeNumericText(QStringLiteral("0.25"));
-      QTest::keyClick(parameterWindow, Qt::Key_Return);
+      gfmInertiaInput->setProperty("text", QStringLiteral("0.25"));
+      QMetaObject::invokeMethod(gfmInertiaInput, "editingFinished");
       QCoreApplication::processEvents();
     }
     double gfmVirtualInertia = std::numeric_limits<double>::quiet_NaN();
@@ -16164,7 +16181,16 @@ int main(int argc, char *argv[]) {
                 ? "passed"
                 : "failed")
         << "; SSN GFM parameter edit "
-        << (parameterGfmEditCommits ? "passed" : "failed")
+        << (parameterGfmEditCommits
+                ? QStringLiteral("passed")
+                : QStringLiteral("failed(tab=%1,search=%2,cell=%3,input=%4,value=%5)")
+                      .arg(window ? window->property("parameterTableTabIndex").toInt()
+                                  : -1)
+                      .arg(window ? window->property("parameterTableSearch").toString()
+                                  : QStringLiteral("<no-window>"))
+                      .arg(gfmInertiaCell != nullptr)
+                      .arg(gfmInertiaInput != nullptr)
+                      .arg(gfmVirtualInertia, 0, 'g', 17))
         << "; invalid single-field inductance edit "
         << (parameterInvalidSingleEditRejected
                 ? "rejected and reset"

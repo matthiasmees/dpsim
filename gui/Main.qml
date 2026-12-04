@@ -125,8 +125,10 @@ ApplicationWindow {
 		return busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
 			(!genericCxxExampleCached && (id === "ieee39" || id === "ieee118"))
 	}
-	property var componentArtworkCache: Object.create(null)
-	property int componentArtworkCacheSize: 0
+	// This cache is deliberately plain JavaScript state. Updating a QML property
+	// from componentArtworkName while a delegate binding is evaluating causes
+	// QML to invalidate that same binding and report a binding loop.
+	property var componentArtworkCacheState: ({values:Object.create(null), size:0})
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
 	property color colorRaised: dark ? "#202a36" : "#e7e5df"
@@ -850,7 +852,8 @@ ApplicationWindow {
 	function componentArtworkName(kind, title, symbolKind) {
 		var cacheKey = String(kind || "") + "\u001f" + String(title || "") +
 			"\u001f" + String(symbolKind || "")
-		var cachedArtwork = componentArtworkCache[cacheKey]
+		var cacheState = componentArtworkCacheState
+		var cachedArtwork = cacheState.values[cacheKey]
 		if (cachedArtwork !== undefined) return cachedArtwork
 		var resolved = componentSymbolName(kind, title)
 		var hint = String(symbolKind || "").toLowerCase()
@@ -862,12 +865,12 @@ ApplicationWindow {
 		var artwork = resolved === "source" && hint === "generator"
 			? "generator"
 			: (!resolved && knownArtwork.indexOf(hint) >= 0 ? hint : resolved)
-		if (componentArtworkCacheSize >= 2048) {
-			componentArtworkCache = Object.create(null)
-			componentArtworkCacheSize = 0
+		if (cacheState.size >= 2048) {
+			cacheState.values = Object.create(null)
+			cacheState.size = 0
 		}
-		componentArtworkCache[cacheKey] = artwork
-		componentArtworkCacheSize++
+		cacheState.values[cacheKey] = artwork
+		cacheState.size++
 		return artwork
 	}
 	function componentAssetStem(kind, title, symbolKind) {
@@ -3981,7 +3984,7 @@ ApplicationWindow {
 					var ny = dragTarget.y + dy / Math.max(1, networkCanvas.sceneHeight)
 					rootWindow.previewDraggedBlock(dragTarget.kind, dragTarget.id, nx, ny)
 				}
-				onReleased: {
+				onReleased: function(mouse) {
 					if (dragTarget && dragMoved) {
 						var pointer = rootWindow.largeNetworkScenePoint(mouse.x, mouse.y)
 						var dx = pointer.x - dragPointerX, dy = pointer.y - dragPointerY
@@ -5117,7 +5120,8 @@ ApplicationWindow {
 												id: parameterCell
 												objectName: "parameterTableCell_" + parameterRowDelegate.rowModel.id + "_" + modelData.key
 												property var parameterValue: rootWindow.parameterTableColumnValue(parameterRowDelegate.rowModel, modelData.key)
-									property bool editing: false
+												property var appWindow: rootWindow
+												property bool editing: false
 													Layout.preferredWidth: rootWindow.parameterTableNumericColumnWidth(); Layout.fillHeight: true
 									Label {
 										objectName: "parameterTableDisplay_" + parameterRowDelegate.rowModel.id + "_" + modelData.key
@@ -5156,12 +5160,18 @@ ApplicationWindow {
 													ToolTip.text: fullValueTooltipText; ToolTip.visible: hovered
 										background: Rectangle { color: rootWindow.colorCanvas; border.color: rootWindow.colorAccent; radius: 3 }
 													onEditingFinished: {
+														var row = parameterRowDelegate.rowModel
+														if (!row || !row.id) { parameterCell.editing = false; return }
+														var componentId = row.id
+														var componentKind = row.kind
+														var parameterKey = modelData.key
+														var displayFactor = Number(modelData.factor || 1)
 														if (parameterCell.parameterValue && text !== editStartText)
-															rootWindow.applyComponentValue(parameterRowDelegate.rowModel.kind, parameterRowDelegate.rowModel.id, modelData.key, Number(text) / Number(modelData.factor || 1))
-														var storedValue = rootWindow.parameterTableValueForComponent(parameterRowDelegate.rowModel.id, modelData.key)
+																parent.appWindow.applyComponentValue(componentKind, componentId, parameterKey, Number(text) / displayFactor)
+														var storedValue = parent.appWindow.parameterTableValueForComponent(componentId, parameterKey)
 														if (storedValue !== undefined)
-															text = Number((Number(storedValue) * Number(modelData.factor || 1)).toPrecision(5)).toString()
-										parameterCell.editing = false
+																text = Number((Number(storedValue) * displayFactor).toPrecision(5)).toString()
+														parameterCell.editing = false
 													}
 									Keys.onEscapePressed: function(event) { event.accepted = true; text = Number((Number(parameterCell.parameterValue.value) * Number(modelData.factor || 1)).toPrecision(5)).toString(); parameterCell.editing = false; focus = false }
 												}
@@ -5394,40 +5404,61 @@ ApplicationWindow {
 				delegate: Rectangle {
 					width: ListView.view.width; height: 64; radius: 7; color: rootWindow.colorRaised; border.color: rootWindow.colorLine
 					property string eventType: modelData.type
+					property int eventIndex: index
+					property var eventModel: modelData
+					property var eventRootWindow: rootWindow
+					property var eventController: guiController
 					property var eventValueView: rootWindow.eventValueDisplay(eventType, modelData.target,
 						modelData.parameter, Number(modelData.value), modelData.displayUnit || "")
 					RowLayout {
 						anchors.fill: parent; anchors.margins: 8; spacing: 6
+						property int eventIndex: parent.eventIndex
+						property string eventType: parent.eventType
+						property var eventModel: parent.eventModel
+						property var eventRootWindow: parent.eventRootWindow
+						property var eventController: parent.eventController
+						property var eventValueView: parent.eventValueView
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: rootWindow.colorText; Layout.preferredWidth: 66 }
 						TextField { objectName: "canvasEventTime_" + index; Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
 							onEditingFinished: {
-								rootWindow.applyCanvasEvent(index, "timeSeconds", Number(text))
-								var currentTime = rootWindow.canvasEventValue(index, "timeSeconds")
+								parent.eventRootWindow.applyCanvasEvent(parent.eventIndex, "timeSeconds", Number(text))
+								var currentTime = parent.eventRootWindow.canvasEventValue(parent.eventIndex, "timeSeconds")
 								if (currentTime !== undefined) text = String(currentTime)
 							}
 							onAccepted: focus = false }
-						ComboBox { objectName: "canvasEventTarget_" + index; Layout.preferredWidth: 145; model: rootWindow.eventTargets(eventType); textRole: "name"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
-							onActivated: { guiController.updateCanvasEvent(index, "target", model[currentIndex].id); guiController.updateCanvasEvent(index, "parameter", model[currentIndex].parameter) } }
+						ComboBox {
+							objectName: "canvasEventTarget_" + index
+							Layout.preferredWidth: 145
+							model: rootWindow.eventTargets(eventType)
+							textRole: "name"
+							currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
+							onActivated: function(activatedIndex) {
+								parent.eventController.updateCanvasEvent(parent.eventIndex, "target", model[currentIndex].id)
+								parent.eventController.updateCanvasEvent(parent.eventIndex, "parameter", model[currentIndex].parameter)
+							}
+						}
 						ComboBox { objectName: "canvasEventParameter_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 205; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Final voltage setpoint after event"}] : rootWindow.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
-							onActivated: {
-							guiController.updateCanvasEvent(index, "parameter", model[currentIndex].key)
-							var unit = rootWindow.eventDisplayUnit(model[currentIndex].key, Number(modelData.value), "")
-							guiController.updateCanvasEvent(index, "displayUnit", unit)
-							} }
+							onActivated: function(activatedIndex) {
+								parent.eventController.updateCanvasEvent(parent.eventIndex, "parameter", model[currentIndex].key)
+								var unit = parent.eventRootWindow.eventDisplayUnit(model[currentIndex].key, Number(parent.eventModel.value), "")
+								parent.eventController.updateCanvasEvent(parent.eventIndex, "displayUnit", unit)
+							}
+						}
 						ComboBox { objectName: "canvasEventUnit_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 68; model: rootWindow.eventUnits(modelData.parameter); textRole: "label"; currentIndex: { var a = model; var unit = eventValueView ? eventValueView.unit : ""; for (var i = 0; i < a.length; i++) if (a[i].key === unit) return i; return 0 }
-							onActivated: guiController.updateCanvasEvent(index, "displayUnit", model[currentIndex].key) }
+							onActivated: function(activatedIndex) { parent.eventController.updateCanvasEvent(parent.eventIndex, "displayUnit", model[currentIndex].key) } }
 						TextField { objectName: "canvasEventValue_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Final value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
 							onEditingFinished: {
-								var requested = Number(text) * (eventValueView ? eventValueView.factor : 1)
-								rootWindow.applyCanvasEvent(index, "value", requested)
-								var currentValue = rootWindow.canvasEventValue(index, "value")
+								var requested = Number(text) * (parent.eventValueView ? parent.eventValueView.factor : 1)
+								parent.eventRootWindow.applyCanvasEvent(parent.eventIndex, "value", requested)
+								var currentValue = parent.eventRootWindow.canvasEventValue(parent.eventIndex, "value")
 								if (currentValue !== undefined) {
-									var currentView = rootWindow.eventValueDisplay(eventType, modelData.target, modelData.parameter, Number(currentValue), modelData.displayUnit || "")
+									var currentEvent = parent.eventModel
+									var currentView = parent.eventRootWindow.eventValueDisplay(parent.eventType, currentEvent.target, currentEvent.parameter, Number(currentValue), currentEvent.displayUnit || "")
 									text = String(currentView.value)
 								}
 							}
 							onAccepted: focus = false }
-						CheckBox { objectName: "canvasEventSwitch_" + index; visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: guiController.updateCanvasEvent(index, "value", checked) }
+						CheckBox { objectName: "canvasEventSwitch_" + index; visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: parent.eventController.updateCanvasEvent(parent.eventIndex, "value", checked) }
 						Item { Layout.fillWidth: true }
 						Button { text: "Remove"; onClicked: guiController.removeCanvasEvent(index) }
 					}
