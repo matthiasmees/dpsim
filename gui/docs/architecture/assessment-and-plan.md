@@ -394,3 +394,11 @@ test-only `ThemeConsistencyVerifier` module. The `--verify-theme-consistency`
 entry point, palette assertions, and theme restoration behavior are retained.
 The macOS Release build passed and `dpsim-gui-theme-consistency` passed; Linux
 and Windows execution remain pending.
+
+## CSV result sampling verifier extraction (2026-12-04)
+
+The synthetic 100,000-sample display-decimation regression moved from
+`main.cpp` into test-only `CsvResultSamplingVerifier`. It retains the
+`--verify-csv-result-sampling` command and checks the output cap, endpoints,
+sample count, and preservation of narrow positive and negative extrema. Build
+and focused macOS CTest results are pending.

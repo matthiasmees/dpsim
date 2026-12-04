@@ -61,7 +61,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		UndoRedoVerifier.cpp
 		UndoRedoVerifier.h
 		ThemeConsistencyVerifier.cpp
-		ThemeConsistencyVerifier.h)
+		ThemeConsistencyVerifier.h
+		CsvResultSamplingVerifier.cpp
+		CsvResultSamplingVerifier.h)
 endif()
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui
