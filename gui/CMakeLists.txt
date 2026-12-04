@@ -19,6 +19,8 @@ qt_add_executable(dpsim-gui
 	SimulationEventSupport.h
 	GuiCppExamplePreviewWorkspace.cpp
 	GuiCppExamplePreviewWorkspace.h
+	GuiCsvLineReader.cpp
+	GuiCsvLineReader.h
 	GuiProcessControl.cpp
 	GuiProcessControl.h
 	GuiOutputRetention.cpp

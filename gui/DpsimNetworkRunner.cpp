@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "DpsimNetworkRunner.h"
+#include "GuiCsvLineReader.h"
 #include "SimulationEventSupport.h"
 #include "ComponentModelRegistry.h"
 #include "GfmParameterScaling.h"
@@ -73,7 +74,6 @@
 #include <array>
 #include <cctype>
 #include <cmath>
-#include <fstream>
 #include <functional>
 #include <limits>
 #include <locale>
@@ -1361,11 +1361,14 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
       return std::numeric_limits<double>::quiet_NaN();
     return value;
   };
-  std::ifstream input(path.toStdString());
-  if (!input)
-    throw std::runtime_error("DPsim did not create its result CSV.");
+  GuiCsvLineReader input(path);
+  if (!input.open())
+    throw std::runtime_error(
+        QStringLiteral("Could not open DPsim result CSV: %1")
+            .arg(input.errorString())
+            .toStdString());
   std::string line;
-  if (!std::getline(input, line))
+  if (!input.readLine(line))
     throw std::runtime_error("DPsim result CSV is empty.");
   const std::vector<std::string> headers = split(line);
   const auto columnIndex = [&headers](const QString &name) {
@@ -1392,7 +1395,7 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
     throw std::runtime_error("DPsim result CSV is missing the time signal.");
 
   qsizetype rowCount = 0;
-  while (std::getline(input, line)) {
+  while (input.readLine(line)) {
     const auto cells = split(line);
     if (cells.size() == headers.size() &&
         std::isfinite(number(cells[timeIndex])) &&
@@ -1673,13 +1676,11 @@ NetworkCsvResults readCsv(const QString &path, const CaseSpec &spec,
   result.activePower.reserve(rowCount);
   result.reactivePower.reserve(rowCount);
   result.frequency.reserve(rowCount);
-  input.clear();
-  input.seekg(0);
-  if (!std::getline(input, line))
+  if (!input.rewind() || !input.readLine(line))
     throw std::runtime_error("DPsim result CSV could not be rewound.");
   std::vector<double> row(headers.size());
   qsizetype sampleIndex = 0;
-  while (std::getline(input, line)) {
+  while (input.readLine(line)) {
     const auto cells = split(line);
     if (cells.size() != headers.size())
       continue;

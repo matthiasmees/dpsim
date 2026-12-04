@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "DpsimPowerFlow.h"
+#include "GuiCsvLineReader.h"
 
 #include "Examples.h"
 #include <DPsim.h>
@@ -11,6 +12,7 @@
 #include <QUuid>
 #include <array>
 #include <cmath>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -674,12 +676,14 @@ struct CsvData {
   std::vector<std::vector<double>> rows;
 };
 CsvData readCsv(const QString &path) {
-  std::ifstream file(path.toStdString());
-  if (!file)
+  GuiCsvLineReader file(path);
+  if (!file.open())
     throw std::runtime_error(
-        "IEEE 9-bus simulation did not create a result CSV.");
+        QStringLiteral("Could not open IEEE 9-bus result CSV: %1")
+            .arg(file.errorString())
+            .toStdString());
   std::string line;
-  if (!std::getline(file, line))
+  if (!file.readLine(line))
     throw std::runtime_error("IEEE 9-bus result CSV is empty.");
   auto split = [](const std::string &s) {
     std::vector<std::string> v;
@@ -696,7 +700,7 @@ CsvData readCsv(const QString &path) {
   };
   CsvData result;
   result.headers = split(line);
-  while (std::getline(file, line)) {
+  while (file.readLine(line)) {
     const auto cells = split(line);
     if (cells.size() != result.headers.size())
       continue;

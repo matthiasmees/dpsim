@@ -895,3 +895,13 @@ for the child executable. Preview setup now fails with a useful message and
 removes the partial workspace if required files cannot be copied. The macOS
 Release GUI target rebuilt successfully; Windows preview behavior remains
 pending native validation.
+
+## Qt-managed CSV result paths (2026-12-04)
+
+The network runner and IEEE9 power-flow result readers now stream CSV lines
+through `QFile` using the original `QString` path instead of converting the
+path to a narrow `std::string` for `std::ifstream`. This keeps user data
+directories with non-ASCII names usable across platforms while preserving the
+existing row parsing and numeric calculations. The macOS Release GUI target
+rebuilt successfully; result loading under non-ASCII paths and Linux/Windows
+validation remain pending.

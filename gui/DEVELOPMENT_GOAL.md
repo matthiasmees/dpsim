@@ -1680,3 +1680,8 @@ claim that the full scope is complete.
   on `QFile::link` directory behavior, which creates shortcuts on Windows.
   Partial workspaces are removed when setup fails. macOS Release GUI build
   passed; Windows preview validation remains pending.
+- Qt-managed CSV paths (2026-12-04): network and IEEE9 result readers now open
+  CSV files through `QFile` with the original `QString` path, avoiding narrow
+  path conversion while leaving row parsing and numerical processing intact.
+  macOS Release GUI build passed; Unicode-path and Linux/Windows validation
+  remain pending.
