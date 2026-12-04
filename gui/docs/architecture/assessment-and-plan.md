@@ -426,8 +426,8 @@ clients that include `Config.h`.
 The macOS Release GUI built and the complete 60-test CTest suite passed in
 441.39 seconds, including repeated IEEE118 dynamic benchmarks, IEEE9/39/118
 layout stress, project roundtrips, local GUI CGMES fixtures, and PF/DP/EMT
-coverage. An incremental post-commit build is still needed to verify that a
-revision-only metadata update no longer recompiles DPsim Core. The first
-post-commit build also saw format-adjusted internal headers newer than their
-objects, so that run cannot isolate the revision-only effect. Linux and Windows
-builds remain pending.
+coverage. After a documentation-only commit changed the Git revision, the
+incremental build regenerated version metadata and rebuilt GUI objects that
+embed the revision; the `dpsim` target remained up to date and no
+`dpsim/src` translation unit recompiled. Linux and Windows builds remain
+pending.
