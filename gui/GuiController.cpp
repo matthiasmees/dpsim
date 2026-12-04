@@ -3,6 +3,7 @@
 #include "DpsimPowerFlow.h"
 #include "ComponentGeometry.h"
 #include "GuiCsvExport.h"
+#include "GuiPlotWorkspaceLayouts.h"
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
 #include "GuiZipArchive.h"
@@ -4644,59 +4645,20 @@ void GuiController::removeTemporaryPlotWorkspaceImage(const QString &path) {
 }
 
 QStringList GuiController::plotWorkspaceLayoutNames() const {
-  QSettings settings;
-  settings.beginGroup(QStringLiteral("PlotWorkspace"));
-  const QStringList names =
-      settings.value(QStringLiteral("layoutNames")).toStringList();
-  settings.endGroup();
-  return names;
+  return GuiPlotWorkspaceLayouts::names();
 }
 
 QVariantMap GuiController::plotWorkspaceLayout(const QString &name) const {
-  if (name.trimmed().isEmpty())
-    return {};
-  QSettings settings;
-  settings.beginGroup(QStringLiteral("PlotWorkspace"));
-  settings.beginGroup(QStringLiteral("layouts"));
-  const QVariantMap layout = settings.value(name.trimmed()).toMap();
-  settings.endGroup();
-  settings.endGroup();
-  return layout;
+  return GuiPlotWorkspaceLayouts::load(name);
 }
 
 void GuiController::savePlotWorkspaceLayout(const QString &name,
                                             const QVariantMap &layout) {
-  const QString cleanName = name.trimmed();
-  if (cleanName.isEmpty() || layout.isEmpty())
-    return;
-  QSettings settings;
-  settings.beginGroup(QStringLiteral("PlotWorkspace"));
-  settings.beginGroup(QStringLiteral("layouts"));
-  settings.setValue(cleanName, layout);
-  settings.endGroup();
-  QStringList names =
-      settings.value(QStringLiteral("layoutNames")).toStringList();
-  if (!names.contains(cleanName))
-    names.push_back(cleanName);
-  names.sort(Qt::CaseInsensitive);
-  settings.setValue(QStringLiteral("layoutNames"), names);
-  settings.endGroup();
+  GuiPlotWorkspaceLayouts::save(name, layout);
 }
 
 void GuiController::removePlotWorkspaceLayout(const QString &name) {
-  const QString cleanName = name.trimmed();
-  if (cleanName.isEmpty())
-    return;
-  QSettings settings;
-  settings.beginGroup(QStringLiteral("PlotWorkspace"));
-  settings.beginGroup(QStringLiteral("layouts"));
-  settings.remove(cleanName);
-  settings.endGroup();
-  QStringList names =
-      settings.value(QStringLiteral("layoutNames")).toStringList();
-  names.removeAll(cleanName);
-  settings.setValue(QStringLiteral("layoutNames"), names);
-  settings.endGroup();
+  GuiPlotWorkspaceLayouts::remove(name);
 }
 
 bool GuiController::loadCase(const QUrl &fileUrl) {

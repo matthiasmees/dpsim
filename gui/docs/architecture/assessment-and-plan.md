@@ -510,3 +510,14 @@ row formatting and label escaping, dynamic fallback signal units and
 non-finite values, missing result handling, and workspace quoting/row lengths.
 That test plus project persistence and sequential simulation regressions
 passed 3/3. Linux and Windows execution remain pending.
+
+## Plot Workspace layout settings extraction (2026-12-04)
+
+Saved Plot Workspace layout names and layout maps now use
+`GuiPlotWorkspaceLayouts`, which owns the `QSettings` group, name trimming,
+case-insensitive sorting, and add/remove bookkeeping. `GuiController` retains
+the same QML invokable surface and delegates these storage operations. The new
+Qt Core unit test covers sorted names, trimming, empty inputs, load, and
+removal. The macOS Release GUI and unit-test target built; the unit test,
+project-persistence test, and full Plot Workspace integration test passed
+3/3. Linux and Windows settings behavior remains pending.

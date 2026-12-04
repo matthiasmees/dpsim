@@ -19,6 +19,8 @@ qt_add_executable(dpsim-gui
 	GuiPaths.h
 	GuiCsvExport.cpp
 	GuiCsvExport.h
+	GuiPlotWorkspaceLayouts.cpp
+	GuiPlotWorkspaceLayouts.h
 	GuiZipArchive.cpp
 	GuiZipArchive.h
 	GuiProjectDocument.cpp
@@ -252,6 +254,17 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-csv-export
 		COMMAND $<TARGET_FILE:dpsim-gui-csv-export-tests>)
 	set_tests_properties(dpsim-gui-csv-export PROPERTIES TIMEOUT 30)
+	add_executable(dpsim-gui-plot-workspace-layouts-tests
+		GuiPlotWorkspaceLayoutsTests.cpp
+		GuiPlotWorkspaceLayouts.cpp
+		GuiPlotWorkspaceLayouts.h)
+	target_link_libraries(dpsim-gui-plot-workspace-layouts-tests PRIVATE
+		Qt6::Core Qt6::Test)
+	target_compile_features(dpsim-gui-plot-workspace-layouts-tests PRIVATE
+		cxx_std_17)
+	add_test(NAME dpsim-gui-plot-workspace-layouts
+		COMMAND $<TARGET_FILE:dpsim-gui-plot-workspace-layouts-tests>)
+	set_tests_properties(dpsim-gui-plot-workspace-layouts PROPERTIES TIMEOUT 30)
 	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
 	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
 endif()
