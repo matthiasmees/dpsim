@@ -2805,212 +2805,38 @@ ApplicationWindow {
 		anchors.fill: parent
 		spacing: 0
 
-		// Application header and simulation controls
-		Rectangle {
-			Layout.fillWidth: true
-			Layout.preferredHeight: 62
-			color: rootWindow.colorPanel
-			border.color: rootWindow.colorLine
-			RowLayout {
-				anchors.fill: parent
-				anchors.leftMargin: 18
-				anchors.rightMargin: 16
-				spacing: rootWindow.compact ? 5 : 12
-				Image {
-					objectName: "dpsimBrandIcon"
-					Layout.preferredWidth: rootWindow.compact ? 28 : 36
-					Layout.preferredHeight: rootWindow.compact ? 28 : 36
-					source: rootWindow.dark ? "assets/dpsim_icon_dark.png" : "assets/dpsim_icon_light.png"
-					sourceSize.width: 72
-					sourceSize.height: 72
-					smooth: true
-					antialiasing: true
-				}
-				ColumnLayout {
-					spacing: 1
-					Label { text: "DPsim"; color: rootWindow.colorText; font.pixelSize: rootWindow.compact ? 14 : 18; font.weight: Font.DemiBold }
-					Label { visible: !rootWindow.compact; text: "POWER SYSTEM STUDIO"; color: rootWindow.colorMuted; font.pixelSize: 9; font.letterSpacing: 1.4 }
-				}
-				Rectangle { visible: !rootWindow.compact; Layout.preferredWidth: 1; Layout.preferredHeight: 30; color: rootWindow.colorLine; Layout.leftMargin: 8; Layout.rightMargin: 4 }
-				ToolButton {
-					objectName: "fileMenuButton"
-					text: "File ▾"
-					onClicked: fileMenuPopup.open()
-					Menu {
-						id: fileMenuPopup
-						objectName: "fileMenu"
-						MenuItem { text: "New blank model"; onTriggered: rootWindow.requestNewModel(false) }
-						MenuItem { text: "New guided starter circuit"; onTriggered: rootWindow.requestNewModel(true) }
-						MenuSeparator {}
-						MenuItem { action: openProjectAction; text: openProjectAction.text + "\t" + openShortcutHint.nativeText }
-						MenuItem { objectName: "networkLibraryMenuItem"; text: "Network Library…"; onTriggered: { networkLibraryWindow.show(); networkLibraryWindow.raise(); networkLibraryWindow.requestActivate() } }
-						MenuItem { action: saveProjectAction; text: saveProjectAction.text + "\t" + saveShortcutHint.nativeText }
-						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
-						MenuSeparator {}
-						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: exportCppOptionsDialog.open() }
-					}
-				}
-				ToolButton {
-					objectName: "editMenuButton"
-					text: "Edit ▾"
-					onClicked: editMenuPopup.open()
-					Menu {
-						id: editMenuPopup
-						objectName: "editMenu"
-						MenuItem { action: undoAction; text: undoAction.text + "\t" + undoShortcutHint.nativeText }
-						MenuItem { action: redoAction; text: redoAction.text + "\t" + redoShortcutHint.nativeText }
-						MenuItem { action: findComponentAction; text: "Find component\t" + findShortcutHint.nativeText }
-						MenuSeparator {}
-						MenuItem { action: copyComponentAction; text: copyComponentAction.text + "\t" + copyShortcutHint.nativeText }
-						MenuItem { action: pasteComponentAction; text: pasteComponentAction.text + "\t" + pasteShortcutHint.nativeText }
-						MenuItem { action: duplicateComponentAction; text: duplicateComponentAction.text + "\t" + duplicateShortcutHint.nativeText }
-						MenuItem { action: rotateComponentAction; text: rotateComponentAction.text + "\t" + rotateShortcutHint.nativeText }
-						MenuItem { action: deleteSelectedComponentAction; text: deleteSelectedComponentAction.text + "\t" + deleteComponentShortcutHint.nativeText }
-						MenuItem { action: deleteSelectedBusAction; text: deleteSelectedBusAction.text + "\t" + deleteBusShortcutHint.nativeText }
-				}
-				}
-				ToolButton {
-					objectName: "viewMenuButton"
-					text: "View ▾"
-					onClicked: viewMenuPopup.open()
-					Menu {
-						id: viewMenuPopup
-						objectName: "viewMenu"
-						MenuItem { objectName: "viewAutoLayoutAction"; action: autoLayoutAction }
-						MenuSeparator {}
-						MenuItem { action: fitCanvasAction; text: fitCanvasAction.text + "\t" + fitCanvasShortcutHint.nativeText }
-						MenuItem { action: zoomCanvasInAction; text: zoomCanvasInAction.text + "\t" + zoomCanvasInShortcutHint.nativeText }
-						MenuItem { action: zoomCanvasOutAction; text: zoomCanvasOutAction.text + "\t" + zoomCanvasOutShortcutHint.nativeText }
-						MenuItem { action: resetCanvasZoomAction; text: resetCanvasZoomAction.text + "\t" + resetCanvasZoomShortcutHint.nativeText }
-					}
-				}
-				ToolButton {
-					objectName: "simulationMenuButton"
-					text: "Simulation ▾"
-					onClicked: simulationMenuPopup.open()
-					Menu {
-						id: simulationMenuPopup
-						objectName: "simulationMenu"
-						Menu {
-							objectName: "loadBuiltInMenu"
-							title: "Load built-in"
-							MenuItem { text: "IEEE 9-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee9") }
-							MenuItem { text: "IEEE 39-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee39") }
-							MenuItem { text: "IEEE 118-bus"; onTriggered: rootWindow.requestCimDemoLoad("ieee118") }
-						}
-						MenuSeparator {}
-						MenuItem { objectName: "importGridMenuItem"; text: "Import grid…"; onTriggered: importCimDialog.open() }
-						MenuItem { objectName: "importDpsimCppMenuItem"; text: "Import DPsim C++…"; onTriggered: importDpsimCppDialog.open() }
-						MenuItem {
-							objectName: "exportCimMenuItem"
-							text: guiController.cimExporting ? "Exporting CIM network…" : "Export current network as CIM…"
-							enabled: !guiController.cimExporting
-							onTriggered: exportCimDialog.open()
-						}
-					}
-				}
-				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); loggingPopup.close(); eventsPopup.open() } } }
-				Button { objectName: "loggingMenuButton"; text: "Logging ▾"; highlighted: loggingPopup.visible; onClicked: { if (loggingPopup.visible) loggingPopup.close(); else { settingsPopup.close(); eventsPopup.close(); loggingPopup.open() } } }
-				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: rootWindow.settingsPanelOpen; onClicked: { if (settingsPopup.visible) settingsPopup.close(); else { eventsPopup.close(); loggingPopup.close(); settingsPopup.open() } } }
-				Button { objectName: "parameterTableButton"; text: "Parameters"; highlighted: rootWindow.parameterTableExpanded; onClicked: rootWindow.parameterTableExpanded = !rootWindow.parameterTableExpanded }
-				ComboBox {
-					id: modeBox
-					visible: !rootWindow.isGenericCxxExample()
-					Layout.preferredWidth: rootWindow.compact ? 80 : 138
-					model: {
-						for (var i = 0; i < guiController.templates.length; ++i) {
-							var entry = guiController.templates[i]
-							if (entry.id === guiController.templateId && entry.modes)
-								return entry.modes
-						}
-						return ["PF", "DP", "EMT"]
-					}
-					currentIndex: model.indexOf(guiController.mode)
-					onActivated: guiController.mode = currentText
-					ToolTip.text: "Choose the intended simulation domain"
-					ToolTip.visible: hovered
-				}
-				Button {
-					text: guiController.previewing ? (rootWindow.compact ? "…" : "Preparing…") : (guiController.running ? (rootWindow.compact ? "…" : "Running…") : (rootWindow.compact ? "▶ Run" : (rootWindow.isGenericCxxExample() ? "▶   Run example" : "▶   Run " + guiController.mode)))
-					highlighted: true
-					enabled: !guiController.previewing && rootWindow.canRunCase()
-					onClicked: guiController.runSimulation()
-					ToolTip.text: rootWindow.isGenericCxxExample() ? "Build if needed and run this C++ example as authored" : "Run the selected C++ case in " + guiController.mode + " mode"
-					ToolTip.visible: hovered
-				}
-				Button { text: rootWindow.compact ? "■" : "■   Stop"; enabled: guiController.running && (rootWindow.isGenericCxxExample() || guiController.mode !== "PF"); onClicked: guiController.stopPreview(); ToolTip.text: rootWindow.isGenericCxxExample() ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"; ToolTip.visible: hovered }
-				ProgressBar {
-					id: runProgress
-					visible: guiController.running
-					Layout.preferredWidth: rootWindow.compact ? 52 : 88
-					from: 0; to: 1
-					value: guiController.progress
-					indeterminate: guiController.progressIndeterminate
-					Accessible.name: guiController.progressIndeterminate ? "Simulation in progress" : "Simulation progress"
-					ToolTip.text: guiController.progressIndeterminate ? "The solver is working; percentage progress is unavailable for this run type" : Math.round(guiController.progress * 100) + "% complete"
-					ToolTip.visible: hovered
-				}
-				Label {
-					visible: guiController.running && !rootWindow.compact
-					text: guiController.progressIndeterminate ? "Working…" : Math.round(guiController.progress * 100) + "%"
-					color: rootWindow.colorMuted
-					font.pixelSize: 10
-				}
-				RowLayout {
-					visible: !rootWindow.isGenericCxxExample()
-					spacing: 3
-					Label {
-						text: "Timestep"; color: rootWindow.colorMuted; font.pixelSize: 11
-					}
-					TextField {
-						objectName: "simulationTimeStepInput"
-						Layout.preferredWidth: rootWindow.compact ? 76 : 94; implicitHeight: 30
-						font.pixelSize: 13
-						text: String((rootWindow.networkConfiguration.timeStepSeconds || 0.00005) * 1000000)
-						validator: DoubleValidator { bottom: 0.001; top: 10000000; decimals: 3 }
-						Accessible.name: "Simulation time step in microseconds"
-						ToolTip.text: "Simulation time step in microseconds"; ToolTip.visible: hovered
-						onEditingFinished: rootWindow.applyConfigurationValue("timeStepSeconds", Number(text) / 1000000)
-						onAccepted: focus = false
-					}
-					Label { text: "µs"; color: rootWindow.colorMuted; font.pixelSize: 11 }
-					Label {
-						text: "Runtime"; color: rootWindow.colorMuted; font.pixelSize: 11
-					}
-					TextField {
-						objectName: "simulationDurationInput"
-						Layout.preferredWidth: rootWindow.compact ? 76 : 94; implicitHeight: 30
-						font.pixelSize: 13
-						text: String(rootWindow.networkConfiguration.simulationTimeSeconds || 0.1)
-						validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
-						Accessible.name: "Simulation duration in seconds"
-						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
-						onEditingFinished: rootWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
-						onAccepted: focus = false
-					}
-					Label { text: "s"; color: rootWindow.colorMuted; font.pixelSize: 11 }
-				}
-				Item { visible: !rootWindow.compact; Layout.fillWidth: true }
-				Rectangle {
-					visible: !rootWindow.compact
-					Layout.preferredWidth: 190; Layout.preferredHeight: 28; radius: 6
-					color: rootWindow.colorAccentSoft
-					ToolTip.visible: buildStatusHover.hovered
-					ToolTip.text: guiController.buildDetails
-					ToolTip.delay: 350
-					HoverHandler { id: buildStatusHover }
-					RowLayout { anchors.centerIn: parent; spacing: 6
-						Rectangle { width: 6; height: 6; radius: 3; color: rootWindow.colorAccent }
-						Label {
-							text: guiController.buildLabel
-							color: rootWindow.colorAccent
-							font.pixelSize: 9
-							font.weight: Font.Bold
-							elide: Text.ElideRight
-						}
-					}
-				}
-			}
+		ApplicationHeader {
+			objectName: "applicationHeader"
+			hostWindow: rootWindow
+			controller: guiController
+			dialogs: ({
+				saveAs: saveCaseDialog, openProject: openCaseDialog,
+				exportCpp: exportCppOptionsDialog, importCim: importCimDialog,
+				importCpp: importDpsimCppDialog, exportCim: exportCimDialog,
+				networkLibrary: networkLibraryWindow, events: eventsPopup,
+				settings: settingsPopup, logging: loggingPopup
+			})
+			actions: ({
+				save: saveProjectAction, open: openProjectAction,
+				undo: undoAction, redo: redoAction, find: findComponentAction,
+				copy: copyComponentAction, paste: pasteComponentAction,
+				duplicate: duplicateComponentAction, rotate: rotateComponentAction,
+				deleteComponent: deleteSelectedComponentAction,
+				deleteBus: deleteSelectedBusAction, autoLayout: autoLayoutAction,
+				fitCanvas: fitCanvasAction, resetZoom: resetCanvasZoomAction,
+				zoomIn: zoomCanvasInAction, zoomOut: zoomCanvasOutAction
+			})
+			shortcutHints: ({
+				save: saveShortcutHint, open: openShortcutHint,
+				undo: undoShortcutHint, redo: redoShortcutHint,
+				find: findShortcutHint, copy: copyShortcutHint,
+				paste: pasteShortcutHint, duplicate: duplicateShortcutHint,
+				rotate: rotateShortcutHint,
+				deleteComponent: deleteComponentShortcutHint,
+				deleteBus: deleteBusShortcutHint, fitCanvas: fitCanvasShortcutHint,
+				resetZoom: resetCanvasZoomShortcutHint,
+				zoomIn: zoomCanvasInShortcutHint, zoomOut: zoomCanvasOutShortcutHint
+			})
 		}
 		SplitView {
 			id: verticalSplit

@@ -117,6 +117,8 @@ flowchart TB
 - Keep scalar and component parameter edits in `GuiControllerParameters.cpp`, and scheduled canvas event edits in `GuiControllerEvents.cpp`; both retain the same QML facade and shared parameter/event policy services.
 - Keep EMT canvas component creation, connection, movement, deletion, duplication, rotation, and power-flow role changes in `GuiControllerComponents.cpp`; generic bus/branch canvas edits and topology preview stay in `GuiControllerCanvas.cpp`.
 - Keep compact results, signal selection, plots, and activity-log presentation in `ResultsDock.qml`; `Main.qml` provides the host window state and controller facade.
+- Keep the application header and menu presentation in `ApplicationHeader.qml`; action objects and platform-native shortcut resolution remain owned by `Main.qml` and are passed as grouped maps.
+- Keep the application header and menu presentation in `ApplicationHeader.qml`; action objects and platform-native shortcut resolution remain owned by `Main.qml` and are passed into the shared header.
 - Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
 - Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.

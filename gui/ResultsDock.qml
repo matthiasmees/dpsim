@@ -6,7 +6,7 @@ Rectangle {
     property var hostWindow
     property var controller
 
-Rectangle {
+
 				objectName: "resultsDock"
 				SplitView.preferredHeight: hostWindow.resultsExpanded ? 330 : 34; SplitView.minimumHeight: hostWindow.resultsExpanded ? 230 : 34; SplitView.maximumHeight: 560
 				color: hostWindow.colorPanel
@@ -171,5 +171,5 @@ Rectangle {
 						}
 					}
 				}
-			}
+
 }

@@ -1519,3 +1519,15 @@ component receives the existing controller facade and host window state, so
 plot selection, persistence, theme, and layout behavior remain shared with the
 main view. The macOS Release GUI build passed, along with the plot-render-cache
 and plot-workspace checks (2/2). Linux and Windows validation remain pending.
+
+## Shared application header extraction (2026-12-04)
+
+The application header, menus, and simulation controls now live in
+`ApplicationHeader.qml`. The host window continues to own the shared `Action`
+objects and native shortcut hints; the header receives grouped action, dialog,
+and shortcut-hint maps, keeping menu commands connected to those same actions.
+The header's root remains the `ColumnLayout` child so its attached sizing is
+effective. The macOS Release GUI build passed, along with menu-layout and theme
+checks; the result-dock plot checks also passed after ensuring its
+`SplitView` sizing remains on the component root (4/4 combined). Linux and
+Windows validation remain pending.
