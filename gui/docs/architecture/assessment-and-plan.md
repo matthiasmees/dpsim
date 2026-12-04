@@ -1838,10 +1838,17 @@ run workflows pass (4/4). Linux and Windows validation remain pending.
 
 The three-phase DP SSN component assembly, event wiring, logging, execution,
 and result projection now live in `DpsimNetworkDpRunner`. The shared
-`DpsimNetworkRunner` retains PF initialization and EMT assembly, then passes
-the validated case and PF model to the DP service. Both dynamic paths use a
-shared callback-event adapter for setpoint updates. The runner translation
-unit is now 916 lines, down from 1,682 after the PF and DP extractions. The
-macOS Release GUI builds, and the EMT canvas, inverter setpoint-event, and
-sequential-run workflows pass (3/3). Linux and Windows validation remain
-pending.
+`DpsimNetworkRunner` retains PF initialization and dispatch, then passes the
+validated case and PF model to the DP service. The EMT extraction is recorded
+below.
+
+## Three-phase EMT runner boundary (2026-12-05)
+
+The three-phase EMT SSN assembly, event wiring, logging, execution, and CSV
+path production now live in `DpsimNetworkEmtRunner`. The shared
+`DpsimNetworkRunner` owns PF initialization, dynamic timestep limits, DP/EMT
+dispatch, and common result projection. The EMT runner receives the solved PF
+model explicitly; its heavy EMT model headers no longer burden the orchestration
+translation unit. The macOS Release GUI target builds, and the existing EMT
+canvas, inverter setpoint-event, and sequential-run workflows pass (3/3).
+Linux and Windows validation remain pending.

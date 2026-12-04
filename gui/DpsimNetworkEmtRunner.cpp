@@ -1,0 +1,792 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "DpsimNetworkEmtRunner.h"
+#include "ComponentModelRegistry.h"
+#include "DpsimNetworkCallbackEvent.h"
+#include "GfmParameterScaling.h"
+#include "GuiPaths.h"
+
+#include <DPsim.h>
+#include <dpsim-models/EMT/EMT_Ph3_AvVoltSourceInverterStateSpace.h>
+#include <dpsim-models/EMT/EMT_Ph3_Capacitor.h>
+#include <dpsim-models/EMT/EMT_Ph3_ControlledCurrentSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_ControlledVoltageSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_CurrentSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_PQLoad.h>
+#include <dpsim-models/EMT/EMT_Ph3_PiecewiseLinearInductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_Resistor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_Capacitor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_Full_Serial_RLC.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_GFL.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_GFL_Split.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_GFM.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_ImpedanceLoad.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_Resistor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_Switch.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_TheveninSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_Transformer.h>
+#include <dpsim-models/EMT/EMT_Ph3_Shunt.h>
+#include <dpsim-models/EMT/EMT_Ph3_Switch.h>
+#include <dpsim-models/EMT/EMT_Ph3_SynchronGeneratorIdeal.h>
+#include <dpsim-models/EMT/EMT_Ph3_Transformer.h>
+#include <dpsim-models/EMT/EMT_Ph3_VoltageSource.h>
+#include <dpsim-models/EMT/EMT_Ph3_VoltageSourceNorton.h>
+#include <dpsim/Event.h>
+#include <dpsim/PFSolver.h>
+
+#include <QDir>
+#include <QStandardPaths>
+#include <QUuid>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+
+namespace GuiNetworkEmtRunner {
+namespace {
+using namespace DPsim;
+using namespace CPS;
+using namespace GuiNetworkCase;
+using GuiNetworkSimulation::CallbackEvent;
+}
+
+QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
+            const QString &name,
+            const std::shared_ptr<std::atomic_bool> &stopRequested,
+            const std::function<void(double)> &progress, Real step,
+            Real duration, int stepCount,
+            GuiNetworkPowerFlow::Model &powerFlowModel) {
+  const auto &pfNodes = powerFlowModel.nodes;
+  const auto &powerFlowGenerators = powerFlowModel.generators;
+  SystemTopology &pfSystem = powerFlowModel.system;
+  QString resultPath;
+
+  std::vector<EMT::SimNode::Ptr> nodes;
+  for (const auto &bus : spec.buses)
+    nodes.push_back(EMT::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
+  if (componentModelForDomain(spec.sourceKind, QStringLiteral("EMT")) !=
+      QStringLiteral("EMT::Ph3::SSN::TheveninSource"))
+    throw std::invalid_argument(
+        "The EMT builder has no implementation for the registered "
+        "grid-source model.");
+  auto ssnNetworkSource = EMT::Ph3::SSN::TheveninSource::make(
+      spec.sourceId.toStdString(), Logger::Level::off);
+  const Complex sourceBusVoltage =
+      pfNodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]->singleVoltage();
+  ssnNetworkSource->setParameters(RMS3PH_TO_PEAK1PH * sourceBusVoltage,
+                                  spec.frequency, spec.sourceResistance);
+  ssnNetworkSource->connect(
+      {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
+  SystemComponentList components;
+  components.push_back(ssnNetworkSource);
+  std::vector<SimPowerComp<Real>::Ptr> lines;
+  std::vector<SimPowerComp<Real>::Ptr> transformers;
+  std::vector<SimPowerComp<Real>::Ptr> resistors;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN_GFM>> gridFormingConverters;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN_GFL>> gridFollowingConverters;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN_GFL_Split>>
+      splitGridFollowingConverters;
+  std::vector<std::shared_ptr<EMT::Ph3::AvVoltSourceInverterStateSpace>>
+      stateSpaceGridFollowingConverters;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN::SynchronGenerator4Order>>
+      synchronousGenerators;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN::ImpedanceLoad>> ssnLoads;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN_InductionMotor>> inductionMotors;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN::Switch>> switchComponents;
+  for (const auto &ls : spec.lines) {
+    const QString emtSsnModel =
+        componentModelForDomain(ls.modelKind, QStringLiteral("EMT"));
+    SimPowerComp<Real>::Ptr line;
+    if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::Full_Serial_RLC")) {
+      auto ssnRlc = EMT::Ph3::SSN::Full_Serial_RLC::make(ls.id.toStdString(),
+                                                         Logger::Level::off);
+      ssnRlc->setParameters(
+          Math::singlePhaseParameterToThreePhase(ls.resistance),
+          Math::singlePhaseParameterToThreePhase(ls.inductance),
+          Math::singlePhaseParameterToThreePhase(ls.capacitance));
+      line = ssnRlc;
+    } else if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::PiLine")) {
+      auto ssnLine = EMT::Ph3::SSN::PiLine::make(ls.id.toStdString(),
+                                                 Logger::Level::off);
+      ssnLine->setParameters(
+          Math::singlePhaseParameterToThreePhase(ls.resistance),
+          Math::singlePhaseParameterToThreePhase(ls.inductance),
+          Math::singlePhaseParameterToThreePhase(ls.capacitance),
+          Matrix::Identity(3, 3) * 1e-6);
+      line = ssnLine;
+    } else {
+      throw std::invalid_argument(
+          "No registered three-phase EMT SSN line model for " +
+          ls.id.toStdString() + ".");
+    }
+    line->connect(
+        {nodes[GuiNetworkCase::busIndex(spec, ls.from)], nodes[GuiNetworkCase::busIndex(spec, ls.to)]});
+    components.push_back(line);
+    lines.push_back(line);
+  }
+  for (const auto &ts : spec.transformers) {
+    const QString model =
+        componentModelForDomain(ts.modelKind, QStringLiteral("EMT"));
+    if (model != QStringLiteral("EMT::Ph3::SSN::Transformer"))
+      throw std::invalid_argument(
+          "No registered three-phase EMT SSN transformer model for " +
+          ts.id.toStdString() + ".");
+    auto transformer = EMT::Ph3::SSN::Transformer::make(
+        ts.id.toStdString(), ts.id.toStdString(), Logger::Level::off, true);
+    transformer->setParameters(
+        ts.primaryVoltage, ts.secondaryVoltage, ts.ratedPower, ts.ratio,
+        ts.phase, Math::singlePhaseParameterToThreePhase(ts.resistance),
+        Math::singlePhaseParameterToThreePhase(ts.inductance));
+    transformer->setMagnetizingBranch(ts.noLoadCurrent, ts.noLoadLoss);
+    transformer->connect(
+        {nodes[GuiNetworkCase::busIndex(spec, ts.from)], nodes[GuiNetworkCase::busIndex(spec, ts.to)]});
+    components.push_back(transformer);
+    transformers.push_back(transformer);
+  }
+  for (const auto &rs : spec.resistors) {
+    if (componentModelForDomain(QStringLiteral("resistor"),
+                                QStringLiteral("EMT")) !=
+        QStringLiteral("EMT::Ph3::SSN::Resistor"))
+      throw std::invalid_argument(
+          "The EMT builder has no implementation for the registered "
+          "resistor model.");
+    auto resistor = EMT::Ph3::SSN::Resistor::make(rs.id.toStdString(),
+                                                  Logger::Level::off);
+    resistor->setParameters(
+        Math::singlePhaseParameterToThreePhase(rs.resistance));
+    resistor->connect(
+        {rs.from.isEmpty() ? EMT::SimNode::GND
+                           : nodes[GuiNetworkCase::busIndex(spec, rs.from)],
+         rs.to.isEmpty() ? EMT::SimNode::GND : nodes[GuiNetworkCase::busIndex(spec, rs.to)]});
+    components.push_back(resistor);
+    resistors.push_back(resistor);
+  }
+  for (const auto &passive : spec.passives) {
+    const QString emtSsnModel =
+        componentModelForDomain(passive.kind, QStringLiteral("EMT"));
+    const bool capacitor = passive.kind == QStringLiteral("capacitor") ||
+                           passive.kind == QStringLiteral("ssn-capacitor");
+    if (capacitor) {
+      if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::Capacitor")) {
+        auto component = EMT::Ph3::SSN::Capacitor::make(
+            passive.id.toStdString(), Logger::Level::off);
+        component->setParameters(
+            Math::singlePhaseParameterToThreePhase(passive.value));
+        component->connect(
+            {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], EMT::SimNode::GND});
+        components.push_back(component);
+        continue;
+      }
+      throw std::invalid_argument(
+          "No registered three-phase EMT SSN capacitor model for " +
+          passive.id.toStdString() + ".");
+    } else {
+      if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::Inductor")) {
+        auto component = EMT::Ph3::SSN::Inductor::make(
+            passive.id.toStdString(), Logger::Level::off);
+        component->setParameters(
+            Math::singlePhaseParameterToThreePhase(passive.value));
+        component->connect(
+            {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], EMT::SimNode::GND});
+        components.push_back(component);
+        continue;
+      }
+      if (passive.kind == QStringLiteral("piecewise-linear-inductor") &&
+          emtSsnModel ==
+              QStringLiteral("EMT::Ph3::PiecewiseLinearInductor")) {
+        const QVariantMap &p = passive.modelParameters;
+        const Real inductance =
+            p.value(QStringLiteral("inductanceH"), passive.value).toDouble();
+        const Real kneeCurrent =
+            p.value(QStringLiteral("kneeCurrentA"), 100.0).toDouble();
+        const Real saturationCurrent =
+            p.value(QStringLiteral("saturationCurrentA"), 200.0).toDouble();
+        const Real saturationInductance =
+            p.value(QStringLiteral("saturationInductanceH"), 0.001)
+                .toDouble();
+        const Real kneeFlux = inductance * kneeCurrent;
+        const Real saturationFlux =
+            kneeFlux +
+            saturationInductance * (saturationCurrent - kneeCurrent);
+        auto component = EMT::Ph3::PiecewiseLinearInductor::make(
+            passive.id.toStdString(), Logger::Level::off);
+        component->setParameters({0.0, kneeFlux, saturationFlux},
+                                 {0.0, kneeCurrent, saturationCurrent});
+        component->connect(
+            {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, passive.bus)]});
+        components.push_back(component);
+        continue;
+      }
+      throw std::invalid_argument(
+          "No registered three-phase EMT SSN inductor model for " +
+          passive.id.toStdString() + ".");
+    }
+  }
+  for (const auto &shuntSpec : spec.shunts) {
+    const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
+    if (shuntSpec.conductance > 0.0) {
+      auto resistor = EMT::Ph3::SSN::Resistor::make(
+          shuntSpec.id.toStdString() + "_G", Logger::Level::off);
+      resistor->setParameters(Matrix::Identity(3, 3) / shuntSpec.conductance);
+      resistor->connect(
+          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
+      components.push_back(resistor);
+    }
+    if (shuntSpec.susceptance > 0.0) {
+      auto capacitor = EMT::Ph3::SSN::Capacitor::make(
+          shuntSpec.id.toStdString() + "_B", Logger::Level::off);
+      capacitor->setParameters(Matrix::Identity(3, 3) *
+                               (shuntSpec.susceptance / omega));
+      capacitor->connect(
+          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
+      components.push_back(capacitor);
+    } else if (shuntSpec.susceptance < 0.0) {
+      auto inductor = EMT::Ph3::SSN::Inductor::make(
+          shuntSpec.id.toStdString() + "_B", Logger::Level::off);
+      inductor->setParameters(Matrix::Identity(3, 3) *
+                              (-1.0 / (omega * shuntSpec.susceptance)));
+      inductor->connect(
+          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
+      components.push_back(inductor);
+    }
+  }
+  for (const auto &sw : spec.switches) {
+    if (componentModelForDomain(QStringLiteral("switch"),
+                                QStringLiteral("EMT")) !=
+        QStringLiteral("EMT::Ph3::SSN::Switch"))
+      throw std::invalid_argument(
+          "The EMT builder has no implementation for the registered "
+          "switch model.");
+    auto component =
+        EMT::Ph3::SSN::Switch::make(sw.id.toStdString(), Logger::Level::off);
+    component->setParameters(Matrix::Identity(3, 3) * sw.openResistance,
+                             Matrix::Identity(3, 3) * sw.closedResistance,
+                             sw.closed);
+    component->connect(
+        {nodes[GuiNetworkCase::busIndex(spec, sw.from)], nodes[GuiNetworkCase::busIndex(spec, sw.to)]});
+    components.push_back(component);
+    switchComponents.push_back(component);
+  }
+  for (const auto &ls : spec.loads) {
+    const QString emtSsnModel =
+        componentModelForDomain(ls.modelKind, QStringLiteral("EMT"));
+    if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::ImpedanceLoad")) {
+      auto load = EMT::Ph3::SSN::ImpedanceLoad::make(ls.id.toStdString(),
+                                                     Logger::Level::off);
+      load->setParameters(ls.activePower, ls.reactivePower,
+                          GuiNetworkCase::nominalVoltageForBus(spec, ls.bus));
+      load->connect({nodes[GuiNetworkCase::busIndex(spec, ls.bus)]});
+      components.push_back(load);
+      ssnLoads.push_back(load);
+      inductionMotors.push_back(nullptr);
+    } else if (ls.modelKind == QStringLiteral("ssn-induction-motor")) {
+      const QVariantMap &p = ls.modelParameters;
+      auto motor = EMT::Ph3::SSN_InductionMotor::make(ls.id.toStdString(),
+                                                      Logger::Level::off);
+      motor->setParameters(
+          spec.frequency, p.value(QStringLiteral("polePairs"), 2).toInt(),
+          p.value(QStringLiteral("statorResistanceOhm"), 2.0).toDouble(),
+          p.value(QStringLiteral("rotorResistanceOhm"), 1.5).toDouble(),
+          p.value(QStringLiteral("statorInductanceH"), 0.16).toDouble(),
+          p.value(QStringLiteral("rotorInductanceH"), 0.16).toDouble(),
+          p.value(QStringLiteral("mutualInductanceH"), 0.15).toDouble(),
+          p.value(QStringLiteral("rotorInertiaKgM2"), 0.05).toDouble(),
+          p.value(QStringLiteral("mechanicalDampingNmS"), 0.003).toDouble(),
+          p.value(QStringLiteral("mechanicalTorqueNm"), 0.0).toDouble());
+      motor->connect({EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, ls.bus)]});
+      components.push_back(motor);
+      inductionMotors.push_back(motor);
+      ssnLoads.push_back(nullptr);
+    } else {
+      throw std::invalid_argument(
+          "The selected EMT load has no supported SSN assembly.");
+    }
+  }
+
+  for (const auto &generator : spec.generators) {
+    const auto bus = nodes[GuiNetworkCase::busIndex(spec, generator.bus)];
+    const QString emtSsnModel =
+        componentModelForDomain(generator.modelKind, QStringLiteral("EMT"));
+    if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFM")) {
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      const QVariantMap &parameters = generator.modelParameters;
+      const Real nominalPeakPhaseVoltage =
+          std::sqrt(2.0 / 3.0) * generator.voltage;
+      const GfmPhysicalParameters gfmParameters =
+          scaleGfmParameters(parameters, generator.voltage,
+                             generator.ratedPower, spec.frequency);
+      const Real lf = gfmParameters.filterInductanceH;
+      const Real cf = gfmParameters.filterCapacitanceF;
+      const Real rf = gfmParameters.filterResistanceOhm;
+      const Real rc = gfmParameters.converterResistanceOhm;
+      const Real bandwidthConversion = 2.0 * std::acos(-1.0);
+      const Real voltageBandwidthRadPerSecond =
+          bandwidthConversion *
+          parameters
+              .value(QStringLiteral("voltageBandwidthHz"),
+                     200.0 / bandwidthConversion)
+              .toDouble();
+      const Real currentBandwidthRadPerSecond =
+          bandwidthConversion *
+          parameters
+              .value(QStringLiteral("currentBandwidthHz"),
+                     1683.0 / bandwidthConversion)
+              .toDouble();
+      const Real damping = parameters
+                               .value(QStringLiteral("controllerDamping"),
+                                      1.0 / std::sqrt(2.0))
+                               .toDouble();
+      const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
+      const Real reactivePowerFromPowerFlow =
+          pfGenerator->second->getApparentPower().imag();
+      auto component = EMT::Ph3::SSN_GFM::make(generator.id.toStdString(),
+                                               Logger::Level::off);
+      component->setNumericalLinearizationParameters(1e-6, 1e-8);
+      component->setParameters(
+          lf, cf, rf, rc, nominalPeakPhaseVoltage, omega,
+          generator.activePower, reactivePowerFromPowerFlow,
+          gfmParameters.virtualInertiaKgM2, gfmParameters.dampingCoefficient,
+          parameters.value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
+              .toDouble(),
+          parameters.value(QStringLiteral("reactiveIntegralGain"), 0.3)
+              .toDouble(),
+          2.0 * damping * voltageBandwidthRadPerSecond * cf,
+          voltageBandwidthRadPerSecond * voltageBandwidthRadPerSecond * cf,
+          currentBandwidthRadPerSecond * lf,
+          currentBandwidthRadPerSecond * rf, 15.0, 100.0,
+          2.0 * std::acos(-1.0) * 20e3 / 1.5);
+      component->setGridCurrentFeedforward(
+          parameters.value(QStringLiteral("gridCurrentFeedforward"), 0.0)
+              .toDouble());
+      component->setVirtualImpedance(
+          parameters.value(QStringLiteral("virtualResistanceOhm"), 0.0)
+              .toDouble(),
+          parameters.value(QStringLiteral("virtualReactanceOhm"), 0.0)
+              .toDouble());
+      component->setReactivePowerDroop(
+          gfmParameters.reactivePowerDroopVoltsPerVar,
+          2.0 * std::acos(-1.0) *
+              parameters.value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
+                  .toDouble());
+      component->connect({EMT::SimNode::GND, bus});
+      components.push_back(component);
+      gridFormingConverters.push_back(component);
+    } else if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFL") ||
+               emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFL_Split")) {
+      const QVariantMap &parameters = generator.modelParameters;
+      const auto value = [&parameters](const QString &key, Real fallback) {
+        return parameters.value(key, fallback).toDouble();
+      };
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      const auto configure = [&](auto &component) {
+        component->setParameters(
+            value(QStringLiteral("filterInductanceH"), 2e-3),
+            value(QStringLiteral("filterCapacitanceF"), 10e-6),
+            value(QStringLiteral("filterResistanceOhm"), 0.2),
+            value(QStringLiteral("couplingResistanceOhm"), 0.2),
+            2.0 * std::acos(-1.0) * spec.frequency,
+            value(QStringLiteral("pllKp"), 0.1),
+            value(QStringLiteral("pllKi"), 10.0),
+            value(QStringLiteral("powerFilterCutoffHz"), 20.0) * 2.0 *
+                std::acos(-1.0),
+            generator.activePower,
+            pfGenerator->second->getApparentPower().imag(),
+            value(QStringLiteral("powerKp"), 1e-3),
+            value(QStringLiteral("powerKi"), 0.1),
+            value(QStringLiteral("currentKp"), 0.2),
+            value(QStringLiteral("currentKi"), 100.0));
+        component->connect({EMT::SimNode::GND, bus});
+        components.push_back(component);
+      };
+      if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFL_Split")) {
+        auto component = EMT::Ph3::SSN_GFL_Split::make(
+            generator.id.toStdString(), Logger::Level::off);
+        configure(component);
+        splitGridFollowingConverters.push_back(component);
+      } else {
+        auto component = EMT::Ph3::SSN_GFL::make(generator.id.toStdString(),
+                                                 Logger::Level::off);
+        configure(component);
+        gridFollowingConverters.push_back(component);
+      }
+    } else if (emtSsnModel ==
+               QStringLiteral("EMT::Ph3::AvVoltSourceInverterStateSpace")) {
+      const QVariantMap &parameters = generator.modelParameters;
+      const auto value = [&parameters](const QString &key, Real fallback) {
+        return parameters.value(key, fallback).toDouble();
+      };
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      auto component = EMT::Ph3::AvVoltSourceInverterStateSpace::make(
+          generator.id.toStdString(), Logger::Level::off);
+      component->setParameters(
+          value(QStringLiteral("filterInductanceH"), 2e-3),
+          value(QStringLiteral("filterCapacitanceF"), 10e-6),
+          value(QStringLiteral("filterResistanceOhm"), 0.2),
+          value(QStringLiteral("couplingResistanceOhm"), 0.2),
+          2.0 * std::acos(-1.0) * spec.frequency,
+          value(QStringLiteral("pllKp"), 0.25),
+          value(QStringLiteral("pllKi"), 0.2),
+          value(QStringLiteral("powerFilterCutoffHz"), spec.frequency) * 2.0 *
+              std::acos(-1.0),
+          generator.activePower,
+          pfGenerator->second->getApparentPower().imag(),
+          value(QStringLiteral("powerKp"), 0.05),
+          value(QStringLiteral("powerKi"), 0.2),
+          value(QStringLiteral("currentKp"), 0.25),
+          value(QStringLiteral("currentKi"), 1.0));
+      component->connect({EMT::SimNode::GND, bus});
+      components.push_back(component);
+      stateSpaceGridFollowingConverters.push_back(component);
+    } else {
+      const QString model =
+          componentModelForDomain(generator.modelKind, QStringLiteral("EMT"));
+      if (model != QStringLiteral("EMT::Ph3::SSN::SynchronGenerator4Order"))
+        throw std::invalid_argument(
+            "No registered three-phase EMT SSN generator model for " +
+            generator.id.toStdString() + ".");
+      const QVariantMap &parameters = generator.modelParameters;
+      auto component = EMT::Ph3::SSN::SynchronGenerator4Order::make(
+          generator.id.toStdString(), Logger::Level::off);
+      component->setParametersOperationalPerUnit(
+          generator.ratedPower, generator.voltage, spec.frequency,
+          parameters.value(QStringLiteral("inertiaSeconds"), 3.5).toDouble(),
+          parameters.value(QStringLiteral("resistancePu"), 0.003).toDouble(),
+          parameters.value(QStringLiteral("xdTransientPu"), 0.3).toDouble(),
+          parameters.value(QStringLiteral("xqTransientPu"), 0.55).toDouble(),
+          parameters.value(QStringLiteral("xdPu"), 1.8).toDouble(),
+          parameters.value(QStringLiteral("xqPu"), 1.7).toDouble(),
+          parameters.value(QStringLiteral("td0TransientSeconds"), 8.0)
+              .toDouble(),
+          parameters.value(QStringLiteral("tq0TransientSeconds"), 0.4)
+              .toDouble(),
+          parameters.value(QStringLiteral("dampingPu"), 1.0).toDouble());
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      const Complex pfVoltage =
+          pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]->singleVoltage();
+      const Complex pfPower = pfGenerator->second->getApparentPower();
+      component->setPowerflowInitialValues(
+          pfPower.real() / generator.ratedPower,
+          pfPower.imag() / generator.ratedPower,
+          std::abs(pfVoltage) / generator.voltage, std::arg(pfVoltage));
+      component->connect({EMT::SimNode::GND, bus});
+      components.push_back(component);
+      synchronousGenerators.push_back(component);
+    }
+  }
+  SystemTopology system(
+      spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
+  system.initWithPowerflow(pfSystem, Domain::EMT);
+  auto logger = DataLogger::make(name.toStdString());
+  const auto plotIndex = GuiNetworkCase::busIndex(spec, spec.plotBus);
+  if (spec.logBusVoltages)
+    logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+  if (spec.logBusVoltages)
+    for (std::size_t i = 0; i < nodes.size(); ++i)
+      logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
+                           nodes[i]->attribute("v"));
+  if (spec.logComponentCurrents)
+    for (const auto &component : components)
+      logger->logAttribute("i_" + component->name(),
+                           component->attribute("i_intf"));
+  for (const auto &gfm : gridFormingConverters) {
+    if (spec.logControllerStates) {
+      for (const std::string state :
+           {"p_filtered_W", "q_filtered_var", "omega_rad_per_s", "theta_rad",
+            "voltage_magnitude_V", "voltage_integrator_d_Vs",
+            "voltage_integrator_q_Vs", "current_integrator_d_As",
+            "current_integrator_q_As", "delay_voltage_d_V",
+            "delay_voltage_q_V", "capacitor_voltage_a_V",
+            "capacitor_voltage_b_V", "capacitor_voltage_c_V",
+            "filter_current_a_A", "filter_current_b_A", "filter_current_c_A"})
+        logger->logAttribute("controller_" + gfm->name() + "_" + state,
+                             gfm->attribute("state_" + state));
+    }
+    if (spec.logComponentCurrents) {
+      logger->logAttribute("i_" + gfm->name() + "_grid_d",
+                           gfm->attribute("i_grid_d"));
+      logger->logAttribute("i_" + gfm->name() + "_grid_q",
+                           gfm->attribute("i_grid_q"));
+    }
+    if (spec.logPower) {
+      logger->logAttribute("p_" + gfm->name() + "_inst",
+                           gfm->attribute("p_inst"));
+      logger->logAttribute("q_" + gfm->name() + "_inst",
+                           gfm->attribute("q_inst"));
+    }
+    if (spec.logDeviceState)
+      logger->logAttribute("frequency_" + gfm->name(),
+                           gfm->attribute("frequency_gfm"));
+  }
+  for (const auto &gfl : gridFollowingConverters) {
+    if (spec.logControllerStates) {
+      for (const std::string state :
+           {"theta_pll_rad", "pll_integrator", "p_filtered_W",
+            "q_filtered_var", "active_power_integrator",
+            "reactive_power_integrator", "voltage_d_integrator",
+            "voltage_q_integrator"})
+        logger->logAttribute("controller_" + gfl->name() + "_" + state,
+                             gfl->attribute("state_" + state));
+    }
+    if (spec.logPower) {
+      logger->logAttribute("p_" + gfl->name() + "_inst",
+                           gfl->attribute("p_inst"));
+      logger->logAttribute("q_" + gfl->name() + "_inst",
+                           gfl->attribute("q_inst"));
+    }
+    if (spec.logDeviceState) {
+      logger->logAttribute("omega_" + gfl->name(),
+                           gfl->attribute("omega_pll"));
+      logger->logAttribute("frequency_" + gfl->name(),
+                           gfl->attribute("frequency_hz"));
+    }
+  }
+  for (const auto &gfl : splitGridFollowingConverters) {
+    if (spec.logControllerStates) {
+      for (const std::string state :
+           {"theta_pll_rad", "pll_integrator", "p_filtered_W",
+            "q_filtered_var", "active_power_integrator",
+            "reactive_power_integrator", "voltage_d_integrator",
+            "voltage_q_integrator"})
+        logger->logAttribute("controller_" + gfl->name() + "_" + state,
+                             gfl->attribute("state_" + state));
+    }
+    if (spec.logPower) {
+      logger->logAttribute("p_" + gfl->name() + "_inst",
+                           gfl->attribute("p_inst"));
+      logger->logAttribute("q_" + gfl->name() + "_inst",
+                           gfl->attribute("q_inst"));
+    }
+    if (spec.logDeviceState) {
+      logger->logAttribute("omega_" + gfl->name(),
+                           gfl->attribute("omega_pll"));
+      logger->logAttribute("frequency_" + gfl->name(),
+                           gfl->attribute("frequency_hz"));
+    }
+  }
+  for (const auto &converter : stateSpaceGridFollowingConverters) {
+    if (spec.logPower) {
+      logger->logAttribute("p_" + converter->name() + "_inst",
+                           converter->attribute("p_inst"));
+      logger->logAttribute("q_" + converter->name() + "_inst",
+                           converter->attribute("q_inst"));
+    }
+    if (spec.logDeviceState)
+      logger->logAttribute("omega_" + converter->name(),
+                           converter->attribute("omega_pll"));
+  }
+  for (const auto &generator : synchronousGenerators) {
+    if (spec.logDeviceState) {
+      logger->logAttribute("frequency_" + generator->name(),
+                           generator->attribute("rotor_frequency_hz"));
+      logger->logAttribute("rotor_speed_pu_" + generator->name(),
+                           generator->attribute("rotor_speed_pu"));
+    }
+  }
+  if (spec.logComponentCurrents && !spec.plotLine.isEmpty()) {
+    const auto plotLineIndex = static_cast<std::size_t>(std::distance(
+        spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
+                                         [&](const LineSpec &line) {
+                                           return line.id == spec.plotLine;
+                                         })));
+    if (plotLineIndex < lines.size())
+      logger->logAttribute("current",
+                           lines[plotLineIndex]->attribute("i_intf"));
+  }
+  if (spec.logComponentCurrents && spec.lines.empty()) {
+    if (!transformers.empty())
+      logger->logAttribute("current",
+                           transformers.front()->attribute("i_intf"));
+    else if (!resistors.empty())
+      logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+  }
+  for (std::size_t i = 0; i < spec.loads.size(); ++i) {
+    const auto suffix = std::to_string(i + 1);
+    if (ssnLoads[i]) {
+      if (spec.logPower) {
+        logger->logAttribute("p_load" + suffix,
+                             ssnLoads[i]->mActivePowerAttribute);
+        logger->logAttribute("q_load" + suffix,
+                             ssnLoads[i]->mReactivePowerAttribute);
+      }
+      if (spec.logComponentCurrents)
+        logger->logAttribute("i_" + ssnLoads[i]->name(),
+                             ssnLoads[i]->attribute("i_intf"));
+      if (spec.logBusVoltages)
+        logger->logAttribute("v_" + ssnLoads[i]->name(),
+                             ssnLoads[i]->attribute("v_intf"));
+    } else if (inductionMotors[i]) {
+      if (spec.logPower) {
+        logger->logAttribute("p_load" + suffix, inductionMotors[i]->attribute(
+                                                    "electrical_power"));
+        logger->logAttribute("q_load" + suffix,
+                             inductionMotors[i]->attribute("reactive_power"));
+      }
+      if (spec.logDeviceState) {
+        logger->logAttribute(
+            "mechanical_speed_" + inductionMotors[i]->name(),
+            inductionMotors[i]->attribute("mechanical_speed"));
+        logger->logAttribute("slip_" + inductionMotors[i]->name(),
+                             inductionMotors[i]->attribute("slip"));
+      }
+    }
+  }
+  Simulation simulation(name.toStdString(), Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::EMT);
+  simulation.setSolverType(Solver::Type::MNA);
+  simulation.setTimeStep(step);
+  simulation.setFinalTime(duration);
+  simulation.addLogger(logger);
+  for (const auto &event : spec.events) {
+    if (event.type == QStringLiteral("setpoint") &&
+        (event.parameter == QStringLiteral("activePowerW") ||
+         event.parameter == QStringLiteral("reactivePowerVar"))) {
+      const auto gfm = std::find_if(
+          gridFormingConverters.cbegin(), gridFormingConverters.cend(),
+          [&event](const auto &component) {
+            return QString::fromStdString(component->name()) == event.target;
+          });
+      if (gfm != gridFormingConverters.cend()) {
+        const Real setpoint = event.value;
+        if (event.parameter == QStringLiteral("activePowerW"))
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *gfm, setpoint]() {
+                component->setActivePowerReference(setpoint);
+              }));
+        else
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *gfm, setpoint]() {
+                component->setReactivePowerReference(setpoint);
+              }));
+        continue;
+      }
+      const auto gfl = std::find_if(
+          gridFollowingConverters.cbegin(), gridFollowingConverters.cend(),
+          [&event](const auto &component) {
+            return QString::fromStdString(component->name()) == event.target;
+          });
+      if (gfl != gridFollowingConverters.cend()) {
+        const Real setpoint = event.value;
+        if (event.parameter == QStringLiteral("activePowerW"))
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *gfl, setpoint]() {
+                component->setActivePowerReference(setpoint);
+              }));
+        else
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *gfl, setpoint]() {
+                component->setReactivePowerReference(setpoint);
+              }));
+        continue;
+      }
+      const auto splitGfl = std::find_if(
+          splitGridFollowingConverters.cbegin(),
+          splitGridFollowingConverters.cend(),
+          [&event](const auto &component) {
+            return QString::fromStdString(component->name()) == event.target;
+          });
+      if (splitGfl != splitGridFollowingConverters.cend()) {
+        const Real setpoint = event.value;
+        if (event.parameter == QStringLiteral("activePowerW"))
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *splitGfl, setpoint]() {
+                component->setActivePowerReference(setpoint);
+              }));
+        else
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *splitGfl, setpoint]() {
+                component->setReactivePowerReference(setpoint);
+              }));
+        continue;
+      }
+      if (event.parameter == QStringLiteral("activePowerW")) {
+        const auto generator = std::find_if(
+            synchronousGenerators.cbegin(), synchronousGenerators.cend(),
+            [&event](const auto &component) {
+              return QString::fromStdString(component->name()) ==
+                     event.target;
+            });
+        if (generator != synchronousGenerators.cend()) {
+          const Real setpoint = event.value;
+          simulation.addEvent(std::make_shared<CallbackEvent>(
+              event.time, [component = *generator, setpoint]() {
+                component->setMechanicalPowerReferenceW(setpoint);
+              }));
+          continue;
+        }
+      }
+    }
+    if (event.type == QStringLiteral("load-step") ||
+        event.type == QStringLiteral("setpoint")) {
+      const auto load = std::find_if(
+          spec.loads.cbegin(), spec.loads.cend(),
+          [&event](const LoadSpec &item) { return item.id == event.target; });
+      if (load != spec.loads.cend()) {
+        const auto index = static_cast<std::size_t>(
+            std::distance(spec.loads.cbegin(), load));
+        if (index >= ssnLoads.size() || !ssnLoads[index])
+          throw std::logic_error(
+              "Validated SSN load event has no assembled EMT load.");
+        const auto &attribute =
+            event.parameter == QStringLiteral("activePowerW")
+                ? ssnLoads[index]->mActivePowerAttribute
+                : ssnLoads[index]->mReactivePowerAttribute;
+        simulation.addEvent(DPsim::AttributeEvent<Real>::make(
+            event.time, attribute, event.value));
+        continue;
+      }
+    }
+    if (event.type == QStringLiteral("switch")) {
+      const auto it = std::find_if(
+          spec.switches.begin(), spec.switches.end(),
+          [&event](const SwitchSpec &sw) { return sw.id == event.target; });
+      const auto index =
+          static_cast<std::size_t>(std::distance(spec.switches.begin(), it));
+      simulation.addEvent(DPsim::SwitchEvent3Ph::make(
+          event.time, switchComponents[index], event.state));
+      continue;
+    }
+  }
+  simulation.start();
+  const int progressStride = std::max(1, stepCount / 100);
+  for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
+       ++i) {
+    simulation.next();
+    if (progress && ((i + 1) % progressStride == 0 || i + 1 == stepCount))
+      progress(std::min(1.0, static_cast<double>(i + 1) / stepCount));
+  }
+  simulation.stop();
+  resultPath = QDir(logDir).filePath(name + QStringLiteral(".csv"));
+  return resultPath;
+}
+
+} // namespace GuiNetworkEmtRunner

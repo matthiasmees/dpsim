@@ -173,7 +173,7 @@ flowchart TB
 
 - **PF:** template or imported/canvas network configuration → adapter → `DpsimNetworkRunner` or the PF helper → DPsim Core power-flow models/solver → result maps. Canvas PF is translated by `DpsimEmt3CaseGenerator` first.
 - **DP:** network config → network runner → PF initialization → three-phase DP/SSN model assembly → DPsim Core → CSV extraction and result-map publication.
-- **EMT:** network config → network runner → PF initialization → three-phase EMT model assembly → DPsim Core → CSV extraction and result-map publication. Canvas EMT uses in-process translation when supported; the development fallback can generate, compile, and run C++.
+- **EMT:** network config → network runner/PF initialization → `DpsimNetworkEmtRunner` three-phase assembly and execution → shared CSV extraction and result-map publication. Canvas EMT uses in-process translation when supported; the development fallback can generate, compile, and run C++.
 - **Standalone C++ examples:** registered example metadata and executable are routed through the adapter's process path. Imported examples that are not safely editable can be presented as read-only examples.
 
 ## Current structural risks

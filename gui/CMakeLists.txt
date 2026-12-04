@@ -101,6 +101,8 @@ qt_add_executable(dpsim-gui
 	DpsimNetworkCallbackEvent.h
 	DpsimNetworkDpRunner.cpp
 	DpsimNetworkDpRunner.h
+	DpsimNetworkEmtRunner.cpp
+	DpsimNetworkEmtRunner.h
 	DpsimNetworkResultReader.cpp
 	DpsimNetworkResultReader.h
 	DpsimNetworkRunPolicy.cpp

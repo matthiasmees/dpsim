@@ -108,7 +108,7 @@ flowchart TB
 1. Keep `.sim`, C++ and CIM/CGMES interchange behavior versioned and covered by roundtrip tests before moving serializers or parsers.
 1. Let each run own its cancellation, temporary output, result identity, and cleanup. Publish one completed result payload; retain progress updates at a measured cadence.
 1. Keep macOS, Linux, and Windows UI, simulation, import/export, and model mapping shared. Platform-specific code stays behind packaging/bootstrap adapters.
-1. Keep mode, dynamic model-domain, and scheduled-event applicability checks in `DpsimNetworkRunPolicy`; keep solver model creation and numerical execution in the distinct runner paths.
+1. Keep mode, dynamic model-domain, and scheduled-event applicability checks in `DpsimNetworkRunPolicy`; keep solver model creation and numerical execution in `DpsimNetworkDpRunner` and `DpsimNetworkEmtRunner`.
 
 ## Changes from AS-IS
 
