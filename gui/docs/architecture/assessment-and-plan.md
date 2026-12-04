@@ -1450,3 +1450,13 @@ and worker/thread ownership remain in place. Model identifiers used in
 diagnostics now come from the shared `GuiModelIdentifiers` helper. The macOS
 Release GUI built, and the sequential-runs workflow passed. Linux and Windows
 validation remain pending.
+
+## Controller auto-layout extraction (2026-12-04)
+
+Synchronous and asynchronous auto-layout orchestration, stale-request
+coalescing, imported-C++ layout application, and rendered orientation helpers
+now live in `GuiControllerLayout.cpp`. Graphviz computation still runs through
+`DpsimTopologyLayout`, and async results are applied on the controller thread.
+Shared layout configuration cleanup stays in `GuiLayoutConfiguration`. The
+macOS Release GUI built, and the layout/zoom stress plus large-network
+interaction checks passed (2/2). Linux and Windows validation remain pending.

@@ -26,4 +26,21 @@ inline QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   }
   return signature;
 }
+
+inline void clearCppLayoutConnectionPorts(QVariantMap &topology) {
+  topology.insert(QStringLiteral("connectionPorts"), QVariantMap{});
+  QVariantList components =
+      topology.value(QStringLiteral("components")).toList();
+  for (QVariant &value : components) {
+    QVariantMap component = value.toMap();
+    for (const QString &field :
+         {QStringLiteral("busPort"), QStringLiteral("fromBusPort"),
+          QStringLiteral("toBusPort"), QStringLiteral("componentPortSide"),
+          QStringLiteral("fromComponentPortSide"),
+          QStringLiteral("toComponentPortSide")})
+      component.remove(field);
+    value = component;
+  }
+  topology.insert(QStringLiteral("components"), components);
+}
 } // namespace GuiLayoutConfiguration

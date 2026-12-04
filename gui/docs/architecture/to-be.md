@@ -110,6 +110,7 @@ flowchart TB
 - Keep project save/load and recovery orchestration together in `GuiControllerProject.cpp`; `GuiProjectStore` remains the format and filesystem service, and live controller state still changes on the GUI thread.
 - Keep C++ and CIM interchange orchestration in `GuiControllerInterchange.cpp`; the existing format-specific services remain responsible for parsing, mapping, and serialization.
 - Keep run preflight and lifecycle notifications in `GuiControllerSimulation.cpp`; simulation calculation remains in `SimulationAdapter` and the domain-specific runners.
+- Keep auto-layout request coalescing and GUI-thread result application in `GuiControllerLayout.cpp`; snapshot layout calculation remains in `DpsimTopologyLayout`.
 - Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
 - Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.
