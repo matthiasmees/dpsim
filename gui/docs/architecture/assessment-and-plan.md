@@ -1134,3 +1134,13 @@ retains the running/no-results guard, status updates, and user activity messages
 The focused CSV export test passed for an exact full-resolution source copy;
 the macOS Release GUI target rebuilt successfully. Interactive export and
 Linux/Windows validation remain pending.
+
+## Canvas drag-preview allocation reduction (2026-12-04)
+
+Canvas drag previews now keep every unchanged bus/component object shared and
+copy only the moved item, instead of cloning every item's properties during
+each pointer-move repaint. A missing preview target returns the original list.
+The macOS Release GUI target rebuilt successfully; component-drop,
+rotated-port-connection, and large-network interaction verifiers passed.
+No frame-time improvement is claimed without a before/after profile; Linux and
+Windows validation remain pending.

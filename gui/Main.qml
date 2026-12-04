@@ -640,14 +640,23 @@ ApplicationWindow {
 	function applyDragPreview(items, kind) {
 		var preview = dragPreview
 		if (!preview || preview.kind !== kind) return items
-		var result = []
+		var previewIndex = -1
 		for (var i = 0; i < items.length; i++) {
-			var item = items[i]
-			var copy = {}
-			for (var key in item) copy[key] = item[key]
-			if (copy.id === preview.id) { copy.x = preview.x; copy.y = preview.y }
-			result.push(copy)
+			if (items[i].id === preview.id) {
+				previewIndex = i
+				break
+			}
 		}
+		if (previewIndex < 0) return items
+
+		// A pointer move repaints the whole canvas. Preserve untouched model
+		// objects and copy only the item whose position is being previewed.
+		var result = items.slice(0)
+		var source = items[previewIndex], copy = {}
+		for (var key in source) copy[key] = source[key]
+		copy.x = preview.x
+		copy.y = preview.y
+		result[previewIndex] = copy
 		return result
 	}
 
