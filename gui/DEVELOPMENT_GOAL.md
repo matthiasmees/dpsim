@@ -1859,6 +1859,8 @@ claim that the full scope is complete.
 - Asynchronous built-in CIM demos (2026-12-04): IEEE9/39/118 demo imports from
   QML now use the shared Qt worker import flow, apply the profile-verified
   layout cache before publishing model changes, and keep the loading overlay
-  active until the complete model is ready. Synchronous loading remains for
-  integration callers. The macOS Release build and async IEEE9/39/118 layout
-  cache verifier passed; Linux and Windows validation remain pending.
+  active until the complete model is ready. Demo descriptors and validated
+  cache application now live in `GuiCimDemoCatalog`, separate from the broad
+  controller. Synchronous loading remains for integration callers. The macOS
+  Release build and async IEEE9/39/118 layout-cache verifier passed; Linux and
+  Windows validation remain pending.
