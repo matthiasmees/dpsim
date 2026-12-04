@@ -111,6 +111,8 @@ qt_add_executable(dpsim-gui
 	DpsimExternalSimulationRunner.h
 	DpsimNetworkRunner.cpp
 	DpsimNetworkRunner.h
+	EmtSimulationMatrixVerifier.cpp
+	EmtSimulationMatrixVerifier.h
 	DpsimSimulationVerifier.cpp
 	DpsimSimulationVerifier.h
 	EngineeringUnitsVerifier.cpp

@@ -1624,6 +1624,15 @@ reduces the entrypoint by roughly 630 lines without changing the verifier
 coverage; other remaining verifier branches still need extraction, and Linux
 and Windows validation remain pending.
 
+## EMT simulation matrix verifier extraction (2026-12-05)
+
+The `--verify-emt-simulation-matrix` workflow now lives in
+`EmtSimulationMatrixVerifier.cpp`. Application startup retains the CLI flag
+and delegates the workflow with the existing controller and QML engine. The
+scenario definitions, editing, simulation, and result checks are unchanged.
+The macOS Release GUI target builds, and the EMT simulation matrix CTest passes
+(1/1). Linux and Windows validation remain pending.
+
 ## Plot workspace state extraction follow-up (2026-12-04)
 
 `PlotWorkspaceState.qml` now owns archived plot runs and snapshot loading,
