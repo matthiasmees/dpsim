@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop and component-port verifiers and sharing quarter-turn geometry rules; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, three test-only verifiers now live in dedicated translation units, and `ComponentGeometry` supplies the common rotation/port-side rules to QML and topology layout. These changes do not alter the broader class or frontend/backend boundaries.
+Architecture map refreshed at `codex/gui-mvp` after extracting the component-drop and component-port verifiers and sharing quarter-turn and anchor geometry; it retains the earlier class/data-flow audit and updates the current source boundaries. The controller coalesces overlapping topology-layout requests, three test-only verifiers now live in dedicated translation units, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. These changes do not alter the broader class or frontend/backend boundaries.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid
