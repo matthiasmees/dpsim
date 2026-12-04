@@ -68,6 +68,7 @@ class GuiController final : public QObject {
 
 public:
   explicit GuiController(QObject *parent = nullptr);
+  ~GuiController() override;
 
   QString mode() const { return m_mode; }
   void setMode(const QString &mode);
@@ -332,6 +333,7 @@ private:
   bool m_restoringEdit = false;
   bool m_batchEditing = false;
   std::shared_ptr<std::atomic_bool> m_stopRequested;
+  std::shared_ptr<std::atomic_bool> m_stopPreviewRequested;
   quint64 m_caseRevision = 0;
   QVariantMap m_configuration{
       {"sourceVoltageKv", 20.0},  {"loadActiveKw", 100.0},

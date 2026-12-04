@@ -2,9 +2,11 @@
 
 #include "GuiController.h"
 
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QTextStream>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVariant>
 
@@ -178,11 +180,58 @@ int verifySequentialRuns() {
                 .arg(mode)
                 .toStdString());
     }
+    GuiController cancelledController;
+    cancelledController.setTemplateId(QStringLiteral("ieee39"));
+    cancelledController.setMode(QStringLiteral("EMT"));
+    cancelledController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
+                                              5e-5);
+    cancelledController.setConfigurationValue(
+        QStringLiteral("simulationTimeSeconds"), 10.0);
+    QEventLoop cancelledLoop;
+    QObject::connect(&cancelledController, &GuiController::runningChanged,
+                     &cancelledLoop, [&cancelledController, &cancelledLoop]() {
+                       if (!cancelledController.running())
+                         cancelledLoop.quit();
+                     });
+    QTimer::singleShot(50, &cancelledController, [&cancelledController]() {
+      cancelledController.stopPreview();
+    });
+    QTimer::singleShot(30000, &cancelledLoop, &QEventLoop::quit);
+    cancelledController.runSimulation();
+    if (!cancelledController.running())
+      throw std::runtime_error("The cancellable EMT run did not start.");
+    cancelledLoop.exec();
+    if (cancelledController.running() ||
+        !cancelledController.results()
+             .value(QStringLiteral("cancelled"))
+             .toBool())
+      throw std::runtime_error(
+          "Stopping an in-process EMT run did not return partial results.");
+
+    auto *closingController = new GuiController;
+    closingController->setTemplateId(QStringLiteral("ieee39"));
+    closingController->setMode(QStringLiteral("EMT"));
+    closingController->setConfigurationValue(QStringLiteral("timeStepSeconds"),
+                                             5e-5);
+    closingController->setConfigurationValue(
+        QStringLiteral("simulationTimeSeconds"), 10.0);
+    closingController->runSimulation();
+    if (!closingController->running()) {
+      delete closingController;
+      throw std::runtime_error(
+          "The controller-shutdown EMT run did not start.");
+    }
+    delete closingController;
+    if (!QThreadPool::globalInstance()->waitForDone(30000))
+      throw std::runtime_error("The simulation worker did not stop after its "
+                               "controller was closed.");
+    QCoreApplication::processEvents();
     std::cout << "Sequential EMT GUI runs published distinct run IDs, "
                  "retained separate full-resolution CSV sources, refreshed "
                  "the second run's load-power plot, and reported progress "
                  "through completion for editable canvas and IEEE 9-bus DP "
-                 "and EMT runs\n";
+                 "and EMT runs; stop and controller shutdown retained safe "
+                 "worker lifetimes\n";
     return EXIT_SUCCESS;
   } catch (const std::exception &error) {
     std::cerr << "Sequential run verification failed: " << error.what() << '\n';

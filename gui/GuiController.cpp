@@ -1095,6 +1095,13 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   m_lastUndoSnapshot = editorSnapshot();
 }
 
+GuiController::~GuiController() {
+  if (m_stopRequested)
+    m_stopRequested->store(true);
+  if (m_stopPreviewRequested)
+    m_stopPreviewRequested->store(true);
+}
+
 QByteArray GuiController::projectFingerprint() const {
   return GuiProjectDocument::fingerprint(
       m_templateId, m_mode, QJsonObject::fromVariantMap(m_configuration),
@@ -1695,10 +1702,13 @@ void GuiController::previewTopology() {
             !m_genericTopologyLayouts.contains(m_templateId))
           QTimer::singleShot(0, this, &GuiController::previewTopology);
       });
-  watcher->setFuture(QtConcurrent::run([this, templateId, configuration]() {
-    return m_adapter.run(QStringLiteral("Preview"), templateId, configuration,
-                         {});
-  }));
+  m_stopPreviewRequested = std::make_shared<std::atomic_bool>(false);
+  watcher->setFuture(QtConcurrent::run(
+      [adapter = m_adapter, templateId, configuration,
+       stopRequested = m_stopPreviewRequested]() mutable {
+        return adapter.run(QStringLiteral("Preview"), templateId, configuration,
+                           stopRequested);
+      }));
 }
 
 void GuiController::setGenericTopologyLayout() {
@@ -7530,12 +7540,23 @@ void GuiController::runSimulation() {
                        m_topologyLayoutName);
   m_stopRequested = std::make_shared<std::atomic_bool>(false);
   const auto stopRequested = m_stopRequested;
-  const QPointer<GuiController> guardedController(this);
+  const auto pendingProgress = std::make_shared<std::atomic<double>>(0.0);
   auto *watcher = new QFutureWatcher<QVariantMap>(this);
+  // Sample worker progress at UI cadence. Workers never call into the
+  // controller, and slow rendering cannot accumulate progress notifications.
+  auto *progressTimer = new QTimer(watcher);
+  progressTimer->setInterval(33);
+  connect(progressTimer, &QTimer::timeout, this,
+          [this, pendingProgress]() {
+            setProgress(pendingProgress->load(std::memory_order_relaxed));
+          });
+  if (!m_progressIndeterminate)
+    progressTimer->start();
   connect(
       watcher, &QFutureWatcher<QVariantMap>::finished, this,
       [this, watcher, mode, templateId, caseRevision, runId, runSequence,
-       configuration]() {
+       configuration, progressTimer, pendingProgress]() {
+        progressTimer->stop();
         try {
           const QVariantMap completedResults = watcher->result();
           if (completedResults.contains(QStringLiteral("_adapterException")))
@@ -7590,8 +7611,10 @@ void GuiController::runSimulation() {
             NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
                                              QStringLiteral("Stopped"));
           }
-          if (!stopped && !m_progressIndeterminate)
-            setProgress(1.0);
+          if (!m_progressIndeterminate)
+            setProgress(stopped
+                            ? pendingProgress->load(std::memory_order_relaxed)
+                            : 1.0);
           if (m_results.value(QStringLiteral("executionKind")).toString() ==
               QStringLiteral("generated-emt3")) {
             const QString output =
@@ -7821,25 +7844,15 @@ void GuiController::runSimulation() {
         watcher->deleteLater();
       });
   watcher->setFuture(
-      QtConcurrent::run([this, mode, templateId, configuration, stopRequested,
-                         guardedController, runId]() {
+      QtConcurrent::run([adapter = m_adapter, mode, templateId, configuration,
+                         stopRequested, pendingProgress]() mutable {
         try {
           const SimulationAdapter::ProgressCallback progress =
-              [guardedController, runId](double value) {
-                if (!guardedController)
-                  return;
-                QMetaObject::invokeMethod(
-                    guardedController.data(),
-                    [guardedController, runId, value]() {
-                      if (!guardedController ||
-                          guardedController->m_activeRunId != runId)
-                        return;
-                      guardedController->setProgress(value);
-                    },
-                    Qt::QueuedConnection);
+              [pendingProgress](double value) {
+                pendingProgress->store(value, std::memory_order_relaxed);
               };
-          return m_adapter.run(mode, templateId, configuration, stopRequested,
-                               progress);
+          return adapter.run(mode, templateId, configuration, stopRequested,
+                             progress);
         } catch (const std::exception &error) {
           return QVariantMap{{QStringLiteral("_adapterException"),
                               SimulationErrorDetails::format(error)}};

@@ -434,7 +434,13 @@ The sequential-run workflow moved from `main.cpp` into the test-only
 for distinct run IDs/CSV files, edited-load result changes, progress reporting,
 and editable-canvas plus IEEE9 DP/EMT runs. Build and focused macOS CTest
 results passed on macOS, including `dpsim-gui-sequential-runs`; Linux and
-Windows execution remain pending.
+Windows execution remain pending. The verifier now also requests cancellation
+of a long in-process EMT run, confirms partial results are returned, then
+destroys a controller with another EMT worker active and waits for the worker
+pool to drain. The expanded test passed five consecutive macOS Release runs
+(24.02 seconds total); this exercises worker lifetime and cancellation but is
+not a full GUI-close visual test. Linux and Windows lifecycle runs remain
+pending.
 
 ## Stable DPsim feature configuration headers (2026-12-04)
 

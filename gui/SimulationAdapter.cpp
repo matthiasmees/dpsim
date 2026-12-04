@@ -928,10 +928,14 @@ QVariantMap DpsimSimulationAdapter::run(
       return true;
     };
     if (previewOnly) {
+      const auto previewCancelled = [&stopRequested]() {
+        return stopRequested && stopRequested->load();
+      };
       QElapsedTimer previewTimer;
       previewTimer.start();
       while (child.state() != QProcess::NotRunning &&
-             !QFileInfo::exists(readyPath) && previewTimer.elapsed() < 30000) {
+             !previewCancelled() && !QFileInfo::exists(readyPath) &&
+             previewTimer.elapsed() < 30000) {
         child.waitForFinished(50);
       }
       // C++ examples can call setSystem repeatedly while sweeping parameters.
@@ -943,7 +947,7 @@ QVariantMap DpsimSimulationAdapter::run(
         QElapsedTimer settleTimer;
         settleTimer.start();
         while (child.state() != QProcess::NotRunning &&
-               settleTimer.elapsed() < 10000) {
+               !previewCancelled() && settleTimer.elapsed() < 10000) {
           if (snapshotUsableTopology())
             break;
           child.waitForFinished(25);
@@ -954,6 +958,10 @@ QVariantMap DpsimSimulationAdapter::run(
         if (!child.waitForFinished(1000))
           child.kill();
         child.waitForFinished(1000);
+      }
+      if (previewCancelled()) {
+        QDir(runDirectory).removeRecursively();
+        return {};
       }
       if (usableSvgSnapshot.isEmpty())
         snapshotUsableTopology();
