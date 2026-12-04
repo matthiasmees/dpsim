@@ -1417,3 +1417,13 @@ reporting, and completion signals; workers still capture value snapshots and
 publish results on the controller thread. macOS Release build validation
 passed, along with focused CSV-export, project-persistence, and plot-workspace
 checks (3/3). Linux and Windows validation remain pending.
+
+## Controller project lifecycle extraction (2026-12-04)
+
+Project save/load orchestration, asynchronous worker result snapshots,
+autosave recovery, and recovery restore/discard now live in
+`GuiControllerProject.cpp`. `GuiController` remains responsible for
+controller-thread state changes and user-facing status/errors, while
+`GuiProjectStore` continues to own the portable file format and atomic IO. The
+macOS Release GUI built and the focused project-persistence check passed.
+Linux and Windows validation remain pending.
