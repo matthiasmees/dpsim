@@ -1178,3 +1178,15 @@ The macOS Release GUI target rebuilt successfully; component-drop,
 rotated-port-connection, and large-network interaction verifiers passed.
 No frame-time improvement is claimed without a before/after profile; Linux and
 Windows validation remain pending.
+
+## Simulation preflight ownership (2026-12-04)
+
+`GuiSimulationPreflight` now prepares the run configuration, collects network
+validation warnings and errors, checks imported CGMES SSN parameter coverage,
+and translates Canvas and benchmark network inputs before execution. The
+controller retains error highlighting, validation history, user-facing
+messages, and the asynchronous worker lifecycle. The macOS Release GUI build
+passed; the focused Canvas, network-validator, and sequential-run CTests passed.
+The network-benchmarks subprocess was terminated after about 23 seconds before
+reporting a result, so benchmark-path validation is pending. No `examples/cim/`
+files were edited or executed. Linux and Windows validation remain pending.

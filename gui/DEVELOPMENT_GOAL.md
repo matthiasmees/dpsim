@@ -1789,3 +1789,10 @@ claim that the full scope is complete.
   interaction checks passed; the previous Qt reevaluation warning disappeared.
   No timing gain is claimed without a comparison profile; Linux/Windows
   validation remains pending.
+- Simulation preflight ownership (2026-12-04): run configuration preparation,
+  validation, CGMES SSN warnings, and Canvas/benchmark network translation now
+  live in `GuiSimulationPreflight`; the controller retains UI feedback and run
+  lifecycle. The macOS Release GUI build and focused Canvas, validator, and
+  sequential-run checks passed. The network-benchmarks subprocess was
+  terminated before reporting a result; that validation and Linux/Windows
+  behavior remain pending. No `examples/cim/` files were edited or executed.

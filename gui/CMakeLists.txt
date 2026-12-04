@@ -68,6 +68,8 @@ qt_add_executable(dpsim-gui
 	NetworkValidatorVerifier.cpp
 	NetworkValidatorVerifier.h
 	SimulationAdapter.cpp
+	GuiSimulationPreflight.cpp
+	GuiSimulationPreflight.h
 	GuiTimeSeriesCsvReader.cpp
 	GuiTimeSeriesCsvReader.h
 	DpsimPowerFlow.cpp

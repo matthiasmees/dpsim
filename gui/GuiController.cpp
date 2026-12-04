@@ -1,30 +1,29 @@
 #include "GuiController.h"
-#include "ComponentParameterEditor.h"
 #include "CanvasEventEditor.h"
-#include "SimulationEventSupport.h"
-#include "DpsimEmt3CaseGenerator.h"
-#include "DpsimPowerFlow.h"
-#include "DpsimCppExampleIntegration.h"
-#include "DpsimCppNetworkAdapter.h"
-#include "DpsimCimExporter.h"
-#include "DpsimCimRdfReader.h"
-#include "DpsimCimNetworkAdapter.h"
 #include "ComponentGeometry.h"
 #include "ComponentModelRegistry.h"
+#include "ComponentParameterEditor.h"
+#include "DpsimCimExporter.h"
+#include "DpsimCimNetworkAdapter.h"
+#include "DpsimCimRdfReader.h"
+#include "DpsimCppExampleIntegration.h"
+#include "DpsimCppNetworkAdapter.h"
+#include "DpsimEmt3CaseGenerator.h"
+#include "DpsimPowerFlow.h"
 #include "GuiCsvExport.h"
-#include "GuiResultCsvExport.h"
-#include "GuiPlotImageExport.h"
-#include "GuiSettingsStore.h"
 #include "GuiPaths.h"
-#include "GuiProjectDocument.h"
-#include "GuiProjectAttachments.h"
-#include "GuiProjectStore.h"
+#include "GuiPlotImageExport.h"
 #include "GuiPlotRunSnapshots.h"
+#include "GuiProjectAttachments.h"
+#include "GuiProjectDocument.h"
+#include "GuiProjectStore.h"
+#include "GuiResultCsvExport.h"
+#include "GuiSettingsStore.h"
+#include "GuiSimulationPreflight.h"
 #include "GuiZipArchive.h"
-#include "DpsimIeee9NetworkAdapter.h"
 #include "NetworkLibraryStore.h"
-#include "NetworkValidator.h"
 #include "SimulationErrorDetails.h"
+#include "SimulationEventSupport.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -93,7 +92,6 @@ QString layoutBusListKey(const QVariantMap &configuration,
              ? QStringLiteral("layoutBuses")
              : QStringLiteral("buses");
 }
-
 
 QStringList modelIdentifiers(const QVariantMap &configuration) {
   QStringList identifiers;
@@ -494,13 +492,11 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   if (sourceRootPath.isEmpty())
     sourceRootPath = qEnvironmentVariable("DPSIM_SOURCE_DIR");
   if (sourceRootPath.isEmpty())
-    sourceRootPath =
-        QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-            .absoluteFilePath(QStringLiteral("../.."));
+    sourceRootPath = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                         .absoluteFilePath(QStringLiteral("../.."));
   if (!GuiPaths::isDpsimSourceRoot(sourceRootPath))
-    sourceRootPath =
-        QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-            .absoluteFilePath(QStringLiteral("../.."));
+    sourceRootPath = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                         .absoluteFilePath(QStringLiteral("../.."));
   m_dpsimSourceRoot = QFileInfo(sourceRootPath).canonicalFilePath();
   if (!m_dpsimSourceRoot.isEmpty())
     loadIntegratedCppExamples();
@@ -744,7 +740,7 @@ int GuiController::rotatePortSide(int side, double rotationDegrees) const {
 bool GuiController::componentPortsAreVertical(bool verticalArtwork,
                                               double rotationDegrees) const {
   return ComponentGeometry::componentPortsAreVertical(verticalArtwork,
-                                                       rotationDegrees);
+                                                      rotationDegrees);
 }
 
 QPointF GuiController::componentPortOffset(bool iecStyle, bool orientedAsset,
@@ -757,8 +753,8 @@ QPointF GuiController::componentPortOffset(bool iecStyle, bool orientedAsset,
 
 QPointF GuiController::busbarPortOffset(int side, double rotationDegrees,
                                         double additionalScale) const {
-  return ComponentGeometry::busbarPortOffset(
-      side, rotationDegrees, m_blockSizeScale, additionalScale);
+  return ComponentGeometry::busbarPortOffset(side, rotationDegrees,
+                                             m_blockSizeScale, additionalScale);
 }
 
 void GuiController::setSymbolStyle(const QString &style) {
@@ -1101,9 +1097,9 @@ void GuiController::previewTopology() {
           QTimer::singleShot(0, this, &GuiController::previewTopology);
       });
   m_stopPreviewRequested = std::make_shared<std::atomic_bool>(false);
-  watcher->setFuture(QtConcurrent::run(
-      [adapter = m_adapter, templateId, configuration,
-       stopRequested = m_stopPreviewRequested]() mutable {
+  watcher->setFuture(
+      QtConcurrent::run([adapter = m_adapter, templateId, configuration,
+                         stopRequested = m_stopPreviewRequested]() mutable {
         return adapter.run(QStringLiteral("Preview"), templateId, configuration,
                            stopRequested);
       }));
@@ -1186,17 +1182,17 @@ void GuiController::setComponentValue(const QString &kind,
   appendLog(result.logMessage);
 }
 
-bool GuiController::isComponentParameterEditable(
-    const QString &componentId, const QString &key) const {
+bool GuiController::isComponentParameterEditable(const QString &componentId,
+                                                 const QString &key) const {
   return ComponentParameterEditor::isEditable(m_configuration, m_templateId,
-                                               componentId, key);
+                                              componentId, key);
 }
 
 bool GuiController::isComponentParameterDisplayable(
     const QString &componentId, const QString &key, const QString &kind,
     const QString &listKey) const {
-  return ComponentParameterEditor::isDisplayable(
-      m_configuration, componentId, key, kind, listKey);
+  return ComponentParameterEditor::isDisplayable(m_configuration, componentId,
+                                                 key, kind, listKey);
 }
 
 bool GuiController::setComponentValues(const QVariantList &edits) {
@@ -2500,8 +2496,8 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
               watcher->deleteLater();
               return;
             }
-            const QString busesKey = layoutBusListKey(m_configuration,
-                                                      templateId);
+            const QString busesKey =
+                layoutBusListKey(m_configuration, templateId);
             QVariantList buses = m_configuration.value(busesKey).toList();
             for (QVariant &value : buses) {
               QVariantMap bus = value.toMap();
@@ -2688,8 +2684,8 @@ void GuiController::setComponentPowerFlowRole(const QString &componentId,
       return;
     QVariantMap parameters =
         component.value(QStringLiteral("parameters")).toMap();
-    if (parameters.value(QStringLiteral("powerFlowRole"),
-                          QStringLiteral("PV")).toString() == role)
+    if (parameters.value(QStringLiteral("powerFlowRole"), QStringLiteral("PV"))
+            .toString() == role)
       return;
     parameters.insert(QStringLiteral("powerFlowRole"), role);
     component.insert(QStringLiteral("parameters"), parameters);
@@ -2869,11 +2865,11 @@ QString GuiController::saveResultsCsv() {
   m_status = saved.fullResolution
                  ? QStringLiteral("Full-resolution run CSV saved to Downloads")
                  : QStringLiteral("Results CSV saved to Downloads");
-  appendLog(saved.fullResolution
-                ? QStringLiteral("Saved full-resolution run CSV to %1")
-                      .arg(saved.path)
-                : QStringLiteral("Saved current run results to %1")
-                      .arg(saved.path));
+  appendLog(
+      saved.fullResolution
+          ? QStringLiteral("Saved full-resolution run CSV to %1")
+                .arg(saved.path)
+          : QStringLiteral("Saved current run results to %1").arg(saved.path));
   emit statusChanged();
   return saved.path;
 }
@@ -3135,17 +3131,21 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
   }
   if (m_templateId == QStringLiteral("cpp-readonly")) {
     const QByteArray source =
-        m_configuration.value(QStringLiteral("cppSourceText")).toString().toUtf8();
+        m_configuration.value(QStringLiteral("cppSourceText"))
+            .toString()
+            .toUtf8();
     QString outputPath = path;
-    if (QFileInfo(outputPath).suffix().compare(QStringLiteral("cpp"),
-                                                Qt::CaseInsensitive) != 0)
+    if (QFileInfo(outputPath)
+            .suffix()
+            .compare(QStringLiteral("cpp"), Qt::CaseInsensitive) != 0)
       outputPath += QStringLiteral(".cpp");
     QSaveFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
         output.write(source) != source.size() || !output.commit()) {
-      reportError(QStringLiteral("Could not save DPsim C++ source"),
-                  output.errorString(),
-                  QStringLiteral("Choose another writable location and try again."));
+      reportError(
+          QStringLiteral("Could not save DPsim C++ source"),
+          output.errorString(),
+          QStringLiteral("Choose another writable location and try again."));
       return false;
     }
     if (integrateToDpsim) {
@@ -3156,7 +3156,9 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
               &integrationError)) {
         reportError(QStringLiteral("Could not integrate DPsim C++ example"),
                     integrationError,
-                    QStringLiteral("Select the DPsim source checkout with a configured examples build, then choose a unique .cpp filename."));
+                    QStringLiteral(
+                        "Select the DPsim source checkout with a configured "
+                        "examples build, then choose a unique .cpp filename."));
         return false;
       }
       m_adapter.registerCppExample(registration);
@@ -3175,26 +3177,32 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
         break;
       }
     }
-    const QString relativeSource = entry.value(QStringLiteral("source")).toString();
+    const QString relativeSource =
+        entry.value(QStringLiteral("source")).toString();
     const QString sourcePath = GuiPaths::cppExampleSourceFile(relativeSource);
     QFile input(sourcePath);
-    if (entry.isEmpty() || sourcePath.isEmpty() || !input.open(QIODevice::ReadOnly)) {
+    if (entry.isEmpty() || sourcePath.isEmpty() ||
+        !input.open(QIODevice::ReadOnly)) {
       reportError(QStringLiteral("Could not export built-in C++ example"),
-                  QStringLiteral("The original example source is not available in this installation."),
-                  QStringLiteral("Use a development build that includes the C++ example sources."));
+                  QStringLiteral("The original example source is not available "
+                                 "in this installation."),
+                  QStringLiteral("Use a development build that includes the "
+                                 "C++ example sources."));
       return false;
     }
     const QByteArray source = input.readAll();
     QString outputPath = path;
-    if (QFileInfo(outputPath).suffix().compare(QStringLiteral("cpp"),
-                                                Qt::CaseInsensitive) != 0)
+    if (QFileInfo(outputPath)
+            .suffix()
+            .compare(QStringLiteral("cpp"), Qt::CaseInsensitive) != 0)
       outputPath += QStringLiteral(".cpp");
     QSaveFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
         output.write(source) != source.size() || !output.commit()) {
-      reportError(QStringLiteral("Could not save DPsim C++ source"),
-                  output.errorString(),
-                  QStringLiteral("Choose another writable location and try again."));
+      reportError(
+          QStringLiteral("Could not save DPsim C++ source"),
+          output.errorString(),
+          QStringLiteral("Choose another writable location and try again."));
       return false;
     }
     if (integrateToDpsim) {
@@ -3205,7 +3213,9 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
               &integrationError)) {
         reportError(QStringLiteral("Could not integrate DPsim C++ example"),
                     integrationError,
-                    QStringLiteral("Select the DPsim source checkout with a configured examples build, then choose a unique .cpp filename."));
+                    QStringLiteral(
+                        "Select the DPsim source checkout with a configured "
+                        "examples build, then choose a unique .cpp filename."));
         return false;
       }
       m_adapter.registerCppExample(registration);
@@ -3221,8 +3231,8 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
       m_templateId == QStringLiteral("ieee39") ||
       m_templateId == QStringLiteral("ieee118") ||
       m_templateId == QStringLiteral("ieee9-pf")) {
-    exportConfiguration = DpsimCppNetworkAdapter::canvasConfigurationForNetwork(
-        m_configuration);
+    exportConfiguration =
+        DpsimCppNetworkAdapter::canvasConfigurationForNetwork(m_configuration);
     if (exportConfiguration.isEmpty()) {
       reportError(
           QStringLiteral("Could not export this network as C++"),
@@ -3238,8 +3248,9 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
         QStringLiteral(
             "C++ export supports editable three-phase canvas models, loaded "
             "CIM networks, and registered C++ examples."),
-        QStringLiteral("Load a supported grid or create an editable three-phase "
-                       "canvas model, then use File → Export to C++."));
+        QStringLiteral(
+            "Load a supported grid or create an editable three-phase "
+            "canvas model, then use File → Export to C++."));
     return false;
   }
 
@@ -3283,7 +3294,9 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
             &integrationError)) {
       reportError(QStringLiteral("Could not integrate DPsim C++ example"),
                   integrationError,
-                  QStringLiteral("Select the DPsim source checkout with a configured examples build, then choose a unique .cpp filename."));
+                  QStringLiteral(
+                      "Select the DPsim source checkout with a configured "
+                      "examples build, then choose a unique .cpp filename."));
       return false;
     }
     m_adapter.registerCppExample(registration);
@@ -3363,9 +3376,10 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
     }
   }
   if (matchingTemplate.isEmpty() && !m_dpsimSourceRoot.isEmpty()) {
-    const QString importedSource = QDir(m_dpsimSourceRoot).filePath(
-        QStringLiteral("dpsim/examples/cxx/Imported/") +
-        QFileInfo(selectedPath).fileName());
+    const QString importedSource =
+        QDir(m_dpsimSourceRoot)
+            .filePath(QStringLiteral("dpsim/examples/cxx/Imported/") +
+                      QFileInfo(selectedPath).fileName());
     const QVariantMap entry =
         DpsimCppExampleIntegration::registrationForImportedSource(
             m_dpsimSourceRoot,
@@ -3381,9 +3395,11 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
     QFile input(selectedPath);
     constexpr qint64 maxSourceBytes = 8 * 1024 * 1024;
     if (!input.open(QIODevice::ReadOnly) || input.size() > maxSourceBytes) {
-      reportError(QStringLiteral("Could not import DPsim C++ source"),
-                  QStringLiteral("The source file could not be read or is larger than 8 MiB."),
-                  QStringLiteral("Choose a readable DPsim C++ source file."));
+      reportError(
+          QStringLiteral("Could not import DPsim C++ source"),
+          QStringLiteral(
+              "The source file could not be read or is larger than 8 MiB."),
+          QStringLiteral("Choose a readable DPsim C++ source file."));
       return;
     }
     const QByteArray source = input.readAll();
@@ -3394,9 +3410,12 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
          sourceText.contains(QStringLiteral("SystemTopology")) ||
          sourceText.contains(QStringLiteral("setSystem(")));
     if (!looksLikeDpsim) {
-      reportError(QStringLiteral("Could not import DPsim C++ source"),
-                  QStringLiteral("The selected source does not look like a DPsim C++ program."),
-                  QStringLiteral("Choose a DPsim source file with DPsim headers or simulation setup."));
+      reportError(
+          QStringLiteral("Could not import DPsim C++ source"),
+          QStringLiteral(
+              "The selected source does not look like a DPsim C++ program."),
+          QStringLiteral("Choose a DPsim source file with DPsim headers or "
+                         "simulation setup."));
       return;
     }
     setProjectSaved(QString{});
@@ -3424,7 +3443,8 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
     emit templateChanged();
     emit modeChanged();
     emit statusChanged();
-    appendLog(QStringLiteral("Opened DPsim C++ source %1 read-only because it cannot be represented as an editable GUI model.")
+    appendLog(QStringLiteral("Opened DPsim C++ source %1 read-only because it "
+                             "cannot be represented as an editable GUI model.")
                   .arg(QFileInfo(selectedPath).fileName()));
     return;
   }
@@ -3498,8 +3518,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
     }
     paths.push_back(path);
   }
-  const DpsimCimRdfReader::Result parsed =
-      DpsimCimRdfReader::readFiles(paths);
+  const DpsimCimRdfReader::Result parsed = DpsimCimRdfReader::readFiles(paths);
   if (!parsed.errorTitle.isEmpty()) {
     reportError(parsed.errorTitle, parsed.errorMessage, parsed.errorGuidance);
     return;
@@ -3530,9 +3549,11 @@ void GuiController::setTheme(const QString &theme) {
 void GuiController::setDpsimSourceRoot(const QString &path) {
   const QString canonical = QFileInfo(path).canonicalFilePath();
   if (canonical.isEmpty() || !GuiPaths::isDpsimSourceRoot(canonical)) {
-    reportError(QStringLiteral("Could not select DPsim source checkout"),
-                QStringLiteral("The selected folder does not contain dpsim/examples/cxx/CMakeLists.txt."),
-                QStringLiteral("Choose the root folder of a DPsim source checkout."));
+    reportError(
+        QStringLiteral("Could not select DPsim source checkout"),
+        QStringLiteral("The selected folder does not contain "
+                       "dpsim/examples/cxx/CMakeLists.txt."),
+        QStringLiteral("Choose the root folder of a DPsim source checkout."));
     return;
   }
   if (m_dpsimSourceRoot == canonical)
@@ -3568,70 +3589,15 @@ void GuiController::runSimulation() {
   // are published together when the current run completes, so old curves are
   // never mistaken for this run while it is computing.
   invalidateResults();
-  QVariantMap configuration = m_configuration;
-  configuration.insert(QStringLiteral("guiLoggingOptions"), m_loggingOptions);
-  const QVariantMap validation =
-      NetworkValidator::validate(m_mode, m_templateId, configuration);
-  const QStringList validationErrors =
-      validation.value(QStringLiteral("errors")).toStringList();
-  const QStringList validationWarnings =
-      validation.value(QStringLiteral("warnings")).toStringList();
-  for (const QString &warning : validationWarnings)
+  const GuiSimulationPreflight::Result preflight =
+      GuiSimulationPreflight::prepare(m_mode, m_templateId, m_configuration,
+                                      m_loggingOptions);
+  QVariantMap configuration = preflight.configuration;
+  const QVariantMap validation = preflight.validation;
+  const QStringList validationErrors = preflight.errors;
+  for (const QString &warning : preflight.warnings)
     appendLog(QStringLiteral("Warning: %1").arg(warning));
-  if ((m_mode == QStringLiteral("DP") || m_mode == QStringLiteral("EMT")) &&
-      m_templateId == QStringLiteral("cim-import")) {
-    const QStringList ssnMachineParameters{
-        QStringLiteral("inertiaSeconds"),
-        QStringLiteral("resistancePu"),
-        QStringLiteral("xdTransientPu"),
-        QStringLiteral("xqTransientPu"),
-        QStringLiteral("xdPu"),
-        QStringLiteral("xqPu"),
-        QStringLiteral("td0TransientSeconds"),
-        QStringLiteral("tq0TransientSeconds"),
-        QStringLiteral("dampingPu")};
-    QStringList affectedGenerators;
-    QSet<QString> missingMachineParameters;
-    for (const QVariant &value :
-         configuration.value(QStringLiteral("generators")).toList()) {
-      const QVariantMap generator = value.toMap();
-      const QVariantMap parameters =
-          generator.value(QStringLiteral("modelParameters")).toMap();
-      QStringList missing;
-      for (const QString &key : ssnMachineParameters)
-        if (!parameters.contains(key) || !parameters.value(key).isValid()) {
-          missing.push_back(key);
-          missingMachineParameters.insert(key);
-        }
-      if (missing.isEmpty())
-        continue;
-      const QString label = generator
-                                .value(QStringLiteral("displayName"),
-                                       generator.value(QStringLiteral("name")))
-                                .toString();
-      affectedGenerators.push_back(
-          label.isEmpty() ? generator.value(QStringLiteral("id")).toString()
-                          : label);
-    }
-    if (!affectedGenerators.isEmpty()) {
-      affectedGenerators.sort(Qt::CaseInsensitive);
-      QStringList shownGenerators = affectedGenerators.mid(0, 5);
-      if (affectedGenerators.size() > shownGenerators.size())
-        shownGenerators.push_back(
-            QStringLiteral("and %1 more")
-                .arg(affectedGenerators.size() - shownGenerators.size()));
-      QStringList missingFields = missingMachineParameters.values();
-      missingFields.sort(Qt::CaseInsensitive);
-      appendLog(
-          QStringLiteral(
-              "Warning: imported CGMES generator dynamics are incomplete. "
-              "Missing SSN machine parameters (%1) affect %2. DP/EMT keeps "
-              "using the runner's built-in SSN defaults; confirm these values "
-              "against the machine data before interpreting transient results.")
-              .arg(missingFields.join(QStringLiteral(", ")),
-                   shownGenerators.join(QStringLiteral(", "))));
-    }
-  }
+
   const QStringList errorComponentIds =
       validation.value(QStringLiteral("errorComponentIds")).toStringList();
   if (m_validationComponentIds != errorComponentIds) {
@@ -3656,10 +3622,12 @@ void GuiController::runSimulation() {
           emit validationChanged();
         }
       };
-  if (!validationErrors.isEmpty()) {
+
+  switch (preflight.failureKind) {
+  case GuiSimulationPreflight::FailureKind::NetworkValidation: {
     m_status = QStringLiteral("Model needs correction before simulation");
     NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, m_mode,
-                                     QStringLiteral("Failed"));
+                                            QStringLiteral("Failed"));
     emit statusChanged();
     const double timeStep =
         configuration.value(QStringLiteral("timeStepSeconds"), 0.0).toDouble();
@@ -3680,89 +3648,47 @@ void GuiController::runSimulation() {
                        "be tied to a component."));
     return;
   }
-  if (m_templateId == QStringLiteral("emt3-canvas")) {
-    if (m_mode == QStringLiteral("EMT")) {
-      const QVariantMap translated =
-          DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
-      const QStringList errors =
-          translated.value(QStringLiteral("errors")).toStringList();
-      if (!errors.isEmpty()) {
-        highlightComponentsForErrors(errors);
-        m_status = QStringLiteral("Canvas case needs correction");
-        NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, m_mode,
-                                         QStringLiteral("Failed"));
-        emit statusChanged();
-        reportError(
-            QStringLiteral("The model needs a correction"),
-            errors.join(QLatin1Char('\n')),
-            QStringLiteral("Check the highlighted component connections and "
-                           "parameters, then run again."));
-        return;
-      }
-      configuration.insert(QStringLiteral("_inProcessEmtNetworkConfiguration"),
-                           translated.value(QStringLiteral("configuration")));
-    } else {
-      const QVariantMap translated =
-          DpsimEmt3CaseGenerator::toNetworkConfiguration(configuration);
-      const QStringList errors =
-          translated.value(QStringLiteral("errors")).toStringList();
-      if (!errors.isEmpty()) {
-        highlightComponentsForErrors(errors);
-        reportError(
-            QStringLiteral("This model needs PF/DP compatible blocks"),
-            errors.join(QLatin1Char('\n')),
-            QStringLiteral(
-                "Use one slack source, supported PiLine/RX/half-decoupling "
-                "branches and transformers, PV ideal synchronous generators, "
-                "R/L passives, grounded capacitors and shunts, switches, P/Q "
-                "loads, current sources, or supported P/Q inverter blocks. "
-                "Bus-to-bus resistors are supported."));
-        return;
-      }
-      configuration.insert(QStringLiteral("_canvasNetworkConfiguration"),
-                           translated.value(QStringLiteral("configuration")));
-    }
+  case GuiSimulationPreflight::FailureKind::CanvasEmtTranslation:
+    highlightComponentsForErrors(validationErrors);
+    m_status = QStringLiteral("Canvas case needs correction");
+    NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, m_mode,
+                                            QStringLiteral("Failed"));
+    emit statusChanged();
+    reportError(
+        QStringLiteral("The model needs a correction"),
+        validationErrors.join(QLatin1Char('\n')),
+        QStringLiteral("Check the highlighted component connections and "
+                       "parameters, then run again."));
+    return;
+  case GuiSimulationPreflight::FailureKind::CanvasNetworkTranslation:
+    highlightComponentsForErrors(validationErrors);
+    reportError(
+        QStringLiteral("This model needs PF/DP compatible blocks"),
+        validationErrors.join(QLatin1Char('\n')),
+        QStringLiteral(
+            "Use one slack source, supported PiLine/RX/half-decoupling "
+            "branches and transformers, PV ideal synchronous generators, "
+            "R/L passives, grounded capacitors and shunts, switches, P/Q "
+            "loads, current sources, or supported P/Q inverter blocks. "
+            "Bus-to-bus resistors are supported."));
+    return;
+  case GuiSimulationPreflight::FailureKind::BenchmarkNetworkTranslation:
+    highlightComponentsForErrors(validationErrors);
+    reportError(
+        QStringLiteral("Benchmark components need correction"),
+        validationErrors.join(QLatin1Char('\n')),
+        QStringLiteral("Connect each added component to compatible "
+                       "buses and check its parameters, then run again."));
+    return;
+  case GuiSimulationPreflight::FailureKind::None:
+    break;
   }
-  const bool benchmarkNetwork = m_templateId == QStringLiteral("ieee9-pf") ||
-                                m_templateId == QStringLiteral("ieee39") ||
-                                m_templateId == QStringLiteral("ieee118") ||
-                                m_templateId == QStringLiteral("cim-import");
-  const bool hasAddedComponents =
-      !configuration.value(QStringLiteral("emt3Components")).toList().isEmpty();
-  const bool hasScheduledEvents =
-      !configuration.value(QStringLiteral("events")).toList().isEmpty();
-  const bool useNetworkBackendForIeee9Dynamic =
-      m_templateId == QStringLiteral("ieee9-pf") &&
-      m_mode != QStringLiteral("PF");
-  if (benchmarkNetwork && (hasAddedComponents || hasScheduledEvents ||
-                           useNetworkBackendForIeee9Dynamic)) {
-    QVariantMap networkInput =
-        m_templateId == QStringLiteral("ieee9-pf")
-            ? DpsimIeee9NetworkAdapter::dynamicNetworkInput(configuration)
-            : configuration;
-    networkInput.insert(QStringLiteral("_mergeExistingNetwork"), true);
-    const QVariantMap translated =
-        DpsimEmt3CaseGenerator::toNetworkConfiguration(networkInput);
-    const QStringList errors =
-        translated.value(QStringLiteral("errors")).toStringList();
-    if (!errors.isEmpty()) {
-      highlightComponentsForErrors(errors);
-      reportError(
-          QStringLiteral("Benchmark components need correction"),
-          errors.join(QLatin1Char('\n')),
-          QStringLiteral("Connect each added component to compatible "
-                         "buses and check its parameters, then run again."));
-      return;
-    }
-    configuration.insert(QStringLiteral("_canvasNetworkConfiguration"),
-                         translated.value(QStringLiteral("configuration")));
+
+  if (preflight.benchmarkNetworkTranslated)
     appendLog(QStringLiteral(
                   "Included %1 added library component(s) in the benchmark run "
                   "using supported network equivalents.")
-                  .arg(configuration.value(QStringLiteral("emt3Components"))
-                           .toList()
-                           .size()));
-  }
+                  .arg(preflight.benchmarkComponentCount));
   m_running = true;
   m_activeRunId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   const QString runId = m_activeRunId;
@@ -3790,10 +3716,9 @@ void GuiController::runSimulation() {
   // controller, and slow rendering cannot accumulate progress notifications.
   auto *progressTimer = new QTimer(watcher);
   progressTimer->setInterval(33);
-  connect(progressTimer, &QTimer::timeout, this,
-          [this, pendingProgress]() {
-            setProgress(pendingProgress->load(std::memory_order_relaxed));
-          });
+  connect(progressTimer, &QTimer::timeout, this, [this, pendingProgress]() {
+    setProgress(pendingProgress->load(std::memory_order_relaxed));
+  });
   if (!m_progressIndeterminate)
     progressTimer->start();
   connect(
@@ -3847,13 +3772,13 @@ void GuiController::runSimulation() {
                                .toList()
                                .isEmpty()
                     : samples > 0;
-            NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
-                                             validationSucceeded
-                                                 ? QStringLiteral("Validated")
-                                                 : QStringLiteral("Failed"));
+            NetworkLibraryStore::rememberValidation(
+                m_projectPath, m_templateId, mode,
+                validationSucceeded ? QStringLiteral("Validated")
+                                    : QStringLiteral("Failed"));
           } else {
-            NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
-                                             QStringLiteral("Stopped"));
+            NetworkLibraryStore::rememberValidation(
+                m_projectPath, m_templateId, mode, QStringLiteral("Stopped"));
           }
           if (!m_progressIndeterminate)
             setProgress(stopped
@@ -3969,8 +3894,8 @@ void GuiController::runSimulation() {
           emit resultsChanged();
         } catch (const std::exception &error) {
           m_status = QStringLiteral("Simulation failed");
-          NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
-                                           QStringLiteral("Failed"));
+          NetworkLibraryStore::rememberValidation(
+              m_projectPath, m_templateId, mode, QStringLiteral("Failed"));
           const QString cause = SimulationErrorDetails::format(error);
           appendLog(
               QStringLiteral("Run %1 failed: %2").arg(runSequence).arg(cause));
@@ -4046,8 +3971,8 @@ void GuiController::runSimulation() {
           reportError(summary, details, guidance);
         } catch (...) {
           m_status = QStringLiteral("Simulation failed");
-          NetworkLibraryStore::rememberValidation(m_projectPath, m_templateId, mode,
-                                           QStringLiteral("Failed"));
+          NetworkLibraryStore::rememberValidation(
+              m_projectPath, m_templateId, mode, QStringLiteral("Failed"));
           const QString details =
               QStringLiteral(
                   "Summary: %1 simulation failed for %2.\n\nCause: a "
