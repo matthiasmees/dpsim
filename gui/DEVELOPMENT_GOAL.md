@@ -1715,9 +1715,10 @@ claim that the full scope is complete.
 - Parameter overview projection (2026-12-04): component and field display
   eligibility now lives in `ComponentParameterEditor` and is queried through
   `GuiController`; the QML model no longer maintains a parallel set of model
-  kinds and candidate fields. Backend editability remains the authority for
-  actual writes. macOS Release GUI build passed; interactive and Linux/Windows
-  validation remain pending.
+  kinds and candidate fields. The shared field sets are initialized once
+  instead of rebuilt for every displayed parameter. Backend editability remains
+  the authority for actual writes. macOS Release GUI build passed; interactive
+  and Linux/Windows validation remain pending.
 - Native canvas zoom shortcut filter (2026-12-04): application-level zoom
   event handling now lives in `GuiCanvasZoomShortcutFilter`, uses the
   platform's primary modifier (Command on macOS, Control on Linux/Windows),

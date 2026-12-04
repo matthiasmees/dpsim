@@ -983,5 +983,7 @@ projection now runs through `ComponentParameterEditor::isDisplayable`, exposed
 to QML by `GuiController`; this keeps model-source and component-kind display
 rules in the C++ domain/editor boundary. The QML layer continues to format
 labels and values, and uses `isEditable` for write availability. The macOS
-Release GUI target rebuilt successfully. Interactive presentation and native
+Release GUI target rebuilt successfully. The base-network field sets are
+cached as function-local static sets, avoiding repeated allocation while
+projecting each numeric parameter row. Interactive presentation and native
 Linux/Windows validation remain pending.

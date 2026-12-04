@@ -649,52 +649,48 @@ bool ComponentParameterEditor::isDisplayable(
     return kinds.contains(kind);
   }
 
+  static const QSet<QString> loadFields{
+      QStringLiteral("activePowerW"), QStringLiteral("activePowerKw"),
+      QStringLiteral("activePowerMw"), QStringLiteral("reactivePowerVar"),
+      QStringLiteral("reactivePowerKvar"), QStringLiteral("reactivePowerMvar"),
+      QStringLiteral("resistanceOhm"), QStringLiteral("reactanceOhm"),
+      QStringLiteral("impedanceOhm")};
+  static const QSet<QString> lineFields{
+      QStringLiteral("resistanceOhm"), QStringLiteral("inductanceH"),
+      QStringLiteral("capacitanceF"), QStringLiteral("conductanceS")};
+  static const QSet<QString> transformerFields{
+      QStringLiteral("resistanceOhm"), QStringLiteral("inductanceH"),
+      QStringLiteral("nominalVoltagePrimaryV"),
+      QStringLiteral("nominalVoltageSecondaryV"), QStringLiteral("ratioAbs")};
+  static const QSet<QString> sourceFields{
+      QStringLiteral("activePowerW"),
+      QStringLiteral("activePowerKw"),
+      QStringLiteral("activePowerMw"),
+      QStringLiteral("reactivePowerVar"),
+      QStringLiteral("reactivePowerKvar"),
+      QStringLiteral("reactivePowerMvar"),
+      QStringLiteral("activePowerSetpointW"),
+      QStringLiteral("activePowerSetpointKw"),
+      QStringLiteral("activePowerSetpointMw"),
+      QStringLiteral("reactivePowerSetpointVar"),
+      QStringLiteral("reactivePowerSetpointKvar"),
+      QStringLiteral("reactivePowerSetpointMvar"),
+      QStringLiteral("voltageV"),
+      QStringLiteral("voltageSetpointV"),
+      QStringLiteral("ratedPowerVA"),
+      QStringLiteral("ratedPowerKVA"),
+      QStringLiteral("ratedPowerMVA"),
+      QStringLiteral("resistanceOhm"),
+      QStringLiteral("reactanceOhm"),
+      QStringLiteral("reactancePu")};
   if (kind == QStringLiteral("load"))
-    return QSet<QString>{QStringLiteral("activePowerW"),
-                         QStringLiteral("activePowerKw"),
-                         QStringLiteral("activePowerMw"),
-                         QStringLiteral("reactivePowerVar"),
-                         QStringLiteral("reactivePowerKvar"),
-                         QStringLiteral("reactivePowerMvar"),
-                         QStringLiteral("resistanceOhm"),
-                         QStringLiteral("reactanceOhm"),
-                         QStringLiteral("impedanceOhm")}
-        .contains(key);
+    return loadFields.contains(key);
   if (kind == QStringLiteral("line"))
-    return QSet<QString>{QStringLiteral("resistanceOhm"),
-                         QStringLiteral("inductanceH"),
-                         QStringLiteral("capacitanceF"),
-                         QStringLiteral("conductanceS")}
-        .contains(key);
+    return lineFields.contains(key);
   if (kind == QStringLiteral("transformer"))
-    return QSet<QString>{QStringLiteral("resistanceOhm"),
-                         QStringLiteral("inductanceH"),
-                         QStringLiteral("nominalVoltagePrimaryV"),
-                         QStringLiteral("nominalVoltageSecondaryV"),
-                         QStringLiteral("ratioAbs")}
-        .contains(key);
+    return transformerFields.contains(key);
   if (kind == QStringLiteral("source"))
-    return QSet<QString>{QStringLiteral("activePowerW"),
-                         QStringLiteral("activePowerKw"),
-                         QStringLiteral("activePowerMw"),
-                         QStringLiteral("reactivePowerVar"),
-                         QStringLiteral("reactivePowerKvar"),
-                         QStringLiteral("reactivePowerMvar"),
-                         QStringLiteral("activePowerSetpointW"),
-                         QStringLiteral("activePowerSetpointKw"),
-                         QStringLiteral("activePowerSetpointMw"),
-                         QStringLiteral("reactivePowerSetpointVar"),
-                         QStringLiteral("reactivePowerSetpointKvar"),
-                         QStringLiteral("reactivePowerSetpointMvar"),
-                         QStringLiteral("voltageV"),
-                         QStringLiteral("voltageSetpointV"),
-                         QStringLiteral("ratedPowerVA"),
-                         QStringLiteral("ratedPowerKVA"),
-                         QStringLiteral("ratedPowerMVA"),
-                         QStringLiteral("resistanceOhm"),
-                         QStringLiteral("reactanceOhm"),
-                         QStringLiteral("reactancePu")}
-        .contains(key);
+    return sourceFields.contains(key);
   return false;
 }
 
