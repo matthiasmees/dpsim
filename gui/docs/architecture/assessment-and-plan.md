@@ -874,6 +874,16 @@ entry point, while platform-specific behavior remains behind compile-time
 guards in the adapter. The application bootstrap no longer includes macOS
 framework details. Build validation is pending.
 
+## Central dynamic SSN capability (2026-12-04)
+
+Three-phase SSN eligibility now comes from `ComponentModelRegistry` for DP and
+EMT. The registry classifies standard SSN names and the two audited exceptions
+whose model class names omit the SSN marker: state-space VSI and piecewise
+inductor. `DpsimNetworkRunner` uses the capability for dynamic mapping checks,
+so model selection and SSN eligibility no longer have separate owners. Build
+validation passed on the macOS Release GUI target; dynamic verification and
+Linux/Windows validation remain pending.
+
 ## Shared Qt child-process shutdown (2026-12-04)
 
 External build, generated EMT, and imported C++ processes now use one

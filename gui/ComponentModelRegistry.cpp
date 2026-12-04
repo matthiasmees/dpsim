@@ -201,3 +201,39 @@ QString componentModelForDomain(const QString &kind, const QString &domain) {
     return mapping.value(QStringLiteral("emtSsnModel")).toString();
   return {};
 }
+
+bool componentModelSupportsThreePhaseSsn(const QString &kind,
+                                         const QString &domain) {
+  if (domain != QStringLiteral("DP") && domain != QStringLiteral("EMT"))
+    return false;
+
+  const Mapping mapping = mappingFor(kind);
+  const QString model = QString::fromLatin1(
+      domain == QStringLiteral("DP") ? mapping.dpSsn : mapping.emtSsn);
+  if (model.isEmpty())
+    return false;
+
+  if ((domain == QStringLiteral("DP") &&
+       model.startsWith(QStringLiteral("DP::Ph3::SSN::"))) ||
+      (domain == QStringLiteral("EMT") &&
+       model.startsWith(QStringLiteral("EMT::Ph3::SSN"))))
+    return true;
+
+  // These audited three-phase models are state-space SSN counterparts whose
+  // class names do not include "SSN".
+  if (kind == QStringLiteral("vsi-state-space")) {
+    const QString expected =
+        domain == QStringLiteral("DP")
+            ? QStringLiteral("DP::Ph3::AvVoltSourceInverterStateSpace")
+            : QStringLiteral("EMT::Ph3::AvVoltSourceInverterStateSpace");
+    return model == expected;
+  }
+  if (kind == QStringLiteral("piecewise-linear-inductor")) {
+    const QString expected =
+        domain == QStringLiteral("DP")
+            ? QStringLiteral("DP::Ph3::SSN::PiecewiseLinearInductor")
+            : QStringLiteral("EMT::Ph3::PiecewiseLinearInductor");
+    return model == expected;
+  }
+  return false;
+}

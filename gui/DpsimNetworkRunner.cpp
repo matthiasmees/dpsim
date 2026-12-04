@@ -2100,23 +2100,8 @@ void validateDynamicSsnMappings(const CaseSpec &spec, const QString &domain) {
                                  const QString &physicalType,
                                  const QString &componentId) {
     const QString model = componentModelForDomain(kind, domain);
-    const bool isStateSpaceVsi =
-        kind == QStringLiteral("vsi-state-space") &&
-        ((domain == QStringLiteral("DP") &&
-          model == QStringLiteral("DP::Ph3::AvVoltSourceInverterStateSpace")) ||
-         (domain == QStringLiteral("EMT") &&
-          model == QStringLiteral("EMT::Ph3::AvVoltSourceInverterStateSpace")));
-    const bool isPiecewiseSsnInductor =
-        kind == QStringLiteral("piecewise-linear-inductor") &&
-        ((domain == QStringLiteral("DP") &&
-          model == QStringLiteral("DP::Ph3::SSN::PiecewiseLinearInductor")) ||
-         (domain == QStringLiteral("EMT") &&
-          model == QStringLiteral("EMT::Ph3::PiecewiseLinearInductor")));
     const bool isSsnModel =
-        isStateSpaceVsi || isPiecewiseSsnInductor ||
-        (domain == QStringLiteral("DP")
-             ? model.startsWith(QStringLiteral("DP::Ph3::SSN::"))
-             : model.startsWith(QStringLiteral("EMT::Ph3::SSN")));
+        componentModelSupportsThreePhaseSsn(kind, domain);
     if (!isSsnModel)
       throw std::invalid_argument(
           ("No three-phase " + domain.toStdString() +

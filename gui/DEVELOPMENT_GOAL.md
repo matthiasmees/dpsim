@@ -1730,3 +1730,9 @@ claim that the full scope is complete.
   `main.cpp` keeps one platform-neutral startup call. Linux and Windows compile
   the same interface without enabling macOS code paths. macOS Release GUI build
   validation is pending.
+- Central dynamic SSN capability (2026-12-04): `ComponentModelRegistry` now
+  owns the three-phase SSN classification, including the registered VSI and
+  piecewise-inductor naming exceptions. Dynamic runner validation consumes
+  that capability rather than maintaining a second class-name rule. The
+  macOS Release GUI build passed; runtime and Linux/Windows validation remain
+  pending.
