@@ -214,3 +214,20 @@ theme verification, IEEE9 PF, and the complete IEEE9/39/118 layout/zoom stress
 workflow. Its registered desktop entry launched through `gio` and remained
 alive for the three-second startup check; the test process was then cleaned
 up. The checked build has QML profiling disabled.
+
+## Current-source XCB stress baseline (2026-12-04)
+
+After discarding a viewport-culling experiment that did not establish a
+repeatable gain, the standard profiling-off Release build was rebuilt from the
+clean source tree and the visible XCB stress workflow was rerun. The full
+IEEE9/39/118 layout/zoom/pan stress and its IEEE39 edit, PF/DP/EMT mode,
+consecutive-run, plot, and save/reopen workflow passed. For IEEE118, layout
+took 4,428 ms; the repeated request/zoom/pan batch took 1,322 ms; maximum
+Canvas paint was 20 ms, including 17 ms in connection preparation/drawing;
+maximum GUI heartbeat gap was 133 ms and zoom-button latency was 102 ms. The
+16-request changed-input burst retained one concurrent layout worker and
+completed in 2,077 ms. Process peak RSS was 339,948 KiB. This is one unprofiled
+desktop run, not a controlled comparison; it confirms current behavior and
+provides a fresh baseline without claiming that the discarded experiment
+improved it. The 50 ms interaction target and visible freeze reproduction
+remain open.
