@@ -12,6 +12,7 @@ ApplicationWindow {
 	property alias networkCanvas: canvasView.canvasItem
 	property alias canvasViewport: canvasView.viewportItem
 	property alias diagram: canvasView.diagramItem
+	property alias projectDialogView: projectDialogs
 	property alias gridCanvas: canvasView.gridCanvasItem
 	property alias canvasScene: canvasView.sceneItem
 	property alias componentSearchField: canvasView.searchField
@@ -142,6 +143,11 @@ ApplicationWindow {
 	}
 	ProjectWorkspaceState {
 		id: projectWorkspaceState
+		hostWindow: rootWindow
+		controller: guiController
+	}
+	ProjectDocumentActionState {
+		id: projectDocumentActionState
 		hostWindow: rootWindow
 		controller: guiController
 	}
@@ -1009,136 +1015,47 @@ ApplicationWindow {
 	}
 
 	function continuePendingDocumentAction() {
-		var action = rootWindow.pendingDocumentAction
-		var url = rootWindow.pendingDocumentUrl
-		rootWindow.pendingDocumentAction = ""
-		rootWindow.pendingDocumentUrl = ""
-		if (action === "new") {
-			guiController.createNewModel()
-			rootWindow.selectedComponentId = ""
-			rootWindow.selectedBusId = ""
-		} else if (action === "starter") {
-			guiController.createStarterModel()
-			rootWindow.selectedComponentId = ""
-			rootWindow.selectedBusId = ""
-		} else if (action === "open" && url) {
-			guiController.loadCaseAsync(url)
-		} else if (action === "template") {
-			guiController.templateId = rootWindow.pendingTemplateId
-			rootWindow.pendingTemplateId = ""
-		} else if (action === "cim-demo") {
-			var demoId = rootWindow.pendingTemplateId
-			rootWindow.pendingTemplateId = ""
-			rootWindow.selectedComponentId = ""
-			rootWindow.selectedBusId = ""
-			var demoName = demoId === "ieee118" ? "IEEE 118-bus" : (demoId === "ieee39" ? "IEEE 39-bus" : "IEEE 9-bus")
-			rootWindow.caseLoadingMessage = "Loading " + demoName + " grid…"
-			rootWindow.caseLoading = true
-			Qt.callLater(function() {
-				if (!guiController.loadCimDemoAsync(demoId))
-					rootWindow.caseLoading = false
-			})
-		} else if (action === "cim-import") {
-			guiController.importCimFilesAsync(rootWindow.pendingCimFiles)
-			rootWindow.pendingCimFiles = []
-			rootWindow.selectedComponentId = ""
-			rootWindow.selectedBusId = ""
-		} else if (action === "dpsim-cpp-import") {
-			rootWindow.caseLoadingMessage = "Opening DPsim C++ source…"
-			rootWindow.caseLoading = true
-			Qt.callLater(function() {
-				if (!guiController.importDpsimCppAsync(url))
-					rootWindow.caseLoading = false
-			})
-			rootWindow.selectedComponentId = ""
-			rootWindow.selectedBusId = ""
-		} else if (action === "close") {
-			rootWindow.allowCloseWithoutSave = true
-			rootWindow.close()
-		}
+		projectDocumentActionState.continuePendingDocumentAction()
 	}
 
 	function saveAndContinue() {
-		rootWindow.persistProjectWorkspaceState()
-		if (guiController.projectPath.length > 0) {
-			guiController.saveCurrentProjectAsync()
-		} else {
-			projectDialogs.saveCaseDialog.open()
-		}
+		projectDocumentActionState.saveAndContinue()
 	}
 
 	function showUnsavedChangesDialog() {
-		projectDialogs.unsavedChangesDialog.open()
+		projectDocumentActionState.showUnsavedChangesDialog()
 	}
 
 	function openProjectFile(url) {
-		rootWindow.persistProjectWorkspaceState()
-		if (guiController.modified) {
-			rootWindow.pendingDocumentAction = "open"
-			rootWindow.pendingDocumentUrl = url
-			rootWindow.showUnsavedChangesDialog()
-		} else {
-			guiController.loadCaseAsync(url)
-		}
+		projectDocumentActionState.openProjectFile(url)
 	}
 
 	function cancelPendingDocumentAction() {
-		rootWindow.pendingDocumentAction = ""
-		rootWindow.pendingDocumentUrl = ""
-		rootWindow.pendingTemplateId = ""
-		rootWindow.pendingCimFiles = []
+		projectDocumentActionState.cancelPendingDocumentAction()
 	}
 
 	function cancelUnsavedChangeAction() {
-		var wasTemplateChange = rootWindow.pendingDocumentAction === "template"
-		rootWindow.cancelPendingDocumentAction()
-		if (!wasTemplateChange) return
-		for (var i = 0; i < templateBox.model.length; ++i) {
-			if (templateBox.model[i].id === guiController.templateId) {
-				templateBox.currentIndex = i
-				break
-			}
-		}
+		projectDocumentActionState.cancelUnsavedChangeAction()
 	}
 
 	function requestNewModel(starter) {
-		rootWindow.persistProjectWorkspaceState()
-		rootWindow.pendingDocumentAction = starter ? "starter" : "new"
-		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
-		else rootWindow.continuePendingDocumentAction()
+		projectDocumentActionState.requestNewModel(starter)
 	}
 
 	function requestTemplateChange(templateId) {
-		if (templateId === guiController.templateId) return
-		rootWindow.persistProjectWorkspaceState()
-		rootWindow.pendingDocumentAction = "template"
-		rootWindow.pendingTemplateId = templateId
-		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
-		else rootWindow.continuePendingDocumentAction()
+		projectDocumentActionState.requestTemplateChange(templateId)
 	}
 
 	function requestCimDemoLoad(demoId) {
-		rootWindow.persistProjectWorkspaceState()
-		rootWindow.pendingDocumentAction = "cim-demo"
-		rootWindow.pendingTemplateId = demoId
-		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
-		else rootWindow.continuePendingDocumentAction()
+		projectDocumentActionState.requestCimDemoLoad(demoId)
 	}
 
 	function requestCimImport(files) {
-		rootWindow.persistProjectWorkspaceState()
-		rootWindow.pendingDocumentAction = "cim-import"
-		rootWindow.pendingCimFiles = files
-		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
-		else rootWindow.continuePendingDocumentAction()
+		projectDocumentActionState.requestCimImport(files)
 	}
 
 	function requestDpsimCppImport(url) {
-		rootWindow.persistProjectWorkspaceState()
-		rootWindow.pendingDocumentAction = "dpsim-cpp-import"
-		rootWindow.pendingDocumentUrl = url
-		if (guiController.modified) projectDialogs.unsavedChangesDialog.open()
-		else rootWindow.continuePendingDocumentAction()
+		projectDocumentActionState.requestDpsimCppImport(url)
 	}
 
 	Shortcut {

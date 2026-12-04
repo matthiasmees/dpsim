@@ -1677,6 +1677,18 @@ implementation and the existing controller command. The focused connection
 and large-network checks passed with the macOS Release build (2/2); Linux and
 Windows runtime validation remain pending.
 
+## Project document action extraction follow-up (2026-12-04)
+
+`ProjectDocumentActionState.qml` now owns save-before-switch decisions,
+pending-action dispatch, and the asynchronous kickoff for project, built-in,
+C++ and CIM loads. The dialogs remain presentational and `Main.qml` keeps its
+stable host entry points. The cancellation path also no longer refers to the
+removed `templateBox`; the network library already derives its current marker
+from controller state. The macOS Release GUI builds, and project-persistence,
+C++ import/export, the general CIM importer, plus the local GUI IEEE9/39/118 CIM
+fixtures pass (6/6). These fixtures are under `gui/data/`; `examples/cim/` was
+not touched or run. Linux and Windows validation remain pending.
+
 ## Scheduled event projection extraction follow-up (2026-12-04)
 
 `ScheduledEventsState.qml` now owns event-support availability, target discovery,
