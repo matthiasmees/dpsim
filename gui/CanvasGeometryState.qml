@@ -3,10 +3,53 @@ import QtQuick
 QtObject {
 	property var hostWindow
 	property var controller
+	property var routeGeometryCache: Object.create(null)
 	// Keep this cache as plain JavaScript state: updating a QML property from
 	// componentArtworkName during binding evaluation can invalidate that same
 	// binding and create a binding loop.
 	property var artworkCacheState: ({values:Object.create(null), size:0})
+
+	function clearRouteGeometryCache() {
+		routeGeometryCache = Object.create(null)
+	}
+
+	function routeForPaint(block, busId, routes) {
+		var preview = hostWindow.dragPreview
+		if (preview &&
+			((preview.kind === "component" && preview.id === block.id) ||
+			 (preview.kind === "bus" && preview.id === busId)))
+			return null
+		// The native C++ SystemTopology SVG is a preview image with its own
+		// Graphviz routing. Those paths do not terminate at the IEC ports used by
+		// this canvas, and may be curved. Use the orthogonal native routes only
+		// after our IEC-aware auto-layout has generated them.
+		var configuration = hostWindow.networkConfiguration
+		if (hostWindow.isGenericCxxExample() &&
+			!(configuration.genericTopology || {}).routesUseIecPorts)
+			return null
+		return routes[block.id + "|" + busId]
+	}
+
+	function routeGeometryForPaint(componentId, busId, route, sceneWidth, sceneHeight) {
+		var key = componentId + "|" + busId
+		var cached = routeGeometryCache[key]
+		if (cached && cached.pointCount === route.length &&
+			cached.sceneWidth === sceneWidth && cached.sceneHeight === sceneHeight) return cached
+		var first = route[0], firstX = Number(first.x) * sceneWidth, firstY = Number(first.y) * sceneHeight
+		var geometry = {pointCount:route.length, sceneWidth:sceneWidth, sceneHeight:sceneHeight,
+			points:[firstX, firstY], minX:firstX, maxX:firstX, minY:firstY, maxY:firstY}
+		for (var i = 1; i < route.length; i++) {
+			var point = route[i]
+			var x = Number(point.x) * sceneWidth, y = Number(point.y) * sceneHeight
+			geometry.points.push(x, y)
+			geometry.minX = Math.min(geometry.minX, x)
+			geometry.maxX = Math.max(geometry.maxX, x)
+			geometry.minY = Math.min(geometry.minY, y)
+			geometry.maxY = Math.max(geometry.maxY, y)
+		}
+		routeGeometryCache[key] = geometry
+		return geometry
+	}
 
 	function busRotationSteps(bus) {
 		return controller.rotationSteps(Number(bus && bus.rotationDeg || 0))

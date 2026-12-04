@@ -186,7 +186,7 @@ ApplicationWindow {
 	// Diagram routes are immutable members of a configuration snapshot. Drop
 	// their derived render geometry whenever the controller replaces that
 	// snapshot so edits, layout, undo, and project loads cannot reuse stale bounds.
-	onNetworkConfigurationChanged: routeGeometryCache = Object.create(null)
+	onNetworkConfigurationChanged: canvasGeometryState.clearRouteGeometryCache()
 	// Rebuild each index only when its input changes. Bindings that read the
 	// indexes during rendering never mutate them.
 	readonly property var busLookupById: {
@@ -226,7 +226,6 @@ ApplicationWindow {
 		return busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
 			(!genericCxxExampleCached && (id === "ieee39" || id === "ieee118"))
 	}
-	property var routeGeometryCache: Object.create(null)
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
 	property color colorRaised: dark ? "#202a36" : "#e7e5df"
@@ -699,38 +698,11 @@ ApplicationWindow {
 	}
 
 	function routeForPaint(block, busId, routes) {
-		if (dragPreview &&
-			((dragPreview.kind === "component" && dragPreview.id === block.id) ||
-			 (dragPreview.kind === "bus" && dragPreview.id === busId)))
-			return null
-		// The native C++ SystemTopology SVG is a preview image with its own
-		// Graphviz routing. Those paths do not terminate at the IEC ports used by
-		// this canvas, and may be curved. Use the orthogonal native routes only
-		// after our IEC-aware auto-layout has generated them.
-		if (rootWindow.isGenericCxxExample() &&
-			!(rootWindow.networkConfiguration.genericTopology || {}).routesUseIecPorts)
-			return null
-		return routes[block.id + "|" + busId]
+		return canvasGeometryState.routeForPaint(block, busId, routes)
 	}
 	function routeGeometryForPaint(componentId, busId, route, sceneWidth, sceneHeight) {
-		var key = componentId + "|" + busId
-		var cached = routeGeometryCache[key]
-		if (cached && cached.pointCount === route.length &&
-			cached.sceneWidth === sceneWidth && cached.sceneHeight === sceneHeight) return cached
-		var first = route[0], firstX = Number(first.x) * sceneWidth, firstY = Number(first.y) * sceneHeight
-		var geometry = {pointCount:route.length, sceneWidth:sceneWidth, sceneHeight:sceneHeight,
-			points:[firstX, firstY], minX:firstX, maxX:firstX, minY:firstY, maxY:firstY}
-		for (var i = 1; i < route.length; i++) {
-			var point = route[i]
-			var x = Number(point.x) * sceneWidth, y = Number(point.y) * sceneHeight
-			geometry.points.push(x, y)
-			geometry.minX = Math.min(geometry.minX, x)
-			geometry.maxX = Math.max(geometry.maxX, x)
-			geometry.minY = Math.min(geometry.minY, y)
-			geometry.maxY = Math.max(geometry.maxY, y)
-		}
-		routeGeometryCache[key] = geometry
-		return geometry
+		return canvasGeometryState.routeGeometryForPaint(
+			componentId, busId, route, sceneWidth, sceneHeight)
 	}
 
 	function finishDraggedBlock() {
