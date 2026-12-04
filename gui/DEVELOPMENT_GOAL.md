@@ -1783,3 +1783,9 @@ claim that the full scope is complete.
   CLI and CTest names and interaction assertions are unchanged. The macOS
   Release GUI build and focused interaction CTest passed. Linux and Windows
   verifier execution remain pending.
+- Shared CanvasModel library (2026-12-04): the pure canvas projection script
+  now uses `.pragma library` to avoid Qt reevaluating it for every importing
+  QML document. The macOS Release build and layout/zoom plus large-network
+  interaction checks passed; the previous Qt reevaluation warning disappeared.
+  No timing gain is claimed without a comparison profile; Linux/Windows
+  validation remains pending.

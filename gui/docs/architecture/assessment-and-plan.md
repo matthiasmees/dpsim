@@ -733,6 +733,15 @@ The CLI and CTest names, exercised interactions, and assertions are unchanged.
 The macOS Release GUI rebuilt and the focused interaction CTest passed; Linux
 and Windows verifier execution remain pending.
 
+## Shared CanvasModel QML library (2026-12-04)
+
+`CanvasModel.js` contains only input-driven projection functions, so it now uses
+`.pragma library` and shares one evaluated script library across importing QML
+documents. The macOS Release build no longer emits Qt's per-document
+reevaluation warning for this file. Layout/zoom stress and large-network
+interaction checks passed 2/2; no timing improvement is claimed without a
+comparison profile. Linux and Windows validation remain pending.
+
 ## Time-series CSV reader service (2026-12-04)
 
 CSV discovery/parsing, signal-unit classification, real/imaginary magnitude

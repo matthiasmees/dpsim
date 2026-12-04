@@ -1,3 +1,5 @@
+.pragma library
+
 function componentBlocks(templateId, configuration, genericCxxExample, busesById) {
 	if (templateId === "emt3-canvas") {
 		var nativeComponents = configuration.emt3Components || []
