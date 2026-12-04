@@ -1254,3 +1254,12 @@ formatting, SI writeback, plot scaling, and benchmark parameter-editability
 checks to `EngineeringUnitsVerifier`. The CLI flag, assertions, and output
 remain unchanged. The macOS Release GUI build and focused CTest passed; Linux
 and Windows validation remain pending.
+
+## Project-persistence verifier extraction (2026-12-04)
+
+The self-contained `--verify-project-persistence` scenario now lives in
+`ProjectPersistenceVerifier`. Version migration, network/event/workspace
+roundtrips, archived plot results, dirty-state handling, and malformed or
+duplicate-ID rejection keep their existing assertions and command-line entry.
+The macOS Release GUI build and focused CTest passed; Linux and Windows
+validation remain pending.

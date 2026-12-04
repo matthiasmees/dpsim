@@ -1834,3 +1834,8 @@ claim that the full scope is complete.
   `EngineeringUnitsVerifier`; the CLI flag and checks are unchanged. The
   macOS Release build and focused CTest passed. Linux and Windows validation
   remain pending.
+- Project-persistence verifier extraction (2026-12-04): the existing
+  `--verify-project-persistence` roundtrip, migration, invalid-input, and
+  archived-result checks now live in `ProjectPersistenceVerifier`; the CLI
+  flag and behavior are unchanged. The macOS Release build and focused CTest
+  passed. Linux and Windows validation remain pending.
