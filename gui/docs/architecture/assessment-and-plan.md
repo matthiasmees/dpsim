@@ -402,6 +402,15 @@ the CIM/C++ import paths reject overlapping jobs. Synchronous
 and existing `cpp-import-path` verifier passed using the async entry point;
 Linux and Windows validation remain pending.
 
+## Built-in demo workflow extraction (2026-12-04)
+
+Synchronous and asynchronous built-in CIM demo loading now live in
+`GuiControllerExamples.cpp`, including applying the shipped layout cache while
+preserving the existing signal batching and saved-project behavior. The
+controller constructor and shared logging/query facade remain in
+`GuiController.cpp`. The macOS Release GUI build passed. Linux and Windows
+validation remain pending.
+
 ## Asynchronous C++ export (2026-12-04)
 
 The QML C++ export action now generates source, writes it atomically, and
@@ -1432,7 +1441,7 @@ Linux and Windows validation remain pending.
 
 C++ source import/export, CIM profile import/export, and integrated-source
 registration now live in `GuiControllerInterchange.cpp`. The built-in demo
-entry points remain in `GuiController.cpp` and use the shared CIM import path.
+entry points live in `GuiControllerExamples.cpp` and use the shared CIM import path.
 The QML-facing controller still owns operation state and applies completed
 results on its thread; the existing C++/CIM services continue to own parsing,
 mapping, and serialization. The auto-layout input signature is now a small
