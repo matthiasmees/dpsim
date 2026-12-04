@@ -9672,11 +9672,27 @@ int main(int argc, char *argv[]) {
     const double zoomAfter =
         networkCanvas ? networkCanvas->property("scaleFactor").toDouble() : 0.0;
     const bool zoomResponsive = invokedZoom && zoomAfter > zoomBefore;
+    QTemporaryDir cppRotationProjectDirectory;
+    bool cppRotationRoundTrip = false;
+    if (cppRotationProjectDirectory.isValid() && importedComponentRotates) {
+      const QUrl rotationProject =
+          QUrl::fromLocalFile(cppRotationProjectDirectory.filePath(
+              QStringLiteral("rotated-cpp.sim")));
+      if (controller.saveCase(rotationProject)) {
+        GuiController restoredCppProject;
+        cppRotationRoundTrip =
+            restoredCppProject.loadCase(rotationProject) &&
+            restoredCppProject.templateId() == controller.templateId() &&
+            restoredCppProject.configuration()
+                    .value(QStringLiteral("genericTopology"))
+                    .toMap() == topology;
+      }
+    }
     const bool passed =
         importStarted && importFinished && !sourcePath.isEmpty() &&
         controller.errorTitle().isEmpty() && buses > 0 && components > 0 &&
-        canvasReady && importedComponentRotates && zoomResponsive &&
-        zoomLatencyMs < 1200;
+        canvasReady && importedComponentRotates && cppRotationRoundTrip &&
+        zoomResponsive && zoomLatencyMs < 1200;
     QTextStream(stdout) << "DPsim C++ import " << (passed ? "passed" : "failed")
                         << " (source=" << sourcePath
                         << ", template=" << controller.templateId()
@@ -9685,6 +9701,7 @@ int main(int argc, char *argv[]) {
                         << ", tiled=" << tiledCanvas
                         << ", C++ component rotates="
                         << importedComponentRotates
+                        << ", C++ rotation save/load=" << cppRotationRoundTrip
                         << ", zoom changed=" << zoomResponsive
                         << ", zoom render ms=" << zoomLatencyMs
                         << ", error=" << controller.errorTitle() << ": "

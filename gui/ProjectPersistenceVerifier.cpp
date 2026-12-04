@@ -450,12 +450,62 @@ int verifyProjectPersistence() {
       throw std::runtime_error(
           "A project with duplicate bus IDs was accepted or replaced the "
           "current model.");
+    const auto verifyRotationRoundTrip =
+        [&temporary](const QString &templateId, const QString &componentId,
+                     const QString &projectName) {
+          GuiController source;
+          if (templateId == QStringLiteral("emt3-canvas"))
+            source.createStarterModel();
+          else
+            source.setTemplateId(templateId);
+          source.rotateComponent(componentId);
+          const QVariantMap expected = source.configuration();
+          const QUrl rotationProject = QUrl::fromLocalFile(
+              temporary.filePath(projectName + QStringLiteral(".sim")));
+          if (!source.saveCase(rotationProject))
+            return false;
+          GuiController restored;
+          return restored.loadCase(rotationProject) &&
+                 restored.templateId() == templateId &&
+                 restored.configuration() == expected;
+        };
+    GuiController blankCanvasRotationSource;
+    blankCanvasRotationSource.createStarterModel();
+    const QString blankCanvasComponentId =
+        blankCanvasRotationSource.configuration()
+            .value(QStringLiteral("emt3Components"))
+            .toList()
+            .first()
+            .toMap()
+            .value(QStringLiteral("id"))
+            .toString();
+    const bool blankCanvasRotationRoundTrip = verifyRotationRoundTrip(
+        QStringLiteral("emt3-canvas"), blankCanvasComponentId,
+        QStringLiteral("rotated-blank-canvas"));
+    GuiController builtInRotationSource;
+    builtInRotationSource.setTemplateId(QStringLiteral("ieee39"));
+    const QString builtInComponentId = builtInRotationSource.configuration()
+                                           .value(QStringLiteral("lines"))
+                                           .toList()
+                                           .first()
+                                           .toMap()
+                                           .value(QStringLiteral("id"))
+                                           .toString();
+    const bool builtInRotationRoundTrip =
+        verifyRotationRoundTrip(QStringLiteral("ieee39"), builtInComponentId,
+                                QStringLiteral("rotated-ieee39"));
+    if (!blankCanvasRotationRoundTrip || !builtInRotationRoundTrip)
+      throw std::runtime_error(
+          "A rotated Blank Canvas or built-in project did not preserve its "
+          "component orientation through save and load.");
     QFile::remove(restoredResultReference);
     QFile::remove(restoredRawFixturePath);
     std::cout << "Version 4 .sim save/load and version 1/2/3 migrations "
                  "preserved network parameters, layout, events, workspace, "
                  "symbol style, mode, plot samples, full-resolution data, "
                  "and clean/dirty state after external files were removed; "
+                 "Blank Canvas and built-in rotation survived project "
+                 "save/load; "
                  "unknown format IDs and malformed project data were "
                  "rejected without replacing the current model\n";
     return EXIT_SUCCESS;

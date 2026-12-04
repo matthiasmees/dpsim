@@ -43,10 +43,11 @@ the same GUI actions and preserve component orientation, electrical port and
 connection geometry, and saved project state across those sources. The shared
 rotate action and controller now cover Blank Canvas, built-in networks,
 imported CIM layouts, and loaded C++ topology; the focused macOS GUI checks
-pass. Full completion still requires direct project save/load and interaction
-validation across these source types, plus Linux and Windows validation. Any
-genuine domain restriction must be consistent across source types and
-operating systems.
+pass. Representative Blank Canvas, IEEE39, and imported C++ projects preserve
+rotation through `.sim` save/load on macOS. Full completion still requires
+broader built-in and CIM cases, direct visual interaction checks, plus Linux
+and Windows validation. Any genuine domain restriction must be consistent
+across source types and operating systems.
 
 ## Current checkpoint
 
@@ -1992,6 +1993,8 @@ operating systems.
   layouts, and loaded C++ topology. Built-in and CIM orientation is stored in
   the graphical layout override, while Blank Canvas and C++ topology retain
   orientation in their project model. Rotation-only overrides no longer erase
-  saved component positions. The macOS Release GUI build plus undo/redo,
-  component-port, and C++ import-path checks passed (3/3); Linux and Windows
-  validation and direct save/load interaction checks remain pending.
+  saved component positions. Representative Blank Canvas, IEEE39, and imported
+  C++ rotations now survive `.sim` save/load. The macOS Release GUI build plus
+  project-persistence and C++ import-path checks passed (2/2); the focused
+  undo/redo and component-port checks also pass. Broader case coverage, direct
+  visual interaction, and Linux/Windows validation remain pending.
