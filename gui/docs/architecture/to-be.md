@@ -55,7 +55,7 @@ flowchart TB
     RunPolicy[DpsimNetworkRunPolicy\nmode, model-domain and event support validation]
     Runner[DpsimNetworkRunner\nshared run orchestration and domain assembly]
     PF[DpsimNetworkPowerFlow\nPF assembly, execution and result mapping]
-    DP[DP assembly and execution]
+    DP[DpsimNetworkDpRunner\nthree-phase DP SSN assembly, events and execution]
     EMT[EMT assembly and execution]
     CppPath[Standalone / generated C++ execution]
     Core[DPsim Core numerical models and solvers\nunchanged algorithms]

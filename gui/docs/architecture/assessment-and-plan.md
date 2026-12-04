@@ -1833,3 +1833,15 @@ current source twice was removed; the existing SSN-RLC PF verifier now checks
 that a 10 kW source changes slack power by 10 kW. The macOS Release GUI builds,
 and the SSN-RLC PF, inverter setpoint-event, network-validator, and sequential-
 run workflows pass (4/4). Linux and Windows validation remain pending.
+
+## Three-phase DP runner boundary (2026-12-05)
+
+The three-phase DP SSN component assembly, event wiring, logging, execution,
+and result projection now live in `DpsimNetworkDpRunner`. The shared
+`DpsimNetworkRunner` retains PF initialization and EMT assembly, then passes
+the validated case and PF model to the DP service. Both dynamic paths use a
+shared callback-event adapter for setpoint updates. The runner translation
+unit is now 916 lines, down from 1,682 after the PF and DP extractions. The
+macOS Release GUI builds, and the EMT canvas, inverter setpoint-event, and
+sequential-run workflows pass (3/3). Linux and Windows validation remain
+pending.
