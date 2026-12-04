@@ -465,3 +465,43 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
 
   return {};
 }
+
+QVariant ComponentParameterEditor::currentValue(
+    const QVariantMap &configuration, const QString &componentId,
+    const QString &key) {
+  for (const QString &listKey :
+       {QStringLiteral("emt3Components"), QStringLiteral("baseComponents"),
+        QStringLiteral("generators"), QStringLiteral("loads"),
+        QStringLiteral("extraLoads"), QStringLiteral("lines"),
+        QStringLiteral("extraLines"), QStringLiteral("transformers"),
+        QStringLiteral("extraTransformers")}) {
+    for (const QVariant &entry : configuration.value(listKey).toList()) {
+      const QVariantMap item = entry.toMap();
+      if (item.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      const QVariantMap parameters =
+          item.value(QStringLiteral("parameters")).toMap();
+      if (parameters.contains(key))
+        return parameters.value(key);
+      return item.value(key);
+    }
+  }
+  return {};
+}
+
+bool ComponentParameterEditor::isValidBatchEdit(
+    const QVariantMap &configuration, const QVariantMap &edit) {
+  const QString componentId = edit.value(QStringLiteral("id")).toString();
+  const QString key = edit.value(QStringLiteral("key")).toString();
+  bool ok = false;
+  const double value = edit.value(QStringLiteral("value")).toDouble(&ok);
+  const QVariant current = currentValue(configuration, componentId, key);
+  return ok && !componentId.isEmpty() && !key.isEmpty() && current.isValid() &&
+         current.metaType().id() != QMetaType::Bool && std::isfinite(value) &&
+         value <= 1e12 && value >= -1e12 &&
+         (key == QStringLiteral("susceptanceS") || value >= 0.0) &&
+         (!(key.endsWith(QStringLiteral("Ohm")) ||
+            key.endsWith(QStringLiteral("H")) ||
+            key == QStringLiteral("ratioAbs")) ||
+          value > 0.0);
+}

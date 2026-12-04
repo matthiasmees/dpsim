@@ -803,3 +803,9 @@ notification, and activity logging. The macOS Release GUI target rebuilt
 successfully. Parameter-edit interaction and numerical propagation checks on
 Linux and Windows remain pending; this extraction does not claim end-to-end
 parameter parity.
+
+`ComponentParameterEditor` now also owns batch-edit value lookup and generic
+numeric range validation. `GuiController` retains batch orchestration, undo
+snapshot creation, and rollback if an applied value does not match the request.
+The macOS Release GUI target rebuilt successfully; functional parameter-edit
+regressions were not rerun in this implementation-focused pass.

@@ -17,4 +17,9 @@ public:
                                             const QString &kind,
                                             const QString &componentId,
                                             const QString &key, double value);
+  static QVariant currentValue(const QVariantMap &configuration,
+                               const QString &componentId,
+                               const QString &key);
+  static bool isValidBatchEdit(const QVariantMap &configuration,
+                               const QVariantMap &edit);
 };

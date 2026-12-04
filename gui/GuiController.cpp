@@ -1534,44 +1534,9 @@ bool GuiController::setComponentValues(const QVariantList &edits) {
 
   const QVariantMap before = editorSnapshot();
   const QVariantMap beforeConfiguration = m_configuration;
-  const auto findValue = [](const QVariantMap &configuration,
-                            const QString &componentId,
-                            const QString &key) -> QVariant {
-    for (const QString &listKey :
-         {QStringLiteral("emt3Components"), QStringLiteral("baseComponents"),
-          QStringLiteral("generators"), QStringLiteral("loads"),
-          QStringLiteral("extraLoads"), QStringLiteral("lines"),
-          QStringLiteral("extraLines"), QStringLiteral("transformers"),
-          QStringLiteral("extraTransformers")}) {
-      for (const QVariant &entry : configuration.value(listKey).toList()) {
-        const QVariantMap item = entry.toMap();
-        if (item.value(QStringLiteral("id")).toString() != componentId)
-          continue;
-        const QVariantMap parameters =
-            item.value(QStringLiteral("parameters")).toMap();
-        if (parameters.contains(key))
-          return parameters.value(key);
-        return item.value(key);
-      }
-    }
-    return {};
-  };
-
   for (const QVariant &entry : edits) {
-    const QVariantMap edit = entry.toMap();
-    const QString id = edit.value(QStringLiteral("id")).toString();
-    const QString key = edit.value(QStringLiteral("key")).toString();
-    bool ok = false;
-    const double value = edit.value(QStringLiteral("value")).toDouble(&ok);
-    const QVariant current = findValue(beforeConfiguration, id, key);
-    if (!ok || id.isEmpty() || key.isEmpty() || !current.isValid() ||
-        current.metaType().id() == QMetaType::Bool || !std::isfinite(value) ||
-        value > 1e12 || value < -1e12 ||
-        (key != QStringLiteral("susceptanceS") && value < 0.0) ||
-        ((key.endsWith(QStringLiteral("Ohm")) ||
-          key.endsWith(QStringLiteral("H")) ||
-          key == QStringLiteral("ratioAbs")) &&
-         value <= 0.0))
+    if (!ComponentParameterEditor::isValidBatchEdit(beforeConfiguration,
+                                                    entry.toMap()))
       return false;
   }
 
@@ -1590,7 +1555,8 @@ bool GuiController::setComponentValues(const QVariantList &edits) {
     const QString id = edit.value(QStringLiteral("id")).toString();
     const QString key = edit.value(QStringLiteral("key")).toString();
     const double requested = edit.value(QStringLiteral("value")).toDouble();
-    const QVariant actual = findValue(m_configuration, id, key);
+    const QVariant actual =
+        ComponentParameterEditor::currentValue(m_configuration, id, key);
     if (!actual.isValid() || !actual.canConvert<double>() ||
         std::abs(actual.toDouble() - requested) >
             1e-9 * std::max(1.0, std::abs(requested))) {

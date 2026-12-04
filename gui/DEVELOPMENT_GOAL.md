@@ -1629,3 +1629,8 @@ claim that the full scope is complete.
   the same configuration and log updates after a successful edit. The macOS
   Release GUI target rebuilt successfully; end-to-end parameter propagation
   checks and Linux/Windows validation remain pending.
+- Batch parameter validation follow-up (2026-12-04): current-value lookup and
+  shared numeric edit checks moved into `ComponentParameterEditor`; the
+  controller retains transactional application, undo history, and rollback.
+  The macOS Release GUI target rebuilt successfully. Functional edit checks
+  were not rerun in this implementation-focused pass.
