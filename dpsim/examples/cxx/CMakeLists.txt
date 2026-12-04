@@ -384,10 +384,12 @@ if(DPSIM_BUILD_GUI)
 		add_custom_target(dpsim-cxx-examples DEPENDS ${DPSIM_GUI_CXX_TARGETS})
 	else()
 		install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
-			RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/dpsim/examples)
+			RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/dpsim/examples
+			COMPONENT DPsimGUI)
 		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 			DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
-			RENAME dpsim-cxx-examples.json)
+			RENAME dpsim-cxx-examples.json
+			COMPONENT DPsimGUI)
 	endif()
 	foreach(TARGET IN LISTS DPSIM_GUI_CXX_TARGETS)
 		get_target_property(SOURCE ${TARGET} DPSIM_GUI_SOURCE)
@@ -398,7 +400,8 @@ if(DPSIM_BUILD_GUI)
 				COMPONENT DPsimGUI)
 		else()
 			install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
-				DESTINATION "${CMAKE_INSTALL_DATADIR}/dpsim/cxx/${SOURCE_DIRECTORY}")
+				DESTINATION "${CMAKE_INSTALL_DATADIR}/dpsim/cxx/${SOURCE_DIRECTORY}"
+				COMPONENT DPsimGUI)
 		endif()
 	endforeach()
 endif()

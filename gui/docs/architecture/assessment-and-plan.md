@@ -232,6 +232,29 @@ provides a fresh baseline without claiming that the discarded experiment
 improved it. The 50 ms interaction target and visible freeze reproduction
 remain open.
 
+## C++ example paths and GUI install component (2026-12-04)
+
+The C++ source/build path rules have moved from `GuiController.cpp` into
+`GuiPaths`, alongside the existing installed-data lookup. Search order and
+macOS bundle/Linux prefix locations are unchanged. The GUI install component
+now includes the generated C++ example manifest, registered sources, and
+example executables when `DPSIM_BUILD_EXAMPLES` is enabled. `VerifyGuiInstall`
+requires the manifest and, when given a build root with examples enabled,
+checks that every listed source and executable is present. The Linux workflow
+passes its build root so the same check runs in CI.
+
+The Release GUI rebuilt successfully, and the five C++ import/export, read-only
+import, source-path, `.sim`, and project-persistence regressions passed. The
+install verifier passed a lightweight symlink fixture containing all 139
+manifest sources and executables.
+A full local component install with all examples enabled could not complete:
+copying the 139 standalone example executables exceeded the host's disk quota.
+The temporary partial install was removed. The CI package uses
+`DPSIM_BUILD_EXAMPLES=OFF`, so it checks the GUI and empty manifest path without
+installing the large executable set; this CI configuration has not yet run
+remotely. A complete examples-enabled install still needs validation on a host
+with sufficient package space.
+
 ## Linux CI parity regression expansion (2026-12-04)
 
 The Linux platform workflow previously ran only the common CIM-import,

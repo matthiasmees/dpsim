@@ -77,7 +77,10 @@ jobs:
           run: cmake --install build-gui --prefix "$GITHUB_WORKSPACE/gui-package" --component DPsimGUI
         - name: Verify installed file set
           shell: bash
-          run: cmake -DPREFIX="$GITHUB_WORKSPACE/gui-package" -P gui/VerifyGuiInstall.cmake
+          run: >-
+            cmake -DPREFIX="$GITHUB_WORKSPACE/gui-package"
+            -DBUILD_ROOT="$GITHUB_WORKSPACE/build-gui"
+            -P gui/VerifyGuiInstall.cmake
         - name: Run platform smoke tests
           if: runner.os != 'Linux'
           shell: bash

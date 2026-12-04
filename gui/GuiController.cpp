@@ -56,91 +56,12 @@ constexpr quint64 MaximumEmbeddedProjectBytes = 256ull * 1024ull * 1024ull;
 constexpr qint64 MaximumProjectFileBytes = 512ll * 1024ll * 1024ll;
 const QString ProjectFormatId = QStringLiteral("org.dpsim.gui.project");
 
-QString cppExampleSourcePath(const QString &relativeSource) {
-  const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-                            .absoluteFilePath(QStringLiteral("../..")));
-  const QString buildPath =
-      QFileInfo(sourceRoot.absoluteFilePath(relativeSource)).canonicalFilePath();
-  if (!buildPath.isEmpty())
-    return buildPath;
-
-  const QString sourcePrefix = QStringLiteral("dpsim/examples/cxx/");
-  if (!relativeSource.startsWith(sourcePrefix))
-    return {};
-  const QString sourceSuffix = relativeSource.mid(sourcePrefix.size());
-#ifdef Q_OS_MACOS
-  const QDir installedRoot(
-      QDir(QCoreApplication::applicationDirPath())
-          .absoluteFilePath(QStringLiteral("../Resources/dpsim/cxx")));
-#else
-  const QDir installedRoot(
-      QDir(QCoreApplication::applicationDirPath())
-          .absoluteFilePath(QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
-                            QStringLiteral("/cxx")));
-#endif
-  return QFileInfo(installedRoot.absoluteFilePath(sourceSuffix))
-      .canonicalFilePath();
-}
-
-bool isDpsimSourceRoot(const QString &path) {
-  const QDir root(path);
-  return QFileInfo(root.filePath(QStringLiteral("CMakeLists.txt"))).isFile() &&
-         QFileInfo(root.filePath(
-                       QStringLiteral("dpsim/examples/cxx/CMakeLists.txt")))
-             .isFile();
-}
-
-QString findDpsimBuildDirectory(const QString &sourceRootPath) {
-  const QString canonicalRoot = QFileInfo(sourceRootPath).canonicalFilePath();
-  if (canonicalRoot.isEmpty())
-    return {};
-  QStringList candidates;
-  const QString compiledBuild = QStringLiteral(DPSIM_GUI_BUILD_DIR);
-  if (QFileInfo(QDir(compiledBuild).filePath(QStringLiteral("CMakeCache.txt")))
-          .isFile())
-    candidates.push_back(compiledBuild);
-  const QDir root(canonicalRoot);
-  for (const QString &directoryName :
-       root.entryList(QStringList{QStringLiteral("build*")}, QDir::Dirs,
-                      QDir::Name))
-    candidates.push_back(root.filePath(directoryName));
-  candidates.removeDuplicates();
-  std::stable_sort(candidates.begin(), candidates.end(),
-                   [](const QString &left, const QString &right) {
-                     const bool leftPreferred =
-                         left.endsWith(QStringLiteral("build-macos-gui"));
-                     const bool rightPreferred =
-                         right.endsWith(QStringLiteral("build-macos-gui"));
-                     return leftPreferred && !rightPreferred;
-                   });
-  const QRegularExpression sourceDirectoryExpression(
-      QStringLiteral("CMAKE_HOME_DIRECTORY:[^=]*=(.+)"));
-  for (const QString &candidate : candidates) {
-    QFile cache(QDir(candidate).filePath(QStringLiteral("CMakeCache.txt")));
-    if (!cache.open(QIODevice::ReadOnly | QIODevice::Text))
-      continue;
-    const QByteArray contents = cache.readAll();
-    const QRegularExpressionMatch sourceMatch =
-        sourceDirectoryExpression.match(QString::fromUtf8(contents));
-    if (!sourceMatch.hasMatch() ||
-        QFileInfo(sourceMatch.captured(1).trimmed()).canonicalFilePath() !=
-            canonicalRoot ||
-        !QRegularExpression(QStringLiteral(
-                                "DPSIM_BUILD_EXAMPLES:(BOOL|UNINITIALIZED)=ON"))
-             .match(QString::fromUtf8(contents))
-             .hasMatch())
-      continue;
-    return QFileInfo(candidate).canonicalFilePath();
-  }
-  return {};
-}
-
 QVariantMap importedCppRegistration(const QString &sourceRootPath,
                                     const QString &sourcePath,
                                     const QString &originalSourcePath = {}) {
   const QFileInfo sourceInfo(sourcePath);
   const QString buildDirectory =
-      findDpsimBuildDirectory(sourceRootPath);
+      GuiPaths::findDpsimBuildDirectory(sourceRootPath);
   if (!sourceInfo.isFile() || buildDirectory.isEmpty())
     return {};
   QString targetSuffix = sourceInfo.completeBaseName();
@@ -209,7 +130,7 @@ bool integrateCppExportIntoDpsim(const QString &sourceRootPath,
     return false;
   }
   const QString buildDirectory =
-      findDpsimBuildDirectory(sourceRoot.absolutePath());
+      GuiPaths::findDpsimBuildDirectory(sourceRoot.absolutePath());
   if (buildDirectory.isEmpty()) {
     if (error)
       *error = QStringLiteral(
@@ -1256,7 +1177,7 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
     sourceRootPath =
         QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
             .absoluteFilePath(QStringLiteral("../.."));
-  if (!isDpsimSourceRoot(sourceRootPath))
+  if (!GuiPaths::isDpsimSourceRoot(sourceRootPath))
     sourceRootPath =
         QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
             .absoluteFilePath(QStringLiteral("../.."));
@@ -5673,7 +5594,7 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
       }
     }
     const QString relativeSource = entry.value(QStringLiteral("source")).toString();
-    const QString sourcePath = cppExampleSourcePath(relativeSource);
+    const QString sourcePath = GuiPaths::cppExampleSourceFile(relativeSource);
     QFile input(sourcePath);
     if (entry.isEmpty() || sourcePath.isEmpty() || !input.open(QIODevice::ReadOnly)) {
       reportError(QStringLiteral("Could not export built-in C++ example"),
@@ -6343,7 +6264,7 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
     const QString relativeSource =
         entry.value(QStringLiteral("source")).toString();
     QStringList registeredPaths{
-        cppExampleSourcePath(relativeSource),
+        GuiPaths::cppExampleSourceFile(relativeSource),
         QFileInfo(entry.value(QStringLiteral("sourcePath")).toString())
             .canonicalFilePath(),
         QFileInfo(entry.value(QStringLiteral("originalSourcePath")).toString())
@@ -7526,7 +7447,7 @@ void GuiController::setTheme(const QString &theme) {
 
 void GuiController::setDpsimSourceRoot(const QString &path) {
   const QString canonical = QFileInfo(path).canonicalFilePath();
-  if (canonical.isEmpty() || !isDpsimSourceRoot(canonical)) {
+  if (canonical.isEmpty() || !GuiPaths::isDpsimSourceRoot(canonical)) {
     reportError(QStringLiteral("Could not select DPsim source checkout"),
                 QStringLiteral("The selected folder does not contain dpsim/examples/cxx/CMakeLists.txt."),
                 QStringLiteral("Choose the root folder of a DPsim source checkout."));
