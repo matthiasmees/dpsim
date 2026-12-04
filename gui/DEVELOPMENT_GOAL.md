@@ -1623,3 +1623,9 @@ claim that the full scope is complete.
   The full network and route model remain intact for panning. macOS Release GUI
   build passed; interactive visual/performance comparison and Linux/Windows
   validation remain pending.
+- Component parameter edit extraction (2026-12-04): `ComponentParameterEditor`
+  now owns the source/domain-specific supported-key rules, validation and
+  configuration mutation. `GuiController` keeps the QML-facing call and emits
+  the same configuration and log updates after a successful edit. The macOS
+  Release GUI target rebuilt successfully; end-to-end parameter propagation
+  checks and Linux/Windows validation remain pending.

@@ -792,3 +792,14 @@ available while panning; only paint work is culled. The canvas also reads zoom,
 symbol style, and theme once per paint for the overlay loops. The macOS Release
 GUI target rebuilt successfully. Interactive viewport behavior and runtime
 performance comparison, plus Linux and Windows validation, remain pending.
+
+## Component parameter edit service extraction (2026-12-04)
+
+The source-specific editable-key rules, parameter validation, configuration
+mutation, transformer ratio recalculation, and update-message selection now live
+in `ComponentParameterEditor`. `GuiController::setComponentValue()` remains the
+QML-facing boundary and retains finite-value rejection, configuration change
+notification, and activity logging. The macOS Release GUI target rebuilt
+successfully. Parameter-edit interaction and numerical propagation checks on
+Linux and Windows remain pending; this extraction does not claim end-to-end
+parameter parity.

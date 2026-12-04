@@ -11,6 +11,8 @@ qt_add_executable(dpsim-gui
 	main.cpp
 	GuiController.cpp
 	GuiController.h
+	ComponentParameterEditor.cpp
+	ComponentParameterEditor.h
 	GuiOutputRetention.cpp
 	GuiOutputRetention.h
 	SimulationErrorDetails.h
