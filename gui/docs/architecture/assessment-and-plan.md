@@ -1069,3 +1069,12 @@ unchanged; the per-component runner path avoids building unused metadata. The
 macOS Release GUI target rebuilt successfully; numerical and Linux/Windows
 validation remain pending, and no runtime speedup is claimed without a
 measurement.
+
+## Plot Workspace image export service (2026-12-04)
+
+PNG, PDF, and SVG snapshot serialization, UUID temporary-image path generation,
+and guarded temporary-file cleanup now live in `GuiPlotImageExport`. The
+controller retains its QML-facing methods and user activity messages, while
+the service owns Qt image/file format handling. The export path continues to
+use `QSaveFile` for atomic output. The macOS Release GUI target rebuilt
+successfully; interactive export and Linux/Windows validation remain pending.

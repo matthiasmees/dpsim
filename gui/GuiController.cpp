@@ -12,6 +12,7 @@
 #include "ComponentGeometry.h"
 #include "ComponentModelRegistry.h"
 #include "GuiCsvExport.h"
+#include "GuiPlotImageExport.h"
 #include "GuiSettingsStore.h"
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
@@ -24,7 +25,6 @@
 #include "NetworkValidator.h"
 #include "SimulationErrorDetails.h"
 
-#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -32,21 +32,16 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
-#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
-#include <QPageSize>
-#include <QPainter>
 #include <QPair>
-#include <QPdfWriter>
 #include <QPointF>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
-#include <QSizeF>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -54,7 +49,6 @@
 #include <QUndoCommand>
 #include <QUuid>
 #include <QXmlStreamReader>
-#include <QXmlStreamWriter>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
@@ -2986,75 +2980,9 @@ bool GuiController::exportPlotWorkspaceCsv(const QString &path,
 
 bool GuiController::exportPlotWorkspaceImage(const QString &pngPath,
                                              const QString &path) {
-  const QString format = QFileInfo(path).suffix().toLower();
-  if (path.isEmpty() || !QFileInfo::exists(pngPath) ||
-      (format != QStringLiteral("png") && format != QStringLiteral("pdf") &&
-       format != QStringLiteral("svg"))) {
-    appendLog(QStringLiteral(
-        "Choose a PNG, PDF, or SVG file and wait for the plot image."));
-    return false;
-  }
-  const QImage image(pngPath);
-  QFile::remove(pngPath);
-  if (image.isNull()) {
-    appendLog(QStringLiteral("Could not read the Plot Workspace snapshot."));
-    return false;
-  }
-  QSaveFile output(path);
-  if (!output.open(QIODevice::WriteOnly)) {
-    appendLog(QStringLiteral("Could not export Plot Workspace image: %1")
-                  .arg(output.errorString()));
-    return false;
-  }
-  bool saved = false;
-  if (format == QStringLiteral("png")) {
-    saved = image.save(&output, "PNG");
-  } else if (format == QStringLiteral("pdf")) {
-    QPdfWriter writer(&output);
-    writer.setResolution(144);
-    writer.setPageSize(
-        QPageSize(QSizeF(image.width(), image.height()), QPageSize::Point));
-    writer.setPageMargins(QMarginsF(0, 0, 0, 0));
-    QPainter painter(&writer);
-    if (painter.isActive()) {
-      painter.drawImage(
-          writer.pageLayout().paintRectPixels(writer.resolution()), image);
-      painter.end();
-      saved = true;
-    }
-  } else {
-    QByteArray pngBytes;
-    QBuffer buffer(&pngBytes);
-    if (buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG")) {
-      QXmlStreamWriter xml(&output);
-      xml.writeStartDocument();
-      xml.writeStartElement(QStringLiteral("svg"));
-      xml.writeDefaultNamespace(QStringLiteral("http://www.w3.org/2000/svg"));
-      xml.writeAttribute(QStringLiteral("width"),
-                         QString::number(image.width()));
-      xml.writeAttribute(QStringLiteral("height"),
-                         QString::number(image.height()));
-      xml.writeAttribute(
-          QStringLiteral("viewBox"),
-          QStringLiteral("0 0 %1 %2").arg(image.width()).arg(image.height()));
-      xml.writeStartElement(QStringLiteral("image"));
-      xml.writeAttribute(QStringLiteral("width"),
-                         QString::number(image.width()));
-      xml.writeAttribute(QStringLiteral("height"),
-                         QString::number(image.height()));
-      xml.writeAttribute(QStringLiteral("href"),
-                         QStringLiteral("data:image/png;base64,%1")
-                             .arg(QString::fromLatin1(pngBytes.toBase64())));
-      xml.writeEndElement();
-      xml.writeEndElement();
-      xml.writeEndDocument();
-      saved = !xml.hasError();
-    }
-  }
-  if (!saved || !output.commit()) {
-    output.cancelWriting();
-    appendLog(QStringLiteral("Could not finish Plot Workspace export: %1")
-                  .arg(output.errorString()));
+  QString errorMessage;
+  if (!GuiPlotImageExport::exportSnapshot(pngPath, path, &errorMessage)) {
+    appendLog(errorMessage);
     return false;
   }
   appendLog(QStringLiteral("Exported Plot Workspace snapshot to %1").arg(path));
@@ -3062,20 +2990,11 @@ bool GuiController::exportPlotWorkspaceImage(const QString &pngPath,
 }
 
 QString GuiController::temporaryPlotWorkspaceImagePath() const {
-  return QDir(QDir::tempPath())
-      .filePath(QStringLiteral("dpsim-plot-%1.png")
-                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+  return GuiPlotImageExport::temporarySnapshotPath();
 }
 
 void GuiController::removeTemporaryPlotWorkspaceImage(const QString &path) {
-  const QFileInfo image(path);
-  static const QRegularExpression temporaryImageName(
-      QStringLiteral("^dpsim-plot-[0-9a-fA-F-]{36}\\.png$"));
-  if (QDir::cleanPath(image.absolutePath()) !=
-          QDir::cleanPath(QDir::tempPath()) ||
-      !temporaryImageName.match(image.fileName()).hasMatch())
-    return;
-  QFile::remove(image.absoluteFilePath());
+  GuiPlotImageExport::removeTemporarySnapshot(path);
 }
 
 QStringList GuiController::plotWorkspaceLayoutNames() const {

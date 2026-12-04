@@ -37,6 +37,8 @@ qt_add_executable(dpsim-gui
 	GuiPaths.h
 	GuiCsvExport.cpp
 	GuiCsvExport.h
+	GuiPlotImageExport.cpp
+	GuiPlotImageExport.h
 	GuiSettingsStore.cpp
 	GuiSettingsStore.h
 	GuiZipArchive.cpp
