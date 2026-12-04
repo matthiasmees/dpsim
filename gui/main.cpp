@@ -364,13 +364,23 @@ int main(int argc, char *argv[]) {
         inputFiles.push_back(QUrl::fromLocalFile(app.arguments()[i]));
       }
       const bool realProfiles = !inputFiles.isEmpty();
-      if (realProfiles) {
-        controller.importCimFiles(inputFiles);
-      } else {
+      if (!realProfiles) {
         const QString fixture =
             GuiPaths::dataFile(QStringLiteral("test-cim.xml"));
-        controller.importCim(QUrl::fromLocalFile(fixture));
+        inputFiles.push_back(QUrl::fromLocalFile(fixture));
       }
+      QEventLoop importLoop;
+      QObject::connect(&controller, &GuiController::cimImportingChanged,
+                       &importLoop, [&controller, &importLoop]() {
+                         if (!controller.cimImporting())
+                           importLoop.quit();
+                       });
+      QTimer::singleShot(240000, &importLoop, &QEventLoop::quit);
+      controller.importCimFilesAsync(inputFiles);
+      if (controller.cimImporting())
+        importLoop.exec();
+      if (controller.cimImporting())
+        throw std::runtime_error("CIM import did not finish before timeout.");
       if (!controller.errorTitle().isEmpty())
         throw std::runtime_error((controller.errorTitle() +
                                   QStringLiteral(": ") +

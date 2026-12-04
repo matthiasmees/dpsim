@@ -2,6 +2,7 @@
 
 #include "DpsimTopologyLayout.h"
 #include "Emt3ComponentCatalog.h"
+#include "GuiCimImportJob.h"
 #include "SimulationAdapter.h"
 
 #include <QByteArray>
@@ -43,6 +44,7 @@ class GuiController final : public QObject {
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
   Q_PROPERTY(bool previewing READ previewing NOTIFY previewingChanged)
   Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
+  Q_PROPERTY(bool cimImporting READ cimImporting NOTIFY cimImportingChanged)
   Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -91,6 +93,7 @@ public:
   bool running() const { return m_running; }
   bool previewing() const { return m_previewing; }
   bool layouting() const { return m_layouting; }
+  bool cimImporting() const { return m_cimImportInProgress; }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   int maxConcurrentLayoutWorkersForTesting() const {
     return m_maxConcurrentLayoutWorkers->load();
@@ -106,11 +109,10 @@ public:
              QStringLiteral(DPSIM_GUI_BUILD_MARKER));
   }
   QString buildDetails() const {
-    return QStringLiteral(
-               "DPsim Power System Studio (GUI)\n"
-               "Version: %1\nRevision: %2\nBranch: %3\nSource: %6\n"
-               "Build: %4 (%5)\n\n"
-               "DPsim Core binary\nVersion: %1\nRevision: %2")
+    return QStringLiteral("DPsim Power System Studio (GUI)\n"
+                          "Version: %1\nRevision: %2\nBranch: %3\nSource: %6\n"
+                          "Build: %4 (%5)\n\n"
+                          "DPsim Core binary\nVersion: %1\nRevision: %2")
         .arg(QStringLiteral(DPSIM_GUI_VERSION),
              QStringLiteral(DPSIM_BUILD_REVISION),
              QStringLiteral(DPSIM_BUILD_BRANCH),
@@ -161,10 +163,11 @@ public:
                                      const QString &componentId,
                                      const QString &key, double value);
   Q_INVOKABLE bool isComponentParameterEditable(const QString &componentId,
-                                               const QString &key) const;
-  Q_INVOKABLE bool isComponentParameterDisplayable(
-      const QString &componentId, const QString &key, const QString &kind,
-      const QString &listKey) const;
+                                                const QString &key) const;
+  Q_INVOKABLE bool
+  isComponentParameterDisplayable(const QString &componentId,
+                                  const QString &key, const QString &kind,
+                                  const QString &listKey) const;
   Q_INVOKABLE bool setComponentValues(const QVariantList &edits);
   Q_INVOKABLE void setComponentName(const QString &componentId,
                                     const QString &name);
@@ -225,6 +228,7 @@ public:
   Q_INVOKABLE bool loadCase(const QUrl &fileUrl);
   Q_INVOKABLE void importCim(const QUrl &fileUrl);
   Q_INVOKABLE void importCimFiles(const QVariantList &fileUrls);
+  Q_INVOKABLE void importCimFilesAsync(const QVariantList &fileUrls);
   Q_INVOKABLE void importDpsimCpp(const QUrl &fileUrl);
   Q_INVOKABLE void loadCimDemo(const QString &demoId);
   Q_INVOKABLE void exportCim(const QUrl &fileUrl);
@@ -253,6 +257,7 @@ signals:
   void runningChanged();
   void previewingChanged();
   void layoutingChanged();
+  void cimImportingChanged();
   void logsChanged();
   void statusChanged();
   void resultsChanged();
@@ -270,6 +275,7 @@ signals:
 
 private:
   void invalidateResults();
+  void applyCimImportResult(const GuiCimImportJob::Result &result);
   QByteArray projectFingerprint() const;
   void updateProjectModified();
   void setProjectSaved(const QString &path);
@@ -349,6 +355,7 @@ private:
   QVariantMap m_workspaceState;
   bool m_running = false;
   bool m_previewing = false;
+  bool m_cimImportInProgress = false;
   bool m_layouting = false;
   bool m_layoutWorkerActive = false;
   bool m_hasDeferredLayout = false;

@@ -10,7 +10,7 @@
 #include "DpsimCppNetworkAdapter.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
-#include "GuiCimArchiveImport.h"
+#include "GuiCimImportJob.h"
 #include "GuiCppExampleExport.h"
 #include "GuiCppExampleImport.h"
 #include "GuiCsvExport.h"
@@ -3210,57 +3210,69 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
 }
 
 void GuiController::importCimFiles(const QVariantList &fileUrls) {
+  applyCimImportResult(GuiCimImportJob::run(fileUrls));
+}
+
+void GuiController::importCimFilesAsync(const QVariantList &fileUrls) {
   if (fileUrls.isEmpty()) {
     appendLog(QStringLiteral("CIM import cancelled."));
     return;
   }
-  // Keep extracted files alive for the duration of the recursive import.
-  auto expanded = GuiCimArchiveImport::expand(fileUrls);
-  if (!expanded.errorTitle.isEmpty()) {
-    reportError(expanded.errorTitle, expanded.errorMessage,
-                expanded.errorGuidance);
+  if (m_cimImportInProgress) {
+    appendLog(QStringLiteral("A CIM import is already in progress."));
     return;
   }
-  if (expanded.containsArchive) {
-    importCimFiles(expanded.files);
+
+  m_cimImportInProgress = true;
+  emit cimImportingChanged();
+  const quint64 caseRevision = m_caseRevision;
+  m_status = QStringLiteral("Importing CIM profiles…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Importing selected CIM profiles."));
+
+  auto *watcher = new QFutureWatcher<GuiCimImportJob::Result>(this);
+  connect(watcher, &QFutureWatcher<GuiCimImportJob::Result>::finished, this,
+          [this, watcher, caseRevision]() {
+            m_cimImportInProgress = false;
+            emit cimImportingChanged();
+            try {
+              const GuiCimImportJob::Result result = watcher->result();
+              if (caseRevision != m_caseRevision) {
+                appendLog(QStringLiteral(
+                    "Discarded CIM import because the project changed while "
+                    "profiles were being read."));
+              } else {
+                applyCimImportResult(result);
+              }
+            } catch (const std::exception &error) {
+              reportError(QStringLiteral("Could not import CIM network"),
+                          QString::fromUtf8(error.what()),
+                          QStringLiteral("Check the selected profiles and "
+                                         "try importing them again."));
+            }
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run(
+      [fileUrls]() { return GuiCimImportJob::run(fileUrls); }));
+}
+
+void GuiController::applyCimImportResult(
+    const GuiCimImportJob::Result &result) {
+  if (!result.errorTitle.isEmpty())
+    reportError(result.errorTitle, result.errorMessage, result.errorGuidance);
+  else if (result.cancelled)
+    appendLog(QStringLiteral("CIM import cancelled."));
+  else {
+    m_configuration = result.configuration;
+    setMode(QStringLiteral("PF"));
+    setTemplateId(QStringLiteral("cim-import"));
+    emit configurationChanged();
+    for (const QString &message : result.messages)
+      appendLog(message);
+  }
+
+  if (result.selectEmtAfterImport)
     setMode(QStringLiteral("EMT"));
-    return;
-  }
-  const QVariantList &importFiles = expanded.files;
-  QStringList paths;
-  for (const QVariant &fileValue : importFiles) {
-    const QUrl fileUrl = fileValue.toUrl();
-    QString path = fileUrl.toLocalFile();
-    if (path.isEmpty())
-      path = fileValue.toString();
-    if (path.isEmpty()) {
-      reportError(QStringLiteral("Invalid CIM file selection"),
-                  QStringLiteral("The selected item is not a local file."),
-                  QStringLiteral(
-                      "Choose one or more local CIM RDF/XML profile files."));
-      return;
-    }
-    paths.push_back(path);
-  }
-  const DpsimCimRdfReader::Result parsed = DpsimCimRdfReader::readFiles(paths);
-  if (!parsed.errorTitle.isEmpty()) {
-    reportError(parsed.errorTitle, parsed.errorMessage, parsed.errorGuidance);
-    return;
-  }
-  const DpsimCimNetworkAdapter::Result converted =
-      DpsimCimNetworkAdapter::convert(parsed.objects, parsed.observedSchemas,
-                                      paths.size());
-  if (!converted.errorTitle.isEmpty()) {
-    reportError(converted.errorTitle, converted.errorMessage,
-                converted.errorGuidance);
-    return;
-  }
-  m_configuration = converted.configuration;
-  setMode(QStringLiteral("PF"));
-  setTemplateId(QStringLiteral("cim-import"));
-  emit configurationChanged();
-  for (const QString &message : converted.messages)
-    appendLog(message);
 }
 
 void GuiController::setTheme(const QString &theme) {

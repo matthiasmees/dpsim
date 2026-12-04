@@ -1072,7 +1072,7 @@ ApplicationWindow {
 				caseLoadingDismissTimer.restart()
 			})
 		} else if (action === "cim-import") {
-			guiController.importCimFiles(rootWindow.pendingCimFiles)
+			guiController.importCimFilesAsync(rootWindow.pendingCimFiles)
 			rootWindow.pendingCimFiles = []
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""

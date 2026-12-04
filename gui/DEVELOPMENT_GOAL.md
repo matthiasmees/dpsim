@@ -1816,3 +1816,9 @@ claim that the full scope is complete.
   macOS Release build passed, and a synthetic IEEE9 profile ZIP completed PF,
   DP, and EMT import verification. `examples/cim/` remains untouched and
   unexecuted; Linux and Windows validation remain pending.
+- Asynchronous CIM preparation (2026-12-04): QML imports now perform ZIP
+  expansion, RDF/XML parsing, and network conversion on a Qt worker thread.
+  The controller applies results only if the project revision is unchanged;
+  CLI/integration callers retain the synchronous entry point. The macOS build,
+  CIM import CTest, and synthetic ZIP PF/DP/EMT verifier passed. Linux and
+  Windows validation remain pending; `examples/cim/` remains unexecuted.

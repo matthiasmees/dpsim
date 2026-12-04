@@ -1224,3 +1224,15 @@ workflow. The macOS Release GUI build passed. A synthetic ZIP containing the
 local `gui/data/demo-ieee9.xml` fixture completed `--verify-cim-import` across
 PF, DP, and EMT; no `examples/cim/` files were edited or executed. Linux and
 Windows validation remain pending.
+
+## Asynchronous CIM import preparation (2026-12-04)
+
+QML-initiated CIM imports now run archive expansion, RDF/XML parsing, and
+network conversion in `GuiCimImportJob` on Qt's worker pool. The controller
+reports import status and applies the returned value only if the case revision
+is unchanged; existing synchronous entry points remain available to CLI and
+integration callers. The macOS Release build passed, `dpsim-gui-cim-import`
+passed, and the synthetic IEEE9 ZIP completed PF/DP/EMT verification through
+the asynchronous entry point. The test used the local `gui/data` fixture and
+did not edit or execute `examples/cim/`. Linux and Windows validation remain
+pending.
