@@ -112,6 +112,7 @@ flowchart TB
 - Keep project save/load and recovery orchestration together in `GuiControllerProject.cpp`; `GuiProjectStore` remains the format and filesystem service, and live controller state still changes on the GUI thread.
 - Keep C++ and CIM interchange orchestration in `GuiControllerInterchange.cpp`; the existing format-specific services remain responsible for parsing, mapping, and serialization.
 - Keep run preflight and lifecycle notifications in `GuiControllerSimulation.cpp`; simulation calculation remains in `SimulationAdapter` and the domain-specific runners.
+- Keep standalone C++ and generated EMT process builds/runs in `DpsimExternalSimulationRunner`; GUI entry points dispatch these blocking Qt process loops through `QtConcurrent`, while command-line verification may call them synchronously.
 - Parse editable network configuration, normalize units, and validate a solver-ready case snapshot in `DpsimNetworkCaseSpec`; keep PF, DP, and EMT model assembly and execution in the runner paths.
 - Keep auto-layout request coalescing and GUI-thread result application in `GuiControllerLayout.cpp`; snapshot layout calculation remains in `DpsimTopologyLayout`.
 - Keep canvas mutation commands and topology preview orchestration in `GuiControllerCanvas.cpp`; parameter and scheduled-event rules remain in their shared services.

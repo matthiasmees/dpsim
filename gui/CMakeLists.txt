@@ -98,6 +98,8 @@ qt_add_executable(dpsim-gui
 	DpsimNetworkCaseSpec.h
 	DpsimNetworkResultReader.cpp
 	DpsimNetworkResultReader.h
+	DpsimExternalSimulationRunner.cpp
+	DpsimExternalSimulationRunner.h
 	DpsimNetworkRunner.cpp
 	DpsimNetworkRunner.h
 	DpsimSimulationVerifier.cpp

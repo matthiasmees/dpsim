@@ -52,7 +52,7 @@ The focused diagram is in [AS-IS](as-is.md); the proposed structure is in [TO-BE
 - `Main.qml` lazily indexes the controller's constant template list by ID and memoizes derived component artwork names in a bounded 2,048-entry cache. The existing mapping rules are unchanged; cache keys include kind, title, and symbol hint. Focused Release checks for benchmark switching, large-network interaction, and symbol assets pass after the change. The profiler build switch defaults off and is documented in `gui/README.md`. The stress workflow also passed on the active XCB desktop display: IEEE118 completed in 2,157 ms with a 231 ms maximum heartbeat gap and 30 ms maximum Canvas paint; the 16-request burst retained one concurrent layout worker. The reported system wait/force-quit prompt did not appear, so the freeze remains unreproduced.
 - `DpsimNetworkRunner` assembles an internal PF model before DP/EMT runs, then dynamic model objects and CSV/result representations. Time PF initialization, solver execution, file output, CSV parsing, and result construction separately.
 - `ResultPlot.qml` builds display caches and repaints on several property signals. Measure data load, cache rebuild, and paint at realistic signal/sample counts before optimizing.
-- `GuiController` uses QtConcurrent for selected work such as topology layout and plot snapshot loading; the simulation path has cancellation/progress handling. `SimulationAdapter.cpp` also contains synchronous process waits while building and running generated/standalone examples. Check exactly which paths run on the GUI thread before moving work.
+- `GuiController` dispatches simulations and C++ topology previews through QtConcurrent, with cancellation/progress handling. The timed `QProcess` build/run loops for generated EMT and standalone C++ examples are isolated in `DpsimExternalSimulationRunner`; desktop call sites remain off the GUI thread, while CLI verifiers may call synchronously. This keeps process control on portable Qt APIs and gives future platform-specific process needs one boundary.
 - Run identity, cancellation, temporary files, output retention, recovery, and asynchronous snapshot loading need repeat-run and close/reopen coverage. No lifetime or cleanup change should precede such checks.
 
 ### Duplicated logic and maintainability concerns
@@ -1797,3 +1797,16 @@ publish the same result-map fields. The macOS Release GUI target builds, and
 the existing network-validator, sequential-runs, inverter-setpoint-events,
 and IEEE9 EMT controller workflows pass (4/4). Linux and Windows validation
 remain pending.
+
+## External simulation process boundary (2026-12-05)
+
+Generated EMT and standalone C++ example builds/runs, process cancellation,
+bounded output capture, progress extraction, preview workspace setup, and
+topology-file handling now live in `DpsimExternalSimulationRunner`. The
+`SimulationAdapter` retains network-source/domain dispatch and delegates these
+external execution paths. The GUI already invokes simulation and C++ preview
+through `QtConcurrent`; synchronous waiting is retained only inside the worker
+service and direct command-line verifier calls. The macOS Release GUI builds,
+and the existing EMT canvas, C++ import/export, C++ import path, network
+validation, and sequential-run workflows pass (5/5). Linux and Windows
+validation remain pending.
