@@ -3257,6 +3257,20 @@ ApplicationWindow {
 								start = {x:route[0].x * sceneWidth, y:route[0].y * sceneHeight}
 								var finalRoutePoint = route[route.length - 1]
 								end = {x:finalRoutePoint.x * sceneWidth, y:finalRoutePoint.y * sceneHeight}
+								if (cullToViewport) {
+									var routeMinX = start.x, routeMaxX = start.x
+									var routeMinY = start.y, routeMaxY = start.y
+									for (var ri = 1; ri < route.length; ri++) {
+										var routeX = route[ri].x * sceneWidth
+										var routeY = route[ri].y * sceneHeight
+										routeMinX = Math.min(routeMinX, routeX)
+										routeMaxX = Math.max(routeMaxX, routeX)
+										routeMinY = Math.min(routeMinY, routeY)
+										routeMaxY = Math.max(routeMaxY, routeY)
+									}
+									if (routeMaxX < visibleSceneLeft || routeMinX > visibleSceneRight ||
+										routeMaxY < visibleSceneTop || routeMinY > visibleSceneBottom) return
+								}
 							} else if (iecSymbols) {
 								var bus = rootWindow.findBus(busId)
 								var side = rootWindow.busPortSide(bus, block.x, block.y)
@@ -3281,7 +3295,7 @@ ApplicationWindow {
 								path.push({x:midX, y:start.y}, {x:midX, y:end.y})
 							}
 							path.push(end)
-							if (cullToViewport) {
+							if (cullToViewport && !hasRoute) {
 								var minX = path[0].x, maxX = path[0].x
 								var minY = path[0].y, maxY = path[0].y
 								for (var bp = 1; bp < path.length; bp++) {

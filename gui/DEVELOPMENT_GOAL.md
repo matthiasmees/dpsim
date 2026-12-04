@@ -1670,3 +1670,8 @@ claim that the full scope is complete.
   on Windows and case-sensitive comparison on macOS/Linux. macOS Release GUI
   build passed; Windows compile-time and resource-path validation remain
   pending.
+- Large-network route allocation (2026-12-04): the tiled Canvas now checks
+  stored route bounds before allocating copied path points, skipping temporary
+  arrays for routes outside the expanded viewport. Route geometry and ordering
+  for visible paths are preserved. macOS Release GUI build passed; visual and
+  performance comparison plus Linux/Windows validation remain pending.

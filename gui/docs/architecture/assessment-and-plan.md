@@ -874,3 +874,13 @@ on macOS and Linux. This prevents drive-letter or directory-case differences
 from selecting installed resource paths for a build-tree executable. macOS
 Release GUI build passed; Windows compile-time and runtime validation remain
 pending.
+
+## Skip allocation of off-screen routed paths (2026-12-04)
+
+Large-network Canvas painting now checks stored route bounds before copying
+route points into temporary path arrays. Routes outside the expanded viewport
+are discarded before those per-point objects are created; visible routes keep
+the same endpoints, bends, grouping, and draw order. The macOS Release GUI
+target rebuilt successfully. Interactive visual comparison, performance
+measurement, and Linux/Windows validation remain pending; no speedup is
+claimed from compilation alone.
