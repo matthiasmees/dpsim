@@ -641,3 +641,13 @@ inputs; `Main.qml` continues to own popup coordination and persisted visibility
 state. The macOS Release GUI rebuilt, and the focused EMT canvas UI check passed
 with the settings popup visible while the canvas and results dock remained
 available. Linux and Windows runtime validation remain pending.
+
+## Scheduled Events popup extraction (2026-12-04)
+
+The Scheduled Events editor now lives in `ScheduledEventsPopup.qml`. It gets
+the application window and controller explicitly; the host retains event
+support rules, target and unit formatting, and the editable network data. This
+keeps domain-specific event behavior in its existing owner while removing the
+popup layout from `Main.qml`. The macOS Release GUI rebuilt, and the EMT canvas
+UI interaction check passed with the events popup available alongside the
+canvas and results dock. Linux and Windows runtime validation remain pending.
