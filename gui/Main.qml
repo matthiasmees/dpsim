@@ -981,37 +981,18 @@ ApplicationWindow {
 	function componentSymbolTint(kind, title, symbolKind) { return canvasGeometryState.componentSymbolTint(kind, title, symbolKind) }
 
 	function startWire(block, port) {
-		pendingWire = {kind: block.kind, id: block.id, port: port}
+		canvasConnectionState.startWire(block, port)
 	}
 
-	function hasPendingWire() { return pendingWire !== null }
-	function pendingWireComponentId() { return pendingWire ? pendingWire.id : "" }
+	function hasPendingWire() { return canvasConnectionState.hasPendingWire() }
+	function pendingWireComponentId() { return canvasConnectionState.pendingWireComponentId() }
 
 	function connectPending(busId, busPort) {
-		if (!pendingWire) return
-		if (pendingWire.kind === "bus") return
-		guiController.connectComponent(pendingWire.kind, pendingWire.id, busId, pendingWire.port, busPort)
-		if (connectionWasApplied(pendingWire.kind, pendingWire.id, busId, pendingWire.port))
-			pendingWire = null
+		canvasConnectionState.connectPending(busId, busPort)
 	}
 
 	function connectionWasApplied(kind, componentId, busId, port) {
-		var config = guiController.configuration
-		var entries = config.emt3Components || []
-		for (var i = 0; i < entries.length; i++) {
-			var component = entries[i]
-			if (component.id !== componentId || component.kind !== kind) continue
-			var connections = component.connections || []
-			return port >= 0 && port < connections.length && connections[port] === busId
-		}
-		var candidates = kind === "load" ? (config.extraLoads || [])
-			: (kind === "line" ? (config.extraLines || []) : (config.extraTransformers || []))
-		for (var j = 0; j < candidates.length; j++) {
-			var item = candidates[j]
-			if (item.id !== componentId) continue
-			return kind === "load" ? item.bus === busId : (port === 0 ? item.from === busId : item.to === busId)
-		}
-		return false
+		return canvasConnectionState.connectionWasApplied(kind, componentId, busId, port)
 	}
 
 	function continuePendingDocumentAction() {

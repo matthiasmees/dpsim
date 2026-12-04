@@ -1671,11 +1671,12 @@ build and runtime validation remain pending.
 ## Canvas connection interaction extraction follow-up (2026-12-04)
 
 `CanvasConnectionState.qml` now owns bus/component port picking, pending wire
-transitions, and large-network connection hit testing. The regular and tiled
-canvas continue calling the same host functions, which delegate to this one
-implementation and the existing controller command. The focused connection
-and large-network checks passed with the macOS Release build (2/2); Linux and
-Windows runtime validation remain pending.
+transitions/completion, post-edit connection checks, and large-network
+connection hit testing. The regular and tiled canvas continue calling the same
+host functions, which delegate to this one implementation and the existing
+controller command. The focused connection and large-network checks passed
+with the macOS Release build (2/2); Linux and Windows runtime validation
+remain pending.
 
 ## Project document action extraction follow-up (2026-12-04)
 

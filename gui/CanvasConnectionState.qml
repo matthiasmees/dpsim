@@ -10,6 +10,40 @@ QtObject {
 		hostWindow.pendingWire = {kind:"bus", id:busId, busPort:busPort}
 	}
 
+	function startWire(block, port) {
+		hostWindow.pendingWire = {kind: block.kind, id:block.id, port:port}
+	}
+
+	function hasPendingWire() { return hostWindow.pendingWire !== null }
+	function pendingWireComponentId() { return hostWindow.pendingWire ? hostWindow.pendingWire.id : "" }
+
+	function connectPending(busId, busPort) {
+		var h = hostWindow, pending = h.pendingWire
+		if (!pending || pending.kind === "bus") return
+		controller.connectComponent(pending.kind, pending.id, busId, pending.port, busPort)
+		if (connectionWasApplied(pending.kind, pending.id, busId, pending.port))
+			h.pendingWire = null
+	}
+
+	function connectionWasApplied(kind, componentId, busId, port) {
+		var config = controller.configuration
+		var entries = config.emt3Components || []
+		for (var i = 0; i < entries.length; i++) {
+			var component = entries[i]
+			if (component.id !== componentId || component.kind !== kind) continue
+			var connections = component.connections || []
+			return port >= 0 && port < connections.length && connections[port] === busId
+		}
+		var candidates = kind === "load" ? (config.extraLoads || [])
+			: (kind === "line" ? (config.extraLines || []) : (config.extraTransformers || []))
+		for (var j = 0; j < candidates.length; j++) {
+			var item = candidates[j]
+			if (item.id !== componentId) continue
+			return kind === "load" ? item.bus === busId : (port === 0 ? item.from === busId : item.to === busId)
+		}
+		return false
+	}
+
 	function handleComponentPort(block, port) {
 		var h = hostWindow
 		if (block.generic) {
@@ -18,7 +52,7 @@ QtObject {
 		}
 		if (h.pendingWire && h.pendingWire.kind === "bus") {
 			controller.connectComponent(block.kind, block.id, h.pendingWire.id, port, h.pendingWire.busPort)
-			if (h.connectionWasApplied(block.kind, block.id, h.pendingWire.id, port))
+			if (connectionWasApplied(block.kind, block.id, h.pendingWire.id, port))
 				h.pendingWire = null
 		} else {
 			h.selectComponent(block)
@@ -101,7 +135,7 @@ QtObject {
 				}
 			}
 			if (!nearestBus) return false
-			if (h.pendingWire && h.pendingWire.kind !== "bus") h.connectPending(nearestBus.id, nearestPort)
+			if (h.pendingWire && h.pendingWire.kind !== "bus") connectPending(nearestBus.id, nearestPort)
 			else h.startBusWire(nearestBus.id, nearestPort)
 			return true
 		}
