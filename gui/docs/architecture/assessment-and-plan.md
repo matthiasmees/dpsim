@@ -1636,3 +1636,13 @@ GUI builds, and `component-port-connection`, `large-network-interactions`, and
 not include stored route points, so these checks do not establish a quantified
 route-render speedup; route-heavy profiling remains pending. Linux and Windows
 build/runtime validation remain pending.
+
+## Canvas symbol policy extraction follow-up (2026-12-04)
+
+`CanvasGeometryState.qml` now also owns model-to-artwork classification, source
+and generator hints, oriented IEC asset selection, image dimensions, vertical
+port orientation, and symbol tint. The bounded artwork cache moved with this
+policy; `Main.qml` preserves host functions for canvas rendering and existing
+callers. The macOS Release GUI builds, and symbol-assets, component-port-
+connection, and large-network-interactions pass (3/3). Linux and Windows build
+and runtime validation remain pending.

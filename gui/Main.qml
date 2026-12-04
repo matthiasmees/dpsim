@@ -175,10 +175,6 @@ ApplicationWindow {
 		return busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
 			(!genericCxxExampleCached && (id === "ieee39" || id === "ieee118"))
 	}
-	// This cache is deliberately plain JavaScript state. Updating a QML property
-	// from componentArtworkName while a delegate binding is evaluating causes
-	// QML to invalidate that same binding and report a binding loop.
-	property var componentArtworkCacheState: ({values:Object.create(null), size:0})
 	property var routeGeometryCache: Object.create(null)
 	property color colorWindow: dark ? "#10151d" : "#e5e3de"
 	property color colorPanel: dark ? "#171e28" : "#efeee9"
@@ -949,126 +945,16 @@ ApplicationWindow {
 		return componentBlockSnapshot
 	}
 
-	function componentSymbolName(kind, title) {
-		function normalize(value) {
-			return String(value || "").toLowerCase().replace(/[_\s]+/g, "-")
-		}
-		var key = normalize(kind)
-		var label = normalize(title)
-		function classify(value) {
-			var tokens = value.split(/[^a-z0-9]+/).filter(function(token) { return token.length > 0 })
-			function hasToken(token) { return tokens.indexOf(token) >= 0 }
-			if (value === "bus" || value === "busbar") return "bus"
-			if (hasToken("generator")) return "generator"
-			if (hasToken("transformer")) return "transformer"
-			if (hasToken("switch") || hasToken("breaker")) return "switch"
-			if (hasToken("motor")) return "motor"
-			if (hasToken("load") || hasToken("impedance")) return "load"
-			if (hasToken("capacitor") || value === "shunt") return "capacitor"
-			if (hasToken("inductor")) return "inductor"
-			if (hasToken("resistor") || hasToken("rlc")) return "resistor"
-			if (hasToken("line") || hasToken("piline")) return "line"
-			if (hasToken("gfl") || hasToken("gfm") || hasToken("vsi") || hasToken("converter")) return "converter"
-			if (hasToken("source") || hasToken("injection")) return "source"
-			return ""
-		}
-		// The technical model kind wins over a user-visible name. Otherwise a
-		// component named, for example, "Generator line monitor" could borrow
-		// generator or PiLine artwork even though its actual model is a line.
-		var kindArtwork = classify(key)
-		if (kindArtwork && !(key === "source" && label.split(/[^a-z0-9]+/).indexOf("generator") >= 0))
-			return kindArtwork
-		var titleArtwork = classify(label)
-		if (titleArtwork) return titleArtwork
-		// Unknown models remain explicitly unillustrated instead of borrowing
-		// the PiLine or another unrelated component's artwork.
-		return ""
-	}
-	function componentArtworkName(kind, title, symbolKind) {
-		var cacheKey = String(kind || "") + "\u001f" + String(title || "") +
-			"\u001f" + String(symbolKind || "")
-		var cacheState = componentArtworkCacheState
-		var cachedArtwork = cacheState.values[cacheKey]
-		if (cachedArtwork !== undefined) return cachedArtwork
-		var resolved = componentSymbolName(kind, title)
-		var hint = String(symbolKind || "").toLowerCase()
-		var knownArtwork = ["bus", "capacitor", "converter", "generator", "inductor", "line", "load", "motor", "resistor", "source", "switch", "transformer"]
-		// CIM import may normalize a synchronous machine to a generic source
-		// model. Keep that explicit semantic hint, but never let an unrelated
-		// hint replace a recognized electrical model (for example a transformer
-		// whose display name happens to contain "line").
-		var artwork = resolved === "source" && hint === "generator"
-			? "generator"
-			: (!resolved && knownArtwork.indexOf(hint) >= 0 ? hint : resolved)
-		if (cacheState.size >= 2048) {
-			cacheState.values = Object.create(null)
-			cacheState.size = 0
-		}
-		cacheState.values[cacheKey] = artwork
-		cacheState.size++
-		return artwork
-	}
-	function componentAssetStem(kind, title, symbolKind) {
-		var artwork = componentArtworkName(kind, title, symbolKind)
-		if (artwork === "source") return "ac_source"
-		if (artwork === "line") return "pi_line"
-		if (["capacitor", "converter", "generator", "inductor", "load", "resistor", "transformer"].indexOf(artwork) >= 0)
-			return artwork
-		return ""
-	}
-
-	function componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block) {
-		if (block && isOneTerminalBlock(block)) {
-			var side = onePortSide(block)
-			return side === 0 || side === 1 ? "horizontal" : "vertical"
-		}
-		var artwork = componentArtworkName(kind, title, symbolKind)
-		var orientation = artwork === "source" || artwork === "generator" ? "vertical" : "horizontal"
-		var steps = guiController.rotationSteps(Number(rotationDeg || 0))
-		if (steps % 2) orientation = orientation === "horizontal" ? "vertical" : "horizontal"
-		return orientation
-	}
-
-	function componentHasVerticalPorts(block) {
-		return componentSymbolOrientation(block.kind, block.title,
-			block.symbolKind, block.rotationDeg, block) === "vertical"
-	}
-
-	function usesOrientedSymbolAsset(kind, title, symbolKind) {
-		return componentAssetStem(kind, title, symbolKind) !== ""
-	}
-
-	function componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) {
-		var artwork = componentArtworkName(kind, title, symbolKind)
-		if (!isIecSymbolStyle()) return artwork
-		if (artwork === "bus") return "iec_busbar_vertical"
-		var stem = componentAssetStem(kind, title, symbolKind)
-		if (stem) return "iec_" + stem + "_" + componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block)
-		return artwork
-	}
-
-	function componentSymbolImageWidth(block) {
-		if (!usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return 88
-		if (componentAssetStem(block.kind, block.title, block.symbolKind) === "pi_line" &&
-			componentSymbolOrientation(block.kind, block.title, block.symbolKind, block.rotationDeg, block) === "vertical") return 20
-		return 100
-	}
-
-	function componentSymbolImageHeight(block) {
-		if (!usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return 60
-		if (componentAssetStem(block.kind, block.title, block.symbolKind) === "pi_line" &&
-			componentSymbolOrientation(block.kind, block.title, block.symbolKind, block.rotationDeg, block) === "horizontal") return 20
-		return 100
-	}
-
-	function componentSymbolTint(kind, title, symbolKind) {
-		var key = String(kind || "").toLowerCase()
-		var label = String(title || "").toLowerCase()
-		var artwork = componentArtworkName(kind, title, symbolKind)
-		if (key === "bus" || artwork === "generator" || key.indexOf("source") >= 0 || key.indexOf("injection") >= 0 || key.indexOf("motor") >= 0 || label.indexOf("generator") >= 0 || key.indexOf("transformer") >= 0)
-			return colorBlue
-		return colorAccent
-	}
+	function componentSymbolName(kind, title) { return canvasGeometryState.componentSymbolName(kind, title) }
+	function componentArtworkName(kind, title, symbolKind) { return canvasGeometryState.componentArtworkName(kind, title, symbolKind) }
+	function componentAssetStem(kind, title, symbolKind) { return canvasGeometryState.componentAssetStem(kind, title, symbolKind) }
+	function componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block) { return canvasGeometryState.componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block) }
+	function componentHasVerticalPorts(block) { return canvasGeometryState.componentHasVerticalPorts(block) }
+	function usesOrientedSymbolAsset(kind, title, symbolKind) { return canvasGeometryState.usesOrientedSymbolAsset(kind, title, symbolKind) }
+	function componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) { return canvasGeometryState.componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) }
+	function componentSymbolImageWidth(block) { return canvasGeometryState.componentSymbolImageWidth(block) }
+	function componentSymbolImageHeight(block) { return canvasGeometryState.componentSymbolImageHeight(block) }
+	function componentSymbolTint(kind, title, symbolKind) { return canvasGeometryState.componentSymbolTint(kind, title, symbolKind) }
 
 	function startWire(block, port) {
 		pendingWire = {kind: block.kind, id: block.id, port: port}
