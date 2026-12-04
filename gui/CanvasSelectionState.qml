@@ -94,6 +94,39 @@ QtObject {
 			center.y / Math.max(1, hostWindow.networkCanvas.sceneHeight))
 	}
 
+	function pasteCopiedComponentAt(x, y) {
+		var h = hostWindow
+		if (!h.copiedComponentId) return ""
+		var newId = controller.duplicateComponent(h.copiedComponentId, x, y)
+		if (!newId) {
+			controller.appendLog("Could not paste the copied component here.")
+			return ""
+		}
+		var blocks = h.componentBlocks()
+		for (var i = 0; i < blocks.length; ++i) {
+			if (blocks[i].id === newId) {
+				selectComponent(blocks[i])
+				break
+			}
+		}
+		return newId
+	}
+
+	function removeContextComponent() {
+		var h = hostWindow
+		if (!h.contextComponent || !h.contextComponent.removable) return false
+		var id = h.contextComponent.id
+		controller.deleteComponent(h.contextComponent.kind, id)
+		if (h.selectedComponentId === id) {
+			h.selectedComponentId = ""
+			h.selectedComponentKind = ""
+			h.selectedName = ""
+			h.selectedType = ""
+		}
+		h.contextComponent = null
+		return true
+	}
+
 	function canDeleteSelectedComponent() {
 		if (!hostWindow.selectedComponentId) return false
 		var blocks = hostWindow.componentBlocks(), removable = false

@@ -1155,17 +1155,7 @@ ApplicationWindow {
 	function deleteSelectedBus() { return canvasSelectionState.deleteSelectedBus() }
 
 	function removeContextComponent() {
-		if (!contextComponent || !contextComponent.removable) return false
-		var id = contextComponent.id
-		guiController.deleteComponent(contextComponent.kind, id)
-		if (selectedComponentId === id) {
-			selectedComponentId = ""
-			selectedComponentKind = ""
-			selectedName = ""
-			selectedType = ""
-		}
-		contextComponent = null
-		return true
+		return canvasSelectionState.removeContextComponent()
 	}
 
 	function openComponentContextMenu(block, mouseArea, x, y) {
@@ -1203,20 +1193,7 @@ ApplicationWindow {
 	}
 
 	function pasteCopiedComponentAt(x, y) {
-		if (!copiedComponentId) return ""
-		var newId = guiController.duplicateComponent(copiedComponentId, x, y)
-		if (!newId) {
-			guiController.appendLog("Could not paste the copied component here.")
-			return ""
-		}
-		var blocks = componentBlocks()
-		for (var i = 0; i < blocks.length; ++i) {
-			if (blocks[i].id === newId) {
-				selectComponent(blocks[i])
-				break
-			}
-		}
-		return newId
+		return canvasSelectionState.pasteCopiedComponentAt(x, y)
 	}
 
 	function openCanvasContextMenu(mouseArea, x, y) {
