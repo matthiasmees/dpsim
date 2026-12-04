@@ -1,6 +1,7 @@
 #include "GuiController.h"
 #include "ComponentParameterEditor.h"
 #include "CanvasEventEditor.h"
+#include "SimulationEventSupport.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
 #include "DpsimCppExampleIntegration.h"
@@ -1240,6 +1241,10 @@ int GuiController::addCanvasEvent(const QString &type) {
   emit configurationChanged();
   appendLog(result.message);
   return events.size() - 1;
+}
+
+bool GuiController::supportsMechanicalPowerEvent(const QString &kind) const {
+  return SimulationEventSupport::supportsMechanicalPowerSetpoint(kind, m_mode);
 }
 
 void GuiController::updateCanvasEvent(int index, const QString &key,

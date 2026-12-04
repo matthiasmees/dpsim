@@ -843,3 +843,14 @@ configuration map. `GuiController` retains its QML API and applies result
 invalidation, change notifications, and user-facing log messages after the
 service reports a change. The macOS Release GUI target rebuilt successfully;
 interactive event editing and Linux/Windows validation remain pending.
+
+## Shared scheduled mechanical-power support (2026-12-04)
+
+Scheduled mechanical-power eligibility for normal DP/EMT runs now comes from
+the registered domain model and is shared by the QML target picker, event
+editor, and network runner validation. This removes the UI's separate list,
+which could drift from the models assembled by the runner. The generated EMT
+C++ path retains its narrower set of supported attributes behind the same
+service, so its established backend limitation stays explicit. The macOS
+Release GUI target rebuilt successfully; interactive simulation behavior and
+Linux/Windows validation remain pending.

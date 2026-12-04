@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "DpsimNetworkRunner.h"
+#include "SimulationEventSupport.h"
 #include "ComponentModelRegistry.h"
 #include "GfmParameterScaling.h"
 #include "SimulationAdapter.h"
@@ -853,9 +854,8 @@ CaseSpec parseCase(const QVariantMap &config) {
           spec.generators.cbegin(), spec.generators.cend(),
           [&event](const GeneratorSpec &entry) {
             return entry.id == event.target &&
-                   componentModelForDomain(entry.modelKind,
-                                           QStringLiteral("DP")) ==
-                       QStringLiteral("DP::Ph3::SSN::SynchronGenerator4Order");
+                   SimulationEventSupport::supportsMechanicalPowerSetpoint(
+                       entry.modelKind, QStringLiteral("DP"));
           });
       const bool validMechanicalPowerEvent =
           event.type == QStringLiteral("setpoint") &&
@@ -2201,9 +2201,8 @@ void validateDynamicSsnMappings(const CaseSpec &spec, const QString &domain) {
           spec.generators.cbegin(), spec.generators.cend(),
           [&event](const GeneratorSpec &item) {
             return item.id == event.target &&
-                   componentModelForDomain(item.modelKind,
-                                           QStringLiteral("EMT")) ==
-                       QStringLiteral("EMT::Ph3::SSN::SynchronGenerator4Order");
+                   SimulationEventSupport::supportsMechanicalPowerSetpoint(
+                       item.modelKind, QStringLiteral("EMT"));
           });
       if (event.type == QStringLiteral("setpoint") &&
           event.parameter == QStringLiteral("activePowerW") &&
@@ -2271,10 +2270,8 @@ runDynamicDpPh3(const CaseSpec &spec, const QString &logDir,
         std::any_of(spec.generators.cbegin(), spec.generators.cend(),
                     [&event](const GeneratorSpec &generator) {
                       return generator.id == event.target &&
-                             componentModelForDomain(generator.modelKind,
-                                                     QStringLiteral("DP")) ==
-                                 QStringLiteral(
-                                     "DP::Ph3::SSN::SynchronGenerator4Order");
+                             SimulationEventSupport::supportsMechanicalPowerSetpoint(
+                                 generator.modelKind, QStringLiteral("DP"));
                     });
     if (!supportedGfmSetpoint && !supportedGflSetpoint &&
         !supportedSynchronousGeneratorSetpoint)

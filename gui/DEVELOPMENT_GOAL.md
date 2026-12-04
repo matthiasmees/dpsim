@@ -1653,3 +1653,9 @@ claim that the full scope is complete.
   `CanvasEventEditor`. `GuiController` keeps the QML boundary and owns result
   invalidation, signals, and user logs. The macOS Release GUI build passed;
   interactive and Linux/Windows validation remain pending.
+- Shared scheduled mechanical-power support (2026-12-04): the QML event picker,
+  event editor, and normal DP/EMT runner validation now consult the same
+  domain-model capability. The generated EMT C++ path continues to expose its
+  narrower attribute support through a separate function in the shared event
+  policy. macOS Release GUI build passed; interactive DP/EMT behavior and
+  Linux/Windows validation remain pending.

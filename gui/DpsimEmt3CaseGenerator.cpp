@@ -2,6 +2,7 @@
 
 #include "DpsimEmt3CaseGenerator.h"
 #include "GfmParameterScaling.h"
+#include "SimulationEventSupport.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -58,30 +59,6 @@ QString componentDisplayName(const QVariantMap &component) {
       return name;
   }
   return {};
-}
-
-bool supportsMechanicalPowerEvent(const QString &kind) {
-  return kind == QStringLiteral("synchronous-generator-transient-stability") ||
-         kind == QStringLiteral("synchronous-generator-3vbr") ||
-         kind == QStringLiteral("synchronous-generator-4vbr") ||
-         kind == QStringLiteral("synchronous-generator-5vbr") ||
-         kind == QStringLiteral("synchronous-generator-6avbr") ||
-         kind == QStringLiteral("synchronous-generator-6bvbr") ||
-         kind == QStringLiteral("synchronous-generator-vbr") ||
-         kind == QStringLiteral("synchronous-generator-dq-ode") ||
-         kind == QStringLiteral("synchronous-generator-dq-trapezoidal") ||
-         kind == QStringLiteral("synchronous-generator-4pcm");
-}
-
-QString mechanicalPowerAttribute(const QString &kind) {
-  return kind == QStringLiteral("synchronous-generator-3vbr") ||
-                 kind == QStringLiteral("synchronous-generator-4vbr") ||
-                 kind == QStringLiteral("synchronous-generator-5vbr") ||
-                 kind == QStringLiteral("synchronous-generator-6avbr") ||
-                 kind == QStringLiteral("synchronous-generator-6bvbr") ||
-                 kind == QStringLiteral("synchronous-generator-4pcm")
-             ? QStringLiteral("mMechTorque")
-             : QStringLiteral("mMechPower");
 }
 
 bool pccPowerFromFilterPowerReference(double pFilter, double qFilter,
@@ -3663,9 +3640,12 @@ int main() {
                        cppString(QStringLiteral("q_") + generator.id));
       continue;
     }
-    if (!supportsMechanicalPowerEvent(generator.kind))
+    if (!SimulationEventSupport::supportsGeneratedEmtMechanicalPowerSetpoint(
+            generator.kind))
       continue;
-    const QString attribute = mechanicalPowerAttribute(generator.kind);
+    const QString attribute =
+        SimulationEventSupport::generatedEmtMechanicalPowerAttribute(
+            generator.kind);
     code += QStringLiteral("  logger->logAttribute(%1, %2EMT->%3);\n")
                 .arg(cppString(QStringLiteral("p_mech_") + generator.id),
                      safeId(generator.id), attribute);
@@ -3717,7 +3697,9 @@ int main() {
     const bool isSetpointGfm = gfmTarget != pvGenerators.end();
     const auto generatorTarget = std::find_if(
         pvGenerators.begin(), pvGenerators.end(), [&](const Component &gen) {
-          return gen.id == target && supportsMechanicalPowerEvent(gen.kind);
+          return gen.id == target &&
+                 SimulationEventSupport::supportsGeneratedEmtMechanicalPowerSetpoint(
+                     gen.kind);
         });
     const bool isSetpointGenerator = generatorTarget != pvGenerators.end();
     if (!std::isfinite(time) || time <= 0.0 || time >= duration) {
@@ -3836,7 +3818,9 @@ int main() {
                       .arg(ratedPower);
         continue;
       }
-      const QString attribute = mechanicalPowerAttribute(generatorTarget->kind);
+      const QString attribute =
+          SimulationEventSupport::generatedEmtMechanicalPowerAttribute(
+              generatorTarget->kind);
       const double backendSetpoint =
           generatorTarget->kind ==
                   QStringLiteral("synchronous-generator-transient-stability")

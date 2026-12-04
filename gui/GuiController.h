@@ -234,6 +234,7 @@ public:
   Q_INVOKABLE void updateCanvasEvent(int index, const QString &key,
                                      const QVariant &value);
   Q_INVOKABLE void removeCanvasEvent(int index);
+  Q_INVOKABLE bool supportsMechanicalPowerEvent(const QString &kind) const;
 
 signals:
   void templatesChanged();

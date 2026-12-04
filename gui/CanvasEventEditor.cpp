@@ -1,30 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "CanvasEventEditor.h"
+#include "SimulationEventSupport.h"
 
 #include <QSet>
 
 #include <algorithm>
 #include <cmath>
-
-namespace {
-bool supportsMechanicalPowerEvent(const QString &kind) {
-  static const QSet<QString> supported{
-      QStringLiteral("synchronous-generator-ideal"),
-      QStringLiteral("synchronous-generator-transient-stability"),
-      QStringLiteral("synchronous-generator-3vbr"),
-      QStringLiteral("synchronous-generator-4vbr"),
-      QStringLiteral("synchronous-generator-5vbr"),
-      QStringLiteral("synchronous-generator-6avbr"),
-      QStringLiteral("synchronous-generator-6bvbr"),
-      QStringLiteral("synchronous-generator-vbr"),
-      QStringLiteral("synchronous-generator-dq-ode"),
-      QStringLiteral("synchronous-generator-dq-trapezoidal"),
-      QStringLiteral("synchronous-generator-4pcm"),
-      QStringLiteral("ssn-synchronous-generator")};
-  return supported.contains(kind);
-}
-} // namespace
 
 CanvasEventCreation
 CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
@@ -66,7 +48,7 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
                                      kind == QStringLiteral("ssn-gfm"));
     const bool isSetpointGenerator =
         (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT")) &&
-        supportsMechanicalPowerEvent(kind);
+        SimulationEventSupport::supportsMechanicalPowerSetpoint(kind, mode);
     const bool typeAllows = (type == QStringLiteral("switch") && isSwitch) ||
                             (type == QStringLiteral("load-step") && isLoad) ||
                             (type == QStringLiteral("setpoint") &&
@@ -138,7 +120,9 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
         kind = QStringLiteral("synchronous-generator-ideal");
       const bool isGridFormingInverter = kind == QStringLiteral("ssn-gfm");
       if ((isGridFormingInverter && mode != QStringLiteral("EMT")) ||
-          (!isGridFormingInverter && !supportsMechanicalPowerEvent(kind)))
+          (!isGridFormingInverter &&
+           !SimulationEventSupport::supportsMechanicalPowerSetpoint(kind,
+                                                                    mode)))
         continue;
       const double activePowerW =
           component

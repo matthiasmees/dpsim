@@ -2619,14 +2619,6 @@ ApplicationWindow {
 		var list = [], seen = {}, config = rootWindow.networkConfiguration, buses = {}
 		var busList = config.buses || []
 		for (var bi = 0; bi < busList.length; bi++) buses[busList[bi].id] = true
-		function supportsMechanicalGeneratorSetpoint(kind) {
-			return ["synchronous-generator-ideal", "synchronous-generator-transient-stability", "synchronous-generator-3vbr",
-				"synchronous-generator-4vbr", "synchronous-generator-5vbr",
-				"synchronous-generator-6avbr", "synchronous-generator-6bvbr",
-				"synchronous-generator-vbr", "synchronous-generator-dq-ode",
-				"synchronous-generator-dq-trapezoidal", "synchronous-generator-4pcm",
-				"ssn-synchronous-generator"].includes(kind)
-		}
 		function add(component, kind, category) {
 			var id = component.id || ""
 			var connections = component.connections || []
@@ -2634,7 +2626,7 @@ ApplicationWindow {
 			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
 			var isSetpointInverter = ["vsi-average-dq", "ssn-gfm"].includes(kind) && guiController.mode === "EMT"
 			var generatorEventWorkflow = ["emt3-canvas", "ieee39", "ieee118", "cim-import"].includes(guiController.templateId)
-			var isSetpointGenerator = generatorEventWorkflow && ["DP", "EMT"].includes(guiController.mode) && supportsMechanicalGeneratorSetpoint(kind)
+			var isSetpointGenerator = generatorEventWorkflow && guiController.supportsMechanicalPowerEvent(kind)
 			var bus = component.bus || component.busId || (connections[0] || "")
 			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter || isSetpointGenerator))
 			var toBus = component.to || component.toBus || (connections[1] || "")
@@ -2655,7 +2647,7 @@ ApplicationWindow {
 				var kind = generators[g].modelKind || "synchronous-generator-ideal"
 				if (kind === "ssn-gfm") {
 					if (guiController.mode === "EMT") add(generators[g], kind)
-				} else if (supportsMechanicalGeneratorSetpoint(kind)) {
+				} else if (guiController.supportsMechanicalPowerEvent(kind)) {
 					add(generators[g], kind)
 				}
 			}
