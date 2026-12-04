@@ -630,69 +630,16 @@ ApplicationWindow {
 		return storedDiagramBuses()
 	}
 
-	function busRotationSteps(bus) {
-		return guiController.rotationSteps(Number(bus && bus.rotationDeg || 0))
-	}
-
-	function busGlyphWidth(bus) {
-		if (!isIecSymbolStyle()) return 76 * blockSizeScale
-		var longSide = Math.max(100, Number(bus.busbarLength || 100))
-		return (busRotationSteps(bus) % 2 ? 100 : longSide) * blockSizeScale
-	}
-
-	function busGlyphHeight(bus) {
-		if (!isIecSymbolStyle()) return 46 * blockSizeScale
-		var longSide = Math.max(100, Number(bus.busbarLength || 100))
-		return (busRotationSteps(bus) % 2 ? longSide : 100) * blockSizeScale
-	}
-
-	function busSymbolUrl(bus) {
-		// At rotation 0 the vertical variant contains a horizontal busbar,
-		// whose long edge exposes top/bottom terminals. Rotation 90 swaps it.
-		var direction = busRotationSteps(bus) % 2 ? "horizontal" : "vertical"
-		return "iec_busbar_" + direction
-	}
-
-	function busPortOffset(bus, side, scale) {
-		return guiController.busbarPortOffset(
-			side, Number(bus && bus.rotationDeg || 0),
-			scale === undefined ? 1 : scale)
-	}
-
-	function busPortMarkerX(bus, side, width) {
-		if (busRotationSteps(bus) % 2) return side === 0 ? width * 0.46 : width * 0.54
-		return width / 2
-	}
-
-	function busPortMarkerY(bus, side, height) {
-		if (busRotationSteps(bus) % 2) return height / 2
-		return side === 2 ? height * 0.46 : height * 0.54
-	}
-
-	function busConnectionBend(bus, busPoint, nextPoint) {
-		// Start perpendicular to the busbar, at the midpoint of its long side.
-		// Horizontal bars approach vertically; vertical bars approach horizontally.
-		if (!isIecSymbolStyle()) return Qt.point(nextPoint.x, busPoint.y)
-		return busRotationSteps(bus) % 2
-			? Qt.point(nextPoint.x, busPoint.y)
-			: Qt.point(busPoint.x, nextPoint.y)
-	}
-
-	function busPortIndices(bus) {
-		if (!isIecSymbolStyle()) return [0, 1, 2, 3]
-		// Connections attach at the midpoint of the long edge: a vertical bar
-		// exposes left/right ports, and a horizontal bar exposes top/bottom.
-		return busRotationSteps(bus) % 2 ? [0, 1] : [2, 3]
-	}
-
-	function busPortSide(bus, nearX, nearY) {
-		if (!bus) return 2
-		var dx = (nearX - bus.x) * networkCanvas.sceneWidth
-		var dy = (nearY - bus.y) * networkCanvas.sceneHeight
-		if (isIecSymbolStyle())
-			return busRotationSteps(bus) % 2 ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
-		return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
-	}
+	function busRotationSteps(bus) { return canvasGeometryState.busRotationSteps(bus) }
+	function busGlyphWidth(bus) { return canvasGeometryState.busGlyphWidth(bus) }
+	function busGlyphHeight(bus) { return canvasGeometryState.busGlyphHeight(bus) }
+	function busSymbolUrl(bus) { return canvasGeometryState.busSymbolUrl(bus) }
+	function busPortOffset(bus, side, scale) { return canvasGeometryState.busPortOffset(bus, side, scale) }
+	function busPortMarkerX(bus, side, width) { return canvasGeometryState.busPortMarkerX(bus, side, width) }
+	function busPortMarkerY(bus, side, height) { return canvasGeometryState.busPortMarkerY(bus, side, height) }
+	function busConnectionBend(bus, busPoint, nextPoint) { return canvasGeometryState.busConnectionBend(bus, busPoint, nextPoint) }
+	function busPortIndices(bus) { return canvasGeometryState.busPortIndices(bus) }
+	function busPortSide(bus, nearX, nearY) { return canvasGeometryState.busPortSide(bus, nearX, nearY) }
 
 	function centerCanvasPoint(x, y) {
 		canvasViewportState.centerCanvasPoint(x, y)

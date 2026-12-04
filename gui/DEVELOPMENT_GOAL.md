@@ -1946,3 +1946,9 @@ claim that the full scope is complete.
   and aliases for existing canvas bindings. The macOS Release GUI build and
   focused component-drop and large-network interaction CTests passed (2/2);
   Linux and Windows validation remain pending.
+- Bus geometry ownership (2026-12-04): busbar rotation, glyph sizing, artwork,
+  port placement, and connection bends now live with component geometry in
+  `CanvasGeometryState.qml`; existing host functions forward to the shared
+  geometry module. The macOS Release GUI build and focused port-connection and
+  symbol-asset CTests passed (2/2). Linux and Windows validation remain
+  pending.
