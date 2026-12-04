@@ -72,6 +72,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		UndoRedoVerifier.h
 		ThemeConsistencyVerifier.cpp
 		ThemeConsistencyVerifier.h
+		PlotRenderCacheVerifier.cpp
+		PlotRenderCacheVerifier.h
 		CsvResultSamplingVerifier.cpp
 		CsvResultSamplingVerifier.h
 		SequentialRunsVerifier.cpp

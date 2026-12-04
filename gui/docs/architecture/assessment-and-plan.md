@@ -600,3 +600,12 @@ This removes network interpretation from the presentation file while keeping
 its QML-facing helper names. The macOS Release GUI built and the focused Blank
 Canvas/Parameter Overview integration verifier passed. Linux and Windows
 validation remain pending.
+
+## Plot render-cache verifier extraction (2026-12-04)
+
+The 100,000-point plot render-cache check now lives in
+`PlotRenderCacheVerifier`, with `main.cpp` dispatching the unchanged
+`--verify-plot-render-cache` flag. Its visual-item lookup is local to the
+verifier instead of relying on the startup file's shared test helper. The
+macOS Release GUI rebuilt and the focused plot render-cache check passed.
+Linux and Windows verifier execution remain pending.
