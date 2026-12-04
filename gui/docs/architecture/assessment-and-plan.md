@@ -397,18 +397,24 @@ Save, Open, Undo, Redo, Find, Copy, Paste, Duplicate, Rotate, fit, reset, and
 zoom now use shared QML `Action` objects. File/Edit/View menus and component or
 canvas context menus invoke the same actions where their behavior matches.
 Qt standard keys supply OS-specific Save/Open/edit/zoom bindings; Duplicate and
-Reset use Command on macOS and Control on Linux/Windows. The existing Control
-plus/minus fallback remains for keyboard layouts that report Plus, Equal,
-Underscore, or keypad keys. Canvas editing shortcuts are disabled while a QML
-text editor has focus, including the C++ fallback zoom filter.
+Reset use the portable `Ctrl+D` and `Ctrl+0` sequences, which Qt resolves to
+Command on macOS and Control on Linux/Windows. The explicit `Meta+` strings
+were incorrect in QML on macOS and resolved to Control. File/Edit/View menu
+labels and zoom-button tooltips now show the resolved native sequences. The
+existing Control plus/minus fallback remains for keyboard layouts that report
+Plus, Equal, Underscore, or keypad keys. Canvas editing shortcuts are disabled
+while a QML text editor has focus, including the C++ fallback zoom filter.
 
 The macOS Release build passed. Focused `dpsim-gui-large-network-interactions`
 and `dpsim-gui-layout-zoom-stress` CTests passed 2/2; the interaction verifier
 now checks canvas zoom in/out and verifies zoom does not intercept a shortcut
-while the component search field is active. Linux and Windows shortcut behavior
-has not yet been rerun on this revision and remains pending. Native modifier
-labels in the menus and interactive keyboard-layout checks should be reviewed
-on each OS before calling this parity complete.
+while the component search field is active. Qt's QML key-sequence probe on
+macOS confirmed `Ctrl+0` resolves to `⌘0` and `Meta+0` resolves to `⌃0`. The
+macOS Release GUI rebuilt successfully, and the two focused CTests passed
+2/2. Linux and Windows shortcut behavior has not yet been rerun on this
+revision and remains pending. Native modifier labels and interactive
+keyboard-layout checks should be reviewed on each OS before calling this
+parity complete.
 
 ## Theme verifier extraction (2026-12-04)
 

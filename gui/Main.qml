@@ -387,7 +387,7 @@ ApplicationWindow {
 	Action {
 		id: duplicateComponentAction
 		text: "Duplicate component"
-		shortcut: Qt.platform.os === "osx" ? "Meta+D" : "Ctrl+D"
+		shortcut: "Ctrl+D"
 		enabled: !!rootWindow.selectedComponentBlock() &&
 			rootWindow.selectedComponentBlock().emt3 &&
 			!rootWindow.textEditorHasFocus()
@@ -410,7 +410,7 @@ ApplicationWindow {
 	Action {
 		id: resetCanvasZoomAction
 		text: "Reset zoom"
-		shortcut: Qt.platform.os === "osx" ? "Meta+0" : "Ctrl+0"
+		shortcut: "Ctrl+0"
 		enabled: !rootWindow.textEditorHasFocus()
 		onTriggered: {
 			networkCanvas.scaleFactor = 1.0
@@ -432,6 +432,21 @@ ApplicationWindow {
 		enabled: !rootWindow.textEditorHasFocus()
 		onTriggered: rootWindow.zoomCanvas(1 / 1.2)
 	}
+	// Keep the menu labels and button tooltips tied to the same resolved,
+	// platform-native key sequences as the actions above.
+	Shortcut { id: saveShortcutHint; sequence: saveProjectAction.shortcut; enabled: false }
+	Shortcut { id: openShortcutHint; sequence: openProjectAction.shortcut; enabled: false }
+	Shortcut { id: undoShortcutHint; sequence: undoAction.shortcut; enabled: false }
+	Shortcut { id: redoShortcutHint; sequence: redoAction.shortcut; enabled: false }
+	Shortcut { id: findShortcutHint; sequence: findComponentAction.shortcut; enabled: false }
+	Shortcut { id: copyShortcutHint; sequence: copyComponentAction.shortcut; enabled: false }
+	Shortcut { id: pasteShortcutHint; sequence: pasteComponentAction.shortcut; enabled: false }
+	Shortcut { id: duplicateShortcutHint; sequence: duplicateComponentAction.shortcut; enabled: false }
+	Shortcut { id: rotateShortcutHint; sequence: rotateComponentAction.shortcut; enabled: false }
+	Shortcut { id: fitCanvasShortcutHint; sequence: fitCanvasAction.shortcut; enabled: false }
+	Shortcut { id: resetCanvasZoomShortcutHint; sequence: resetCanvasZoomAction.shortcut; enabled: false }
+	Shortcut { id: zoomCanvasInShortcutHint; sequence: zoomCanvasInAction.shortcut; enabled: false }
+	Shortcut { id: zoomCanvasOutShortcutHint; sequence: zoomCanvasOutAction.shortcut; enabled: false }
 
 	Shortcut {
 		sequence: "Escape"
@@ -2980,9 +2995,9 @@ ApplicationWindow {
 						MenuItem { text: "New blank model"; onTriggered: rootWindow.requestNewModel(false) }
 						MenuItem { text: "New guided starter circuit"; onTriggered: rootWindow.requestNewModel(true) }
 						MenuSeparator {}
-						MenuItem { action: openProjectAction }
+						MenuItem { action: openProjectAction; text: openProjectAction.text + "\t" + openShortcutHint.nativeText }
 						MenuItem { objectName: "networkLibraryMenuItem"; text: "Network Library…"; onTriggered: { rootWindow.refreshNetworkLibrary(); networkLibraryWindow.show(); networkLibraryWindow.raise(); networkLibraryWindow.requestActivate() } }
-						MenuItem { action: saveProjectAction }
+						MenuItem { action: saveProjectAction; text: saveProjectAction.text + "\t" + saveShortcutHint.nativeText }
 						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
 						MenuSeparator {}
 						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: exportCppOptionsDialog.open() }
@@ -2995,14 +3010,14 @@ ApplicationWindow {
 					Menu {
 						id: editMenuPopup
 						objectName: "editMenu"
-						MenuItem { action: undoAction }
-						MenuItem { action: redoAction }
-						MenuItem { action: findComponentAction; text: "Find component" }
+						MenuItem { action: undoAction; text: undoAction.text + "\t" + undoShortcutHint.nativeText }
+						MenuItem { action: redoAction; text: redoAction.text + "\t" + redoShortcutHint.nativeText }
+						MenuItem { action: findComponentAction; text: "Find component\t" + findShortcutHint.nativeText }
 						MenuSeparator {}
-						MenuItem { action: copyComponentAction }
-						MenuItem { action: pasteComponentAction }
-						MenuItem { action: duplicateComponentAction }
-						MenuItem { action: rotateComponentAction }
+						MenuItem { action: copyComponentAction; text: copyComponentAction.text + "\t" + copyShortcutHint.nativeText }
+						MenuItem { action: pasteComponentAction; text: pasteComponentAction.text + "\t" + pasteShortcutHint.nativeText }
+						MenuItem { action: duplicateComponentAction; text: duplicateComponentAction.text + "\t" + duplicateShortcutHint.nativeText }
+						MenuItem { action: rotateComponentAction; text: rotateComponentAction.text + "\t" + rotateShortcutHint.nativeText }
 				}
 				}
 				ToolButton {
@@ -3014,10 +3029,10 @@ ApplicationWindow {
 						objectName: "viewMenu"
 						MenuItem { objectName: "viewAutoLayoutAction"; text: "Auto layout"; enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample()); onTriggered: rootWindow.performAutoLayout() }
 						MenuSeparator {}
-						MenuItem { action: fitCanvasAction }
-						MenuItem { action: zoomCanvasInAction }
-						MenuItem { action: zoomCanvasOutAction }
-						MenuItem { action: resetCanvasZoomAction }
+						MenuItem { action: fitCanvasAction; text: fitCanvasAction.text + "\t" + fitCanvasShortcutHint.nativeText }
+						MenuItem { action: zoomCanvasInAction; text: zoomCanvasInAction.text + "\t" + zoomCanvasInShortcutHint.nativeText }
+						MenuItem { action: zoomCanvasOutAction; text: zoomCanvasOutAction.text + "\t" + zoomCanvasOutShortcutHint.nativeText }
+						MenuItem { action: resetCanvasZoomAction; text: resetCanvasZoomAction.text + "\t" + resetCanvasZoomShortcutHint.nativeText }
 					}
 				}
 				ToolButton {
@@ -3321,9 +3336,9 @@ ApplicationWindow {
 									rootWindow.findCanvasComponent(text)
 								}
 							}
-							Button { objectName: "canvasZoomOutButton"; text: "−"; onClicked: rootWindow.zoomCanvas(1 / 1.2) }
+							Button { objectName: "canvasZoomOutButton"; text: "−"; onClicked: rootWindow.zoomCanvas(1 / 1.2); ToolTip.text: "Zoom out · " + zoomCanvasOutShortcutHint.nativeText; ToolTip.visible: hovered }
 							Label { text: Math.round(networkCanvas.scaleFactor * 100) + "%"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-							Button { objectName: "canvasZoomInButton"; text: "+"; onClicked: rootWindow.zoomCanvas(1.2) }
+							Button { objectName: "canvasZoomInButton"; text: "+"; onClicked: rootWindow.zoomCanvas(1.2); ToolTip.text: "Zoom in · " + zoomCanvasInShortcutHint.nativeText; ToolTip.visible: hovered }
 						}
 						Rectangle {
 							id: diagram
