@@ -17,6 +17,8 @@ qt_add_executable(dpsim-gui
 	CanvasEventEditor.h
 	SimulationEventSupport.cpp
 	SimulationEventSupport.h
+	GuiCppExamplePreviewWorkspace.cpp
+	GuiCppExamplePreviewWorkspace.h
 	GuiProcessControl.cpp
 	GuiProcessControl.h
 	GuiOutputRetention.cpp

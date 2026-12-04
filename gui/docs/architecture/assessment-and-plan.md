@@ -884,3 +884,14 @@ the same endpoints, bends, grouping, and draw order. The macOS Release GUI
 target rebuilt successfully. Interactive visual comparison, performance
 measurement, and Linux/Windows validation remain pending; no speedup is
 claimed from compilation alone.
+
+## Portable C++ preview inputs (2026-12-04)
+
+C++ topology previews now prepare their isolated `configs` and `dpsim`
+directories by copying the small input trees through Qt file APIs. The previous
+`QFile::link` calls relied on Unix symbolic-link behavior; Qt documents that
+this API creates Windows shortcuts, which are not transparent directory links
+for the child executable. Preview setup now fails with a useful message and
+removes the partial workspace if required files cannot be copied. The macOS
+Release GUI target rebuilt successfully; Windows preview behavior remains
+pending native validation.

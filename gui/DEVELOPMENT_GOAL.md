@@ -1675,3 +1675,8 @@ claim that the full scope is complete.
   arrays for routes outside the expanded viewport. Route geometry and ordering
   for visible paths are preserved. macOS Release GUI build passed; visual and
   performance comparison plus Linux/Windows validation remain pending.
+- Portable C++ preview inputs (2026-12-04): preview workspaces now copy the
+  small `configs` and `dpsim` input trees with Qt file APIs instead of relying
+  on `QFile::link` directory behavior, which creates shortcuts on Windows.
+  Partial workspaces are removed when setup fails. macOS Release GUI build
+  passed; Windows preview validation remains pending.

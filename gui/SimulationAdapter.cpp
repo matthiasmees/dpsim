@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "SimulationAdapter.h"
+#include "GuiCppExamplePreviewWorkspace.h"
 #include "GuiProcessControl.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimTopologyLayout.h"
@@ -813,15 +814,13 @@ QVariantMap DpsimSimulationAdapter::run(
     if (previewOnly) {
       // Run previews from an isolated writable directory, while preserving
       // the repository-relative input paths used by some bundled examples.
-      QDir previewDirectory(runDirectory);
-      previewDirectory.mkpath(QStringLiteral("logs"));
       const QDir sourceRoot(QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
                                 .absoluteFilePath(QStringLiteral("../..")));
-      for (const QString &relativePath :
-           {QStringLiteral("configs"), QStringLiteral("dpsim")}) {
-        const QString linkPath = previewDirectory.filePath(relativePath);
-        if (!QFileInfo::exists(linkPath))
-          QFile::link(sourceRoot.filePath(relativePath), linkPath);
+      QString workspaceError;
+      if (!GuiCppExamplePreviewWorkspace::prepare(
+              runDirectory, sourceRoot.absolutePath(), &workspaceError)) {
+        QDir(runDirectory).removeRecursively();
+        throw std::runtime_error(workspaceError.toStdString());
       }
     }
 
