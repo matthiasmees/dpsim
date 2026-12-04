@@ -3,6 +3,7 @@
 #include "DpsimTopologyLayout.h"
 #include "Emt3ComponentCatalog.h"
 #include "GuiCimImportJob.h"
+#include "GuiCppExampleExport.h"
 #include "GuiCppExampleImport.h"
 #include "SimulationAdapter.h"
 
@@ -50,6 +51,7 @@ class GuiController final : public QObject {
   Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
   Q_PROPERTY(bool cimImporting READ cimImporting NOTIFY cimImportingChanged)
   Q_PROPERTY(bool cppImporting READ cppImporting NOTIFY cppImportingChanged)
+  Q_PROPERTY(bool cppExporting READ cppExporting NOTIFY cppExportingChanged)
   Q_PROPERTY(bool cimExporting READ cimExporting NOTIFY cimExportingChanged)
   Q_PROPERTY(bool projectSaving READ projectSaving NOTIFY projectSavingChanged)
   Q_PROPERTY(
@@ -104,6 +106,7 @@ public:
   bool layouting() const { return m_layouting; }
   bool cimImporting() const { return m_cimImportInProgress; }
   bool cppImporting() const { return m_cppImportInProgress; }
+  bool cppExporting() const { return m_cppExportInProgress; }
   bool cimExporting() const { return m_cimExportInProgress; }
   bool projectSaving() const { return m_projectSaveInProgress; }
   bool projectLoading() const { return m_projectLoadInProgress; }
@@ -253,6 +256,8 @@ public:
   Q_INVOKABLE void exportCimAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool exportCpp(const QUrl &fileUrl,
                              bool integrateToDpsim = false);
+  Q_INVOKABLE bool exportCppAsync(const QUrl &fileUrl,
+                                  bool integrateToDpsim = false);
   Q_INVOKABLE void stopPreview();
   Q_INVOKABLE void appendLog(const QString &message);
   Q_INVOKABLE void reportError(const QString &title, const QString &details,
@@ -278,6 +283,7 @@ signals:
   void layoutingChanged();
   void cimImportingChanged();
   void cppImportingChanged();
+  void cppExportingChanged();
   void cimExportingChanged();
   void projectSavingChanged();
   void projectSaveFinished(bool success);
@@ -302,6 +308,7 @@ private:
   void invalidateResults();
   void applyCimImportResult(const GuiCimImportJob::Result &result);
   void applyCppExampleImportResult(const GuiCppExampleImport::Result &imported);
+  bool applyCppExampleExportResult(const GuiCppExampleExport::Result &exported);
   void importCimFilesAsyncImpl(const QVariantList &fileUrls,
                                const QString &demoId = {});
   bool applyLoadedProject(const QString &path,
@@ -388,6 +395,7 @@ private:
   bool m_previewing = false;
   bool m_cimImportInProgress = false;
   bool m_cppImportInProgress = false;
+  bool m_cppExportInProgress = false;
   bool m_cimExportInProgress = false;
   bool m_projectSaveInProgress = false;
   bool m_projectLoadInProgress = false;

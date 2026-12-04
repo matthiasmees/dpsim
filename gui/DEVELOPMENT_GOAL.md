@@ -1878,3 +1878,10 @@ claim that the full scope is complete.
   import remains for integration callers. The macOS Release build and the
   existing C++ import-path verifier passed through the async route. Linux and
   Windows validation remain pending.
+- Asynchronous C++ export (2026-12-04): QML exports now generate editable
+  network source, write the selected file atomically, and optionally integrate
+  it into DPsim from a Qt worker using captured model/template snapshots. The
+  UI reports progress and serializes document import/export jobs that share
+  the loading overlay. The macOS Release build and the 128-example C++ import,
+  layout, parameter, and editable-export verifier passed. Linux and Windows
+  validation remain pending.

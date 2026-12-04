@@ -402,6 +402,18 @@ the CIM/C++ import paths reject overlapping jobs. Synchronous
 and existing `cpp-import-path` verifier passed using the async entry point;
 Linux and Windows validation remain pending.
 
+## Asynchronous C++ export (2026-12-04)
+
+The QML C++ export action now generates source, writes it atomically, and
+optionally integrates it into the selected DPsim checkout on a Qt worker using
+captured template/configuration snapshots. Registration updates return to the
+controller thread after success. The loading overlay and operation guard keep
+document imports and exports from overlapping. Synchronous `exportCpp` remains
+for integration callers. The macOS Release GUI build and the full 128-example
+C++ import/layout/parameter/export verifier passed with its editable-network
+export using the async entry point. Linux and Windows validation remain
+pending.
+
 ## Shared platform-aware keyboard actions (2026-12-04)
 
 Save, Open, Undo, Redo, Find, Copy, Paste, Duplicate, Rotate, fit, reset, and

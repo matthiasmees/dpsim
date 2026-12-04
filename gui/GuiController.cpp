@@ -3253,7 +3253,7 @@ bool GuiController::loadCimDemoAsync(const QString &demoId) {
                 QStringLiteral("Choose IEEE 9, IEEE 39, or IEEE 118."));
     return false;
   }
-  if (m_cimImportInProgress || m_cppImportInProgress) {
+  if (m_cimImportInProgress || m_cppImportInProgress || m_cppExportInProgress) {
     appendLog(QStringLiteral("A document import is already in progress."));
     return false;
   }
@@ -3275,12 +3275,69 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
   const GuiCppExampleExport::Result exported = GuiCppExampleExport::write(
       m_templateId, m_configuration, m_adapter.templates(), m_dpsimSourceRoot,
       path, integrateToDpsim);
+  return applyCppExampleExportResult(exported);
+}
+
+bool GuiController::exportCppAsync(const QUrl &fileUrl, bool integrateToDpsim) {
+  QString path = fileUrl.toLocalFile();
+  if (path.isEmpty())
+    path = fileUrl.toString();
+  if (path.isEmpty()) {
+    appendLog(QStringLiteral("C++ export canceled: choose an output file."));
+    return false;
+  }
+  if (m_cppExportInProgress || m_cppImportInProgress || m_cimImportInProgress) {
+    appendLog(
+        QStringLiteral("A conflicting C++ document operation is active."));
+    return false;
+  }
+
+  m_cppExportInProgress = true;
+  emit cppExportingChanged();
+  m_status = QStringLiteral("Exporting DPsim C++ source…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Exporting the current model as DPsim C++."));
+
+  const QString templateId = m_templateId;
+  const QVariantMap configuration = m_configuration;
+  const QVariantList templates = m_adapter.templates();
+  const QString sourceRootPath = m_dpsimSourceRoot;
+  auto *watcher = new QFutureWatcher<GuiCppExampleExport::Result>(this);
+  connect(watcher, &QFutureWatcher<GuiCppExampleExport::Result>::finished, this,
+          [this, watcher]() {
+            bool success = false;
+            try {
+              success = applyCppExampleExportResult(watcher->result());
+            } catch (const std::exception &error) {
+              reportError(QStringLiteral("Could not export DPsim C++ source"),
+                          QString::fromUtf8(error.what()),
+                          QStringLiteral("Choose a writable destination and "
+                                         "try exporting again."));
+            }
+            m_status = success ? QStringLiteral("C++ source exported")
+                               : QStringLiteral("C++ source export failed");
+            emit statusChanged();
+            m_cppExportInProgress = false;
+            emit cppExportingChanged();
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([templateId, configuration, templates,
+                                        sourceRootPath, path,
+                                        integrateToDpsim]() {
+    return GuiCppExampleExport::write(templateId, configuration, templates,
+                                      sourceRootPath, path, integrateToDpsim);
+  }));
+  return true;
+}
+
+bool GuiController::applyCppExampleExportResult(
+    const GuiCppExampleExport::Result &exported) {
   if (!exported.success) {
     reportError(exported.errorTitle, exported.errorMessage,
                 exported.errorGuidance);
     return false;
   }
-  if (integrateToDpsim) {
+  if (!exported.registration.isEmpty()) {
     m_adapter.registerCppExample(exported.registration);
     emit templatesChanged();
   }
@@ -3375,7 +3432,7 @@ void GuiController::importDpsimCpp(const QUrl &fileUrl) {
 }
 
 bool GuiController::importDpsimCppAsync(const QUrl &fileUrl) {
-  if (m_cppImportInProgress || m_cimImportInProgress) {
+  if (m_cppImportInProgress || m_cppExportInProgress || m_cimImportInProgress) {
     appendLog(QStringLiteral("A document import is already in progress."));
     return false;
   }
@@ -3465,7 +3522,7 @@ void GuiController::importCimFilesAsyncImpl(const QVariantList &fileUrls,
     appendLog(QStringLiteral("CIM import cancelled."));
     return;
   }
-  if (m_cimImportInProgress || m_cppImportInProgress) {
+  if (m_cimImportInProgress || m_cppImportInProgress || m_cppExportInProgress) {
     appendLog(QStringLiteral("A document import is already in progress."));
     return;
   }

@@ -294,6 +294,10 @@ ApplicationWindow {
 			if (!guiController.cppImporting && rootWindow.caseLoading)
 				rootWindow.caseLoading = false
 		}
+		function onCppExportingChanged() {
+			if (!guiController.cppExporting && rootWindow.caseLoading)
+				rootWindow.caseLoading = false
+		}
 		function onWorkspaceStateChanged() {
 			if (!rootWindow.persistingWorkspaceState)
 				rootWindow.restoreProjectWorkspaceState()
@@ -5204,7 +5208,14 @@ ApplicationWindow {
 		fileMode: FileDialog.SaveFile
 		defaultSuffix: "cpp"
 		nameFilters: ["DPsim C++ source (*.cpp)"]
-		onAccepted: guiController.exportCpp(selectedFile, rootWindow.integrateCppExport)
+		onAccepted: {
+			rootWindow.caseLoadingMessage = "Exporting DPsim C++ source…"
+			rootWindow.caseLoading = true
+			Qt.callLater(function() {
+				if (!guiController.exportCppAsync(selectedFile, rootWindow.integrateCppExport))
+					rootWindow.caseLoading = false
+			})
+		}
 	}
 	Dialog {
 		id: exportCppOptionsDialog

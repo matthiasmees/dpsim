@@ -10777,8 +10777,19 @@ int main(int argc, char *argv[]) {
     controller.createStarterModel();
     const QString exportPath =
         exportDirectory.filePath(QStringLiteral("round-trip.cpp"));
-    const bool exported = exportDirectory.isValid() &&
-                          controller.exportCpp(QUrl::fromLocalFile(exportPath));
+    QEventLoop exportLoop;
+    QObject::connect(&controller, &GuiController::cppExportingChanged,
+                     &exportLoop, [&controller, &exportLoop]() {
+                       if (!controller.cppExporting())
+                         exportLoop.quit();
+                     });
+    QTimer::singleShot(60000, &exportLoop, &QEventLoop::quit);
+    const bool exportStarted =
+        exportDirectory.isValid() &&
+        controller.exportCppAsync(QUrl::fromLocalFile(exportPath));
+    if (controller.cppExporting())
+      exportLoop.exec();
+    const bool exported = exportStarted && !controller.cppExporting();
     QFile exportedFile(exportPath);
     const bool sourceLooksRunnable =
         exportedFile.open(QIODevice::ReadOnly | QIODevice::Text) &&
