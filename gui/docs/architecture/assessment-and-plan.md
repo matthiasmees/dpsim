@@ -1722,3 +1722,12 @@ functions; controller edits and shared event execution policy are unchanged.
 The macOS Release GUI builds, and `emt3-canvas-ui` plus
 `inverter-setpoint-events` pass (2/2). Linux and Windows build and event runtime
 validation remain pending.
+
+## Shared application action and shortcut ownership (2026-12-04)
+
+Application commands, native shortcut hints, and application-level zoom and
+Backspace shortcuts now live in `ApplicationActions.qml`. The host exposes the
+same action and hint aliases so the header, context menus, canvas, and existing
+verifiers keep using one set of commands. The macOS Release GUI build passed;
+layout-menu and large-network interaction/shortcut checks passed (2/2). Linux
+and Windows validation remain pending.

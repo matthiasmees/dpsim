@@ -21,6 +21,37 @@ ApplicationWindow {
 	property alias dragLayer: dragLayer
 	property alias componentSearchField: canvasView.searchField
 	property alias largeNetworkHitArea: canvasView.largeNetworkHitAreaItem
+	property alias saveProjectAction: applicationActions.saveProjectAction
+	property alias openProjectAction: applicationActions.openProjectAction
+	property alias undoAction: applicationActions.undoAction
+	property alias redoAction: applicationActions.redoAction
+	property alias findComponentAction: applicationActions.findComponentAction
+	property alias copyComponentAction: applicationActions.copyComponentAction
+	property alias pasteComponentAction: applicationActions.pasteComponentAction
+	property alias duplicateComponentAction: applicationActions.duplicateComponentAction
+	property alias rotateComponentAction: applicationActions.rotateComponentAction
+	property alias deleteSelectedComponentAction: applicationActions.deleteSelectedComponentAction
+	property alias deleteSelectedBusAction: applicationActions.deleteSelectedBusAction
+	property alias autoLayoutAction: applicationActions.autoLayoutAction
+	property alias fitCanvasAction: applicationActions.fitCanvasAction
+	property alias resetCanvasZoomAction: applicationActions.resetCanvasZoomAction
+	property alias zoomCanvasInAction: applicationActions.zoomCanvasInAction
+	property alias zoomCanvasOutAction: applicationActions.zoomCanvasOutAction
+	property alias saveShortcutHint: applicationActions.saveShortcutHint
+	property alias openShortcutHint: applicationActions.openShortcutHint
+	property alias undoShortcutHint: applicationActions.undoShortcutHint
+	property alias redoShortcutHint: applicationActions.redoShortcutHint
+	property alias findShortcutHint: applicationActions.findShortcutHint
+	property alias copyShortcutHint: applicationActions.copyShortcutHint
+	property alias pasteShortcutHint: applicationActions.pasteShortcutHint
+	property alias duplicateShortcutHint: applicationActions.duplicateShortcutHint
+	property alias rotateShortcutHint: applicationActions.rotateShortcutHint
+	property alias deleteComponentShortcutHint: applicationActions.deleteComponentShortcutHint
+	property alias deleteBusShortcutHint: applicationActions.deleteBusShortcutHint
+	property alias fitCanvasShortcutHint: applicationActions.fitCanvasShortcutHint
+	property alias resetCanvasZoomShortcutHint: applicationActions.resetCanvasZoomShortcutHint
+	property alias zoomCanvasInShortcutHint: applicationActions.zoomCanvasInShortcutHint
+	property alias zoomCanvasOutShortcutHint: applicationActions.zoomCanvasOutShortcutHint
 	readonly property string primaryShortcutModifier: Qt.platform.os === "osx" ? "Meta+" : "Ctrl+"
 	visible: true
 	visibility: Window.Maximized
@@ -157,6 +188,11 @@ ApplicationWindow {
 	}
 	ApplicationTheme {
 		id: applicationTheme
+		controller: guiController
+	}
+	ApplicationActions {
+		id: applicationActions
+		hostWindow: rootWindow
 		controller: guiController
 	}
 	CanvasEditingState {
@@ -440,175 +476,6 @@ ApplicationWindow {
 		function onContentXChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
 		function onContentYChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
 	}
-	Action {
-		id: saveProjectAction
-		text: "Save"
-		shortcut: StandardKey.Save
-		onTriggered: rootWindow.saveAndContinue()
-	}
-	Action {
-		id: openProjectAction
-		text: "Open…"
-		shortcut: StandardKey.Open
-		onTriggered: projectDialogs.openCaseDialog.open()
-	}
-	Action {
-		id: undoAction
-		text: "Undo"
-		shortcut: StandardKey.Undo
-		enabled: guiController.canUndo && !rootWindow.textEditorHasFocus()
-		onTriggered: guiController.undo()
-	}
-	Action {
-		id: redoAction
-		text: "Redo"
-		shortcut: StandardKey.Redo
-		enabled: guiController.canRedo && !rootWindow.textEditorHasFocus()
-		onTriggered: guiController.redo()
-	}
-	Action {
-		id: findComponentAction
-		shortcut: StandardKey.Find
-		onTriggered: {
-			componentSearchField.forceActiveFocus()
-			componentSearchField.selectAll()
-		}
-	}
-	Action {
-		id: copyComponentAction
-		text: "Copy component"
-		shortcut: StandardKey.Copy
-		enabled: rootWindow.canCopySelectedComponent()
-		onTriggered: rootWindow.copySelectedComponent()
-	}
-	Action {
-		id: pasteComponentAction
-		text: "Paste component"
-		shortcut: StandardKey.Paste
-		enabled: rootWindow.copiedComponentId !== "" &&
-			!rootWindow.textEditorHasFocus()
-		onTriggered: rootWindow.pasteCopiedComponentAtViewCenter()
-	}
-	Action {
-		id: duplicateComponentAction
-		text: "Duplicate component"
-		shortcut: rootWindow.primaryShortcutModifier + "D"
-		enabled: !!rootWindow.selectedComponentBlock() &&
-			rootWindow.selectedComponentBlock().emt3 &&
-			!rootWindow.textEditorHasFocus()
-		onTriggered: rootWindow.duplicateSelectedComponent()
-	}
-	Action {
-		id: rotateComponentAction
-		text: "Rotate 90°"
-		shortcut: "R"
-		enabled: rootWindow.canRotateSelectedComponent()
-		onTriggered: rootWindow.rotateSelectedComponent()
-	}
-	Action {
-		id: deleteSelectedComponentAction
-		text: "Remove component"
-		shortcut: "Delete"
-		enabled: rootWindow.canDeleteSelectedComponent()
-		onTriggered: rootWindow.deleteSelectedComponent()
-	}
-	Action {
-		id: deleteSelectedBusAction
-		text: "Remove bus"
-		shortcut: "Delete"
-		enabled: rootWindow.canDeleteSelectedBus()
-		onTriggered: rootWindow.deleteSelectedBus()
-	}
-	Action {
-		id: autoLayoutAction
-		text: "Auto layout"
-		enabled: !guiController.layouting && !rootWindow.isEmtCanvas() &&
-			(!guiController.running || !rootWindow.isGenericCxxExample())
-		onTriggered: rootWindow.performAutoLayout()
-	}
-	Action {
-		id: fitCanvasAction
-		text: "Fit to view"
-		shortcut: "F"
-		enabled: !rootWindow.textEditorHasFocus()
-		onTriggered: rootWindow.fitCanvasView()
-	}
-	Action {
-		id: resetCanvasZoomAction
-		text: "Reset zoom"
-		shortcut: rootWindow.primaryShortcutModifier + "0"
-		enabled: !rootWindow.textEditorHasFocus()
-		onTriggered: {
-			networkCanvas.scaleFactor = 1.0
-			canvasViewport.contentX = 0
-			canvasViewport.contentY = 0
-		}
-	}
-	Action {
-		id: zoomCanvasInAction
-		text: "Zoom in"
-		shortcut: StandardKey.ZoomIn
-		enabled: !rootWindow.textEditorHasFocus()
-		onTriggered: rootWindow.zoomCanvas(1.2)
-	}
-	Action {
-		id: zoomCanvasOutAction
-		text: "Zoom out"
-		shortcut: StandardKey.ZoomOut
-		enabled: !rootWindow.textEditorHasFocus()
-		onTriggered: rootWindow.zoomCanvas(1 / 1.2)
-	}
-	// Keep the menu labels and button tooltips tied to the same resolved,
-	// platform-native key sequences as the actions above.
-	Shortcut { id: saveShortcutHint; sequences: [saveProjectAction.shortcut]; enabled: false }
-	Shortcut { id: openShortcutHint; sequences: [openProjectAction.shortcut]; enabled: false }
-	Shortcut { id: undoShortcutHint; sequences: [undoAction.shortcut]; enabled: false }
-	Shortcut { id: redoShortcutHint; sequences: [redoAction.shortcut]; enabled: false }
-	Shortcut { id: findShortcutHint; sequences: [findComponentAction.shortcut]; enabled: false }
-	Shortcut { id: copyShortcutHint; sequences: [copyComponentAction.shortcut]; enabled: false }
-	Shortcut { id: pasteShortcutHint; sequences: [pasteComponentAction.shortcut]; enabled: false }
-	Shortcut { id: duplicateShortcutHint; sequences: [duplicateComponentAction.shortcut]; enabled: false }
-	Shortcut { id: rotateShortcutHint; sequences: [rotateComponentAction.shortcut]; enabled: false }
-	Shortcut { id: deleteComponentShortcutHint; sequences: [deleteSelectedComponentAction.shortcut]; enabled: false }
-	Shortcut { id: deleteBusShortcutHint; sequences: [deleteSelectedBusAction.shortcut]; enabled: false }
-	Shortcut { id: fitCanvasShortcutHint; sequences: [fitCanvasAction.shortcut]; enabled: false }
-	Shortcut { id: resetCanvasZoomShortcutHint; sequences: [resetCanvasZoomAction.shortcut]; enabled: false }
-	Shortcut { id: zoomCanvasInShortcutHint; sequences: [zoomCanvasInAction.shortcut]; enabled: false }
-	Shortcut { id: zoomCanvasOutShortcutHint; sequences: [zoomCanvasOutAction.shortcut]; enabled: false }
-
-	Shortcut {
-		sequence: "Escape"
-		context: Qt.ApplicationShortcut
-		enabled: rootWindow.pendingWire !== null
-		onActivated: {
-			rootWindow.pendingWire = null
-			guiController.appendLog("Canceled the pending connection.")
-		}
-	}
-	Shortcut {
-		objectName: "canvasZoomInShortcut"
-		sequences: [
-			rootWindow.primaryShortcutModifier + "+",
-			rootWindow.primaryShortcutModifier + "=",
-			rootWindow.primaryShortcutModifier + "Shift+=",
-			rootWindow.primaryShortcutModifier + "Shift+Plus",
-			rootWindow.primaryShortcutModifier + "Shift+Equal",
-			rootWindow.primaryShortcutModifier + "Plus",
-			rootWindow.primaryShortcutModifier + "KP_Add"]
-		context: Qt.ApplicationShortcut
-		enabled: zoomCanvasInAction.enabled
-		onActivated: zoomCanvasInAction.trigger()
-	}
-	Shortcut {
-		objectName: "canvasZoomOutShortcut"
-		sequences: [
-			rootWindow.primaryShortcutModifier + "-",
-			rootWindow.primaryShortcutModifier + "Minus",
-			rootWindow.primaryShortcutModifier + "KP_Subtract"]
-		context: Qt.ApplicationShortcut
-		enabled: zoomCanvasOutAction.enabled
-		onActivated: zoomCanvasOutAction.trigger()
-	}
 	property var ieee9Buses: [
 		({id:"BUS1", name:"Bus 1", x:0.12, y:0.26}), ({id:"BUS2", name:"Bus 2", x:0.35, y:0.26}),
 		({id:"BUS3", name:"Bus 3", x:0.62, y:0.26}), ({id:"BUS4", name:"Bus 4", x:0.23, y:0.51}),
@@ -884,19 +751,6 @@ ApplicationWindow {
 
 	function requestDpsimCppImport(url) {
 		projectDocumentActionState.requestDpsimCppImport(url)
-	}
-
-	Shortcut {
-		sequence: "Backspace"
-		context: Qt.ApplicationShortcut
-		enabled: deleteSelectedComponentAction.enabled
-		onActivated: deleteSelectedComponentAction.trigger()
-	}
-	Shortcut {
-		sequence: "Backspace"
-		context: Qt.ApplicationShortcut
-		enabled: deleteSelectedBusAction.enabled
-		onActivated: deleteSelectedBusAction.trigger()
 	}
 
 	function startBusWire(busId, busPort) {

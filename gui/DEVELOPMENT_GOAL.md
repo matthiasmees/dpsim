@@ -1978,3 +1978,9 @@ complete.
   `PlotWorkspaceState.qml`. `Main.qml` retains compatibility entry points and
   the workspace window lifecycle. The macOS Release build and plot-workspace
   CTest passed; Linux and Windows validation remain pending.
+- Shared action ownership (2026-12-04): application commands, native shortcut
+  hints, canvas zoom sequences, and Backspace deletion shortcuts now live in
+  `ApplicationActions.qml`. `Main.qml` retains aliases used by the header,
+  menus, canvas, and verifier surface. The macOS Release build plus layout-menu
+  and large-network interaction/shortcut checks passed (2/2); Linux and Windows
+  validation remain pending.
