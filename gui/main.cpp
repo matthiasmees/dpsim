@@ -3,6 +3,7 @@
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
 #include "DpsimTopologyLayout.h"
+#include "GuiCanvasZoomShortcutFilter.h"
 #include "GuiController.h"
 #include "GuiTextInputEscapeFilter.h"
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
@@ -95,53 +96,6 @@
 #include <utility>
 #include <vector>
 
-namespace {
-class CanvasZoomShortcutFilter final : public QObject {
-public:
-  void setWindow(QObject *window) { m_window = window; }
-
-  bool eventFilter(QObject *watched, QEvent *event) override {
-    if (event->type() != QEvent::KeyPress &&
-        event->type() != QEvent::ShortcutOverride)
-      return QObject::eventFilter(watched, event);
-    auto *keyEvent = static_cast<QKeyEvent *>(event);
-    const Qt::KeyboardModifiers modifiers = keyEvent->modifiers();
-    if (!(modifiers & Qt::ControlModifier) ||
-        (modifiers & (Qt::AltModifier | Qt::MetaModifier)))
-      return QObject::eventFilter(watched, event);
-    const int key = keyEvent->key();
-    // Keyboard layouts report the physical + key as either Plus or Equal;
-    // Keypad keys report Plus/Minus with the KeypadModifier. Accept each
-    // representation so this works on German and US layouts.
-    const bool zoomIn = key == Qt::Key_Plus || key == Qt::Key_Equal;
-    const bool zoomOut = key == Qt::Key_Minus || key == Qt::Key_Underscore;
-    if (!zoomIn && !zoomOut)
-      return QObject::eventFilter(watched, event);
-    QVariant textEditorFocused;
-    if (m_window &&
-        QMetaObject::invokeMethod(m_window, "textEditorHasFocus",
-                                  Qt::DirectConnection,
-                                  Q_RETURN_ARG(QVariant, textEditorFocused)) &&
-        textEditorFocused.toBool())
-      return QObject::eventFilter(watched, event);
-    if (event->type() == QEvent::ShortcutOverride) {
-      keyEvent->accept();
-      return false;
-    }
-    const QVariant factor = zoomIn ? 1.2 : (1.0 / 1.2);
-    if (QMetaObject::invokeMethod(m_window, "zoomCanvas", Qt::DirectConnection,
-                                  Q_ARG(QVariant, factor))) {
-      keyEvent->accept();
-      return true;
-    }
-    return QObject::eventFilter(watched, event);
-  }
-
-private:
-  QObject *m_window = nullptr;
-};
-} // namespace
-
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 namespace {
 QQuickItem *findVisualItem(QQuickItem *parent, const QString &objectName) {
@@ -214,7 +168,7 @@ int main(int argc, char *argv[]) {
 #endif
   GuiTextInputEscapeFilter textInputEscapeCancelFilter;
   app.installEventFilter(&textInputEscapeCancelFilter);
-  CanvasZoomShortcutFilter canvasZoomShortcutFilter;
+  GuiCanvasZoomShortcutFilter canvasZoomShortcutFilter;
   app.installEventFilter(&canvasZoomShortcutFilter);
   const int singleInstanceClientIndex = app.arguments().indexOf(
       QStringLiteral("--verify-single-instance-client"));
@@ -16123,6 +16077,11 @@ int main(int argc, char *argv[]) {
     QQuickItem *searchField =
         findVisualItem(window->contentItem(),
                        QStringLiteral("componentSearchField"));
+#if defined(Q_OS_MACOS)
+    constexpr auto zoomShortcutModifier = Qt::MetaModifier;
+#else
+    constexpr auto zoomShortcutModifier = Qt::ControlModifier;
+#endif
     bool zoomShortcutIgnoredWhileEditing = false;
     if (searchField) {
       searchField->forceActiveFocus();
@@ -16134,7 +16093,7 @@ int main(int argc, char *argv[]) {
       const double zoomBeforeEditingShortcut =
           canvas->property("scaleFactor").toDouble();
       QKeyEvent editingZoomKey(QEvent::KeyPress, Qt::Key_Plus,
-                               Qt::ControlModifier);
+                               zoomShortcutModifier);
       QCoreApplication::sendEvent(window, &editingZoomKey);
       QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
       const double zoomAfterEditingShortcut =
@@ -16149,11 +16108,13 @@ int main(int argc, char *argv[]) {
     }
     const double zoomBefore = canvas->property("scaleFactor").toDouble();
     window->requestActivate();
-    QKeyEvent zoomInKey(QEvent::KeyPress, Qt::Key_Plus, Qt::ControlModifier);
+    QKeyEvent zoomInKey(QEvent::KeyPress, Qt::Key_Plus,
+                        zoomShortcutModifier);
     QCoreApplication::sendEvent(window, &zoomInKey);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const double zoomAfterIn = canvas->property("scaleFactor").toDouble();
-    QKeyEvent zoomOutKey(QEvent::KeyPress, Qt::Key_Minus, Qt::ControlModifier);
+    QKeyEvent zoomOutKey(QEvent::KeyPress, Qt::Key_Minus,
+                         zoomShortcutModifier);
     QCoreApplication::sendEvent(window, &zoomOutKey);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const double zoomAfterOut = canvas->property("scaleFactor").toDouble();

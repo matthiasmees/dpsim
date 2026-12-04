@@ -1718,3 +1718,9 @@ claim that the full scope is complete.
   kinds and candidate fields. Backend editability remains the authority for
   actual writes. macOS Release GUI build passed; interactive and Linux/Windows
   validation remain pending.
+- Native canvas zoom shortcut filter (2026-12-04): application-level zoom
+  event handling now lives in `GuiCanvasZoomShortcutFilter`, uses the
+  platform's primary modifier (Command on macOS, Control on Linux/Windows),
+  and tracks the root window with `QPointer`. The shortcut verifier now sends
+  platform-matching key events. macOS Release GUI build passed; interactive
+  shortcut and Linux/Windows validation remain pending.

@@ -855,6 +855,17 @@ service, so its established backend limitation stays explicit. The macOS
 Release GUI target rebuilt successfully; interactive simulation behavior and
 Linux/Windows validation remain pending.
 
+## Native canvas zoom shortcut filter (2026-12-04)
+
+The application-wide canvas zoom event filter has been moved out of the
+startup translation unit into `GuiCanvasZoomShortcutFilter`. It retains the
+existing keyboard-layout handling and text-editor focus guard, tracks the
+QML root window through `QPointer`, and uses Command on macOS and Control on
+Linux and Windows to match the QML shortcut actions. The focused keyboard
+verifier now constructs platform-matching events. The macOS Release GUI target
+rebuilt successfully; interactive behavior and Linux/Windows builds remain
+pending.
+
 ## Shared Qt child-process shutdown (2026-12-04)
 
 External build, generated EMT, and imported C++ processes now use one
