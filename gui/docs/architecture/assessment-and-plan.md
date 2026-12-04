@@ -1427,3 +1427,16 @@ controller-thread state changes and user-facing status/errors, while
 `GuiProjectStore` continues to own the portable file format and atomic IO. The
 macOS Release GUI built and the focused project-persistence check passed.
 Linux and Windows validation remain pending.
+
+## Controller interchange workflow extraction (2026-12-04)
+
+C++ source import/export, CIM profile import/export, and integrated-source
+registration now live in `GuiControllerInterchange.cpp`. The built-in demo
+entry points remain in `GuiController.cpp` and use the shared CIM import path.
+The QML-facing controller still owns operation state and applies completed
+results on its thread; the existing C++/CIM services continue to own parsing,
+mapping, and serialization. The auto-layout input signature is now a small
+shared `GuiLayoutConfiguration` utility used by both layout and demo loading.
+The macOS Release GUI built, and the C++ read-only import, import/export, and
+source-path checks passed (3/3). No `examples/cim/` examples were run. Linux
+and Windows validation remain pending.
