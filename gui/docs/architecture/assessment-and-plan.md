@@ -358,3 +358,12 @@ macOS CTest group passed 4/4: the new store test, case-file roundtrip, project
 persistence, and large-network interactions (which also checks the Network
 Library QML save/reopen flow). Linux and Windows execution of this extraction
 remain pending. No DPsim Core or numerical solver code changed.
+
+## Logging verifier extraction (2026-12-04)
+
+The logging-preference roundtrip check moved from `main.cpp` into
+`LoggingSettingsVerifier`, following the existing verifier-module pattern. Its
+CLI option and CTest name remain unchanged, and it still checks persisted
+disable and enable states by constructing fresh controllers. The Release build
+and focused logging settings test pass on macOS; Linux and Windows execution
+remain pending.

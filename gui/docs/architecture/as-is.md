@@ -23,6 +23,7 @@ flowchart TB
     DropVerifier[ComponentDropVerifier\ntest-only palette search/drop, placement and drag-preview workflow]
     PortVerifier[ComponentPortConnectionVerifier\ntest-only blank-canvas and IEEE39 terminal/tap connection workflow]
     UndoVerifier[UndoRedoVerifier\ntest-only document, component, event and undo/redo workflow]
+    LoggingVerifier[LoggingSettingsVerifier\ntest-only logging preference persistence]
     Controller[GuiController\nQ_PROPERTY / Q_INVOKABLE API, edit commands, lifecycle and coordination]
     Config[GuiController::m_configuration\ncanonical network and simulation configuration QVariantMap]
     Workspace[GuiController::m_workspaceState\nplot workspace snapshot]
@@ -41,6 +42,7 @@ flowchart TB
     Entry -->|dispatches test-only verifiers| DropVerifier
     Entry -->|dispatches test-only verifiers| PortVerifier
     Entry -->|dispatches test-only verifiers| UndoVerifier
+    Entry -->|dispatches test-only verifiers| LoggingVerifier
     DropVerifier -->|queries model and drives QML interaction API| Controller
     DropVerifier -->|inspects live items and dispatches input| MainQML
     PortVerifier -->|queries model and dispatches canvas input| Controller
