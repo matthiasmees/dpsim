@@ -1958,3 +1958,8 @@ claim that the full scope is complete.
   root window exposes aliases for the existing overlay and test entry points.
   The macOS Release GUI build and focused component-drop CTest passed; Linux
   and Windows validation remain pending.
+- Shared theme palette (2026-12-04): light/dark mode resolution and semantic
+  application colors now live in `ApplicationTheme.qml`. `Main.qml` retains
+  aliases so existing panels and windows share the same palette. The macOS
+  Release GUI build and theme-consistency CTest passed; Linux and Windows
+  validation remain pending.

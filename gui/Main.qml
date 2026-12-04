@@ -155,6 +155,10 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
+	ApplicationTheme {
+		id: applicationTheme
+		controller: guiController
+	}
 	CanvasEditingState {
 		id: canvasEditingState
 		hostWindow: rootWindow
@@ -180,8 +184,7 @@ ApplicationWindow {
 	property real blockSizeScale: guiController.blockSizeScale
 	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
 
-	property bool dark: guiController.theme === "Dark" ||
-		(guiController.theme === "System" && Qt.styleHints.colorScheme === Qt.Dark)
+	property alias dark: applicationTheme.dark
 	property var networkConfiguration: guiController.configuration
 	// Diagram routes are immutable members of a configuration snapshot. Drop
 	// their derived render geometry whenever the controller replaces that
@@ -226,19 +229,19 @@ ApplicationWindow {
 		return busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
 			(!genericCxxExampleCached && (id === "ieee39" || id === "ieee118"))
 	}
-	property color colorWindow: dark ? "#10151d" : "#e5e3de"
-	property color colorPanel: dark ? "#171e28" : "#efeee9"
-	property color colorRaised: dark ? "#202a36" : "#e7e5df"
-	property color colorCanvas: dark ? "#111923" : "#f2f1ec"
-	property color colorLine: dark ? "#2b3745" : "#d0cec6"
-	property color colorText: dark ? "#e7edf4" : "#252b32"
-	property color colorMuted: dark ? "#92a0af" : "#626b74"
-	property color colorAccent: dark ? "#54c8b0" : "#087e70"
-	property color colorAccentSoft: dark ? "#1b403e" : "#dff2ed"
-	property color colorBlue: dark ? "#7eb8ff" : "#286bb4"
-	property color colorWarning: dark ? "#e8bd69" : "#98701d"
-	property color colorError: dark ? "#ff7777" : "#a32127"
-	property color colorInput: dark ? "#111923" : "#f4f3ee"
+	property alias colorWindow: applicationTheme.colorWindow
+	property alias colorPanel: applicationTheme.colorPanel
+	property alias colorRaised: applicationTheme.colorRaised
+	property alias colorCanvas: applicationTheme.colorCanvas
+	property alias colorLine: applicationTheme.colorLine
+	property alias colorText: applicationTheme.colorText
+	property alias colorMuted: applicationTheme.colorMuted
+	property alias colorAccent: applicationTheme.colorAccent
+	property alias colorAccentSoft: applicationTheme.colorAccentSoft
+	property alias colorBlue: applicationTheme.colorBlue
+	property alias colorWarning: applicationTheme.colorWarning
+	property alias colorError: applicationTheme.colorError
+	property alias colorInput: applicationTheme.colorInput
 	color: rootWindow.colorWindow
 	palette.window: rootWindow.colorPanel
 	palette.windowText: rootWindow.colorText

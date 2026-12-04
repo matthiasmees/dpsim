@@ -166,6 +166,7 @@ qt_add_qml_module(dpsim-gui
 	VERSION 1.0
 	QML_FILES
 		Main.qml
+		ApplicationTheme.qml
 		ProjectDialogs.qml
 		ProjectDocumentActionState.qml
 		ApplicationHeader.qml
