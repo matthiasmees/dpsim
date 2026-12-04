@@ -21,9 +21,9 @@ extern "C" {
 #include <unordered_map>
 #include <vector>
 
-#include <dpsim/Config.h>
 #include <dpsim/Definitions.h>
 #include <dpsim/DirectLinearSolver.h>
+#include <dpsim/FeatureConfig.h>
 
 namespace DPsim {
 class KLUAdapter : public DirectLinearSolver {

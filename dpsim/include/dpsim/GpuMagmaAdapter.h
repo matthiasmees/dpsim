@@ -15,9 +15,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include <dpsim/Config.h>
 #include <dpsim/Definitions.h>
 #include <dpsim/DirectLinearSolver.h>
+#include <dpsim/FeatureConfig.h>
 
 #include <cusolverSp.h>
 #include <magma_v2.h>

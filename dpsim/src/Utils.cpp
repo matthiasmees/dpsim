@@ -9,7 +9,7 @@
 #include "dpsim/MNASolverFactory.h"
 #include <string>
 
-#include <dpsim/Config.h>
+#include <dpsim/FeatureConfig.h>
 #include <dpsim/Utils.h>
 
 using namespace DPsim;

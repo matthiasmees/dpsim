@@ -7,8 +7,8 @@
 #include <dpsim-models/Attribute.h>
 #include <dpsim-models/Logger.h>
 #include <dpsim-models/Task.h>
-#include <dpsim/Config.h>
 #include <dpsim/Definitions.h>
+#include <dpsim/FeatureConfig.h>
 #include <dpsim/Interface.h>
 #include <dpsim/InterfaceQueued.h>
 #include <dpsim/Scheduler.h>

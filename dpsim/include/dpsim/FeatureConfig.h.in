@@ -1,0 +1,24 @@
+#pragma once
+
+// Build features are stable across source revisions. Keep this header separate
+// from revision-specific version metadata so routine commits do not rebuild
+// every DPsim translation unit.
+#cmakedefine WITH_RT
+#cmakedefine WITH_SPARSE
+#cmakedefine WITH_VILLAS
+#cmakedefine WITH_CIM
+#cmakedefine WITH_PYBIND
+#cmakedefine WITH_SUNDIALS
+#cmakedefine WITH_OPENMP
+#cmakedefine WITH_CUDA
+#cmakedefine WITH_HIP
+#cmakedefine WITH_CUDA_SPARSE
+#cmakedefine WITH_MAGMA
+#cmakedefine WITH_METAL
+#cmakedefine WITH_KLU
+#cmakedefine WITH_MNASOLVERPLUGIN
+#cmakedefine WITH_JSON
+#cmakedefine CGMES_BUILD
+
+#cmakedefine HAVE_GETOPT
+#cmakedefine HAVE_TIMERFD

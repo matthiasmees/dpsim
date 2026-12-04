@@ -11,7 +11,7 @@
 #include <chrono>
 
 #include <dpsim-models/Logger.h>
-#include <dpsim/Config.h>
+#include <dpsim/FeatureConfig.h>
 
 namespace DPsim {
 

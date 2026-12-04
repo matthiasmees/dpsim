@@ -2,6 +2,14 @@ configure_file(
 	${CMAKE_CURRENT_SOURCE_DIR}/include/dpsim/Config.h.in
 	${CMAKE_CURRENT_BINARY_DIR}/include/dpsim/Config.h
 )
+configure_file(
+	${CMAKE_CURRENT_SOURCE_DIR}/include/dpsim/FeatureConfig.h.in
+	${CMAKE_CURRENT_BINARY_DIR}/include/dpsim/FeatureConfig.h
+)
+configure_file(
+	${CMAKE_CURRENT_SOURCE_DIR}/include/dpsim/Version.h.in
+	${CMAKE_CURRENT_BINARY_DIR}/include/dpsim/Version.h
+)
 
 set(DPSIM_INCLUDE_DIRS
 	${CMAKE_CURRENT_SOURCE_DIR}/include

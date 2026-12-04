@@ -12,7 +12,7 @@
 
 #include <chrono>
 
-#include <dpsim/Config.h>
+#include <dpsim/FeatureConfig.h>
 #include <dpsim/Simulation.h>
 #include <dpsim/Timer.h>
 

@@ -15,9 +15,9 @@
 #include <vector>
 
 #include <dpsim-models/Logger.h>
-#include <dpsim/Config.h>
 #include <dpsim/Definitions.h>
 #include <dpsim/DirectLinearSolverConfiguration.h>
+#include <dpsim/FeatureConfig.h>
 
 namespace DPsim {
 class DirectLinearSolver {

@@ -10,9 +10,9 @@
 #include <dpsim-models/Logger.h>
 #include <dpsim-models/SimNode.h>
 #include <dpsim-models/SystemTopology.h>
-#include <dpsim/Config.h>
 #include <dpsim/DataLogger.h>
 #include <dpsim/Event.h>
+#include <dpsim/FeatureConfig.h>
 #include <dpsim/Interface.h>
 #include <dpsim/Scheduler.h>
 #include <dpsim/Solver.h>

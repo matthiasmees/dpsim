@@ -15,9 +15,9 @@
 #include <dpsim-models/Logger.h>
 #include <dpsim-models/SystemTopology.h>
 #include <dpsim-models/Task.h>
-#include <dpsim/Config.h>
 #include <dpsim/Definitions.h>
 #include <dpsim/DirectLinearSolverConfiguration.h>
+#include <dpsim/FeatureConfig.h>
 
 namespace DPsim {
 /// Holds switching time and which system should be activated.

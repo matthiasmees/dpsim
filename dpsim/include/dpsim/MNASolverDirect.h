@@ -17,11 +17,11 @@
 #include <unordered_map>
 #include <vector>
 
-#include <dpsim/Config.h>
 #include <dpsim/DataLogger.h>
 #include <dpsim/DenseLUAdapter.h>
 #include <dpsim/DirectLinearSolver.h>
 #include <dpsim/DirectLinearSolverConfiguration.h>
+#include <dpsim/FeatureConfig.h>
 #include <dpsim/Solver.h>
 #ifdef WITH_SPARSE
 #include <dpsim/SparseLUAdapter.h>

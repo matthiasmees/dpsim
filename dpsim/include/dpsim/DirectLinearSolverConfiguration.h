@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include <dpsim/Config.h>
 #include <dpsim/Definitions.h>
+#include <dpsim/FeatureConfig.h>
 
 namespace DPsim {
 // Define method to scale the input matrix

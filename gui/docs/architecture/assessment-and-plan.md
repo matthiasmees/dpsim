@@ -412,3 +412,20 @@ for distinct run IDs/CSV files, edited-load result changes, progress reporting,
 and editable-canvas plus IEEE9 DP/EMT runs. Build and focused macOS CTest
 results passed on macOS, including `dpsim-gui-sequential-runs`; Linux and
 Windows execution remain pending.
+
+## Stable DPsim feature configuration headers (2026-12-04)
+
+The generated `dpsim/Config.h` now preserves its combined compatibility
+surface while including separate generated `FeatureConfig.h` and `Version.h`
+headers. DPsim's internal feature-conditional headers and `Utils.cpp` include
+only `FeatureConfig.h`, which is stable across source revisions. This isolates
+the Git-revision-bearing `DPSIM_RELEASE` macro from the solver library's normal
+translation-unit dependency graph while keeping version macros available to
+clients that include `Config.h`.
+
+The macOS Release GUI built and the complete 60-test CTest suite passed in
+441.39 seconds, including repeated IEEE118 dynamic benchmarks, IEEE9/39/118
+layout stress, project roundtrips, local GUI CGMES fixtures, and PF/DP/EMT
+coverage. An incremental post-commit build is still needed to verify that a
+revision-only metadata update no longer recompiles DPsim Core. Linux and
+Windows builds remain pending.

@@ -17,7 +17,7 @@
 #include <dpsim-models/Definitions.h>
 #include <dpsim-models/Logger.h>
 #include <dpsim-models/PtrFactory.h>
-#include <dpsim/Config.h>
+#include <dpsim/FeatureConfig.h>
 
 namespace DPsim {
 
