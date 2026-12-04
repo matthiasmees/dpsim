@@ -1531,4 +1531,6 @@ claim that the full scope is complete.
   undo/redo verifier out of `main.cpp` into `UndoRedoVerifier.cpp`, preserving
   the `--verify-undo-redo` route and CTest registration. The GUI target rebuilt
   successfully, and the undo/redo, layout/zoom stress, and rotated component
-  connection checks passed 3/3 after extraction.
+  connection checks passed 3/3 after extraction. A fresh isolated Linux
+  `DPsimGUI` install passed file/runtime checks, theme startup, IEEE9 PF, and a
+  three-second launch through its installed `.desktop` entry.
