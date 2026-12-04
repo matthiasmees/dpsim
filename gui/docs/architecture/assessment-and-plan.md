@@ -1646,3 +1646,14 @@ policy; `Main.qml` preserves host functions for canvas rendering and existing
 callers. The macOS Release GUI builds, and symbol-assets, component-port-
 connection, and large-network-interactions pass (3/3). Linux and Windows build
 and runtime validation remain pending.
+
+## Canvas selection and edit policy extraction follow-up (2026-12-04)
+
+`CanvasSelectionState.qml` now owns bus/component selection projection, line
+choices, editor-focus detection, selected-component lookup, and the eligibility
+and controller commands for copy, duplicate, rotate, paste-at-view-center, and
+selected component/bus deletion. Selection values remain on the host window;
+existing action, menu, canvas, and verifier entry points delegate into the new
+state object. The macOS Release GUI builds, and component-port-connection,
+undo-redo, and large-network-interactions pass (3/3). Linux and Windows build
+and runtime validation remain pending.

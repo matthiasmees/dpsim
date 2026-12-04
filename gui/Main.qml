@@ -120,6 +120,11 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
+	CanvasSelectionState {
+		id: canvasSelectionState
+		hostWindow: rootWindow
+		controller: guiController
+	}
 	PlotWorkspaceState {
 		id: plotWorkspaceState
 		hostWindow: rootWindow
@@ -1306,146 +1311,21 @@ ApplicationWindow {
 	function onePortBusSide(block) { return canvasGeometryState.onePortBusSide(block) }
 	function componentPortSide(block, port) { return canvasGeometryState.componentPortSide(block, port) }
 
-	function selectNode(busId, name) {
-		selectedComponentId = ""
-		selectedComponentKind = ""
-		selectedBusId = busId
-		selectedName = name
-		selectedType = "Bus"
-		networkCanvas.requestPaint()
-	}
-
-	function lineChoices() {
-		var blocks = componentBlocks(), choices = []
-		for (var i = 0; i < blocks.length; i++)
-			if (blocks[i].kind === "line")
-				choices.push({id: blocks[i].id, label: blocks[i].title + " · " + blocks[i].id})
-		return choices
-	}
-
-	function selectComponent(block) {
-		selectedComponentId = block.id
-		selectedComponentKind = block.kind
-		selectedBusId = ""
-		selectedName = block.title + " · " + block.id
-		selectedType = block.kind
-	}
-
-	function textEditorHasFocus() {
-		var focused = activeFocusItem
-		while (focused) {
-			if (focused instanceof TextField || focused instanceof TextArea ||
-				focused instanceof TextEdit || focused instanceof TextInput ||
-				focused instanceof SpinBox ||
-				focused instanceof ComboBox)
-				return true
-			focused = focused.parent
-		}
-		return false
-	}
-
-	function selectedComponentBlock() {
-		if (!selectedComponentId) return null
-		var blocks = componentBlocks()
-		for (var i = 0; i < blocks.length; ++i)
-			if (blocks[i].id === selectedComponentId) return blocks[i]
-		return null
-	}
-
-	function canCopySelectedComponent() {
-		var block = selectedComponentBlock()
-		return !textEditorHasFocus() && block && block.emt3
-	}
-
-	function copySelectedComponent() {
-		if (!canCopySelectedComponent()) return false
-		copiedComponentId = selectedComponentId
-		return true
-	}
-
-	function duplicateSelectedComponent() {
-		var block = selectedComponentBlock()
-		if (textEditorHasFocus() || !block || !block.emt3) return ""
-		var copyId = guiController.duplicateComponent(block.id,
-			block.x + 0.045, block.y + 0.045)
-		if (!copyId) return ""
-		var blocks = componentBlocks()
-		for (var i = 0; i < blocks.length; ++i)
-			if (blocks[i].id === copyId) { selectComponent(blocks[i]); break }
-		return copyId
-	}
-
-	function canRotateSelectedComponent() {
-		var block = selectedComponentBlock()
-		return !textEditorHasFocus() && block && block.emt3 && block.removable
-	}
-
-	function rotateSelectedComponent() {
-		if (!canRotateSelectedComponent()) return false
-		guiController.rotateComponent(selectedComponentId)
-		return true
-	}
-
-	function pasteCopiedComponentAtViewCenter() {
-		if (textEditorHasFocus() || !copiedComponentId) return ""
-		var center = canvasScene.mapFromItem(canvasViewport,
-			canvasViewport.width / 2, canvasViewport.height / 2)
-		return pasteCopiedComponentAt(
-			center.x / Math.max(1, networkCanvas.sceneWidth),
-			center.y / Math.max(1, networkCanvas.sceneHeight))
-	}
-
-	function canDeleteSelectedComponent() {
-		if (!selectedComponentId) return false
-		var blocks = componentBlocks(), removable = false
-		for (var i = 0; i < blocks.length; ++i) {
-			if (blocks[i].id === selectedComponentId) {
-				removable = !!blocks[i].removable
-				break
-			}
-		}
-		if (!removable) return false
-		return !textEditorHasFocus()
-	}
-
-	function deleteSelectedComponent() {
-		if (!canDeleteSelectedComponent()) return false
-		guiController.deleteComponent(selectedComponentKind, selectedComponentId)
-		selectedComponentId = ""
-		selectedComponentKind = ""
-		selectedName = ""
-		selectedType = ""
-		contextComponent = null
-		return true
-	}
-
-	function canDeleteSelectedBus() {
-		if (!selectedBusId || isGenericCxxExample()) return false
-		var config = networkConfiguration
-		var buses = guiController.templateId === "ieee9-pf" ? (config.extraBuses || []) : (config.buses || [])
-		var removable = false
-		for (var i = 0; i < buses.length; i++) {
-			if (buses[i].id !== selectedBusId) continue
-			if (guiController.templateId === "ieee9-pf")
-				removable = i === buses.length - 1
-			else
-				removable = guiController.templateId === "emt3-canvas"
-					? buses.length > 2
-					: buses.length > 2 && selectedBusId !== config.sourceBus
-			break
-		}
-		if (!removable) return false
-		return !textEditorHasFocus()
-	}
-
-	function deleteSelectedBus() {
-		if (!canDeleteSelectedBus()) return false
-		guiController.deleteComponent("bus", selectedBusId)
-		selectedBusId = ""
-		selectedName = ""
-		selectedType = ""
-		return true
-	}
+	function selectNode(busId, name) { canvasSelectionState.selectNode(busId, name) }
+	function lineChoices() { return canvasSelectionState.lineChoices() }
+	function selectComponent(block) { canvasSelectionState.selectComponent(block) }
+	function textEditorHasFocus() { return canvasSelectionState.textEditorHasFocus() }
+	function selectedComponentBlock() { return canvasSelectionState.selectedComponentBlock() }
+	function canCopySelectedComponent() { return canvasSelectionState.canCopySelectedComponent() }
+	function copySelectedComponent() { return canvasSelectionState.copySelectedComponent() }
+	function duplicateSelectedComponent() { return canvasSelectionState.duplicateSelectedComponent() }
+	function canRotateSelectedComponent() { return canvasSelectionState.canRotateSelectedComponent() }
+	function rotateSelectedComponent() { return canvasSelectionState.rotateSelectedComponent() }
+	function pasteCopiedComponentAtViewCenter() { return canvasSelectionState.pasteCopiedComponentAtViewCenter() }
+	function canDeleteSelectedComponent() { return canvasSelectionState.canDeleteSelectedComponent() }
+	function deleteSelectedComponent() { return canvasSelectionState.deleteSelectedComponent() }
+	function canDeleteSelectedBus() { return canvasSelectionState.canDeleteSelectedBus() }
+	function deleteSelectedBus() { return canvasSelectionState.deleteSelectedBus() }
 
 	function removeContextComponent() {
 		if (!contextComponent || !contextComponent.removable) return false
