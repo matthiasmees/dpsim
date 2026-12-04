@@ -1900,5 +1900,6 @@ claim that the full scope is complete.
 - Plot Workspace snapshot loading (2026-12-04): archived-result I/O now starts
   from explicit open, selection, and restore actions instead of data getters
   running during QML binding evaluation. The focused macOS verifier passed and
-  no longer emitted the repeated plot-binding warnings. Linux and Windows
-  validation remain pending.
+  no longer emitted the repeated plot-binding warnings. Closing the separate
+  workspace window now clears its active state. Linux and Windows validation
+  remain pending.

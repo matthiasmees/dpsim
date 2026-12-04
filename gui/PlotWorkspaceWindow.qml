@@ -24,6 +24,8 @@ Window {
 		if (controller.plotWorkspaceCsvExporting ||
 			controller.plotWorkspaceImageExporting)
 			close.accepted = false
+		else
+			hostWindow.plotWorkspaceVisible = false
 	}
 	modality: Qt.NonModal
 	property url exportUrl

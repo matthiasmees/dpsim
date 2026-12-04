@@ -1222,7 +1222,8 @@ open, tile run/compare selection, and workspace restoration actions. The focused
 Plot Workspace verifier now waits for successful and missing-snapshot results
 to resolve asynchronously. Its macOS Release run passed without the repeated
 binding-loop warnings seen before the change; Linux and Windows validation
-remain pending.
+remain pending. Closing the workspace clears the visibility state, so archived
+snapshots are not loaded while its separate window is hidden.
 
 ## Canvas drag-preview allocation reduction (2026-12-04)
 
