@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include <QCoreApplication>
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,10 +27,10 @@ inline std::filesystem::path nativePath(const QString &path) {
 
 inline bool runningFromBuildTree(const QString &applicationDirectory,
                                  const QString &buildGuiDirectory) {
-  const QString application = QDir::fromNativeSeparators(
-      QDir::cleanPath(applicationDirectory));
-  const QString buildGui = QDir::fromNativeSeparators(
-      QDir::cleanPath(buildGuiDirectory));
+  const QString application =
+      QDir::fromNativeSeparators(QDir::cleanPath(applicationDirectory));
+  const QString buildGui =
+      QDir::fromNativeSeparators(QDir::cleanPath(buildGuiDirectory));
 #ifdef Q_OS_WIN
   constexpr Qt::CaseSensitivity sensitivity = Qt::CaseInsensitive;
 #else
@@ -41,9 +41,9 @@ inline bool runningFromBuildTree(const QString &applicationDirectory,
 }
 
 inline bool runningFromBuildTree() {
-  return runningFromBuildTree(
-      QCoreApplication::applicationDirPath(),
-      QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR)).filePath(QStringLiteral("gui")));
+  return runningFromBuildTree(QCoreApplication::applicationDirPath(),
+                              QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
+                                  .filePath(QStringLiteral("gui")));
 }
 
 inline QString preferredPath(const QString &buildPath,
@@ -58,9 +58,10 @@ inline QString preferredPath(const QString &buildPath,
   return candidates.first();
 }
 
-inline QString installedExamplesManifestPath(
-    const QString &applicationDirectory,
-    const QString &installDataDirectoryFromBindir, bool bundledApplication) {
+inline QString
+installedExamplesManifestPath(const QString &applicationDirectory,
+                              const QString &installDataDirectoryFromBindir,
+                              bool bundledApplication) {
   const QDir application(applicationDirectory);
   if (bundledApplication) {
     const QString bundledPath = QDir::cleanPath(application.filePath(
@@ -68,9 +69,9 @@ inline QString installedExamplesManifestPath(
     if (QFileInfo::exists(bundledPath))
       return bundledPath;
   }
-  return QDir::cleanPath(application.filePath(
-      installDataDirectoryFromBindir +
-      QStringLiteral("/dpsim-cxx-examples.json")));
+  return QDir::cleanPath(
+      application.filePath(installDataDirectoryFromBindir +
+                           QStringLiteral("/dpsim-cxx-examples.json")));
 }
 
 inline QString installedExamplesManifestPath() {
@@ -98,8 +99,7 @@ inline QString installedCppExecutablePath(
     if (QFileInfo::exists(bundledPath))
       return bundledPath;
   }
-  const QString prefix =
-      application.absoluteFilePath(installPrefixFromBindir);
+  const QString prefix = application.absoluteFilePath(installPrefixFromBindir);
   const QString candidate =
       QDir::cleanPath(QDir(prefix).absoluteFilePath(relativePath));
   return QFileInfo::exists(candidate) ? candidate : QString{};
@@ -113,8 +113,7 @@ inline QString installedCppExecutablePath(const QString &relativePath) {
 #endif
   return installedCppExecutablePath(
       relativePath, QCoreApplication::applicationDirPath(),
-      QStringLiteral(DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR),
-      bundledApplication);
+      QStringLiteral(DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR), bundledApplication);
 }
 
 inline QString symbolDirectory(const QString &buildDirectory,
@@ -131,10 +130,9 @@ inline QString symbolDirectory(const QString &buildDirectory,
 }
 
 inline QString symbolDirectory() {
-  return symbolDirectory(
-      QStringLiteral(DPSIM_GUI_SYMBOL_DIR),
-      QCoreApplication::applicationDirPath(),
-      QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR));
+  return symbolDirectory(QStringLiteral(DPSIM_GUI_SYMBOL_DIR),
+                         QCoreApplication::applicationDirPath(),
+                         QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR));
 }
 
 inline QString appDataDirectoryFromLocations(
@@ -236,7 +234,29 @@ inline bool isDpsimSourceRoot(const QString &path) {
              .isFile();
 }
 
-inline QString findDpsimBuildDirectory(const QString &sourceRootPath) {
+inline QString currentPlatformBuildName() {
+#ifdef Q_OS_WIN
+  return QStringLiteral("windows");
+#elif defined(Q_OS_MACOS)
+  return QStringLiteral("macos");
+#elif defined(Q_OS_LINUX)
+  return QStringLiteral("linux");
+#else
+  return {};
+#endif
+}
+
+inline bool isForeignPlatformBuildDirectory(const QString &directoryName,
+                                            const QString &platform) {
+  static const QRegularExpression expression(
+      QStringLiteral("^build-(macos|linux|windows)(?:-|$)"));
+  const QRegularExpressionMatch match = expression.match(directoryName);
+  return match.hasMatch() && !platform.isEmpty() &&
+         match.captured(1) != platform;
+}
+
+inline QString findDpsimBuildDirectory(const QString &sourceRootPath,
+                                       const QString &platform) {
   const QString canonicalRoot = QFileInfo(sourceRootPath).canonicalFilePath();
   if (canonicalRoot.isEmpty())
     return {};
@@ -247,17 +267,25 @@ inline QString findDpsimBuildDirectory(const QString &sourceRootPath) {
     candidates.push_back(compiledBuild);
   const QDir root(canonicalRoot);
   for (const QString &directoryName : root.entryList(
-           QStringList{QStringLiteral("build*")}, QDir::Dirs, QDir::Name))
+           QStringList{QStringLiteral("build*")}, QDir::Dirs, QDir::Name)) {
+    if (isForeignPlatformBuildDirectory(directoryName, platform))
+      continue;
     candidates.push_back(root.filePath(directoryName));
+  }
   candidates.removeDuplicates();
-  std::stable_sort(candidates.begin(), candidates.end(),
-                   [](const QString &left, const QString &right) {
-                     const bool leftPreferred =
-                         left.endsWith(QStringLiteral("build-macos-gui"));
-                     const bool rightPreferred =
-                         right.endsWith(QStringLiteral("build-macos-gui"));
-                     return leftPreferred && !rightPreferred;
-                   });
+  const QString preferredDirectoryPrefix =
+      platform.isEmpty() ? QString{} : QStringLiteral("build-%1").arg(platform);
+  std::stable_sort(
+      candidates.begin(), candidates.end(),
+      [&preferredDirectoryPrefix](const QString &left, const QString &right) {
+        const bool leftPreferred =
+            !preferredDirectoryPrefix.isEmpty() &&
+            QFileInfo(left).fileName().startsWith(preferredDirectoryPrefix);
+        const bool rightPreferred =
+            !preferredDirectoryPrefix.isEmpty() &&
+            QFileInfo(right).fileName().startsWith(preferredDirectoryPrefix);
+        return leftPreferred && !rightPreferred;
+      });
   const QRegularExpression sourceDirectoryExpression(
       QStringLiteral("CMAKE_HOME_DIRECTORY:[^=]*=(.+)"));
   const QRegularExpression examplesEnabledExpression(
@@ -278,5 +306,9 @@ inline QString findDpsimBuildDirectory(const QString &sourceRootPath) {
     return QFileInfo(candidate).canonicalFilePath();
   }
   return {};
+}
+
+inline QString findDpsimBuildDirectory(const QString &sourceRootPath) {
+  return findDpsimBuildDirectory(sourceRootPath, currentPlatformBuildName());
 }
 } // namespace GuiPaths

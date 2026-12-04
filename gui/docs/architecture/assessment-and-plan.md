@@ -1305,3 +1305,14 @@ actual import completion instead of a fixed delay. Synchronous
 `loadCimDemo` remains for integration callers. The macOS Release build and the
 async layout-cache verifier passed; Linux and Windows validation remain
 pending.
+
+## Platform-aware C++ example build discovery (2026-12-04)
+
+`GuiPaths::findDpsimBuildDirectory` no longer gives a macOS-named build tree
+priority on every OS. It skips build directories explicitly named for another
+platform and prefers the current target platform when several valid build
+trees exist; generic `build` directories remain eligible. The selection logic
+has a platform-parameterized path test so all three selection rules can be
+checked on one host. The macOS Release GUI build and all 13 `GuiPathsTests`
+passed, including all three selection rules. Native Linux and Windows builds
+remain pending.

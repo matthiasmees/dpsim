@@ -1864,3 +1864,10 @@ claim that the full scope is complete.
   controller. Synchronous loading remains for integration callers. The macOS
   Release build and async IEEE9/39/118 layout-cache verifier passed; Linux and
   Windows validation remain pending.
+- Platform-specific C++ example build discovery (2026-12-04): source-root
+  discovery no longer unconditionally prefers `build-macos-gui`. It filters
+  explicitly foreign `build-macos-*`, `build-linux-*`, and `build-windows-*`
+  directories and prefers the active target platform while retaining generic
+  build directories. The macOS GUI Release build and all 13 `GuiPathsTests`
+  passed, including explicit selection checks for macOS, Linux, and Windows.
+  Native Linux and Windows builds remain pending.
