@@ -7,20 +7,38 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
-#include <QStandardPaths>
 
 #include <algorithm>
 
 namespace GuiPaths {
+inline QString appDataDirectoryFromLocations(
+    const QString &appDataLocation, const QString &appLocalDataLocation,
+    const QString &homeLocation, const QString &tempLocation) {
+  if (!appDataLocation.isEmpty())
+    return appDataLocation;
+  if (!appLocalDataLocation.isEmpty())
+    return appLocalDataLocation;
+  if (!homeLocation.isEmpty())
+    return QDir(homeLocation).filePath(QStringLiteral("DPsim GUI"));
+  if (!tempLocation.isEmpty())
+    return QDir(tempLocation).filePath(QStringLiteral("dpsim-gui-data"));
+  return {};
+}
+
 inline QString appDataDirectory() {
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   const QString testRoot = qEnvironmentVariable("DPSIM_GUI_TEST_ROOT");
   if (!testRoot.isEmpty())
     return QDir(testRoot).filePath(QStringLiteral("data"));
 #endif
-  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  return appDataDirectoryFromLocations(
+      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation),
+      QStandardPaths::writableLocation(QStandardPaths::HomeLocation),
+      QStandardPaths::writableLocation(QStandardPaths::TempLocation));
 }
 
 inline QString dataDirectory() {

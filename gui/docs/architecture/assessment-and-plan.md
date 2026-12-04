@@ -444,3 +444,19 @@ document rules to the `QObject` controller.
 The macOS Release build passed. The new project-document unit test and the
 case-file roundtrip, layout persistence, and project-persistence CTests passed
 4/4. Linux and Windows execution remain pending.
+
+## Platform-neutral application data locations (2026-12-04)
+
+Project recovery and archived plot attachments now resolve writable storage
+through Qt's `AppDataLocation` and `AppLocalDataLocation`. If those are
+unavailable, the shared resolver uses a portable application subdirectory
+under the home location, then Qt's temporary location. The previous fallback
+hard-coded `~/.local/share/dpsim-gui`, which only matches one Linux filesystem
+convention. This keeps macOS and future Windows paths under Qt's platform
+location rules and centralizes fallback order in `GuiPaths`.
+
+The macOS Release GUI rebuilt successfully. The new fallback-order unit test,
+project-document test, case-file roundtrip, layout persistence, and project
+persistence passed (5/5). Linux and Windows execution remain pending; this
+change removes the specific POSIX path assumption but is not a full platform
+validation.

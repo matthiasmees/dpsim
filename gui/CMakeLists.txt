@@ -232,6 +232,15 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-project-document
 		COMMAND $<TARGET_FILE:dpsim-gui-project-document-tests>)
 	set_tests_properties(dpsim-gui-project-document PROPERTIES TIMEOUT 30)
+	add_executable(dpsim-gui-paths-tests GuiPathsTests.cpp GuiPaths.h)
+	target_link_libraries(dpsim-gui-paths-tests PRIVATE Qt6::Core Qt6::Test)
+	target_compile_features(dpsim-gui-paths-tests PRIVATE cxx_std_17)
+	target_compile_definitions(dpsim-gui-paths-tests PRIVATE
+		DPSIM_GUI_BUILD_DIR="${PROJECT_BINARY_DIR}"
+		DPSIM_GUI_DATA_DIR="${PROJECT_SOURCE_DIR}/gui/data"
+		DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR="${DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR}")
+	add_test(NAME dpsim-gui-paths COMMAND $<TARGET_FILE:dpsim-gui-paths-tests>)
+	set_tests_properties(dpsim-gui-paths PROPERTIES TIMEOUT 30)
 	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
 	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
 endif()

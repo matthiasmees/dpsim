@@ -946,11 +946,7 @@ private:
 };
 
 GuiController::GuiController(QObject *parent) : QObject(parent) {
-  QString appDataDirectory =
-      GuiPaths::appDataDirectory();
-  if (appDataDirectory.isEmpty())
-    appDataDirectory =
-        QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
+  const QString appDataDirectory = GuiPaths::appDataDirectory();
   m_recoverySnapshotPath =
       QDir(appDataDirectory)
           .filePath(QStringLiteral("recovery/unsaved-project.sim"));
@@ -4298,11 +4294,7 @@ QString GuiController::archivePlotRunSnapshot(const QString &runId,
                                               const QVariantMap &result) {
   if (runId.trimmed().isEmpty() || result.isEmpty())
     return {};
-  QString dataDirectory =
-      GuiPaths::appDataDirectory();
-  if (dataDirectory.isEmpty())
-    dataDirectory =
-        QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
+  const QString dataDirectory = GuiPaths::appDataDirectory();
   const QString archiveDirectory =
       QDir(dataDirectory).filePath(QStringLiteral("plot-results"));
   if (!QDir().mkpath(archiveDirectory)) {
@@ -4931,11 +4923,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   QStringList materializedSnapshots;
   quint64 restoredBytes = 0;
   QString embeddedResultsError;
-  QString dataDirectory =
-      GuiPaths::appDataDirectory();
-  if (dataDirectory.isEmpty())
-    dataDirectory =
-        QDir::homePath() + QStringLiteral("/.local/share/dpsim-gui");
+  const QString dataDirectory = GuiPaths::appDataDirectory();
   for (QVariant &plotRunValue : plotRunsToLoad) {
     QVariantMap plotRun = plotRunValue.toMap();
     const QString encodedSnapshot =
