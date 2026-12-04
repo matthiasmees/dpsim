@@ -1495,3 +1495,8 @@ claim that the full scope is complete.
   power-flow-role verification, benchmark switching, IEEE9 PF, and a
   four-second desktop-entry startup check. No DPsim Core numerical code
   changed.
+- Linux packaging CI follow-up (2026-12-04): the installed-app workflow now
+  launches the generated `.desktop` entry through `gio launch`, waits for the
+  packaged GUI process to remain alive through startup, and cleans it up. The
+  same check passed locally against the isolated Linux install using the CI
+  offscreen Qt configuration.

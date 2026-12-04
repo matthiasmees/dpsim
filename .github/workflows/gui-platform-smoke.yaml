@@ -90,3 +90,33 @@ jobs:
             prefix="$GITHUB_WORKSPACE/gui-package"
             "$prefix/bin/dpsim-gui" --verify-theme-consistency
             "$prefix/bin/dpsim-gui" --run-case PF ieee9-pf
+            launcher_config="$GITHUB_WORKSPACE/gui-launch-config"
+            mkdir -p "$launcher_config"
+            export PATH="$prefix/bin:$PATH"
+            export XDG_CONFIG_HOME="$launcher_config"
+            export XDG_DATA_DIRS="$prefix/share:/usr/local/share:/usr/share"
+            gio launch "$prefix/share/applications/dpsim-gui.desktop"
+            launcher_pid=""
+            cleanup_launcher() {
+              if [[ -n "$launcher_pid" ]] && kill -0 "$launcher_pid" 2>/dev/null; then
+                kill -TERM "$launcher_pid"
+              fi
+            }
+            trap cleanup_launcher EXIT
+            for attempt in {1..40}; do
+              launcher_pid="$(pgrep -n -x dpsim-gui || true)"
+              if [[ -n "$launcher_pid" ]]; then
+                break
+              fi
+              sleep 0.25
+            done
+            if [[ -z "$launcher_pid" ]]; then
+              echo "Desktop entry did not start dpsim-gui."
+              exit 1
+            fi
+            sleep 3
+            if ! kill -0 "$launcher_pid" 2>/dev/null; then
+              echo "Desktop-launched dpsim-gui exited during startup."
+              exit 1
+            fi
+            echo "Desktop entry kept dpsim-gui running through startup."
