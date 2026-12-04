@@ -741,3 +741,13 @@ cross-profile object merging. The controller keeps source selection, CGMES
 profile compatibility decisions, domain mapping, and live-model application.
 The macOS Release GUI target rebuilt successfully. Linux and Windows import
 behavior remain pending.
+
+## CIM domain adapter extraction (2026-12-04)
+
+CGMES profile assessment and electrical object mapping now live in
+`DpsimCimNetworkAdapter`. It takes the reader's merged object graph and
+returns the editable network configuration, import notices, or structured
+validation errors. The controller now owns archive/file selection and applies
+the completed configuration only after conversion succeeds. The macOS Release
+GUI target rebuilt successfully; Linux and Windows import/numerical parity
+remain pending.

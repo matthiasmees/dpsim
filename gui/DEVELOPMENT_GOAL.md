@@ -37,6 +37,11 @@ claim that the full scope is complete.
 
 ## Current checkpoint
 
+- CGMES profile assessment and RDF-to-network conversion now live in
+  `DpsimCimNetworkAdapter`; the controller applies the returned configuration
+  only after conversion succeeds. The macOS Release GUI target rebuilt;
+  Linux and Windows import/numerical validation remains pending.
+
 - RDF/XML parsing for CIM imports now lives in `DpsimCimRdfReader`; CGMES
   compatibility and electrical-network mapping stay in the controller. The
   macOS Release GUI target rebuilt; Linux and Windows import validation remains

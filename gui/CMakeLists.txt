@@ -56,6 +56,8 @@ qt_add_executable(dpsim-gui
 	DpsimCimExporter.h
 	DpsimCimRdfReader.cpp
 	DpsimCimRdfReader.h
+	DpsimCimNetworkAdapter.cpp
+	DpsimCimNetworkAdapter.h
 	DpsimIeee9Runner.h
 	DpsimEmt3CaseGenerator.cpp
 	DpsimEmt3CaseGenerator.h
