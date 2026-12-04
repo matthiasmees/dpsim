@@ -1953,3 +1953,8 @@ claim that the full scope is complete.
   route geometry now live there too. The macOS Release GUI build and focused
   port-connection, symbol-asset, layout/zoom stress, and large-network
   interaction CTests passed (4/4). Linux and Windows validation remain pending.
+- Palette drag state (2026-12-04): the component palette now owns drag kind and
+  pointer coordinates used by its drag gesture and canvas drag overlay. The
+  root window exposes aliases for the existing overlay and test entry points.
+  The macOS Release GUI build and focused component-drop CTest passed; Linux
+  and Windows validation remain pending.

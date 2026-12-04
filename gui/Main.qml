@@ -297,9 +297,9 @@ ApplicationWindow {
 	property point contextCanvasPosition: Qt.point(0.5, 0.5)
 	property alias awaitingPaletteComponent: canvasEditingState.awaitingPaletteComponent
 	property var pendingWire: null
-	property string paletteDragKind: ""
-	property real paletteDragX: 0
-	property real paletteDragY: 0
+	property alias paletteDragKind: componentPalettePanel.paletteDragKind
+	property alias paletteDragX: componentPalettePanel.paletteDragX
+	property alias paletteDragY: componentPalettePanel.paletteDragY
 	property alias dragPreview: canvasEditingState.dragPreview
 	property alias dragCommitInProgress: canvasEditingState.dragCommitInProgress
 	property alias fitCanvasAfterLayout: canvasViewportState.fitCanvasAfterLayout

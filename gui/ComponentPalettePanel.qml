@@ -7,6 +7,9 @@ Rectangle {
 	property var hostWindow
 	property var controller
 	property var collapsedGroups: ({})
+	property string paletteDragKind: ""
+	property real paletteDragX: 0
+	property real paletteDragY: 0
 
 	visible: hostWindow.leftPanelExpanded && !hostWindow.isCppReadonly()
 	color: hostWindow.colorPanel
@@ -89,7 +92,7 @@ Rectangle {
 				objectName: "componentPaletteBlock-" + componentKind
 				property string componentKind: modelData.kind
 				width: ListView.view.width; height: palettePanel.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 52; radius: 7
-				color: hostWindow.paletteDragKind === componentKind ? hostWindow.colorAccentSoft : hostWindow.colorRaised
+				color: palettePanel.paletteDragKind === componentKind ? hostWindow.colorAccentSoft : hostWindow.colorRaised
 				visible: height > 0
 				border.color: hostWindow.colorLine
 				RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
@@ -112,30 +115,30 @@ Rectangle {
 						var position = paletteBlock.mapToItem(hostWindow.dragLayer, mouse.x, mouse.y)
 						startX = position.x
 						startY = position.y
-						hostWindow.paletteDragKind = ""
-						hostWindow.paletteDragX = position.x
-						hostWindow.paletteDragY = position.y
+						palettePanel.paletteDragKind = ""
+						palettePanel.paletteDragX = position.x
+						palettePanel.paletteDragY = position.y
 					}
 					onPositionChanged: function(mouse) {
 						if (!trackingPaletteDrag) return
 						var position = paletteBlock.mapToItem(hostWindow.dragLayer, mouse.x, mouse.y)
-						hostWindow.paletteDragX = position.x
-						hostWindow.paletteDragY = position.y
-						if (hostWindow.paletteDragKind === "" && Math.hypot(position.x - startX, position.y - startY) >= 8)
-							hostWindow.paletteDragKind = componentKind
+						palettePanel.paletteDragX = position.x
+						palettePanel.paletteDragY = position.y
+						if (palettePanel.paletteDragKind === "" && Math.hypot(position.x - startX, position.y - startY) >= 8)
+							palettePanel.paletteDragKind = componentKind
 					}
 					onReleased: function(mouse) {
 						var position = paletteBlock.mapToItem(hostWindow.dragLayer, mouse.x, mouse.y)
-						hostWindow.paletteDragX = position.x
-						hostWindow.paletteDragY = position.y
-						if (hostWindow.paletteDragKind === componentKind)
+						palettePanel.paletteDragX = position.x
+						palettePanel.paletteDragY = position.y
+						if (palettePanel.paletteDragKind === componentKind)
 							hostWindow.finishPaletteDrop(componentKind)
 						if (hostWindow.awaitingPaletteComponent) {
-							if (hostWindow.paletteDragKind === "")
+							if (palettePanel.paletteDragKind === "")
 								hostWindow.finishPalettePlacementAtContext(componentKind)
 							else hostWindow.awaitingPaletteComponent = false
 						}
-						hostWindow.paletteDragKind = ""
+						palettePanel.paletteDragKind = ""
 						trackingPaletteDrag = false
 					}
 				}
