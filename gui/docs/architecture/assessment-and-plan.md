@@ -1440,3 +1440,13 @@ shared `GuiLayoutConfiguration` utility used by both layout and demo loading.
 The macOS Release GUI built, and the C++ read-only import, import/export, and
 source-path checks passed (3/3). No `examples/cim/` examples were run. Linux
 and Windows validation remain pending.
+
+## Controller simulation lifecycle extraction (2026-12-04)
+
+Preflight, validation highlighting, run IDs and revisions, worker launch,
+progress updates, cancellation, result publication, and contextual failure
+reporting now live in `GuiControllerSimulation.cpp`. The same controller API
+and worker/thread ownership remain in place. Model identifiers used in
+diagnostics now come from the shared `GuiModelIdentifiers` helper. The macOS
+Release GUI built, and the sequential-runs workflow passed. Linux and Windows
+validation remain pending.
