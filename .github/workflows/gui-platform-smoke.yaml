@@ -79,8 +79,15 @@ jobs:
           shell: bash
           run: cmake -DPREFIX="$GITHUB_WORKSPACE/gui-package" -P gui/VerifyGuiInstall.cmake
         - name: Run platform smoke tests
+          if: runner.os != 'Linux'
           shell: bash
           run: ctest --test-dir build-gui --output-on-failure -R 'dpsim-gui-(cim-import|ieee118-open|theme-consistency)'
+        - name: Run Linux parity regression tests
+          if: runner.os == 'Linux'
+          shell: bash
+          run: >-
+            ctest --test-dir build-gui --output-on-failure --parallel 2
+            -R 'dpsim-gui-(cpp-readonly-import|cpp-import-export|cpp-import-path|case-file-roundtrip|project-persistence|component-drop|component-port-connection|large-network-interactions|layout-zoom-stress|power-flow-roles|logging-checkbox|logging-settings|plot-render-cache|plot-workspace|sequential-runs|emt3-canvas-ui|cim-import|ieee118-open|theme-consistency)'
         - name: Run installed Linux application checks
           if: runner.os == 'Linux'
           shell: bash

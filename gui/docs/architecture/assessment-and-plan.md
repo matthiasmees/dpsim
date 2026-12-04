@@ -89,7 +89,7 @@ Full Linux CTest run on the Release build after these fixes: 51/51 passed. The n
 
 After that full run, commit `fb19c99a` changed `GuiController::autoLayoutAsync` to run a single layout worker at a time and retain only the newest changed request while a worker finishes. The IEEE118 stress verifier now issues 16 changed-input requests and asserts the final layout is applied and peak concurrent workers is one. The Release build and focused `dpsim-gui-layout-zoom-stress` check passed after the change (12.91 s in the latest run). This measures worker concurrency and GUI responsiveness; it does not claim an IEEE118 solver-performance improvement.
 
-The platform CI job checks Linux QML startup with the passing theme verifier and tests the installed Linux IEEE9 PF path. The symbol verifier now enters the tiled detail view before inspecting live QML image instances, so headless CI covers active SVG loading as well as tint and orientation URLs.
+The platform CI job checks Linux QML startup with the passing theme verifier and tests the installed Linux IEEE9 PF path. Its Linux job also runs the focused parity regression group for C++ import/export and read-only examples, `.sim` and project persistence, canvas drop/rotation/connection interactions, IEEE9/39/118 layout stress, PF roles, logging, plotting, sequential runs, EMT canvas editing, and CIM imports. The symbol verifier now enters the tiled detail view before inspecting live QML image instances, so headless CI covers active SVG loading as well as tint and orientation URLs.
 
 ## Stability and cross-platform requirements added to the work plan
 
@@ -231,3 +231,15 @@ desktop run, not a controlled comparison; it confirms current behavior and
 provides a fresh baseline without claiming that the discarded experiment
 improved it. The 50 ms interaction target and visible freeze reproduction
 remain open.
+
+## Linux CI parity regression expansion (2026-12-04)
+
+The Linux platform workflow previously ran only the common CIM-import,
+IEEE118-open, and theme verifiers before its installed-app checks. It now runs
+an additional 22-test parity group covering read-only and roundtrip C++ import,
+case/project persistence, drag/drop and rotated-port connection interactions,
+IEEE9/39/118 layout/zoom stress, power-flow roles, logging preferences,
+plotting, sequential runs, EMT canvas editing, and CIM import fixtures. The
+same CTest selection passed locally on the current Release build (22/22 in
+34.51 seconds). The long network-benchmark verifier stays outside this platform
+smoke group; the full local suite remains the broader Linux regression gate.
