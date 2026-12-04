@@ -192,13 +192,13 @@ QVariantMap componentModelMapping(const QString &kind) {
 }
 
 QString componentModelForDomain(const QString &kind, const QString &domain) {
-  const QVariantMap mapping = componentModelMapping(kind);
+  const Mapping mapping = mappingFor(kind);
   if (domain == QStringLiteral("PF"))
-    return mapping.value(QStringLiteral("pfModel")).toString();
+    return QString::fromLatin1(mapping.pf);
   if (domain == QStringLiteral("DP"))
-    return mapping.value(QStringLiteral("dpSsnModel")).toString();
+    return QString::fromLatin1(mapping.dpSsn);
   if (domain == QStringLiteral("EMT"))
-    return mapping.value(QStringLiteral("emtSsnModel")).toString();
+    return QString::fromLatin1(mapping.emtSsn);
   return {};
 }
 

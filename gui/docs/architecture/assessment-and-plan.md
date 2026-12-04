@@ -1059,3 +1059,13 @@ unsaved-import rows are composed beside the store's existing project and
 validation rules. This reduces UI-facade responsibility without changing the
 Network Library data shape. The macOS Release GUI build passed; interactive UI
 and Linux/Windows validation remain pending.
+
+## Direct component model lookup (2026-12-04)
+
+`componentModelForDomain` now reads the selected PF, DP, or EMT model directly
+from the shared registry entry instead of constructing a complete `QVariantMap`
+and mapped-domain list for every lookup. Model names and domain support are
+unchanged; the per-component runner path avoids building unused metadata. The
+macOS Release GUI target rebuilt successfully; numerical and Linux/Windows
+validation remain pending, and no runtime speedup is claimed without a
+measurement.
