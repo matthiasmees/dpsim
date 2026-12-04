@@ -1200,3 +1200,12 @@ mutating controller state. `GuiController` retains template registration,
 document dirty-state changes, signals, and user-facing errors. The macOS
 Release GUI build passed, along with `cpp-readonly-import`, `cpp-import-path`,
 and `cpp-import-export` (3/3). Linux and Windows validation remain pending.
+
+## C++ source export ownership (2026-12-04)
+
+`GuiCppExampleExport` now handles read-only source copies, registered example
+copies, network-to-C++ generation, atomic output, and optional integration into
+the DPsim examples build. `GuiController` retains the output-selection,
+registration notification, and user feedback workflow. The macOS Release GUI
+build and `cpp-import-export` regression passed. Linux and Windows validation
+remain pending.

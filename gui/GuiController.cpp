@@ -10,6 +10,7 @@
 #include "DpsimCppNetworkAdapter.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
+#include "GuiCppExampleExport.h"
 #include "GuiCppExampleImport.h"
 #include "GuiCsvExport.h"
 #include "GuiPaths.h"
@@ -3130,184 +3131,20 @@ bool GuiController::exportCpp(const QUrl &fileUrl, bool integrateToDpsim) {
     appendLog(QStringLiteral("C++ export canceled: choose an output file."));
     return false;
   }
-  if (m_templateId == QStringLiteral("cpp-readonly")) {
-    const QByteArray source =
-        m_configuration.value(QStringLiteral("cppSourceText"))
-            .toString()
-            .toUtf8();
-    QString outputPath = path;
-    if (QFileInfo(outputPath)
-            .suffix()
-            .compare(QStringLiteral("cpp"), Qt::CaseInsensitive) != 0)
-      outputPath += QStringLiteral(".cpp");
-    QSaveFile output(outputPath);
-    if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
-        output.write(source) != source.size() || !output.commit()) {
-      reportError(
-          QStringLiteral("Could not save DPsim C++ source"),
-          output.errorString(),
-          QStringLiteral("Choose another writable location and try again."));
-      return false;
-    }
-    if (integrateToDpsim) {
-      QVariantMap registration;
-      QString integrationError;
-      if (!DpsimCppExampleIntegration::integrateCppExportIntoDpsim(
-              m_dpsimSourceRoot, outputPath, source, &registration,
-              &integrationError)) {
-        reportError(QStringLiteral("Could not integrate DPsim C++ example"),
-                    integrationError,
-                    QStringLiteral(
-                        "Select the DPsim source checkout with a configured "
-                        "examples build, then choose a unique .cpp filename."));
-        return false;
-      }
-      m_adapter.registerCppExample(registration);
-      emit templatesChanged();
-    }
-    appendLog(QStringLiteral("Exported read-only DPsim source to %1.")
-                  .arg(QFileInfo(outputPath).fileName()));
-    return true;
-  }
-  if (m_templateId.startsWith(QStringLiteral("cpp-"))) {
-    QVariantMap entry;
-    for (const QVariant &candidate : m_adapter.templates()) {
-      const QVariantMap map = candidate.toMap();
-      if (map.value(QStringLiteral("id")).toString() == m_templateId) {
-        entry = map;
-        break;
-      }
-    }
-    const QString relativeSource =
-        entry.value(QStringLiteral("source")).toString();
-    const QString sourcePath = GuiPaths::cppExampleSourceFile(relativeSource);
-    QFile input(sourcePath);
-    if (entry.isEmpty() || sourcePath.isEmpty() ||
-        !input.open(QIODevice::ReadOnly)) {
-      reportError(QStringLiteral("Could not export built-in C++ example"),
-                  QStringLiteral("The original example source is not available "
-                                 "in this installation."),
-                  QStringLiteral("Use a development build that includes the "
-                                 "C++ example sources."));
-      return false;
-    }
-    const QByteArray source = input.readAll();
-    QString outputPath = path;
-    if (QFileInfo(outputPath)
-            .suffix()
-            .compare(QStringLiteral("cpp"), Qt::CaseInsensitive) != 0)
-      outputPath += QStringLiteral(".cpp");
-    QSaveFile output(outputPath);
-    if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
-        output.write(source) != source.size() || !output.commit()) {
-      reportError(
-          QStringLiteral("Could not save DPsim C++ source"),
-          output.errorString(),
-          QStringLiteral("Choose another writable location and try again."));
-      return false;
-    }
-    if (integrateToDpsim) {
-      QVariantMap registration;
-      QString integrationError;
-      if (!DpsimCppExampleIntegration::integrateCppExportIntoDpsim(
-              m_dpsimSourceRoot, outputPath, source, &registration,
-              &integrationError)) {
-        reportError(QStringLiteral("Could not integrate DPsim C++ example"),
-                    integrationError,
-                    QStringLiteral(
-                        "Select the DPsim source checkout with a configured "
-                        "examples build, then choose a unique .cpp filename."));
-        return false;
-      }
-      m_adapter.registerCppExample(registration);
-      emit templatesChanged();
-    }
-    appendLog(QStringLiteral("Exported built-in example %1 to %2.")
-                  .arg(entry.value(QStringLiteral("name")).toString(),
-                       QFileInfo(outputPath).fileName()));
-    return true;
-  }
-  QVariantMap exportConfiguration = m_configuration;
-  if (m_templateId == QStringLiteral("cim-import") ||
-      m_templateId == QStringLiteral("ieee39") ||
-      m_templateId == QStringLiteral("ieee118") ||
-      m_templateId == QStringLiteral("ieee9-pf")) {
-    exportConfiguration =
-        DpsimCppNetworkAdapter::canvasConfigurationForNetwork(m_configuration);
-    if (exportConfiguration.isEmpty()) {
-      reportError(
-          QStringLiteral("Could not export this network as C++"),
-          QStringLiteral("The loaded network does not contain a connected bus "
-                         "model with a reference source."),
-          QStringLiteral("Load a complete CIM grid with a reference machine "
-                         "or choose a supported built-in grid."));
-      return false;
-    }
-  } else if (m_templateId != QStringLiteral("emt3-canvas")) {
-    reportError(
-        QStringLiteral("Could not export this model as C++"),
-        QStringLiteral(
-            "C++ export supports editable three-phase canvas models, loaded "
-            "CIM networks, and registered C++ examples."),
-        QStringLiteral(
-            "Load a supported grid or create an editable three-phase "
-            "canvas model, then use File → Export to C++."));
-    return false;
-  }
 
-  const QVariantMap generated =
-      DpsimEmt3CaseGenerator::generate(exportConfiguration);
-  const QStringList errors =
-      generated.value(QStringLiteral("errors")).toStringList();
-  if (!generated.value(QStringLiteral("runnable")).toBool() ||
-      !errors.isEmpty()) {
-    reportError(
-        QStringLiteral("Could not generate DPsim C++ source"),
-        errors.isEmpty()
-            ? QStringLiteral(
-                  "The current model is not supported by the C++ generator.")
-            : errors.join(QLatin1Char('\n')),
-        QStringLiteral(
-            "Resolve the model validation issues and try the export again."));
-    return false;
-  }
-
-  QString outputPath = path;
-  if (QFileInfo(outputPath)
-          .suffix()
-          .compare(QStringLiteral("cpp"), Qt::CaseInsensitive) != 0)
-    outputPath += QStringLiteral(".cpp");
-  QSaveFile output(outputPath);
-  const QByteArray source =
-      generated.value(QStringLiteral("source")).toString().toUtf8();
-  if (!output.open(QIODevice::WriteOnly | QIODevice::Text) ||
-      output.write(source) != source.size() || !output.commit()) {
-    reportError(
-        QStringLiteral("Could not save DPsim C++ source"), output.errorString(),
-        QStringLiteral("Choose another writable location and try again."));
+  const GuiCppExampleExport::Result exported = GuiCppExampleExport::write(
+      m_templateId, m_configuration, m_adapter.templates(), m_dpsimSourceRoot,
+      path, integrateToDpsim);
+  if (!exported.success) {
+    reportError(exported.errorTitle, exported.errorMessage,
+                exported.errorGuidance);
     return false;
   }
   if (integrateToDpsim) {
-    QVariantMap registration;
-    QString integrationError;
-    if (!DpsimCppExampleIntegration::integrateCppExportIntoDpsim(
-            m_dpsimSourceRoot, outputPath, source, &registration,
-            &integrationError)) {
-      reportError(QStringLiteral("Could not integrate DPsim C++ example"),
-                  integrationError,
-                  QStringLiteral(
-                      "Select the DPsim source checkout with a configured "
-                      "examples build, then choose a unique .cpp filename."));
-      return false;
-    }
-    m_adapter.registerCppExample(registration);
+    m_adapter.registerCppExample(exported.registration);
     emit templatesChanged();
   }
-  appendLog(QStringLiteral("Exported the %1 network as DPsim C++ to %2.")
-                .arg(m_templateId == QStringLiteral("emt3-canvas")
-                         ? QStringLiteral("editable canvas")
-                         : QStringLiteral("loaded grid"),
-                     QFileInfo(outputPath).fileName()));
+  appendLog(exported.logMessage);
   return true;
 }
 

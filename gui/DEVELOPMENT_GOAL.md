@@ -1802,3 +1802,8 @@ claim that the full scope is complete.
   and emits UI feedback. The macOS Release GUI build plus read-only import,
   import-path, and import/export regressions passed. Linux and Windows
   validation remain pending.
+- C++ source export ownership (2026-12-04): read-only and registered source
+  copies, generated network source, atomic file output, and optional DPsim
+  integration now share `GuiCppExampleExport`; the controller retains dialog,
+  registration, and activity-log behavior. The macOS Release build and C++
+  import/export regression passed. Linux and Windows validation remain pending.
