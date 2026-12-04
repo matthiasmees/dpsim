@@ -1963,3 +1963,8 @@ claim that the full scope is complete.
   aliases so existing panels and windows share the same palette. The macOS
   Release GUI build and theme-consistency CTest passed; Linux and Windows
   validation remain pending.
+- Plot Workspace export ownership (2026-12-04): tile and overlay CSV column
+  projection plus CSV/image export orchestration now live in
+  `PlotWorkspaceState.qml`. `Main.qml` retains compatibility entry points and
+  the workspace window lifecycle. The macOS Release build and plot-workspace
+  CTest passed; Linux and Windows validation remain pending.

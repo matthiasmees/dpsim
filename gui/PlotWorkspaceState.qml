@@ -410,6 +410,45 @@ QtObject {
 		return overlays
 	}
 
+	function csvColumns() {
+		var columns = [], count = hostWindow.plotWorkspaceRows * hostWindow.plotWorkspaceColumns
+		var runLabels = workspaceRunLabels()
+		for (var i = 0; i < count; i++) {
+			var config = tileConfiguration(i), signal = tileSignal(i)
+			if (!signal.values || !signal.values.length) continue
+			var runName = config.run >= 0 && config.run < runLabels.length ? runLabels[config.run] : "Current run"
+			var title = config.title || signal.name
+			columns.push({run: runName, plot: title + " · " + signal.name, unit: signal.unit,
+				values: signal.values, times: signal.times || [], labels: signal.labels || []})
+			var overlays = tileOverlays(i)
+			for (var oi = 0; oi < overlays.length; oi++) {
+				var overlay = overlays[oi]
+				var overlayRun = overlay.runIndex >= 0 && overlay.runIndex < runLabels.length
+					? runLabels[overlay.runIndex] : runName
+				columns.push({run: overlayRun, plot: title + " · " + overlay.name, unit: overlay.unit,
+					values: overlay.values, times: overlay.times || [], labels: overlay.labels || []})
+			}
+		}
+		return columns
+	}
+
+	function exportWorkspace(fileUrl) {
+		var path = String(fileUrl)
+		if (path.toLowerCase().endsWith(".csv"))
+			return controller.exportPlotWorkspaceCsvAsync(path, csvColumns())
+		var imagePath = controller.temporaryPlotWorkspaceImagePath()
+		hostWindow.plotWorkspaceWindow.grabWorkspaceImage(function(result) {
+			if (!result.saveToFile(imagePath)) {
+				controller.removeTemporaryPlotWorkspaceImage(imagePath)
+				controller.appendLog("Could not render the Plot Workspace export image.")
+				return
+			}
+			if (!controller.exportPlotWorkspaceImageAsync(imagePath, path))
+				controller.removeTemporaryPlotWorkspaceImage(imagePath)
+		})
+		return true
+	}
+
 	function saveCurrentPlotWorkspaceLayout() {
 		var name = hostWindow.plotWorkspaceLayoutName.trim()
 		if (!name) return
