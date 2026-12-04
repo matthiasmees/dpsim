@@ -32,39 +32,11 @@
 #include <stdexcept>
 
 namespace {
-QString installedExamplesManifestPath() {
-  const QDir applicationDirectory(QCoreApplication::applicationDirPath());
-#ifdef Q_OS_MACOS
-  const QString bundledManifest = QDir::cleanPath(applicationDirectory.filePath(
-      QStringLiteral("../Resources/dpsim-cxx-examples.json")));
-  if (QFileInfo::exists(bundledManifest))
-    return bundledManifest;
-#endif
-  return QDir::cleanPath(applicationDirectory.filePath(
-      QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
-      QStringLiteral("/dpsim-cxx-examples.json")));
-}
-
-bool runningFromBuildTree() {
-  const QString applicationDirectory =
-      QDir::cleanPath(QCoreApplication::applicationDirPath());
-  const QString buildGuiDirectory =
-      QDir::cleanPath(QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR))
-                          .filePath(QStringLiteral("gui")));
-  return applicationDirectory == buildGuiDirectory ||
-         applicationDirectory.startsWith(buildGuiDirectory + QDir::separator());
-}
-
 QString preferredExamplesManifestPath() {
   const QString buildManifest = QStringLiteral(DPSIM_GUI_CXX_MANIFEST);
-  const QString installedManifest = installedExamplesManifestPath();
-  const QStringList candidates =
-      runningFromBuildTree() ? QStringList{buildManifest, installedManifest}
-                             : QStringList{installedManifest, buildManifest};
-  for (const QString &candidate : candidates)
-    if (QFileInfo::exists(candidate))
-      return candidate;
-  return candidates.first();
+  return GuiPaths::preferredPath(buildManifest,
+                                 GuiPaths::installedExamplesManifestPath(),
+                                 GuiPaths::runningFromBuildTree());
 }
 
 QString guiDataPath(const QString &fileName) {
@@ -83,50 +55,18 @@ QVariantMap readNetworkTemplate(const QString &fileName) {
              : QVariantMap{};
 }
 
-QString installedExecutablePath(const QVariantMap &entry) {
-  const QString relativePath =
-      entry.value(QStringLiteral("installedExecutable")).toString();
-  if (relativePath.isEmpty())
-    return {};
-#ifdef Q_OS_MACOS
-  const QString bundledExecutable =
-      QDir(QCoreApplication::applicationDirPath())
-          .absoluteFilePath(QStringLiteral("../Helpers/cxx-examples/") +
-                            QFileInfo(relativePath).fileName());
-  if (QFileInfo::exists(bundledExecutable))
-    return bundledExecutable;
-#endif
-  const QString prefix = QDir(QCoreApplication::applicationDirPath())
-                             .absoluteFilePath(QStringLiteral(
-                                 DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR));
-  const QString candidate = QDir(prefix).absoluteFilePath(relativePath);
-  return QFileInfo::exists(candidate) ? candidate : QString{};
-}
-
 QString resolveExecutablePath(const QVariantMap &entry) {
   const QString buildExecutable =
       entry.value(QStringLiteral("executable")).toString();
-  const QString installedExecutable = installedExecutablePath(entry);
-  const QStringList candidates =
-      runningFromBuildTree()
-          ? QStringList{buildExecutable, installedExecutable}
-          : QStringList{installedExecutable, buildExecutable};
-  for (const QString &candidate : candidates)
-    if (!candidate.isEmpty() && QFileInfo::exists(candidate))
-      return candidate;
-  return {};
+  const QString installedExecutable = GuiPaths::installedCppExecutablePath(
+      entry.value(QStringLiteral("installedExecutable")).toString());
+  const QString resolved = GuiPaths::preferredPath(
+      buildExecutable, installedExecutable, GuiPaths::runningFromBuildTree());
+  return QFileInfo::exists(resolved) ? resolved : QString{};
 }
 
 QString resolveSymbolDirectory() {
-  const QString buildDirectory = QStringLiteral(DPSIM_GUI_SYMBOL_DIR);
-  if (QFileInfo::exists(buildDirectory))
-    return buildDirectory;
-  const QString installedDirectory =
-      QDir(QCoreApplication::applicationDirPath())
-          .filePath(QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR) +
-                    QStringLiteral("/Visuals"));
-  return QFileInfo::exists(installedDirectory) ? installedDirectory
-                                               : buildDirectory;
+  return GuiPaths::symbolDirectory();
 }
 
 QString graphvizPluginDirectory(const QString &buildDirectory) {
@@ -600,7 +540,7 @@ QVariantMap DpsimSimulationAdapter::run(
     if (!forceGeneratedForVerification)
       throw std::invalid_argument(
           inProcessErrors.join(QLatin1Char('\n')).toStdString());
-    if (!runningFromBuildTree())
+    if (!GuiPaths::runningFromBuildTree())
       throw std::invalid_argument(
           forceGeneratedForVerification
               ? "The generated EMT verification path is only available in a "
@@ -767,13 +707,13 @@ QVariantMap DpsimSimulationAdapter::run(
           "C++ example catalog entry has no executable or build target.");
     QString buildDirectory =
         entry.value(QStringLiteral("buildDirectory")).toString();
-    if (buildDirectory.isEmpty() && runningFromBuildTree())
+    if (buildDirectory.isEmpty() && GuiPaths::runningFromBuildTree())
       buildDirectory = QStringLiteral(DPSIM_GUI_BUILD_DIR);
     const bool canBuildFromRegisteredSource =
         !entry.value(QStringLiteral("sourceRoot")).toString().isEmpty() &&
         !buildDirectory.isEmpty();
     const bool canBuildInDevelopmentTree =
-        (runningFromBuildTree() || canBuildFromRegisteredSource) &&
+        (GuiPaths::runningFromBuildTree() || canBuildFromRegisteredSource) &&
         !target.isEmpty();
     // The build tree already carries one executable per catalog entry. Avoid
     // invoking `cmake --build` for every import: even an up-to-date build

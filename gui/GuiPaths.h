@@ -14,6 +14,111 @@
 #include <algorithm>
 
 namespace GuiPaths {
+inline bool runningFromBuildTree(const QString &applicationDirectory,
+                                 const QString &buildGuiDirectory) {
+  const QString application = QDir::cleanPath(applicationDirectory);
+  const QString buildGui = QDir::cleanPath(buildGuiDirectory);
+  return application == buildGui ||
+         application.startsWith(buildGui + QDir::separator());
+}
+
+inline bool runningFromBuildTree() {
+  return runningFromBuildTree(
+      QCoreApplication::applicationDirPath(),
+      QDir(QStringLiteral(DPSIM_GUI_BUILD_DIR)).filePath(QStringLiteral("gui")));
+}
+
+inline QString preferredPath(const QString &buildPath,
+                             const QString &installedPath,
+                             bool preferBuildPath) {
+  const QStringList candidates = preferBuildPath
+                                     ? QStringList{buildPath, installedPath}
+                                     : QStringList{installedPath, buildPath};
+  for (const QString &candidate : candidates)
+    if (!candidate.isEmpty() && QFileInfo::exists(candidate))
+      return candidate;
+  return candidates.first();
+}
+
+inline QString installedExamplesManifestPath(
+    const QString &applicationDirectory,
+    const QString &installDataDirectoryFromBindir, bool bundledApplication) {
+  const QDir application(applicationDirectory);
+  if (bundledApplication) {
+    const QString bundledPath = QDir::cleanPath(application.filePath(
+        QStringLiteral("../Resources/dpsim-cxx-examples.json")));
+    if (QFileInfo::exists(bundledPath))
+      return bundledPath;
+  }
+  return QDir::cleanPath(application.filePath(
+      installDataDirectoryFromBindir +
+      QStringLiteral("/dpsim-cxx-examples.json")));
+}
+
+inline QString installedExamplesManifestPath() {
+#ifdef Q_OS_MACOS
+  constexpr bool bundledApplication = true;
+#else
+  constexpr bool bundledApplication = false;
+#endif
+  return installedExamplesManifestPath(
+      QCoreApplication::applicationDirPath(),
+      QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR),
+      bundledApplication);
+}
+
+inline QString installedCppExecutablePath(
+    const QString &relativePath, const QString &applicationDirectory,
+    const QString &installPrefixFromBindir, bool bundledApplication) {
+  if (relativePath.isEmpty())
+    return {};
+  const QDir application(applicationDirectory);
+  if (bundledApplication) {
+    const QString bundledPath = QDir::cleanPath(application.absoluteFilePath(
+        QStringLiteral("../Helpers/cxx-examples/") +
+        QFileInfo(relativePath).fileName()));
+    if (QFileInfo::exists(bundledPath))
+      return bundledPath;
+  }
+  const QString prefix =
+      application.absoluteFilePath(installPrefixFromBindir);
+  const QString candidate =
+      QDir::cleanPath(QDir(prefix).absoluteFilePath(relativePath));
+  return QFileInfo::exists(candidate) ? candidate : QString{};
+}
+
+inline QString installedCppExecutablePath(const QString &relativePath) {
+#ifdef Q_OS_MACOS
+  constexpr bool bundledApplication = true;
+#else
+  constexpr bool bundledApplication = false;
+#endif
+  return installedCppExecutablePath(
+      relativePath, QCoreApplication::applicationDirPath(),
+      QStringLiteral(DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR),
+      bundledApplication);
+}
+
+inline QString symbolDirectory(const QString &buildDirectory,
+                               const QString &applicationDirectory,
+                               const QString &installDataDirectoryFromBindir) {
+  if (QFileInfo::exists(buildDirectory))
+    return buildDirectory;
+  const QString installedDirectory =
+      QDir::cleanPath(QDir(applicationDirectory)
+                          .filePath(installDataDirectoryFromBindir +
+                                    QStringLiteral("/Visuals")));
+  return QFileInfo::exists(installedDirectory) ? installedDirectory
+                                               : buildDirectory;
+}
+
+inline QString symbolDirectory() {
+  return symbolDirectory(
+      QStringLiteral(DPSIM_GUI_SYMBOL_DIR),
+      QCoreApplication::applicationDirPath(),
+      QStringLiteral(DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR));
+}
+
 inline QString appDataDirectoryFromLocations(
     const QString &appDataLocation, const QString &appLocalDataLocation,
     const QString &homeLocation, const QString &tempLocation) {

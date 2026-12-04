@@ -1,5 +1,6 @@
 #include "GuiPaths.h"
 
+#include <QTemporaryDir>
 #include <QtTest>
 
 class GuiPathsTests : public QObject {
@@ -36,6 +37,112 @@ private slots:
 
   void returnsEmptyWhenNoWritableLocationExists() {
     QVERIFY(GuiPaths::appDataDirectoryFromLocations({}, {}, {}, {}).isEmpty());
+  }
+
+  void detectsBuildTreeSubdirectoriesWithoutMatchingSiblings() {
+    QVERIFY(GuiPaths::runningFromBuildTree(
+        QStringLiteral("/app/build/gui"), QStringLiteral("/app/build/gui")));
+    QVERIFY(GuiPaths::runningFromBuildTree(
+        QStringLiteral("/app/build/gui/plugins"),
+        QStringLiteral("/app/build/gui")));
+    QVERIFY(!GuiPaths::runningFromBuildTree(
+        QStringLiteral("/app/build/gui-tools"),
+        QStringLiteral("/app/build/gui")));
+  }
+
+  void prefersAvailableBuildOrInstalledResources() {
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QDir root(temporaryDirectory.path());
+    const QString buildPath = root.filePath(QStringLiteral("build/manifest.json"));
+    const QString installedPath =
+        root.filePath(QStringLiteral("install/manifest.json"));
+    QVERIFY(QDir().mkpath(QFileInfo(buildPath).absolutePath()));
+    QVERIFY(QDir().mkpath(QFileInfo(installedPath).absolutePath()));
+    QFile buildFile(buildPath);
+    QFile installedFile(installedPath);
+    QVERIFY(buildFile.open(QIODevice::WriteOnly));
+    QVERIFY(installedFile.open(QIODevice::WriteOnly));
+
+    QCOMPARE(GuiPaths::preferredPath(buildPath, installedPath, true), buildPath);
+    QCOMPARE(GuiPaths::preferredPath(buildPath, installedPath, false),
+             installedPath);
+    QCOMPARE(GuiPaths::preferredPath(QStringLiteral("missing"), installedPath,
+                                     true),
+             installedPath);
+  }
+
+  void resolvesBundleManifestAndExecutablePaths() {
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QDir root(temporaryDirectory.path());
+    const QString applicationDirectory =
+        root.filePath(QStringLiteral("Contents/MacOS"));
+    const QString manifestPath = root.filePath(
+        QStringLiteral("Contents/Resources/dpsim-cxx-examples.json"));
+    const QString executablePath = root.filePath(
+        QStringLiteral("Contents/Helpers/cxx-examples/example"));
+    QVERIFY(QDir().mkpath(applicationDirectory));
+    QVERIFY(QDir().mkpath(QFileInfo(manifestPath).absolutePath()));
+    QVERIFY(QDir().mkpath(QFileInfo(executablePath).absolutePath()));
+    QFile manifest(manifestPath);
+    QFile executable(executablePath);
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(executable.open(QIODevice::WriteOnly));
+
+    QCOMPARE(GuiPaths::installedExamplesManifestPath(
+                 applicationDirectory, QStringLiteral("../../../share/dpsim"),
+                 true),
+             QDir::cleanPath(manifestPath));
+    QCOMPARE(GuiPaths::installedCppExecutablePath(
+                 QStringLiteral("libexec/dpsim/example"), applicationDirectory,
+                 QStringLiteral("../../../"), true),
+             executablePath);
+  }
+
+  void resolvesInstalledResourcesOutsideApplicationBundles() {
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QDir root(temporaryDirectory.path());
+    const QString applicationDirectory = root.filePath(QStringLiteral("bin"));
+    const QString manifestPath = root.filePath(
+        QStringLiteral("share/dpsim/dpsim-cxx-examples.json"));
+    const QString executablePath =
+        root.filePath(QStringLiteral("libexec/dpsim/example.exe"));
+    const QString symbolDirectory =
+        root.filePath(QStringLiteral("share/dpsim/Visuals"));
+    QVERIFY(QDir().mkpath(applicationDirectory));
+    QVERIFY(QDir().mkpath(QFileInfo(manifestPath).absolutePath()));
+    QVERIFY(QDir().mkpath(QFileInfo(executablePath).absolutePath()));
+    QVERIFY(QDir().mkpath(symbolDirectory));
+    QFile manifest(manifestPath);
+    QFile executable(executablePath);
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(executable.open(QIODevice::WriteOnly));
+
+    QCOMPARE(GuiPaths::installedExamplesManifestPath(
+                 applicationDirectory, QStringLiteral("../share/dpsim"),
+                 false),
+             manifestPath);
+    QCOMPARE(GuiPaths::installedCppExecutablePath(
+                 QStringLiteral("libexec/dpsim/example.exe"),
+                 applicationDirectory, QStringLiteral(".."), false),
+             executablePath);
+    QCOMPARE(GuiPaths::symbolDirectory(QStringLiteral("missing-build-symbols"),
+                                       applicationDirectory,
+                                       QStringLiteral("../share/dpsim")),
+             symbolDirectory);
+  }
+
+  void prefersBuildSymbolDirectoryWhenPresent() {
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QDir root(temporaryDirectory.path());
+    const QString buildSymbols = root.filePath(QStringLiteral("build/Visuals"));
+    QVERIFY(QDir().mkpath(buildSymbols));
+    QCOMPARE(GuiPaths::symbolDirectory(buildSymbols, root.path(),
+                                       QStringLiteral("../share/dpsim")),
+             buildSymbols);
   }
 };
 

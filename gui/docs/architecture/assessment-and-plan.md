@@ -524,3 +524,13 @@ and settings test built; the settings test and Plot Workspace GUI integration
 check passed. A full-suite parallel attempt encountered timeouts in the long
 network benchmark and DP smoke cases and was stopped before the suite completed.
 Linux and Windows settings behavior remains pending.
+
+## Shared platform path resolvers (2026-12-04)
+
+Build-tree detection and installed C++ example manifest, helper executable,
+and symbol directory resolution now live in `GuiPaths`. `SimulationAdapter`
+uses these shared resolvers instead of owning separate macOS bundle paths and
+installed-prefix calculations. The path functions accept explicit roots and
+bundle-layout flags, so both bundle and non-bundle path rules can be checked on
+the current host. The macOS Release GUI rebuilt and the focused `dpsim-gui-paths`
+test passed. Linux and Windows native layout validation remains pending.
