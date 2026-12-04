@@ -651,3 +651,12 @@ keeps domain-specific event behavior in its existing owner while removing the
 popup layout from `Main.qml`. The macOS Release GUI rebuilt, and the EMT canvas
 UI interaction check passed with the events popup available alongside the
 canvas and results dock. Linux and Windows runtime validation remain pending.
+
+## Standard shortcut presentation compatibility (2026-12-04)
+
+Shortcut hints now bind through Qt Quick Controls' `sequences` property instead
+of its single `sequence` property. This preserves all key bindings associated
+with Qt standard keys and removes startup warnings that indicated alternate
+platform bindings were being dropped. The macOS Release GUI rebuilt, and the
+canvas settings launch verifier passed without the shortcut binding warnings.
+Linux and Windows native shortcut presentation remains pending.

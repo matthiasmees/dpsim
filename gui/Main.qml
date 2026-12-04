@@ -418,19 +418,19 @@ ApplicationWindow {
 	}
 	// Keep the menu labels and button tooltips tied to the same resolved,
 	// platform-native key sequences as the actions above.
-	Shortcut { id: saveShortcutHint; sequence: saveProjectAction.shortcut; enabled: false }
-	Shortcut { id: openShortcutHint; sequence: openProjectAction.shortcut; enabled: false }
-	Shortcut { id: undoShortcutHint; sequence: undoAction.shortcut; enabled: false }
-	Shortcut { id: redoShortcutHint; sequence: redoAction.shortcut; enabled: false }
-	Shortcut { id: findShortcutHint; sequence: findComponentAction.shortcut; enabled: false }
-	Shortcut { id: copyShortcutHint; sequence: copyComponentAction.shortcut; enabled: false }
-	Shortcut { id: pasteShortcutHint; sequence: pasteComponentAction.shortcut; enabled: false }
-	Shortcut { id: duplicateShortcutHint; sequence: duplicateComponentAction.shortcut; enabled: false }
-	Shortcut { id: rotateShortcutHint; sequence: rotateComponentAction.shortcut; enabled: false }
-	Shortcut { id: fitCanvasShortcutHint; sequence: fitCanvasAction.shortcut; enabled: false }
-	Shortcut { id: resetCanvasZoomShortcutHint; sequence: resetCanvasZoomAction.shortcut; enabled: false }
-	Shortcut { id: zoomCanvasInShortcutHint; sequence: zoomCanvasInAction.shortcut; enabled: false }
-	Shortcut { id: zoomCanvasOutShortcutHint; sequence: zoomCanvasOutAction.shortcut; enabled: false }
+	Shortcut { id: saveShortcutHint; sequences: [saveProjectAction.shortcut]; enabled: false }
+	Shortcut { id: openShortcutHint; sequences: [openProjectAction.shortcut]; enabled: false }
+	Shortcut { id: undoShortcutHint; sequences: [undoAction.shortcut]; enabled: false }
+	Shortcut { id: redoShortcutHint; sequences: [redoAction.shortcut]; enabled: false }
+	Shortcut { id: findShortcutHint; sequences: [findComponentAction.shortcut]; enabled: false }
+	Shortcut { id: copyShortcutHint; sequences: [copyComponentAction.shortcut]; enabled: false }
+	Shortcut { id: pasteShortcutHint; sequences: [pasteComponentAction.shortcut]; enabled: false }
+	Shortcut { id: duplicateShortcutHint; sequences: [duplicateComponentAction.shortcut]; enabled: false }
+	Shortcut { id: rotateShortcutHint; sequences: [rotateComponentAction.shortcut]; enabled: false }
+	Shortcut { id: fitCanvasShortcutHint; sequences: [fitCanvasAction.shortcut]; enabled: false }
+	Shortcut { id: resetCanvasZoomShortcutHint; sequences: [resetCanvasZoomAction.shortcut]; enabled: false }
+	Shortcut { id: zoomCanvasInShortcutHint; sequences: [zoomCanvasInAction.shortcut]; enabled: false }
+	Shortcut { id: zoomCanvasOutShortcutHint; sequences: [zoomCanvasOutAction.shortcut]; enabled: false }
 
 	Shortcut {
 		sequence: "Escape"
