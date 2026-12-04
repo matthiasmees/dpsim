@@ -1095,3 +1095,12 @@ It still creates old generated CSV/run-folder fixtures, exercises the
 production retention policy, and checks that plot archives are preserved.
 The macOS Release GUI target rebuilt successfully; runtime verification and
 Linux/Windows validation remain pending.
+
+## Single-instance verifier extraction (2026-12-04)
+
+The `--verify-single-instance` process-launch scenario now lives in
+`SingleInstanceVerifier`; `main.cpp` keeps the separate client-mode dispatch
+and normal application startup. The verifier still starts a second native GUI
+process, checks activation of the first instance, and enforces the existing
+timeouts. The macOS Release GUI target rebuilt successfully; runtime process
+behavior and Linux/Windows validation remain pending.

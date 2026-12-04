@@ -36,6 +36,8 @@ qt_add_executable(dpsim-gui
 	SimulationErrorDetails.h
 	SingleInstanceGuard.cpp
 	SingleInstanceGuard.h
+	SingleInstanceVerifier.cpp
+	SingleInstanceVerifier.h
 	GuiPaths.h
 	GuiCsvExport.cpp
 	GuiCsvExport.h
