@@ -6,6 +6,7 @@ import QtQuick.Dialogs
 import DPsim.Gui
 import "EngineeringUnits.js" as EngineeringUnits
 import "ParameterTableModel.js" as ParameterTableModel
+import "CanvasModel.js" as CanvasModel
 
 ApplicationWindow {
 	id: rootWindow
@@ -808,108 +809,8 @@ ApplicationWindow {
 	}
 
 	function componentBlocks() {
-		if (rootWindow.isEmtCanvas()) {
-			var nativeComponents = rootWindow.networkConfiguration.emt3Components || []
-			var nativeBlocks = []
-			for (var ni = 0; ni < nativeComponents.length; ni++) {
-				var native = nativeComponents[ni]
-				var ends = native.connections || []
-				var oneTerminal = Number(native.terminalCount) === 1
-				nativeBlocks.push({kind:native.kind, id:native.id, x:native.x, y:native.y,
-					title:native.title || native.kind, terminalCount:native.terminalCount, rotationDeg:native.rotationDeg || 0,
-					connections:ends, bus:oneTerminal ? (ends[0] || "") : "",
-					from:!oneTerminal ? (ends[0] || "") : "", to:!oneTerminal ? (ends[1] || "") : "",
-					fromBusPort:-1, toBusPort:-1, busPort:-1, removable:true, editable:true, emt3:true})
-			}
-			return nativeBlocks
-		}
-		if (rootWindow.isGenericCxxExample()) {
-			var topology = rootWindow.networkConfiguration.genericTopology || {}
-			var generic = topology.components || []
-			var rendered = []
-			for (var gi = 0; gi < generic.length; gi++) {
-				var part = generic[gi]
-				var title = part.title || part.name || part.id
-				var modelTypeLower = String(part.modelType || "").toLowerCase()
-				var identityLower = modelTypeLower + " " + String(part.name || part.title || part.id || "").toLowerCase()
-				var symbolKind = part.kind || "component"
-				if (part.kind === "source") title = "Source"
-				else if (part.kind === "load") title = "Load"
-				else if (part.kind === "line") title = "Line"
-				else if (part.kind === "transformer") title = "Transformer"
-				if (/(generator|synchron|syn.?gen|machine|networkinjection)/.test(identityLower) ||
-					/(^|[^a-z])gen([0-9]*|erator)([^a-z]|$)/.test(identityLower)) {
-					symbolKind = "generator"
-					title = "Generator"
-				}
-				rendered.push({kind:part.kind, id:part.id, x:part.x, y:part.y,
-					rotationDeg:part.rotationDeg || 0, symbolKind:symbolKind,
-					name:part.name || part.title || part.id, modelType:part.modelType || "", parameters:part.parameters || {}, generic:true,
-					from:part.from || "", to:part.to || "", bus:part.bus || "",
-					terminalCount:part.terminalCount,
-					fromBusPort:-1, toBusPort:-1, busPort:-1, title:title,
-					locked:true, removable:false})
-			}
-			return rendered
-		}
-		var config = rootWindow.networkConfiguration
-		var blocks = []
-		var isIeee9 = guiController.templateId === "ieee9-pf"
-		var buses = storedDiagramBuses()
-		var busesById = Object.create(null)
-		for (var bi = 0; bi < buses.length; bi++) busesById[buses[bi].id] = buses[bi]
-		function busById(id) {
-			return busesById[id] || null
-		}
-		function append(items, kind, key, lockedOverride) {
-			for (var j = 0; j < items.length; j++) {
-				var item = items[j]
-				var itemKind = item.kind || kind
-				var a = busById(item.from || item.bus)
-				var b = busById(item.to)
-				var defaultX = a && b ? (a.x + b.x) / 2 : (a ? Math.max(0.07, Math.min(0.93, a.x + (a.x > 0.5 ? 0.11 : -0.11))) : 0.5)
-				var defaultY = a && b ? (a.y + b.y) / 2 : (a ? a.y : 0.5)
-				blocks.push({kind: itemKind, id: item.id, x: item.x === undefined ? defaultX : item.x,
-					y: item.y === undefined ? defaultY : item.y, from: item.from || "", to: item.to || "",
-					rotationDeg: item.rotationDeg || 0, bus: item.bus || "",
-					fromBusPort: item.fromBusPort === undefined ? -1 : item.fromBusPort,
-					toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
-					busPort: item.busPort === undefined ? -1 : item.busPort,
-					symbolKind: item.symbolKind || key || (itemKind === "source" ? "generator" : itemKind),
-					title: item.name || (itemKind === "line" ? "PiLine" : (itemKind === "transformer" ? "Transformer" : (itemKind === "source" ? "Generator" : "PQ Load"))),
-					locked: lockedOverride === true || itemKind === "source", removable: lockedOverride !== true && itemKind !== "source", editable: lockedOverride !== true && itemKind !== "source"})
-			}
-		}
-		if (isIeee9) {
-			append(config.baseComponents || [], "component", "", true)
-			append(config.extraLines || [], "line")
-			append(config.extraTransformers || [], "transformer")
-		} else {
-			var sourceBus = busById(config.sourceBus)
-			if (sourceBus) blocks.push({kind:"source", symbolKind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false})
-			append(config.lines || [], "line")
-			append(config.transformers || [], "transformer")
-			append(config.generators || [], "source", "generator")
-		}
-		append(isIeee9 ? (config.extraLoads || []) : (config.loads || []), "load")
-		var addedComponents = config.emt3Components || []
-		for (var ai = 0; ai < addedComponents.length; ai++) {
-			var added = addedComponents[ai], addedEnds = added.connections || []
-			var oneEnd = Number(added.terminalCount) === 1
-			var firstBus = addedEnds.length > 0 ? busById(addedEnds[0]) : null
-			var secondBus = addedEnds.length > 1 ? busById(addedEnds[1]) : null
-			blocks.push({kind:added.kind, id:added.id, x:added.x === undefined ? (firstBus && secondBus ? (firstBus.x + secondBus.x) / 2 : (firstBus ? firstBus.x : 0.5)) : added.x,
-				y:added.y === undefined ? (firstBus && secondBus ? (firstBus.y + secondBus.y) / 2 : (firstBus ? firstBus.y : 0.5)) : added.y, rotationDeg:added.rotationDeg || 0,
-				terminalCount:added.terminalCount, connections:addedEnds,
-				bus:oneEnd ? (addedEnds[0] || "") : "", from:!oneEnd ? (addedEnds[0] || "") : "", to:!oneEnd ? (addedEnds[1] || "") : "",
-				fromBusPort:-1, toBusPort:-1, busPort:-1, title:added.title || added.kind, removable:true, editable:true, emt3:true})
-		}
-		var overrides = config.diagramPositions || {}
-		for (var oi = 0; oi < blocks.length; oi++) {
-			var saved = overrides[blocks[oi].id]
-			if (saved) { blocks[oi].x = saved.x; blocks[oi].y = saved.y; blocks[oi].rotationDeg = saved.rotationDeg || 0 }
-		}
-		return blocks
+		return CanvasModel.componentBlocks(guiController.templateId,
+			rootWindow.networkConfiguration, rootWindow.isGenericCxxExample())
 	}
 
 	function componentSymbolName(kind, title) {

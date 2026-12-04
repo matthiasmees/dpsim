@@ -37,6 +37,10 @@ claim that the full scope is complete.
 
 ## Current checkpoint
 
+- Source-specific network-to-canvas block projection now lives in
+  `CanvasModel.js`; `Main.qml` retains interaction and rendering. The macOS
+  Release GUI target rebuilt; Linux and Windows canvas behavior remains pending.
+
 - CGMES profile assessment and RDF-to-network conversion now live in
   `DpsimCimNetworkAdapter`; the controller applies the returned configuration
   only after conversion succeeds. The macOS Release GUI target rebuilt;

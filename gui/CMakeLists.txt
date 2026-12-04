@@ -103,6 +103,7 @@ qt_add_qml_module(dpsim-gui
 		NetworkLibraryWindow.qml
 		ParameterTableWindow.qml
 		ParameterTableModel.js
+		CanvasModel.js
 		PlotWorkspaceWindow.qml
 		LoggingSettingsPopup.qml
 		SimulationSettingsPopup.qml

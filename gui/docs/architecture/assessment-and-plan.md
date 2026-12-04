@@ -751,3 +751,23 @@ validation errors. The controller now owns archive/file selection and applies
 the completed configuration only after conversion succeeds. The macOS Release
 GUI target rebuilt successfully; Linux and Windows import/numerical parity
 remain pending.
+
+## Canvas source projection extraction (2026-12-04)
+
+The source-specific conversion from built-in, imported C++, and EMT network
+configuration into canvas component blocks now lives in `CanvasModel.js`.
+`Main.qml` provides the current template/configuration inputs and retains
+selection, interaction, and rendering. This creates a single reviewable model
+projection boundary without changing source restrictions or block metadata.
+The macOS Release GUI target rebuilt successfully; Linux and Windows canvas
+behavior remain pending.
+
+## Canvas source projection extraction (2026-12-04)
+
+The source-specific conversion from built-in, imported C++, and EMT network
+configuration into canvas component blocks now lives in `CanvasModel.js`.
+`Main.qml` provides the current template/configuration inputs and retains
+selection, interaction, and rendering. This creates a single reviewable model
+projection boundary without changing source restrictions or block metadata.
+macOS QML build validation is pending; Linux and Windows canvas behavior remain
+pending.
