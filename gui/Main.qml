@@ -841,6 +841,7 @@ ApplicationWindow {
 
 	function selectedComponentData() { return propertiesEditorState.selectedComponentData() }
 	function selectedParameterRows() { return propertiesEditorState.selectedParameterRows() }
+	function selectedComponentSupportsSetpoints() { return propertiesEditorState.selectedComponentSupportsSetpoints() }
 
 	// Native EMT component parameters are stored in SI. Scale only their
 	// presentation; writes convert back through displayFactor before reaching

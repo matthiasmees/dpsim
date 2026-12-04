@@ -110,25 +110,25 @@ Rectangle {
 							onEditingFinished: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, "resistanceOhm", Number(text))
 							onAccepted: focus = false
 						}
-						Label { visible: hostWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(hostWindow.selectedComponentKind); text: "Rated apparent power · VA"; color: hostWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: hostWindow.isEmtCanvas() && hostWindow.selectedComponentSupportsSetpoints(); text: "Rated apparent power · VA"; color: hostWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
-							visible: hostWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(hostWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							visible: hostWindow.isEmtCanvas() && hostWindow.selectedComponentSupportsSetpoints(); Layout.fillWidth: true; implicitHeight: 32
 							text: String(hostWindow.selectedComponentValue("ratedApparentPowerVA", 100000))
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onEditingFinished: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, "ratedApparentPowerVA", Number(text))
 							onAccepted: focus = false
 						}
-						Label { visible: hostWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(hostWindow.selectedComponentKind); text: "Active power setpoint · W"; color: hostWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: hostWindow.isEmtCanvas() && hostWindow.selectedComponentSupportsSetpoints(); text: "Active power setpoint · W"; color: hostWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
-							visible: hostWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(hostWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							visible: hostWindow.isEmtCanvas() && hostWindow.selectedComponentSupportsSetpoints(); Layout.fillWidth: true; implicitHeight: 32
 							text: String(hostWindow.selectedComponentValue("activePowerW", 30000))
 							validator: DoubleValidator { bottom: 0; top: 1e12; decimals: 6 }
 							onEditingFinished: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, "activePowerW", Number(text))
 							onAccepted: focus = false
 						}
-						Label { visible: hostWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(hostWindow.selectedComponentKind); text: "Voltage setpoint · V"; color: hostWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: hostWindow.isEmtCanvas() && hostWindow.selectedComponentSupportsSetpoints(); text: "Voltage setpoint · V"; color: hostWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
-							visible: hostWindow.isEmtCanvas() && ["synchronous-generator-ideal", "synchronous-generator-4pcm", "synchronous-generator-3vbr", "synchronous-generator-4pcm", "synchronous-generator-4vbr", "synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "ssn-gfm", "ssn-synchronous-generator", "synchronous-generator-transient-stability", "vsi-voltage-control-vco"].includes(hostWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
+							visible: hostWindow.isEmtCanvas() && hostWindow.selectedComponentSupportsSetpoints(); Layout.fillWidth: true; implicitHeight: 32
 							text: String(hostWindow.selectedComponentValue("voltageV", hostWindow.networkConfiguration.nominalVoltageV || 400))
 							validator: DoubleValidator { bottom: 0; top: 1e6; decimals: 6 }
 							onEditingFinished: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, "voltageV", Number(text))

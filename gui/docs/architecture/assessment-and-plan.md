@@ -1284,6 +1284,16 @@ resident set size of 2.12 GiB and zero swaps. The CTest wrapper termination
 remains unexplained. No `examples/cim/` files were edited or executed. Linux
 and Windows validation remain pending.
 
+## Generator setpoint editor policy (2026-12-04)
+
+The Blank Canvas property editor previously repeated the same list of
+generator kinds six times to decide whether rated-power, active-power, and
+voltage labels and inputs should appear. That UI policy now lives in
+`PropertiesEditorState.qml`, and all six bindings call the same predicate. The
+shared list also removes a duplicate `synchronous-generator-4pcm` entry. The
+macOS Release GUI build, EMT canvas UI, and network-validator checks passed
+(2/2); Linux and Windows validation remain pending.
+
 ## Cross-source component rotation and CIM canvas cache repair (2026-12-04)
 
 The shared rotate command now supports Blank Canvas, built-in networks,

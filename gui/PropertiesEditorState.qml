@@ -4,6 +4,18 @@ QtObject {
 	id: root
 	property var hostWindow
 	property var controller
+	readonly property var generatorSetpointKinds: [
+		"synchronous-generator-ideal", "synchronous-generator-3vbr",
+		"synchronous-generator-4pcm", "synchronous-generator-4vbr",
+		"synchronous-generator-5vbr", "synchronous-generator-6avbr",
+		"synchronous-generator-6bvbr", "synchronous-generator-vbr",
+		"synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal",
+		"ssn-gfm", "ssn-synchronous-generator",
+		"synchronous-generator-transient-stability", "vsi-voltage-control-vco"]
+
+	function selectedComponentSupportsSetpoints() {
+		return generatorSetpointKinds.indexOf(hostWindow.selectedComponentKind) >= 0
+	}
 
 	function selectedComponentData() {
 		if (!hostWindow.selectedComponentId) return null

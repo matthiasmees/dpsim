@@ -2029,3 +2029,9 @@ must be consistent across source types and operating systems.
   entry point. The macOS Release build plus benchmark switching, component
   drop, large-network interaction, and C++ import-path checks passed (4/4);
   Linux and Windows validation remain pending.
+- Generator setpoint editor policy (2026-12-04): the eligible Blank Canvas
+  generator kinds now live once in `PropertiesEditorState.qml`; all six related
+  label and input bindings use that shared rule. This also removed a duplicate
+  `synchronous-generator-4pcm` entry from the prior inline lists. The macOS
+  Release GUI build, EMT canvas UI, and network-validator checks passed (2/2).
+  Linux and Windows validation remain pending.
