@@ -386,3 +386,11 @@ while the component search field is active. Linux and Windows shortcut behavior
 has not yet been rerun on this revision and remains pending. Native modifier
 labels in the menus and interactive keyboard-layout checks should be reviewed
 on each OS before calling this parity complete.
+
+## Theme verifier extraction (2026-12-04)
+
+The Light/Dark/System palette regression moved from `main.cpp` to the
+test-only `ThemeConsistencyVerifier` module. The `--verify-theme-consistency`
+entry point, palette assertions, and theme restoration behavior are retained.
+The macOS Release build passed and `dpsim-gui-theme-consistency` passed; Linux
+and Windows execution remain pending.

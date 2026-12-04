@@ -59,7 +59,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		LayoutZoomStressVerifier.cpp
 		LayoutZoomStressVerifier.h
 		UndoRedoVerifier.cpp
-		UndoRedoVerifier.h)
+		UndoRedoVerifier.h
+		ThemeConsistencyVerifier.cpp
+		ThemeConsistencyVerifier.h)
 endif()
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui
