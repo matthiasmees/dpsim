@@ -12,6 +12,7 @@
 #include "ComponentGeometry.h"
 #include "ComponentModelRegistry.h"
 #include "GuiCsvExport.h"
+#include "GuiResultCsvExport.h"
 #include "GuiPlotImageExport.h"
 #include "GuiSettingsStore.h"
 #include "GuiPaths.h"
@@ -39,10 +40,8 @@
 #include <QPair>
 #include <QPointF>
 #include <QPointer>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
@@ -2861,93 +2860,22 @@ QString GuiController::saveResultsCsv() {
         QStringLiteral("There is no completed simulation run to export."));
     return {};
   }
-
-  QString downloads =
-      QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-  if (downloads.isEmpty())
-    downloads =
-        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-  if (downloads.isEmpty())
-    downloads = QDir::homePath();
-  if (!QDir().mkpath(downloads)) {
-    appendLog(
-        QStringLiteral("Could not create the Downloads folder for the CSV."));
+  const GuiResultCsvExport::SaveResult saved =
+      GuiResultCsvExport::saveToDownloads(m_templateId, m_mode, m_results);
+  if (saved.path.isEmpty()) {
+    appendLog(saved.error);
     return {};
   }
-
-  QString caseName = m_templateId;
-  caseName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
-                   QStringLiteral("-"));
-  const QString fileName =
-      QStringLiteral("dpsim-%1-%2.csv")
-          .arg(caseName, QDateTime::currentDateTime().toString(
-                             QStringLiteral("yyyyMMdd-HHmmss")));
-  const QString path = QDir(downloads).filePath(fileName);
-  QSaveFile output(path);
-  if (!output.open(QIODevice::WriteOnly | QIODevice::Text)) {
-    appendLog(QStringLiteral("Could not save results CSV: %1")
-                  .arg(output.errorString()));
-    return {};
-  }
-
-  // Network-run plot samples are display-decimated. Export the original
-  // solver CSV when available so this action always preserves full resolution.
-  if (m_mode != QStringLiteral("PF")) {
-    const QVariantList sources =
-        m_results.value(QStringLiteral("rawDataSources")).toList();
-    if (!sources.isEmpty()) {
-      const QString sourcePath =
-          sources.first().toMap().value(QStringLiteral("path")).toString();
-      QFile source(sourcePath);
-      if (!sourcePath.isEmpty() && source.open(QIODevice::ReadOnly)) {
-        while (!source.atEnd()) {
-          const QByteArray chunk = source.read(1024 * 1024);
-          if (chunk.isEmpty() && source.error() != QFileDevice::NoError) {
-            output.cancelWriting();
-            appendLog(QStringLiteral("Could not read the full-resolution run "
-                                     "CSV: %1")
-                          .arg(source.errorString()));
-            return {};
-          }
-          if (output.write(chunk) != chunk.size()) {
-            output.cancelWriting();
-            appendLog(QStringLiteral("Could not write the full-resolution run "
-                                     "CSV: %1")
-                          .arg(output.errorString()));
-            return {};
-          }
-        }
-        if (!output.commit()) {
-          appendLog(QStringLiteral("Could not finish results CSV: %1")
-                        .arg(output.errorString()));
-          return {};
-        }
-        m_status = QStringLiteral("Full-resolution run CSV saved to Downloads");
-        appendLog(
-            QStringLiteral("Saved full-resolution run CSV to %1").arg(path));
-        emit statusChanged();
-        return path;
-      }
-    }
-  }
-
-  QTextStream stream(&output);
-  QString exportError;
-  if (!GuiCsvExport::writeRunResultsCsv(stream, m_mode, m_results,
-                                        &exportError)) {
-    appendLog(exportError);
-    return {};
-  }
-  stream.flush();
-  if (stream.status() != QTextStream::Ok || !output.commit()) {
-    appendLog(QStringLiteral("Could not finish results CSV: %1")
-                  .arg(output.errorString()));
-    return {};
-  }
-  m_status = QStringLiteral("Results CSV saved to Downloads");
-  appendLog(QStringLiteral("Saved current run results to %1").arg(path));
+  m_status = saved.fullResolution
+                 ? QStringLiteral("Full-resolution run CSV saved to Downloads")
+                 : QStringLiteral("Results CSV saved to Downloads");
+  appendLog(saved.fullResolution
+                ? QStringLiteral("Saved full-resolution run CSV to %1")
+                      .arg(saved.path)
+                : QStringLiteral("Saved current run results to %1")
+                      .arg(saved.path));
   emit statusChanged();
-  return path;
+  return saved.path;
 }
 
 bool GuiController::exportPlotWorkspaceCsv(const QString &path,

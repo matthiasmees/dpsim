@@ -41,6 +41,8 @@ qt_add_executable(dpsim-gui
 	GuiPaths.h
 	GuiCsvExport.cpp
 	GuiCsvExport.h
+	GuiResultCsvExport.cpp
+	GuiResultCsvExport.h
 	GuiPlotImageExport.cpp
 	GuiPlotImageExport.h
 	GuiSettingsStore.cpp
@@ -306,7 +308,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_executable(dpsim-gui-csv-export-tests
 		GuiCsvExportTests.cpp
 		GuiCsvExport.cpp
-		GuiCsvExport.h)
+		GuiCsvExport.h
+		GuiResultCsvExport.cpp
+		GuiResultCsvExport.h)
 	target_link_libraries(dpsim-gui-csv-export-tests PRIVATE Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-csv-export-tests PRIVATE cxx_std_17)
 	add_test(NAME dpsim-gui-csv-export

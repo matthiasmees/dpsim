@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "GuiCsvExport.h"
+#include "GuiResultCsvExport.h"
 
 #include <QBuffer>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <limits>
@@ -85,6 +88,34 @@ private slots:
              QByteArray("Run,Plot,Time (s),Category,Value,Unit\n"
                         "\"run,one\",\"P\"\"load\",0,\"phase, A\",2.5,MW\n"
                         "\"run,one\",\"P\"\"load\",,,3,MW\n"));
+  }
+
+  void copiesFullResolutionDynamicRunSource() {
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+
+    const QByteArray solverCsv("Time,Voltage\n0,100\n0.1,101\n");
+    const QString sourcePath =
+        temporary.filePath(QStringLiteral("solver-output.csv"));
+    QFile source(sourcePath);
+    QVERIFY(source.open(QIODevice::WriteOnly));
+    QCOMPARE(source.write(solverCsv), solverCsv.size());
+    source.close();
+
+    const QVariantMap results{
+        {QStringLiteral("rawDataSources"),
+         QVariantList{QVariantMap{{QStringLiteral("path"), sourcePath}}}}};
+    const GuiResultCsvExport::SaveResult saved =
+        GuiResultCsvExport::saveToDownloads(QStringLiteral("test-case"),
+                                            QStringLiteral("EMT"), results,
+                                            temporary.path());
+
+    QVERIFY(saved.error.isEmpty());
+    QVERIFY(saved.fullResolution);
+    QVERIFY(!saved.path.isEmpty());
+    QFile exported(saved.path);
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    QCOMPARE(exported.readAll(), solverCsv);
   }
 };
 
