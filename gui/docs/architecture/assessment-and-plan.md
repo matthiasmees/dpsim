@@ -400,5 +400,15 @@ and Windows execution remain pending.
 The synthetic 100,000-sample display-decimation regression moved from
 `main.cpp` into test-only `CsvResultSamplingVerifier`. It retains the
 `--verify-csv-result-sampling` command and checks the output cap, endpoints,
-sample count, and preservation of narrow positive and negative extrema. Build
-and focused macOS CTest results are pending.
+sample count, and preservation of narrow positive and negative extrema. The
+macOS Release build and focused CTest passed; Linux and Windows runs remain
+pending.
+
+## Sequential simulation verifier extraction (2026-12-04)
+
+The sequential-run workflow moved from `main.cpp` into the test-only
+`SequentialRunsVerifier`, preserving `--verify-sequential-runs` and its checks
+for distinct run IDs/CSV files, edited-load result changes, progress reporting,
+and editable-canvas plus IEEE9 DP/EMT runs. Build and focused macOS CTest
+results passed on macOS, including `dpsim-gui-sequential-runs`; Linux and
+Windows execution remain pending.

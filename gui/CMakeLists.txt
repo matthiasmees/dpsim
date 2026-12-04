@@ -63,7 +63,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		ThemeConsistencyVerifier.cpp
 		ThemeConsistencyVerifier.h
 		CsvResultSamplingVerifier.cpp
-		CsvResultSamplingVerifier.h)
+		CsvResultSamplingVerifier.h
+		SequentialRunsVerifier.cpp
+		SequentialRunsVerifier.h)
 endif()
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui
