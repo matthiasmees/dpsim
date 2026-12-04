@@ -114,6 +114,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		ComponentPortConnectionVerifier.h
 		LayoutZoomStressVerifier.cpp
 		LayoutZoomStressVerifier.h
+		LargeNetworkInteractionsVerifier.cpp
+		LargeNetworkInteractionsVerifier.h
 		UndoRedoVerifier.cpp
 		UndoRedoVerifier.h
 		ThemeConsistencyVerifier.cpp

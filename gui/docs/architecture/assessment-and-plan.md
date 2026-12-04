@@ -724,6 +724,15 @@ succeeds, preserving the existing no-partial-load behavior. The macOS Release
 GUI target rebuilt after the save/load extraction; Linux project workflows and
 Windows validation remain pending.
 
+## Large-network interaction verifier extraction (2026-12-04)
+
+The IEEE39/IEEE118 GUI interaction workflow now lives in
+`LargeNetworkInteractionsVerifier`; `main.cpp` retains the existing
+`--verify-large-network-interactions` dispatch and passes the active window.
+The CLI and CTest names, exercised interactions, and assertions are unchanged.
+The macOS Release GUI rebuilt and the focused interaction CTest passed; Linux
+and Windows verifier execution remain pending.
+
 ## Time-series CSV reader service (2026-12-04)
 
 CSV discovery/parsing, signal-unit classification, real/imaginary magnitude

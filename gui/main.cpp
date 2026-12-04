@@ -1,8 +1,8 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimIeee9Runner.h"
 #include "DpsimNetworkRunner.h"
-#include "DpsimSimulationVerifier.h"
 #include "DpsimPowerFlow.h"
+#include "DpsimSimulationVerifier.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiCanvasZoomShortcutFilter.h"
 #include "GuiController.h"
@@ -12,11 +12,12 @@
 #include "ComponentDropVerifier.h"
 #include "ComponentPortConnectionVerifier.h"
 #include "CsvResultSamplingVerifier.h"
+#include "LargeNetworkInteractionsVerifier.h"
 #include "LayoutZoomStressVerifier.h"
-#include "SequentialRunsVerifier.h"
-#include "UndoRedoVerifier.h"
-#include "ThemeConsistencyVerifier.h"
 #include "PlotRenderCacheVerifier.h"
+#include "SequentialRunsVerifier.h"
+#include "ThemeConsistencyVerifier.h"
+#include "UndoRedoVerifier.h"
 #endif
 #include "GuiOutputRetention.h"
 #include "GuiOutputRetentionVerifier.h"
@@ -54,9 +55,9 @@
 #include <QMap>
 #include <QMouseEvent>
 #include <QPointF>
+#include <QPointer>
 #include <QProcess>
 #include <QProcessEnvironment>
-#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #if defined(DPSIM_GUI_ENABLE_QML_PROFILING)
@@ -131,8 +132,7 @@ int main(int argc, char *argv[]) {
 #if defined(DPSIM_GUI_ENABLE_QML_PROFILING)
   if (app.arguments().contains(QStringLiteral("--profile-qml"))) {
     QQmlDebuggingEnabler::enableDebugging(true);
-    QQmlDebuggingEnabler::setServices(
-        QQmlDebuggingEnabler::profilerServices());
+    QQmlDebuggingEnabler::setServices(QQmlDebuggingEnabler::profilerServices());
     if (!QQmlDebuggingEnabler::startTcpDebugServer(
             3768, QQmlDebuggingEnabler::WaitForClient,
             QStringLiteral("127.0.0.1"))) {
@@ -143,9 +143,8 @@ int main(int argc, char *argv[]) {
   }
 #else
   if (app.arguments().contains(QStringLiteral("--profile-qml"))) {
-    QTextStream(stderr)
-        << "QML profiling is disabled. Configure with "
-           "-DDPSIM_GUI_ENABLE_QML_PROFILING=ON and rebuild.\n";
+    QTextStream(stderr) << "QML profiling is disabled. Configure with "
+                           "-DDPSIM_GUI_ENABLE_QML_PROFILING=ON and rebuild.\n";
     return EXIT_FAILURE;
   }
 #endif
@@ -175,8 +174,8 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(QStringLiteral("--verify-built-in-logging")))
     return verifyBuiltInLogging();
   if (app.arguments().contains(QStringLiteral("--prune-generated-output"))) {
-    const GuiOutputRetentionResult result = GuiOutputRetention::prune(
-        GuiPaths::appDataDirectory());
+    const GuiOutputRetentionResult result =
+        GuiOutputRetention::prune(GuiPaths::appDataDirectory());
     QTextStream(stdout) << "Removed " << result.removedFiles
                         << " old result CSVs and " << result.removedDirectories
                         << " old run folders; freed "
@@ -1109,8 +1108,7 @@ int main(int argc, char *argv[]) {
   if (const auto result = verifyDpsimSimulationCommands(app.arguments()))
     return *result;
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
-  if (app.arguments().contains(
-          QStringLiteral("--verify-csv-result-sampling")))
+  if (app.arguments().contains(QStringLiteral("--verify-csv-result-sampling")))
     return verifyCsvResultSampling();
   if (app.arguments().contains(QStringLiteral("--verify-sequential-runs")))
     return verifySequentialRuns();
@@ -1223,8 +1221,7 @@ int main(int argc, char *argv[]) {
   if (app.arguments().contains(QStringLiteral("--verify-recovery-snapshot"))) {
     try {
       QStandardPaths::setTestModeEnabled(true);
-      const QString appDataDirectory =
-          GuiPaths::appDataDirectory();
+      const QString appDataDirectory = GuiPaths::appDataDirectory();
       const QString recoveryPath =
           QDir(appDataDirectory)
               .filePath(QStringLiteral("recovery/unsaved-project.sim"));
@@ -5767,8 +5764,7 @@ int main(int argc, char *argv[]) {
 
   GuiOutputRetentionResult retainedOutput;
   if (!automatedLaunch) {
-    retainedOutput = GuiOutputRetention::prune(
-        GuiPaths::appDataDirectory());
+    retainedOutput = GuiOutputRetention::prune(GuiPaths::appDataDirectory());
   }
   GuiController controller;
   if (retainedOutput.removedFiles > 0 ||
@@ -6006,8 +6002,7 @@ int main(int argc, char *argv[]) {
           controller.setLoggingOption(
               QStringLiteral("currentPhases"),
               componentCurrents &&
-                  originalOptions.value(QStringLiteral("currentPhases"),
-                                        false)
+                  originalOptions.value(QStringLiteral("currentPhases"), false)
                       .toBool());
         }
       } restoreLoggingOptions{controller, originalLoggingOptions};
@@ -8306,7 +8301,7 @@ int main(int argc, char *argv[]) {
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
     auto *networkCanvas = findVisualItem(
         symbolVerificationWindow ? symbolVerificationWindow->contentItem()
-                                : nullptr,
+                                 : nullptr,
         QStringLiteral("networkCanvas"));
     if (!networkCanvas)
       throw std::runtime_error("The live canvas item is missing.");
@@ -8924,9 +8919,8 @@ int main(int argc, char *argv[]) {
                 {QStringLiteral("timeSeconds"), 0.01},
                 {QStringLiteral("value"), 50e3}}});
       if (mode == QStringLiteral("PF") || mode == QStringLiteral("DP"))
-        config.insert(
-            QStringLiteral("_canvasNetworkConfiguration"),
-            DpsimEmt3CaseGenerator::toNetworkConfiguration(config));
+        config.insert(QStringLiteral("_canvasNetworkConfiguration"),
+                      DpsimEmt3CaseGenerator::toNetworkConfiguration(config));
       return DpsimSimulationAdapter{}.run(
           mode, QStringLiteral("emt3-canvas"), config,
           std::make_shared<std::atomic_bool>(false));
@@ -9063,31 +9057,39 @@ int main(int argc, char *argv[]) {
             "exposed those signals: " +
             reducedLoggingNames.join(QStringLiteral(", ")).toStdString());
       if (!reducedLoggingSeries.isEmpty() ||
-          !noOptionalLoggingResult.value(QStringLiteral("voltage")).toList().isEmpty() ||
-          !noOptionalLoggingResult.value(QStringLiteral("current")).toList().isEmpty() ||
-          !noOptionalLoggingResult.value(QStringLiteral("activePower")).toList().isEmpty() ||
-          !noOptionalLoggingResult.value(QStringLiteral("frequency")).toList().isEmpty())
-        throw std::runtime_error(
-            "Disabling every logging option still produced optional signal data.");
+          !noOptionalLoggingResult.value(QStringLiteral("voltage"))
+               .toList()
+               .isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("current"))
+               .toList()
+               .isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("activePower"))
+               .toList()
+               .isEmpty() ||
+          !noOptionalLoggingResult.value(QStringLiteral("frequency"))
+               .toList()
+               .isEmpty())
+        throw std::runtime_error("Disabling every logging option still "
+                                 "produced optional signal data.");
       QTextStream(stdout) << "Disabled EMT voltage/current logging removes "
                              "those signals: passed\n";
       const auto countNamed = [](const QVariantMap &result,
                                  const QString &prefix) {
         const QVariantList series =
             result.value(QStringLiteral("plotSeries")).toList();
-        return std::count_if(
-            series.cbegin(), series.cend(),
-            [&prefix](const QVariant &entry) {
-              return entry.toMap().value(QStringLiteral("name")).toString()
-                  .startsWith(prefix);
-            });
+        return std::count_if(series.cbegin(), series.cend(),
+                             [&prefix](const QVariant &entry) {
+                               return entry.toMap()
+                                   .value(QStringLiteral("name"))
+                                   .toString()
+                                   .startsWith(prefix);
+                             });
       };
       const auto containsPhase = [](const QVariantMap &result) {
         const QVariantList series =
             result.value(QStringLiteral("plotSeries")).toList();
         return std::any_of(
-            series.cbegin(), series.cend(),
-            [](const QVariant &entry) {
+            series.cbegin(), series.cend(), [](const QVariant &entry) {
               const QString name =
                   entry.toMap().value(QStringLiteral("name")).toString();
               return !name.startsWith(QStringLiteral("Voltage RMS ")) &&
@@ -9114,19 +9116,15 @@ int main(int argc, char *argv[]) {
                 "EMT RMS-only and phase-only logging settings were not honored "
                 "(RMS: %1; phases: %2).")
                 .arg(seriesNames(rmsOnlyResult).join(QStringLiteral(", ")),
-                     seriesNames(phaseOnlyResult)
-                         .join(QStringLiteral(", ")))
+                     seriesNames(phaseOnlyResult).join(QStringLiteral(", ")))
                 .toStdString());
-      if (!containsPhase(dpPhasesOnResult) ||
-          containsPhase(dpPhasesOffResult))
+      if (!containsPhase(dpPhasesOnResult) || containsPhase(dpPhasesOffResult))
         throw std::runtime_error(
             QStringLiteral(
                 "DP complex phase logging settings were not honored (on: %1; "
                 "off: %2).")
-                .arg(seriesNames(dpPhasesOnResult)
-                         .join(QStringLiteral(", ")),
-                     seriesNames(dpPhasesOffResult)
-                         .join(QStringLiteral(", ")))
+                .arg(seriesNames(dpPhasesOnResult).join(QStringLiteral(", ")),
+                     seriesNames(dpPhasesOffResult).join(QStringLiteral(", ")))
                 .toStdString());
       QTextStream(stdout)
           << "EMT all-off, RMS-only, phase-only and DP complex-phase logging "
@@ -9302,11 +9300,10 @@ int main(int argc, char *argv[]) {
     return verifyActivitySeverity(controller);
   }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
-  if (app.arguments().contains(
-          QStringLiteral("--verify-brand-icon-theme"))) {
+  if (app.arguments().contains(QStringLiteral("--verify-brand-icon-theme"))) {
     QObject *root = engine.rootObjects().first();
-    QObject *icon = root->findChild<QObject *>(
-        QStringLiteral("dpsimBrandIcon"));
+    QObject *icon =
+        root->findChild<QObject *>(QStringLiteral("dpsimBrandIcon"));
     const QString originalTheme = controller.theme();
     controller.setTheme(QStringLiteral("Light"));
     QCoreApplication::processEvents();
@@ -9317,13 +9314,13 @@ int main(int argc, char *argv[]) {
     const QString darkSource =
         icon ? icon->property("source").toUrl().toString() : QString{};
     controller.setTheme(originalTheme);
-    const bool passed = lightSource.endsWith(
-                            QStringLiteral("dpsim_icon_light.png")) &&
-                        darkSource.endsWith(
-                            QStringLiteral("dpsim_icon_dark.png"));
+    const bool passed =
+        lightSource.endsWith(QStringLiteral("dpsim_icon_light.png")) &&
+        darkSource.endsWith(QStringLiteral("dpsim_icon_dark.png"));
     QTextStream(stdout) << "DPsim brand icon switches with Light/Dark theme: "
-                        << (passed ? "passed" : "failed") << " (light="
-                        << lightSource << ", dark=" << darkSource << ")\n";
+                        << (passed ? "passed" : "failed")
+                        << " (light=" << lightSource << ", dark=" << darkSource
+                        << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-theme-consistency"))) {
@@ -9470,8 +9467,8 @@ int main(int argc, char *argv[]) {
                 .arg(tileBeforeThirdRun.value(QStringLiteral("run")).toInt())
                 .arg(tileBeforeThirdRun.value(QStringLiteral("compareRun"))
                          .toInt())
-                .arg(firstTileConfiguration.value(QStringLiteral("run"))
-                         .toInt())
+                .arg(
+                    firstTileConfiguration.value(QStringLiteral("run")).toInt())
                 .arg(firstTileConfiguration.value(QStringLiteral("compareRun"))
                          .toInt())
                 .arg(first.value(QStringLiteral("runId")).toString(),
@@ -9491,8 +9488,8 @@ int main(int argc, char *argv[]) {
             root->property("plotTileConfigurations").toList();
         QVariant assetsValue;
         if (runs.size() < 3 || configurations.isEmpty() ||
-            !QMetaObject::invokeMethod(
-                root, "workspaceRunAssets", Q_RETURN_ARG(QVariant, assetsValue)))
+            !QMetaObject::invokeMethod(root, "workspaceRunAssets",
+                                       Q_RETURN_ARG(QVariant, assetsValue)))
           return false;
         const QVariantList assets = assetsValue.toList();
         const QVariantMap configuration = configurations.first().toMap();
@@ -10574,15 +10571,18 @@ int main(int argc, char *argv[]) {
         << "\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
-  if (app.arguments().contains(QStringLiteral("--verify-cpp-readonly-import"))) {
+  if (app.arguments().contains(
+          QStringLiteral("--verify-cpp-readonly-import"))) {
     QTemporaryDir directory;
     if (!directory.isValid())
       return EXIT_FAILURE;
-    const QString inputPath = directory.filePath(QStringLiteral("standalone.cpp"));
+    const QString inputPath =
+        directory.filePath(QStringLiteral("standalone.cpp"));
     QFile input(inputPath);
     const QByteArray source =
         "#include <dpsim/Simulation.h>\nint main() { return 0; }\n";
-    if (!input.open(QIODevice::WriteOnly) || input.write(source) != source.size())
+    if (!input.open(QIODevice::WriteOnly) ||
+        input.write(source) != source.size())
       return EXIT_FAILURE;
     input.close();
     controller.importDpsimCpp(QUrl::fromLocalFile(inputPath));
@@ -10600,18 +10600,21 @@ int main(int argc, char *argv[]) {
         sourceView && sourceView->property("readOnly").toBool() &&
         sourceView->property("visible").toBool() &&
         controller.errorTitle().isEmpty();
-    const QString exportPath = directory.filePath(QStringLiteral("round-trip.cpp"));
+    const QString exportPath =
+        directory.filePath(QStringLiteral("round-trip.cpp"));
     const bool exported = controller.exportCpp(QUrl::fromLocalFile(exportPath));
     QFile output(exportPath);
     const bool roundTripped = exported && output.open(QIODevice::ReadOnly) &&
-                             output.readAll() == source;
+                              output.readAll() == source;
     const bool passed = openedReadOnly && roundTripped;
-    QTextStream(stdout)
-        << "DPsim C++ source without SystemTopology "
-        << (passed ? "opened read-only and round-tripped" : "failed")
-        << " (read-only editor="
-        << (sourceView && sourceView->property("readOnly").toBool())
-        << ", exact source round-trip=" << roundTripped << ")\n";
+    QTextStream(stdout) << "DPsim C++ source without SystemTopology "
+                        << (passed ? "opened read-only and round-tripped"
+                                   : "failed")
+                        << " (read-only editor="
+                        << (sourceView &&
+                            sourceView->property("readOnly").toBool())
+                        << ", exact source round-trip=" << roundTripped
+                        << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-cim-cpp-export"))) {
@@ -10626,13 +10629,12 @@ int main(int argc, char *argv[]) {
     QFile output(outputPath);
     const QByteArray source =
         output.open(QIODevice::ReadOnly) ? output.readAll() : QByteArray{};
-    const bool runnableShape =
-        source.contains("#include <DPsim.h>") &&
-        source.contains("SystemTopology") &&
-        source.contains("systemPF") &&
-        source.contains("PowerflowBusType::VD") &&
-        source.contains("systemEMT") &&
-        source.contains("sim.setSystem(systemEMT)");
+    const bool runnableShape = source.contains("#include <DPsim.h>") &&
+                               source.contains("SystemTopology") &&
+                               source.contains("systemPF") &&
+                               source.contains("PowerflowBusType::VD") &&
+                               source.contains("systemEMT") &&
+                               source.contains("sim.setSystem(systemEMT)");
     const QString generatedSource = QString::fromUtf8(source);
     const bool readableNames =
         generatedSource.contains(QStringLiteral("\"node1\"")) &&
@@ -10641,28 +10643,28 @@ int main(int argc, char *argv[]) {
         generatedSource.contains(QStringLiteral("line1")) &&
         generatedSource.contains(QStringLiteral("transformer1")) &&
         generatedSource.contains(QStringLiteral("load1")) &&
-        !QRegularExpression(QStringLiteral(
-                                "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
-                                "[0-9a-f]{4}-[0-9a-f]{12}"),
-                            QRegularExpression::CaseInsensitiveOption)
+        !QRegularExpression(
+             QStringLiteral("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
+                            "[0-9a-f]{4}-[0-9a-f]{12}"),
+             QRegularExpression::CaseInsensitiveOption)
              .match(generatedSource)
              .hasMatch();
     const bool passed = exported && runnableShape && readableNames &&
                         controller.errorTitle().isEmpty();
-    QTextStream(stdout)
-        << "Loaded IEEE 39 CIM network C++ export "
-        << (passed ? "passed" : "failed") << " (exported=" << exported
-        << ", source bytes=" << source.size()
-        << ", runnable generated topology=" << runnableShape
-        << ", readable names=" << readableNames
-        << " [include=" << source.contains("#include <DPsim.h>")
-        << ", topology=" << source.contains("SystemTopology")
-        << ", PF=" << source.contains("systemPF")
-        << ", VD=" << source.contains("PowerflowBusType::VD")
-        << ", EMT=" << source.contains("systemEMT")
-        << ", setSystem=" << source.contains("sim.setSystem(systemEMT)")
-        << "]"
-        << ", error=" << controller.errorDetails() << ")\n";
+    QTextStream(stdout) << "Loaded IEEE 39 CIM network C++ export "
+                        << (passed ? "passed" : "failed")
+                        << " (exported=" << exported
+                        << ", source bytes=" << source.size()
+                        << ", runnable generated topology=" << runnableShape
+                        << ", readable names=" << readableNames
+                        << " [include=" << source.contains("#include <DPsim.h>")
+                        << ", topology=" << source.contains("SystemTopology")
+                        << ", PF=" << source.contains("systemPF")
+                        << ", VD=" << source.contains("PowerflowBusType::VD")
+                        << ", EMT=" << source.contains("systemEMT")
+                        << ", setSystem="
+                        << source.contains("sim.setSystem(systemEMT)") << "]"
+                        << ", error=" << controller.errorDetails() << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(
@@ -10670,18 +10672,19 @@ int main(int argc, char *argv[]) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     QString sourceRootPath = qEnvironmentVariable("DPSIM_GUI_TEST_SOURCE_ROOT");
     if (sourceRootPath.isEmpty())
-      sourceRootPath =
-          QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
-              .absoluteFilePath(QStringLiteral("../.."));
+      sourceRootPath = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
+                           .absoluteFilePath(QStringLiteral("../.."));
     controller.setDpsimSourceRoot(sourceRootPath);
-    QObject *optionsDialog = window ? window->findChild<QObject *>(
-                                         QStringLiteral("exportCppOptionsDialog"))
-                                    : nullptr;
-    QObject *integrateCheckBox = window ? window->findChild<QObject *>(
-                                              QStringLiteral("integrateCppExportCheckBox"))
-                                         : nullptr;
-    const bool opened = optionsDialog && QMetaObject::invokeMethod(
-                                             optionsDialog, "open");
+    QObject *optionsDialog = window
+                                 ? window->findChild<QObject *>(
+                                       QStringLiteral("exportCppOptionsDialog"))
+                                 : nullptr;
+    QObject *integrateCheckBox =
+        window ? window->findChild<QObject *>(
+                     QStringLiteral("integrateCppExportCheckBox"))
+               : nullptr;
+    const bool opened =
+        optionsDialog && QMetaObject::invokeMethod(optionsDialog, "open");
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const bool checkboxVisible =
         opened && optionsDialog->property("visible").toBool() &&
@@ -10689,13 +10692,14 @@ int main(int argc, char *argv[]) {
     const bool toggled = checkboxVisible &&
                          QMetaObject::invokeMethod(integrateCheckBox, "toggle");
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    const bool checked = toggled &&
-                         integrateCheckBox->property("checked").toBool();
+    const bool checked =
+        toggled && integrateCheckBox->property("checked").toBool();
     controller.loadCimDemo(QStringLiteral("ieee9"));
-    const QString outputPath = QDir::temp().filePath(
-        QStringLiteral("ieee9_roundtrip.cpp"));
-    const bool exported = checked && controller.exportCpp(
-                                         QUrl::fromLocalFile(outputPath), checked);
+    const QString outputPath =
+        QDir::temp().filePath(QStringLiteral("ieee9_roundtrip.cpp"));
+    const bool exported =
+        checked &&
+        controller.exportCpp(QUrl::fromLocalFile(outputPath), checked);
     const QDir sourceRoot(controller.dpsimSourceRoot());
     const QString integratedPath = sourceRoot.filePath(
         QStringLiteral("dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"));
@@ -10725,10 +10729,14 @@ int main(int argc, char *argv[]) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     const QVariantMap importedTopology =
-        controller.configuration().value(QStringLiteral("genericTopology")).toMap();
+        controller.configuration()
+            .value(QStringLiteral("genericTopology"))
+            .toMap();
     const bool topologyRendered =
         !importedTopology.value(QStringLiteral("buses")).toList().isEmpty() &&
-        !importedTopology.value(QStringLiteral("components")).toList().isEmpty();
+        !importedTopology.value(QStringLiteral("components"))
+             .toList()
+             .isEmpty();
     const bool passed = checkboxVisible && checked && integrated &&
                         importedInSameSession && topologyRendered &&
                         controller.errorTitle().isEmpty();
@@ -10741,8 +10749,7 @@ int main(int argc, char *argv[]) {
         << importedTopology.value(QStringLiteral("buses")).toList().size()
         << "/"
         << importedTopology.value(QStringLiteral("components")).toList().size()
-        << ", error="
-        << controller.errorDetails() << ")\n";
+        << ", error=" << controller.errorDetails() << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-cpp-import-path"))) {
@@ -10765,61 +10772,64 @@ int main(int argc, char *argv[]) {
         topology.value(QStringLiteral("components")).toList().size();
     QQuickItem *networkCanvas =
         window ? findVisualItem(window->contentItem(),
-                               QStringLiteral("networkCanvas"))
+                                QStringLiteral("networkCanvas"))
                : nullptr;
     const bool tiledCanvas =
         networkCanvas && networkCanvas->property("viewportTiled").toBool() &&
-        networkCanvas->width() < networkCanvas->property("sceneWidth").toDouble() &&
-        networkCanvas->height() < networkCanvas->property("sceneHeight").toDouble();
-    const bool canvasReady =
-        buses >= 39 ? tiledCanvas : networkCanvas && buses > 0 && components > 0;
+        networkCanvas->width() <
+            networkCanvas->property("sceneWidth").toDouble() &&
+        networkCanvas->height() <
+            networkCanvas->property("sceneHeight").toDouble();
+    const bool canvasReady = buses >= 39
+                                 ? tiledCanvas
+                                 : networkCanvas && buses > 0 && components > 0;
     const double zoomBefore =
         networkCanvas ? networkCanvas->property("scaleFactor").toDouble() : 0.0;
     QElapsedTimer zoomTimer;
     zoomTimer.start();
     const bool invokedZoom =
-        window && QMetaObject::invokeMethod(
-                      window, "zoomCanvas", Qt::DirectConnection,
-                      Q_ARG(QVariant, QVariant(1.2)));
+        window &&
+        QMetaObject::invokeMethod(window, "zoomCanvas", Qt::DirectConnection,
+                                  Q_ARG(QVariant, QVariant(1.2)));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     if (window)
       window->grabWindow();
     const qint64 zoomLatencyMs = zoomTimer.elapsed();
-    const double zoomAfter = networkCanvas
-                                 ? networkCanvas->property("scaleFactor").toDouble()
-                                 : 0.0;
+    const double zoomAfter =
+        networkCanvas ? networkCanvas->property("scaleFactor").toDouble() : 0.0;
     const bool zoomResponsive = invokedZoom && zoomAfter > zoomBefore;
     const bool passed = !sourcePath.isEmpty() &&
                         controller.errorTitle().isEmpty() && buses > 0 &&
                         components > 0 && canvasReady && zoomResponsive &&
                         zoomLatencyMs < 1200;
-    QTextStream(stdout)
-        << "DPsim C++ import " << (passed ? "passed" : "failed")
-        << " (source=" << sourcePath << ", template="
-        << controller.templateId() << ", buses/components=" << buses << "/"
-        << components << ", canvas ready=" << canvasReady
-        << ", tiled=" << tiledCanvas
-        << ", zoom changed=" << zoomResponsive
-        << ", zoom render ms=" << zoomLatencyMs << ", error="
-        << controller.errorTitle() << ": "
-        << controller.errorDetails() << ", activity="
-        << controller.logs().join(QStringLiteral(" | ")) << ")\n";
+    QTextStream(stdout) << "DPsim C++ import " << (passed ? "passed" : "failed")
+                        << " (source=" << sourcePath
+                        << ", template=" << controller.templateId()
+                        << ", buses/components=" << buses << "/" << components
+                        << ", canvas ready=" << canvasReady
+                        << ", tiled=" << tiledCanvas
+                        << ", zoom changed=" << zoomResponsive
+                        << ", zoom render ms=" << zoomLatencyMs
+                        << ", error=" << controller.errorTitle() << ": "
+                        << controller.errorDetails() << ", activity="
+                        << controller.logs().join(QStringLiteral(" | "))
+                        << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-error-dismissal-on-cim-import"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     QObject *errorDialog = window ? window->findChild<QObject *>(
-                                       QStringLiteral("simulationErrorDialog"))
+                                        QStringLiteral("simulationErrorDialog"))
                                   : nullptr;
-    controller.reportError(QStringLiteral("Preview failed"),
-                           QStringLiteral("Test-only previous operation failure."),
-                           QStringLiteral("Dismiss this message."));
+    controller.reportError(
+        QStringLiteral("Preview failed"),
+        QStringLiteral("Test-only previous operation failure."),
+        QStringLiteral("Dismiss this message."));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    const bool shown = errorDialog &&
-                       errorDialog->property("visible").toBool();
-    const bool closed = shown &&
-                        QMetaObject::invokeMethod(errorDialog, "close");
+    const bool shown = errorDialog && errorDialog->property("visible").toBool();
+    const bool closed =
+        shown && QMetaObject::invokeMethod(errorDialog, "close");
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const bool cleared = controller.errorTitle().isEmpty() &&
                          controller.errorDetails().isEmpty();
@@ -10838,9 +10848,12 @@ int main(int argc, char *argv[]) {
         << "Error dismissal followed by successful IEEE39 CIM import "
         << (passed ? "passed" : "failed") << " (shown=" << shown
         << ", closed=" << closed << ", cleared=" << cleared
-        << ", imported=" << imported << ", template="
-        << controller.templateId() << ", buses="
-        << controller.configuration().value(QStringLiteral("buses")).toList().size()
+        << ", imported=" << imported << ", template=" << controller.templateId()
+        << ", buses="
+        << controller.configuration()
+               .value(QStringLiteral("buses"))
+               .toList()
+               .size()
         << ", error=" << controller.errorTitle() << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
@@ -10890,7 +10903,8 @@ int main(int argc, char *argv[]) {
     const bool topologyRendered =
         !topology.value(QStringLiteral("buses")).toList().isEmpty() &&
         !topology.value(QStringLiteral("components")).toList().isEmpty();
-    const bool passed = openedAsRunnableExample && topologyRendered && simulated;
+    const bool passed =
+        openedAsRunnableExample && topologyRendered && simulated;
     QTextStream(stdout)
         << "IEEE9 C++ import and GUI simulation "
         << (passed ? "passed" : "failed") << " (registered as "
@@ -10898,11 +10912,10 @@ int main(int argc, char *argv[]) {
         << ", topology buses/components="
         << topology.value(QStringLiteral("buses")).toList().size() << "/"
         << topology.value(QStringLiteral("components")).toList().size()
-        << ", simulated=" << simulated << ", samples="
-        << results.value(QStringLiteral("sampleCount")).toInt()
+        << ", simulated=" << simulated
+        << ", samples=" << results.value(QStringLiteral("sampleCount")).toInt()
         << ", status=" << controller.status()
-        << ", error=" << controller.errorDetails()
-        << ", external log="
+        << ", error=" << controller.errorDetails() << ", external log="
         << results.value(QStringLiteral("externalLog")).toString()
         << ", activity=" << controller.logs().join(QStringLiteral(" | "))
         << ")\n";
@@ -10923,7 +10936,7 @@ int main(int argc, char *argv[]) {
               Q_ARG(QVariant, QVariant::fromValue(fixture)),
               Q_ARG(QVariant, QVariant::fromValue(busPoint)),
               Q_ARG(QVariant, QVariant::fromValue(nextPoint))))
-          return QPointF{};
+        return QPointF{};
       return result.toPointF();
     };
     const QPointF horizontalBend =
@@ -10934,8 +10947,8 @@ int main(int argc, char *argv[]) {
                         verticalBend == QPointF(250.0, 100.0);
     QTextStream(stdout)
         << "Busbar connections leave the midpoint perpendicularly: "
-        << (passed ? "passed" : "failed") << " (horizontal="
-        << horizontalBend.x() << "," << horizontalBend.y()
+        << (passed ? "passed" : "failed")
+        << " (horizontal=" << horizontalBend.x() << "," << horizontalBend.y()
         << "; vertical=" << verticalBend.x() << "," << verticalBend.y()
         << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -10952,34 +10965,37 @@ int main(int argc, char *argv[]) {
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     QVariant blocksValue;
     const bool blocksRead = window && QMetaObject::invokeMethod(
-        window, "componentBlocks", Q_RETURN_ARG(QVariant, blocksValue));
+                                          window, "componentBlocks",
+                                          Q_RETURN_ARG(QVariant, blocksValue));
     QVariantMap generatorBlock;
     for (const QVariant &entry : blocksValue.toList()) {
       const QVariantMap block = entry.toMap();
       if (block.value(QStringLiteral("id")).toString() == generatorId)
         generatorBlock = block;
     }
-    QObject *roleAction = window ? window->findChild<QObject *>(
-                                       QStringLiteral("contextPowerFlowVDAction"))
+    QObject *roleAction = window ? window->findChild<QObject *>(QStringLiteral(
+                                       "contextPowerFlowVDAction"))
                                  : nullptr;
     QObject *contextMenu = window ? window->findChild<QObject *>(
                                         QStringLiteral("componentContextMenu"))
                                   : nullptr;
-    QObject *rotateAction = window ? window->findChild<QObject *>(
-                                         QStringLiteral("contextRotateComponentAction"))
-                                   : nullptr;
-    QQuickItem *canvas = window ? findVisualItem(
-                                      window->contentItem(),
-                                      QStringLiteral("networkCanvas"))
-                                : nullptr;
+    QObject *rotateAction =
+        window ? window->findChild<QObject *>(
+                     QStringLiteral("contextRotateComponentAction"))
+               : nullptr;
+    QQuickItem *canvas = window
+                             ? findVisualItem(window->contentItem(),
+                                              QStringLiteral("networkCanvas"))
+                             : nullptr;
     bool menuOpened = false;
     if (blocksRead && !generatorBlock.isEmpty() && roleAction && canvas) {
       const QVariant canvasObject =
           QVariant::fromValue(static_cast<QObject *>(canvas));
-      QMetaObject::invokeMethod(
-          window, "openComponentContextMenu",
-          Q_ARG(QVariant, QVariant(generatorBlock)), Q_ARG(QVariant, canvasObject),
-          Q_ARG(QVariant, QVariant(0.0)), Q_ARG(QVariant, QVariant(0.0)));
+      QMetaObject::invokeMethod(window, "openComponentContextMenu",
+                                Q_ARG(QVariant, QVariant(generatorBlock)),
+                                Q_ARG(QVariant, canvasObject),
+                                Q_ARG(QVariant, QVariant(0.0)),
+                                Q_ARG(QVariant, QVariant(0.0)));
       QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
       menuOpened = contextMenu && contextMenu->property("visible").toBool() &&
                    roleAction->property("visible").toBool();
@@ -10987,10 +11003,9 @@ int main(int argc, char *argv[]) {
     bool allRolesAssigned = !generatorId.isEmpty() && menuOpened;
     const QStringList roles{QStringLiteral("PQ"), QStringLiteral("PV"),
                             QStringLiteral("VD")};
-    const QStringList actionNames{
-        QStringLiteral("contextPowerFlowPQAction"),
-        QStringLiteral("contextPowerFlowPVAction"),
-        QStringLiteral("contextPowerFlowVDAction")};
+    const QStringList actionNames{QStringLiteral("contextPowerFlowPQAction"),
+                                  QStringLiteral("contextPowerFlowPVAction"),
+                                  QStringLiteral("contextPowerFlowVDAction")};
     for (qsizetype i = 0; i < roles.size(); ++i) {
       const QString &role = roles[i];
       QObject *action = window->findChild<QObject *>(actionNames[i]);
@@ -11002,9 +11017,9 @@ int main(int argc, char *argv[]) {
           Q_ARG(QVariant, canvasObject), Q_ARG(QVariant, QVariant(0.0)),
           Q_ARG(QVariant, QVariant(0.0)));
       QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
-      const bool triggered =
-          menuReopened && action && action->property("visible").toBool() &&
-          QMetaObject::invokeMethod(action, "triggered");
+      const bool triggered = menuReopened && action &&
+                             action->property("visible").toBool() &&
+                             QMetaObject::invokeMethod(action, "triggered");
       QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
       bool assigned = false;
       for (const QVariant &entry : controller.configuration()
@@ -11031,11 +11046,11 @@ int main(int argc, char *argv[]) {
     QVariant beforeSide;
     QVariantMap transformerAfter;
     const bool queriedBefore =
-        window && QMetaObject::invokeMethod(
-                      window, "componentPortSide",
-                      Q_RETURN_ARG(QVariant, beforeSide),
-                      Q_ARG(QVariant, QVariant::fromValue(transformerBefore)),
-                      Q_ARG(QVariant, 0));
+        window &&
+        QMetaObject::invokeMethod(
+            window, "componentPortSide", Q_RETURN_ARG(QVariant, beforeSide),
+            Q_ARG(QVariant, QVariant::fromValue(transformerBefore)),
+            Q_ARG(QVariant, 0));
     controller.rotateComponent(transformerId);
     for (const QVariant &entry : controller.configuration()
                                      .value(QStringLiteral("emt3Components"))
@@ -11046,26 +11061,24 @@ int main(int argc, char *argv[]) {
     }
     QVariant afterSide;
     const bool queriedAfter =
-        window && QMetaObject::invokeMethod(
-                      window, "componentPortSide",
-                      Q_RETURN_ARG(QVariant, afterSide),
-                      Q_ARG(QVariant, QVariant::fromValue(transformerAfter)),
-                      Q_ARG(QVariant, 0));
+        window &&
+        QMetaObject::invokeMethod(
+            window, "componentPortSide", Q_RETURN_ARG(QVariant, afterSide),
+            Q_ARG(QVariant, QVariant::fromValue(transformerAfter)),
+            Q_ARG(QVariant, 0));
     const int sideMap[] = {2, 3, 1, 0};
     const int originalSide = beforeSide.toInt();
     const auto symbolUrl = [window](const QVariantMap &component) {
       QVariant result;
       const bool queried =
-          window && QMetaObject::invokeMethod(
-                        window, "componentSymbolUrl",
-                        Q_RETURN_ARG(QVariant, result),
-                        Q_ARG(QVariant, component.value(QStringLiteral("kind"))),
-                        Q_ARG(QVariant, component.value(QStringLiteral("title"))),
-                        Q_ARG(QVariant,
-                              component.value(QStringLiteral("symbolKind"))),
-                        Q_ARG(QVariant,
-                              component.value(QStringLiteral("rotationDeg"))),
-                        Q_ARG(QVariant, QVariant::fromValue(component)));
+          window &&
+          QMetaObject::invokeMethod(
+              window, "componentSymbolUrl", Q_RETURN_ARG(QVariant, result),
+              Q_ARG(QVariant, component.value(QStringLiteral("kind"))),
+              Q_ARG(QVariant, component.value(QStringLiteral("title"))),
+              Q_ARG(QVariant, component.value(QStringLiteral("symbolKind"))),
+              Q_ARG(QVariant, component.value(QStringLiteral("rotationDeg"))),
+              Q_ARG(QVariant, QVariant::fromValue(component)));
       return queried ? result.toString() : QString{};
     };
     const QString symbolBefore = symbolUrl(transformerBefore);
@@ -11074,7 +11087,8 @@ int main(int argc, char *argv[]) {
         symbolBefore.endsWith(QStringLiteral("_horizontal")) &&
         symbolAfter.endsWith(QStringLiteral("_vertical"));
     const bool rotationAlignedPorts =
-        queriedBefore && queriedAfter && originalSide >= 0 && originalSide < 4 &&
+        queriedBefore && queriedAfter && originalSide >= 0 &&
+        originalSide < 4 &&
         transformerAfter.value(QStringLiteral("rotationDeg")).toInt() == 90 &&
         afterSide.toInt() == sideMap[originalSide] && rotatedSymbolAligned;
     const QVariantMap generatorConfiguration{
@@ -11082,8 +11096,9 @@ int main(int argc, char *argv[]) {
         {QStringLiteral("timeStepSeconds"), 5e-5},
         {QStringLiteral("simulationTimeSeconds"), 1e-3},
         {QStringLiteral("buses"),
-         QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")},
-                                  {QStringLiteral("nominalVoltageV"), 400.0}}}},
+         QVariantList{
+             QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")},
+                         {QStringLiteral("nominalVoltageV"), 400.0}}}},
         {QStringLiteral("emt3Components"),
          QVariantList{QVariantMap{
              {QStringLiteral("id"), QStringLiteral("generator1")},
@@ -11093,22 +11108,26 @@ int main(int argc, char *argv[]) {
              {QStringLiteral("connections"),
               QVariantList{QStringLiteral("bus1")}},
              {QStringLiteral("parameters"),
-              QVariantMap{{QStringLiteral("ratedApparentPowerVA"), 100000.0},
-                          {QStringLiteral("activePowerW"), 30000.0},
-                          {QStringLiteral("voltageV"), 400.0},
-                          {QStringLiteral("powerFlowRole"),
-                           QStringLiteral("VD")}}}}}}};
+              QVariantMap{
+                  {QStringLiteral("ratedApparentPowerVA"), 100000.0},
+                  {QStringLiteral("activePowerW"), 30000.0},
+                  {QStringLiteral("voltageV"), 400.0},
+                  {QStringLiteral("powerFlowRole"), QStringLiteral("VD")}}}}}}};
     const QVariantMap generatorInitialization =
         DpsimEmt3CaseGenerator::generate(generatorConfiguration);
     const QString generatedGeneratorCode =
         generatorInitialization.value(QStringLiteral("source")).toString();
     const bool generatorCanAnchorWithoutInjection =
-        generatorInitialization.value(QStringLiteral("errors")).toStringList().isEmpty() &&
-        generatedGeneratorCode.contains(QStringLiteral("PowerflowBusType::VD")) &&
-        !generatedGeneratorCode.contains(QStringLiteral("NetworkInjection::make"));
+        generatorInitialization.value(QStringLiteral("errors"))
+            .toStringList()
+            .isEmpty() &&
+        generatedGeneratorCode.contains(
+            QStringLiteral("PowerflowBusType::VD")) &&
+        !generatedGeneratorCode.contains(
+            QStringLiteral("NetworkInjection::make"));
     controller.setSymbolStyle(originalSymbolStyle);
-    const bool complete = passed && rotationAlignedPorts &&
-                          generatorCanAnchorWithoutInjection;
+    const bool complete =
+        passed && rotationAlignedPorts && generatorCanAnchorWithoutInjection;
     QTextStream(stdout)
         << "Generator context menu exposes power-flow roles and rotation "
         << (complete ? "passed" : "failed") << " (menu=" << menuOpened
@@ -11139,24 +11158,27 @@ int main(int argc, char *argv[]) {
                         entry.value(QStringLiteral("source")).toString()))
               .canonicalFilePath();
       QFile source(sourcePath);
-      const QString outputPath = directory.filePath(id + QStringLiteral(".cpp"));
+      const QString outputPath =
+          directory.filePath(id + QStringLiteral(".cpp"));
       controller.setTemplateId(id);
-      const bool exported = controller.exportCpp(QUrl::fromLocalFile(outputPath));
+      const bool exported =
+          controller.exportCpp(QUrl::fromLocalFile(outputPath));
       QFile output(outputPath);
-      const bool sameSource =
-          !sourcePath.isEmpty() && source.open(QIODevice::ReadOnly) && exported &&
-          output.open(QIODevice::ReadOnly) &&
-          output.readAll() == source.readAll();
+      const bool sameSource = !sourcePath.isEmpty() &&
+                              source.open(QIODevice::ReadOnly) && exported &&
+                              output.open(QIODevice::ReadOnly) &&
+                              output.readAll() == source.readAll();
       if (sameSource)
         ++exportedCount;
       else
         failures << id;
     }
     const bool passed = exampleCount > 0 && exportedCount == exampleCount;
-    QTextStream(stdout)
-        << "Built-in C++ example export " << (passed ? "passed" : "failed")
-        << " (" << exportedCount << "/" << exampleCount
-        << ", failures=" << failures.join(QStringLiteral(", ")) << ")\n";
+    QTextStream(stdout) << "Built-in C++ example export "
+                        << (passed ? "passed" : "failed") << " ("
+                        << exportedCount << "/" << exampleCount
+                        << ", failures=" << failures.join(QStringLiteral(", "))
+                        << ")\n";
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   if (app.arguments().contains(QStringLiteral("--verify-cpp-import-export"))) {
@@ -11502,9 +11524,8 @@ int main(int argc, char *argv[]) {
     for (int rotationIndex = 0; rotationIndex < 6; ++rotationIndex) {
       const int rotation = testRotations[rotationIndex];
       const int steps = expectedRotationSteps[rotationIndex];
-      sharedRotationRulesCorrect =
-          sharedRotationRulesCorrect && controller.rotationSteps(rotation) ==
-                                            steps;
+      sharedRotationRulesCorrect = sharedRotationRulesCorrect &&
+                                   controller.rotationSteps(rotation) == steps;
       QVariantMap busFixture{{QStringLiteral("rotationDeg"), rotation}};
       QVariant qmlSteps;
       sharedRotationRulesCorrect =
@@ -11532,8 +11553,8 @@ int main(int argc, char *argv[]) {
       }
     }
     if (!sharedRotationRulesCorrect)
-      failures.push_back(QStringLiteral(
-          "Shared C++/QML rotation and port-side rules disagree for quarter turns."));
+      failures.push_back(QStringLiteral("Shared C++/QML rotation and port-side "
+                                        "rules disagree for quarter turns."));
     const bool validTerminalSides = terminalZeroSide >= 0 &&
                                     terminalZeroSide < 4 &&
                                     terminalOneSide >= 0 && terminalOneSide < 4;
@@ -11597,7 +11618,7 @@ int main(int argc, char *argv[]) {
       return result.toString();
     };
     const auto busConnectionBendFor = [window](int rotation, QPointF busPoint,
-                                                QPointF nextPoint) {
+                                               QPointF nextPoint) {
       const QVariantMap fixture{
           {QStringLiteral("id"), QStringLiteral("testBus")},
           {QStringLiteral("rotationDeg"), rotation}};
@@ -11612,8 +11633,8 @@ int main(int argc, char *argv[]) {
       return result.toPointF();
     };
     const bool busApproachIsPerpendicularAndCentered =
-        busConnectionBendFor(0, QPointF(100.0, 104.0),
-                             QPointF(132.0, 250.0)) == QPointF(100.0, 250.0) &&
+        busConnectionBendFor(0, QPointF(100.0, 104.0), QPointF(132.0, 250.0)) ==
+            QPointF(100.0, 250.0) &&
         busConnectionBendFor(90, QPointF(104.0, 100.0),
                              QPointF(250.0, 132.0)) == QPointF(250.0, 100.0);
     const bool longSideBusPortsCorrect =
@@ -11775,20 +11796,18 @@ int main(int argc, char *argv[]) {
         return QString{};
       return result.toString();
     };
-    const auto symbolPortOffset = [window, &symbolSide](const QString &kind,
-                                                        int rotation,
-                                                        int terminal,
-                                                        int forcedSide = -1,
-                                                        double additionalScale = 1.0) {
+    const auto symbolPortOffset = [window, &symbolSide](
+                                      const QString &kind, int rotation,
+                                      int terminal, int forcedSide = -1,
+                                      double additionalScale = 1.0) {
       const QVariantMap fixture{{QStringLiteral("kind"), kind},
                                 {QStringLiteral("terminalCount"), 2},
                                 {QStringLiteral("x"), 0.5},
                                 {QStringLiteral("y"), 0.5},
                                 {QStringLiteral("rotationDeg"), rotation}};
       QVariant result;
-      const int side = forcedSide >= 0
-                           ? forcedSide
-                           : symbolSide(kind, rotation, terminal);
+      const int side =
+          forcedSide >= 0 ? forcedSide : symbolSide(kind, rotation, terminal);
       if (!window ||
           !QMetaObject::invokeMethod(
               window, "componentPortOffset", Q_RETURN_ARG(QVariant, result),
@@ -11829,8 +11848,8 @@ int main(int argc, char *argv[]) {
       for (int side = 0; side < 4; ++side) {
         const QPointF qmlOffset = symbolPortOffset(
             QStringLiteral("transformer"), rotation, 0, side, 1.25);
-        const QPointF cppOffset = controller.componentPortOffset(
-            false, false, rotation, side, 1.25);
+        const QPointF cppOffset =
+            controller.componentPortOffset(false, false, rotation, side, 1.25);
         rectanglePortOffsetsUseSharedGeometry =
             rectanglePortOffsetsUseSharedGeometry &&
             std::abs(qmlOffset.x() - cppOffset.x()) < 1e-9 &&
@@ -12566,11 +12585,13 @@ int main(int argc, char *argv[]) {
     const QString configurationEscapeReport =
         configurationEscapeCancels
             ? QStringLiteral("passed")
-            : QStringLiteral(
-                  "failed(active=%1,focus=%2,changed=%3,usesUs=%4,text=%5→%6,config=%7→%8)")
+            : QStringLiteral("failed(active=%1,focus=%2,changed=%3,usesUs=%4,"
+                             "text=%5→%6,config=%7→%8)")
                   .arg(mainWindowActivated)
                   .arg(QGuiApplication::focusObject()
-                           ? QGuiApplication::focusObject()->metaObject()->className()
+                           ? QGuiApplication::focusObject()
+                                 ->metaObject()
+                                 ->className()
                            : "none")
                   .arg(configurationTextChangedBeforeCancel)
                   .arg(timeStepUsesMicroseconds)
@@ -12885,10 +12906,9 @@ int main(int argc, char *argv[]) {
       networkLibrary->setProperty("networkLibrarySearch",
                                   QStringLiteral("IEEE 118"));
       QVariant searchMatches;
-      const bool searchInvoked =
-          QMetaObject::invokeMethod(networkLibrary,
-                                    "filteredNetworkLibraryEntries",
-                                    Q_RETURN_ARG(QVariant, searchMatches));
+      const bool searchInvoked = QMetaObject::invokeMethod(
+          networkLibrary, "filteredNetworkLibraryEntries",
+          Q_RETURN_ARG(QVariant, searchMatches));
       const QVariantList searchedEntries = searchMatches.toList();
       networkLibrarySearchWorks =
           searchInvoked && searchedEntries.size() == 1 &&
@@ -12900,10 +12920,9 @@ int main(int argc, char *argv[]) {
       networkLibrary->setProperty("networkLibraryModeFilter",
                                   QStringLiteral("DP"));
       QVariant modeMatches;
-      const bool modeFilterInvoked =
-          QMetaObject::invokeMethod(networkLibrary,
-                                    "filteredNetworkLibraryEntries",
-                                    Q_RETURN_ARG(QVariant, modeMatches));
+      const bool modeFilterInvoked = QMetaObject::invokeMethod(
+          networkLibrary, "filteredNetworkLibraryEntries",
+          Q_RETURN_ARG(QVariant, modeMatches));
       const QVariantList dynamicExamples = modeMatches.toList();
       networkLibraryModeFilterWorks =
           modeFilterInvoked && !dynamicExamples.isEmpty() &&
@@ -13467,10 +13486,9 @@ int main(int argc, char *argv[]) {
     const QString parameterValueObjectName =
         QStringLiteral("parameterTableValue_%1_inductanceH").arg(ssnInductor);
     const auto findParameterValue = [&]() -> QQuickItem * {
-      return parameterWindow
-                 ? findVisualItem(parameterWindow->contentItem(),
-                                  parameterValueObjectName)
-                 : nullptr;
+      return parameterWindow ? findVisualItem(parameterWindow->contentItem(),
+                                              parameterValueObjectName)
+                             : nullptr;
     };
     QQuickItem *parameterValue = findParameterValue();
     const bool parameterInputFound = parameterValue != nullptr;
@@ -13841,10 +13859,13 @@ int main(int argc, char *argv[]) {
         << "; SSN GFM parameter edit "
         << (parameterGfmEditCommits
                 ? QStringLiteral("passed")
-                : QStringLiteral("failed(tab=%1,search=%2,cell=%3,input=%4,value=%5)")
-                      .arg(window ? window->property("parameterTableTabIndex").toInt()
+                : QStringLiteral(
+                      "failed(tab=%1,search=%2,cell=%3,input=%4,value=%5)")
+                      .arg(window ? window->property("parameterTableTabIndex")
+                                        .toInt()
                                   : -1)
-                      .arg(window ? window->property("parameterTableSearch").toString()
+                      .arg(window ? window->property("parameterTableSearch")
+                                        .toString()
                                   : QStringLiteral("<no-window>"))
                       .arg(gfmInertiaCell != nullptr)
                       .arg(gfmInertiaInput != nullptr)
@@ -13914,427 +13935,14 @@ int main(int argc, char *argv[]) {
           QStringLiteral("--verify-component-port-connection"))) {
     return verifyComponentPortConnection(controller, engine);
   }
-  if (app.arguments().contains(
-          QStringLiteral("--verify-layout-zoom-stress"))) {
+  if (app.arguments().contains(QStringLiteral("--verify-layout-zoom-stress"))) {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     return verifyLayoutZoomStress(controller, window);
   }
   if (app.arguments().contains(
           QStringLiteral("--verify-large-network-interactions"))) {
-    controller.setTemplateId(QStringLiteral("ieee39"));
-    const auto layoutDeadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (controller.layouting() &&
-           std::chrono::steady_clock::now() < layoutDeadline) {
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    QQuickItem *canvas = window
-                             ? findVisualItem(window->contentItem(),
-                                              QStringLiteral("networkCanvas"))
-                             : nullptr;
-    QQuickItem *viewport =
-        window ? findVisualItem(window->contentItem(),
-                                QStringLiteral("canvasViewport"))
-               : nullptr;
-    QQuickItem *hitArea =
-        window ? findVisualItem(window->contentItem(),
-                                QStringLiteral("largeNetworkHitArea"))
-               : nullptr;
-    if (!window || !canvas || !viewport || !hitArea) {
-      QTextStream(stderr)
-          << "Large network interaction verification: canvas items missing\n";
-      return EXIT_FAILURE;
-    }
-    window->requestActivate();
-    QCoreApplication::processEvents();
-    const qsizetype before = controller.configuration()
-                                 .value(QStringLiteral("emt3Components"))
-                                 .toList()
-                                 .size();
-    // Palette drag is covered by --verify-component-drop. Keep this verifier
-    // focused on large-network context-menu behavior so it does not depend on
-    // offscreen synthetic mouse delivery across the palette and canvas.
-    const QString addedId = controller.createComponent(
-        QStringLiteral("network-injection"), 0.62, 0.58);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    QVariant blocksValue;
-    const bool blocksRead = QMetaObject::invokeMethod(
-        window, "componentBlocks", Q_RETURN_ARG(QVariant, blocksValue));
-    const QVariantList blocks = blocksValue.toList();
-    QVariantMap addedBlock;
-    for (const QVariant &value : blocks) {
-      const QVariantMap block = value.toMap();
-      if (block.value(QStringLiteral("kind")).toString() ==
-              QStringLiteral("network-injection") &&
-          block.value(QStringLiteral("emt3")).toBool()) {
-        const QString id = block.value(QStringLiteral("id")).toString();
-        for (const QVariant &componentValue :
-             controller.configuration()
-                 .value(QStringLiteral("emt3Components"))
-                 .toList()) {
-          const QVariantMap component = componentValue.toMap();
-          if (component.value(QStringLiteral("id")).toString() == id)
-            addedBlock = block;
-        }
-      }
-    }
-    const bool componentCreated =
-        !addedId.isEmpty() && blocksRead &&
-        before + 1 == controller.configuration()
-                          .value(QStringLiteral("emt3Components"))
-                          .toList()
-                          .size() &&
-        addedBlock.value(QStringLiteral("id")).toString() == addedId;
-    bool largeComponentDragWorked = false;
-    if (componentCreated) {
-      auto *sceneItem =
-          findVisualItem(window->contentItem(), QStringLiteral("canvasScene"));
-      const double sceneWidth = canvas->property("sceneWidth").toDouble();
-      const double sceneHeight = canvas->property("sceneHeight").toDouble();
-      const QPointF logicalStart(
-          addedBlock.value(QStringLiteral("x")).toDouble() * sceneWidth,
-          addedBlock.value(QStringLiteral("y")).toDouble() * sceneHeight);
-      const QPointF hitLocal =
-          sceneItem ? hitArea->mapFromItem(sceneItem, logicalStart) : QPointF{};
-      const QPointF globalStart = hitArea->mapToGlobal(hitLocal);
-      const QPoint globalTarget = globalStart.toPoint() + QPoint(28, 18);
-      QMouseEvent pressEvent(QEvent::MouseButtonPress, hitLocal, globalStart,
-                             Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-      QCoreApplication::sendEvent(hitArea, &pressEvent);
-      QTest::qWait(50);
-      for (int step = 1; step <= 4; ++step) {
-        const QPoint target = globalStart.toPoint() +
-                              (globalTarget - globalStart.toPoint()) * step / 4;
-        const QPointF areaPoint = hitArea->mapFromGlobal(target);
-        QMouseEvent moveEvent(QEvent::MouseMove, areaPoint,
-                              hitArea->mapToGlobal(areaPoint), Qt::NoButton,
-                              Qt::LeftButton, Qt::NoModifier);
-        QCoreApplication::sendEvent(hitArea, &moveEvent);
-        QTest::qWait(20);
-      }
-      const QPointF areaTarget = hitArea->mapFromGlobal(globalTarget);
-      QMouseEvent releaseEvent(QEvent::MouseButtonRelease, areaTarget,
-                               hitArea->mapToGlobal(areaTarget), Qt::LeftButton,
-                               Qt::NoButton, Qt::NoModifier);
-      QCoreApplication::sendEvent(hitArea, &releaseEvent);
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-      for (const QVariant &componentValue :
-           controller.configuration()
-               .value(QStringLiteral("emt3Components"))
-               .toList()) {
-        const QVariantMap component = componentValue.toMap();
-        if (component.value(QStringLiteral("id")).toString() == addedId)
-          largeComponentDragWorked =
-              std::abs(component.value(QStringLiteral("x")).toDouble() -
-                       addedBlock.value(QStringLiteral("x")).toDouble()) >
-                  1e-5 ||
-              std::abs(component.value(QStringLiteral("y")).toDouble() -
-                       addedBlock.value(QStringLiteral("y")).toDouble()) > 1e-5;
-      }
-    }
-    QObject *contextMenu =
-        window->findChild<QObject *>(QStringLiteral("componentContextMenu"));
-    QObject *removeAction = window->findChild<QObject *>(
-        QStringLiteral("contextDeleteComponentAction"));
-    bool contextMenuOpened = false;
-    bool contextMenuVisible = false;
-    QString selectedId;
-    if (!addedBlock.isEmpty() && contextMenu) {
-      const QVariant mouseArea =
-          QVariant::fromValue(static_cast<QObject *>(hitArea));
-      QMetaObject::invokeMethod(
-          window, "openComponentContextMenu",
-          Q_ARG(QVariant, QVariant(addedBlock)), Q_ARG(QVariant, mouseArea),
-          Q_ARG(QVariant,
-                QVariant(addedBlock.value(QStringLiteral("x")).toDouble() *
-                             canvas->property("sceneWidth").toDouble() -
-                         canvas->property("viewOriginX").toDouble())),
-          Q_ARG(QVariant,
-                QVariant(addedBlock.value(QStringLiteral("y")).toDouble() *
-                             canvas->property("sceneHeight").toDouble() -
-                         canvas->property("viewOriginY").toDouble())));
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-      selectedId = window->property("selectedComponentId").toString();
-      contextMenuVisible = contextMenu->property("visible").toBool();
-      contextMenuOpened =
-          contextMenuVisible &&
-          selectedId == addedBlock.value(QStringLiteral("id")).toString();
-    }
-    const bool removeActionAvailable =
-        removeAction && removeAction->property("enabled").toBool() &&
-        removeAction->property("text").toString() ==
-            QStringLiteral("Remove component");
-    const QString duplicateId = controller.duplicateComponent(
-        addedBlock.value(QStringLiteral("id")).toString(), 0.67, 0.62);
-    const QString deleteKeyId = controller.duplicateComponent(
-        addedBlock.value(QStringLiteral("id")).toString(), 0.72, 0.67);
-    bool menuRemovalWorked = false;
-    if (removeActionAvailable && !duplicateId.isEmpty()) {
-      QVariant removalResult;
-      QMetaObject::invokeMethod(window, "removeContextComponent",
-                                Q_RETURN_ARG(QVariant, removalResult));
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-      const QVariantList afterMenuRemoval =
-          controller.configuration()
-              .value(QStringLiteral("emt3Components"))
-              .toList();
-      menuRemovalWorked =
-          removalResult.toBool() &&
-          std::none_of(
-              afterMenuRemoval.cbegin(), afterMenuRemoval.cend(),
-              [&addedBlock](const QVariant &value) {
-                return value.toMap().value(QStringLiteral("id")).toString() ==
-                       addedBlock.value(QStringLiteral("id")).toString();
-              });
-    } else if (contextMenu) {
-      QMetaObject::invokeMethod(contextMenu, "close");
-    }
-    QVariant updatedBlocksValue;
-    QMetaObject::invokeMethod(window, "componentBlocks",
-                              Q_RETURN_ARG(QVariant, updatedBlocksValue));
-    QVariantMap duplicateBlock;
-    for (const QVariant &value : updatedBlocksValue.toList())
-      if (value.toMap().value(QStringLiteral("id")).toString() == duplicateId)
-        duplicateBlock = value.toMap();
-    if (!duplicateBlock.isEmpty()) {
-      QMetaObject::invokeMethod(window, "selectComponent",
-                                Q_ARG(QVariant, QVariant(duplicateBlock)));
-      window->requestActivate();
-      QTest::keyClick(window, Qt::Key_Backspace);
-      QCoreApplication::processEvents();
-    }
-    QVariant latestBlocksValue;
-    QMetaObject::invokeMethod(window, "componentBlocks",
-                              Q_RETURN_ARG(QVariant, latestBlocksValue));
-    QVariantMap deleteKeyBlock;
-    for (const QVariant &value : latestBlocksValue.toList())
-      if (value.toMap().value(QStringLiteral("id")).toString() == deleteKeyId)
-        deleteKeyBlock = value.toMap();
-    if (!deleteKeyBlock.isEmpty()) {
-      QMetaObject::invokeMethod(window, "selectComponent",
-                                Q_ARG(QVariant, QVariant(deleteKeyBlock)));
-      window->requestActivate();
-      QTest::keyClick(window, Qt::Key_Delete);
-      QCoreApplication::processEvents();
-    }
-    const QVariantList remainingComponents =
-        controller.configuration()
-            .value(QStringLiteral("emt3Components"))
-            .toList();
-    const bool keyboardRemovalWorked =
-        !duplicateId.isEmpty() && !deleteKeyId.isEmpty() &&
-        std::none_of(remainingComponents.cbegin(), remainingComponents.cend(),
-                     [&duplicateId, &deleteKeyId](const QVariant &value) {
-                       const QString id =
-                           value.toMap().value(QStringLiteral("id")).toString();
-                       return id == duplicateId || id == deleteKeyId;
-                     });
-    QObject *canvasMenu =
-        window->findChild<QObject *>(QStringLiteral("canvasContextMenu"));
-    QObject *canvasAddAction = window->findChild<QObject *>(
-        QStringLiteral("canvasAddComponentAction"));
-    bool canvasMenuRemainsDistinct = false;
-    if (canvasMenu && canvasAddAction) {
-      QMetaObject::invokeMethod(
-          window, "openCanvasContextMenu",
-          Q_ARG(QVariant, QVariant::fromValue(static_cast<QObject *>(hitArea))),
-          Q_ARG(QVariant, QVariant(8.0)), Q_ARG(QVariant, QVariant(8.0)));
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-      canvasMenuRemainsDistinct =
-          canvasMenu->property("visible").toBool() &&
-          (!contextMenu || !contextMenu->property("visible").toBool()) &&
-          canvasAddAction->property("visible").toBool() &&
-          canvasAddAction->property("text").toString() ==
-              QStringLiteral("Add component at this position…") &&
-          removeAction &&
-          removeAction->property("text").toString() ==
-              QStringLiteral("Remove component");
-      QMetaObject::invokeMethod(canvasMenu, "close");
-    }
-    controller.loadCimDemo(QStringLiteral("ieee118"));
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 150);
-    window->setProperty("parameterTableExpanded", true);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    const QStringList parameterCategories = {
-        QStringLiteral("Buses"), QStringLiteral("Transformers"),
-        QStringLiteral("Lines"), QStringLiteral("Loads"),
-        QStringLiteral("Generators")};
-    QStringList parameterCategoryResults;
-    bool largeParameterTabsWorked = true;
-    for (int categoryIndex = 0; categoryIndex < parameterCategories.size();
-         ++categoryIndex) {
-      window->setProperty("parameterTableTabIndex", categoryIndex);
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-      QVariant rowsValue;
-      const bool rowsInvoked = QMetaObject::invokeMethod(
-          window, "parameterTableRows", Q_RETURN_ARG(QVariant, rowsValue));
-      const qsizetype rowCount = rowsValue.toList().size();
-      largeParameterTabsWorked =
-          largeParameterTabsWorked && rowsInvoked && rowCount > 0;
-      parameterCategoryResults.push_back(
-          QStringLiteral("%1=%2")
-              .arg(parameterCategories.at(categoryIndex))
-              .arg(rowCount));
-    }
-    window->setProperty("parameterTableTabIndex", 0);
-    window->setProperty("parameterTableExpanded", false);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    QVariant cimBlocksValue;
-    const bool cimBlocksRead = QMetaObject::invokeMethod(
-        window, "componentBlocks", Q_RETURN_ARG(QVariant, cimBlocksValue));
-    QVariantMap cimLoad;
-    for (const QVariant &value : cimBlocksValue.toList()) {
-      const QVariantMap block = value.toMap();
-      if (block.value(QStringLiteral("kind")).toString() ==
-          QStringLiteral("load")) {
-        cimLoad = block;
-        break;
-      }
-    }
-    auto *sceneItem =
-        findVisualItem(window->contentItem(), QStringLiteral("canvasScene"));
-    const double cimSceneWidth = canvas->property("sceneWidth").toDouble();
-    const double cimSceneHeight = canvas->property("sceneHeight").toDouble();
-    const QPointF cimLogicalStart(
-        cimLoad.value(QStringLiteral("x")).toDouble() * cimSceneWidth,
-        cimLoad.value(QStringLiteral("y")).toDouble() * cimSceneHeight);
-    const QPointF cimHitLocal =
-        sceneItem && !cimLoad.isEmpty()
-            ? hitArea->mapFromItem(sceneItem, cimLogicalStart)
-            : QPointF{};
-    const QPointF cimGlobalStart = hitArea->mapToGlobal(cimHitLocal);
-    const QPoint cimGlobalTarget = cimGlobalStart.toPoint() + QPoint(28, 18);
-    if (cimBlocksRead && !cimLoad.isEmpty() && sceneItem &&
-        hitArea->isVisible()) {
-      QMouseEvent pressEvent(QEvent::MouseButtonPress, cimHitLocal,
-                             cimGlobalStart, Qt::LeftButton, Qt::LeftButton,
-                             Qt::NoModifier);
-      QCoreApplication::sendEvent(hitArea, &pressEvent);
-      QTest::qWait(50);
-      for (int step = 1; step <= 4; ++step) {
-        const QPoint target =
-            cimGlobalStart.toPoint() +
-            (cimGlobalTarget - cimGlobalStart.toPoint()) * step / 4;
-        const QPointF areaPoint = hitArea->mapFromGlobal(target);
-        QMouseEvent moveEvent(QEvent::MouseMove, areaPoint,
-                              hitArea->mapToGlobal(areaPoint), Qt::NoButton,
-                              Qt::LeftButton, Qt::NoModifier);
-        QCoreApplication::sendEvent(hitArea, &moveEvent);
-        QTest::qWait(20);
-      }
-      const QPointF areaTarget = hitArea->mapFromGlobal(cimGlobalTarget);
-      QMouseEvent releaseEvent(QEvent::MouseButtonRelease, areaTarget,
-                               hitArea->mapToGlobal(areaTarget), Qt::LeftButton,
-                               Qt::NoButton, Qt::NoModifier);
-      QCoreApplication::sendEvent(hitArea, &releaseEvent);
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 150);
-    }
-    const QVariantMap cimAfterDrag =
-        controller.configuration()
-            .value(QStringLiteral("diagramPositions"))
-            .toMap()
-            .value(cimLoad.value(QStringLiteral("id")).toString())
-            .toMap();
-    const bool cim118DragWorked =
-        cimBlocksRead && !cimLoad.isEmpty() &&
-        (!qFuzzyCompare(cimAfterDrag.value(QStringLiteral("x")).toDouble(),
-                        cimLoad.value(QStringLiteral("x")).toDouble()) ||
-         !qFuzzyCompare(cimAfterDrag.value(QStringLiteral("y")).toDouble(),
-                        cimLoad.value(QStringLiteral("y")).toDouble())) &&
-        controller.configuration()
-            .value(QStringLiteral("diagramRoutes"))
-            .toMap()
-            .isEmpty();
-    QQuickItem *searchField =
-        findVisualItem(window->contentItem(),
-                       QStringLiteral("componentSearchField"));
-#if defined(Q_OS_MACOS)
-    constexpr auto zoomShortcutModifier = Qt::MetaModifier;
-#else
-    constexpr auto zoomShortcutModifier = Qt::ControlModifier;
-#endif
-    bool zoomShortcutIgnoredWhileEditing = false;
-    if (searchField) {
-      searchField->forceActiveFocus();
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-      QVariant textEditorFocused;
-      const bool focusCheckAvailable = QMetaObject::invokeMethod(
-          window, "textEditorHasFocus", Qt::DirectConnection,
-          Q_RETURN_ARG(QVariant, textEditorFocused));
-      const double zoomBeforeEditingShortcut =
-          canvas->property("scaleFactor").toDouble();
-      QKeyEvent editingZoomKey(QEvent::KeyPress, Qt::Key_Plus,
-                               zoomShortcutModifier);
-      QCoreApplication::sendEvent(window, &editingZoomKey);
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-      const double zoomAfterEditingShortcut =
-          canvas->property("scaleFactor").toDouble();
-      zoomShortcutIgnoredWhileEditing =
-          focusCheckAvailable && textEditorFocused.toBool() &&
-          qFuzzyCompare(zoomBeforeEditingShortcut + 1.0,
-                        zoomAfterEditingShortcut + 1.0);
-      searchField->setFocus(false);
-      window->requestActivate();
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    }
-    const double zoomBefore = canvas->property("scaleFactor").toDouble();
-    window->requestActivate();
-    QKeyEvent zoomInKey(QEvent::KeyPress, Qt::Key_Plus,
-                        zoomShortcutModifier);
-    QCoreApplication::sendEvent(window, &zoomInKey);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    const double zoomAfterIn = canvas->property("scaleFactor").toDouble();
-    QKeyEvent zoomOutKey(QEvent::KeyPress, Qt::Key_Minus,
-                         zoomShortcutModifier);
-    QCoreApplication::sendEvent(window, &zoomOutKey);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    const double zoomAfterOut = canvas->property("scaleFactor").toDouble();
-    QObject *zoomInShortcut =
-        window->findChild<QObject *>(QStringLiteral("canvasZoomInShortcut"));
-    QObject *zoomOutShortcut =
-        window->findChild<QObject *>(QStringLiteral("canvasZoomOutShortcut"));
-    const bool canvasZoomActionWorked = zoomInShortcut && zoomOutShortcut &&
-                                        zoomAfterIn > zoomBefore + 1e-5 &&
-                                        zoomAfterOut < zoomAfterIn - 1e-5 &&
-                                        zoomShortcutIgnoredWhileEditing;
-    const bool passed =
-        componentCreated && contextMenuOpened &&
-        selectedId == addedBlock.value(QStringLiteral("id")).toString() &&
-        removeActionAvailable && menuRemovalWorked && keyboardRemovalWorked &&
-        canvasMenuRemainsDistinct && largeComponentDragWorked &&
-        cim118DragWorked && largeParameterTabsWorked && canvasZoomActionWorked;
-    QTextStream(stdout) << "IEEE 39 large-grid movement and canvas zoom: "
-                        << (passed ? "passed" : "failed")
-                        << " (component setup "
-                        << (componentCreated ? "passed" : "failed")
-                        << ", context menu "
-                        << (contextMenuOpened ? "passed" : "failed")
-                        << ", remove menu "
-                        << (menuRemovalWorked ? "passed" : "failed")
-                        << ", Backspace "
-                        << (keyboardRemovalWorked ? "passed" : "failed")
-                        << ", empty-canvas menu "
-                        << (canvasMenuRemainsDistinct ? "passed" : "failed")
-                        << ", component drag "
-                        << (largeComponentDragWorked ? "passed" : "failed")
-                        << ", IEEE118 component drag "
-                        << (cim118DragWorked ? "passed" : "failed")
-                        << ", IEEE118 parameter tabs "
-                        << (largeParameterTabsWorked ? "passed" : "failed")
-                        << " [" << parameterCategoryResults.join(", ") << "]"
-                        << ", zoom action and shortcuts registered "
-                        << (canvasZoomActionWorked ? "passed" : "failed")
-                        << ", zoom preserved editor typing focus "
-                        << (zoomShortcutIgnoredWhileEditing ? "passed"
-                                                            : "failed")
-                        << ", item "
-                        << addedBlock.value(QStringLiteral("id")).toString()
-                        << ", selected " << selectedId << ", menu visible "
-                        << contextMenuVisible << ")\n";
-    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+    return verifyLargeNetworkInteractions(controller, window);
   }
   if (app.arguments().contains(QStringLiteral("--verify-component-drop"))) {
     // Keep the benchmark fixture explicit instead of inheriting the last GUI
@@ -14670,8 +14278,7 @@ int main(int argc, char *argv[]) {
     });
   if (!automatedLaunch) {
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, []() {
-      GuiOutputRetention::prune(
-          GuiPaths::appDataDirectory());
+      GuiOutputRetention::prune(GuiPaths::appDataDirectory());
     });
   }
   return app.exec();

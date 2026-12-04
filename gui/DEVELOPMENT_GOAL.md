@@ -1778,3 +1778,8 @@ claim that the full scope is complete.
   sequential-run checks passed; the macOS Release GUI rebuilt. Linux and
   Windows behavior remains pending; no lookup speedup is claimed without a
   comparison profile.
+- Large-network verifier ownership (2026-12-04): the IEEE39/IEEE118 GUI
+  interaction workflow now lives in `LargeNetworkInteractionsVerifier`; the
+  CLI and CTest names and interaction assertions are unchanged. The macOS
+  Release GUI build and focused interaction CTest passed. Linux and Windows
+  verifier execution remain pending.
