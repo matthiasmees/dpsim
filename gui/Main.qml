@@ -2847,7 +2847,12 @@ ApplicationWindow {
 						MenuSeparator {}
 						MenuItem { objectName: "importGridMenuItem"; text: "Import grid…"; onTriggered: importCimDialog.open() }
 						MenuItem { objectName: "importDpsimCppMenuItem"; text: "Import DPsim C++…"; onTriggered: importDpsimCppDialog.open() }
-						MenuItem { text: "Export current network as CIM…"; onTriggered: exportCimDialog.open() }
+						MenuItem {
+							objectName: "exportCimMenuItem"
+							text: guiController.cimExporting ? "Exporting CIM network…" : "Export current network as CIM…"
+							enabled: !guiController.cimExporting
+							onTriggered: exportCimDialog.open()
+						}
 					}
 				}
 				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: rootWindow.eventsPanelOpen; onClicked: { if (eventsPopup.visible) eventsPopup.close(); else { settingsPopup.close(); loggingPopup.close(); eventsPopup.open() } } }

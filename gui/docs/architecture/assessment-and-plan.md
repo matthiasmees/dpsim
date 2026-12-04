@@ -1241,7 +1241,8 @@ pending.
 
 The QML export action now snapshots the selected template/configuration and
 calls the existing `DpsimCimExporter` on Qt's worker pool. Completion and
-errors update the controller on the GUI thread; synchronous export remains for
+errors update the controller on the GUI thread; the menu shows the active
+export state and prevents duplicate requests. Synchronous export remains for
 CLI and integration callers. The macOS Release GUI build and
 `dpsim-gui-cim-import` roundtrip verifier passed with both asynchronous CIM
 import and export. Linux and Windows validation remain pending.

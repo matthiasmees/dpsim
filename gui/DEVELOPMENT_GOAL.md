@@ -1824,6 +1824,8 @@ claim that the full scope is complete.
   Windows validation remain pending; `examples/cim/` remains unexecuted.
 - Asynchronous CIM export (2026-12-04): the GUI now exports an immutable
   template/configuration snapshot through `DpsimCimExporter` on a Qt worker.
-  The synchronous controller entry point remains available to other callers.
+  The menu reports progress and disables duplicate export requests while the
+  operation is active; the synchronous controller entry point remains
+  available to other callers.
   The macOS Release build and CIM import/export roundtrip CTest passed; Linux
   and Windows validation remain pending.
