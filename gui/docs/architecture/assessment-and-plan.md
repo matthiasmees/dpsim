@@ -623,3 +623,12 @@ restoration succeeds. The attachment service uses Qt file, JSON, compression,
 and container APIs and does not depend on operating-system-specific paths. The
 macOS Release GUI rebuilt successfully. Linux and Windows builds and project
 save/load runtime validation remain pending.
+
+## Logging settings popup extraction (2026-12-04)
+
+The simulation logging popup now lives in `LoggingSettingsPopup.qml`, with its
+controller and host window passed as explicit properties. `Main.qml` continues
+to coordinate popup visibility and mutual exclusion, while the component owns
+the logging controls and presentation. The macOS Release GUI rebuilt, and the
+focused logging checkbox interaction passed, including disabled-child state
+and preference changes. Linux and Windows runtime validation remain pending.

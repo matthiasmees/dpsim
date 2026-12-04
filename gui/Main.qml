@@ -5138,86 +5138,10 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
-	Popup {
+	LoggingSettingsPopup {
 		id: loggingPopup
-		objectName: "loggingPopup"
-		parent: rootWindow.contentItem
-		x: Math.max(12, rootWindow.width - width - 16)
-		y: 68
-		width: Math.min(360, rootWindow.width - 24)
-		height: Math.min(460, rootWindow.height - 100)
-		padding: 16
-		modal: false
-		focus: true
-		closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-		background: Rectangle { color: rootWindow.colorPanel; border.color: rootWindow.colorLine; radius: 8 }
-		ColumnLayout {
-			anchors.fill: parent; spacing: 8
-			RowLayout { Label { text: "Simulation logging"; color: rootWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: loggingPopup.close() } }
-			Label { Layout.fillWidth: true; text: "Choose which time-series signals to record on the next DP or EMT run. Power-flow initialization results are always saved. In EMT, choose RMS magnitudes, individual phases, or both."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
-			CheckBox {
-				objectName: "logBusVoltagesCheckBox"
-				text: "Bus voltages"
-				checked: guiController.loggingOptions.busVoltages
-				onToggled: guiController.setLoggingOption("busVoltages", checked)
-			}
-			CheckBox {
-				objectName: "logVoltageRmsCheckBox"
-				leftPadding: 28
-				text: "Three-phase RMS voltage magnitudes"
-				checked: guiController.loggingOptions.voltageRms
-				enabled: guiController.loggingOptions.busVoltages
-				onToggled: guiController.setLoggingOption("voltageRms", checked)
-			}
-			CheckBox {
-				objectName: "logVoltagePhasesCheckBox"
-				leftPadding: 28
-				text: "Individual voltage phases"
-				checked: guiController.loggingOptions.voltagePhases
-				enabled: guiController.loggingOptions.busVoltages
-				onToggled: guiController.setLoggingOption("voltagePhases", checked)
-			}
-			CheckBox {
-				objectName: "logComponentCurrentsCheckBox"
-				text: "Component currents"
-				checked: guiController.loggingOptions.componentCurrents
-				onToggled: guiController.setLoggingOption("componentCurrents", checked)
-			}
-			CheckBox {
-				objectName: "logCurrentRmsCheckBox"
-				leftPadding: 28
-				text: "Three-phase RMS current magnitudes"
-				checked: guiController.loggingOptions.currentRms
-				enabled: guiController.loggingOptions.componentCurrents
-				onToggled: guiController.setLoggingOption("currentRms", checked)
-			}
-			CheckBox {
-				objectName: "logCurrentPhasesCheckBox"
-				leftPadding: 28
-				text: "Individual current phases"
-				checked: guiController.loggingOptions.currentPhases
-				enabled: guiController.loggingOptions.componentCurrents
-				onToggled: guiController.setLoggingOption("currentPhases", checked)
-			}
-			CheckBox {
-				objectName: "logPowerCheckBox"
-				text: "Active and reactive power"
-				checked: guiController.loggingOptions.power
-				onToggled: guiController.setLoggingOption("power", checked)
-			}
-			CheckBox {
-				objectName: "logDeviceStateCheckBox"
-				text: "Frequency and device state"
-				checked: guiController.loggingOptions.deviceState
-				onToggled: guiController.setLoggingOption("deviceState", checked)
-			}
-			CheckBox {
-				objectName: "logControllerStatesCheckBox"
-				text: "GFM/GFL controller states"
-				checked: guiController.loggingOptions.controllerStates
-				onToggled: guiController.setLoggingOption("controllerStates", checked)
-			}
-		}
+		hostWindow: rootWindow
+		controller: guiController
 	}
 
 	Popup {
