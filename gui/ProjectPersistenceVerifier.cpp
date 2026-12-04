@@ -35,6 +35,23 @@ bool saveCaseAsyncAndWait(GuiController &controller, const QUrl &projectUrl) {
     loop.exec();
   return finished && succeeded;
 }
+
+bool loadCaseAsyncAndWait(GuiController &controller, const QUrl &projectUrl) {
+  QEventLoop loop;
+  bool finished = false;
+  bool succeeded = false;
+  QObject::connect(&controller, &GuiController::projectLoadFinished, &loop,
+                   [&loop, &finished, &succeeded](bool success) {
+                     finished = true;
+                     succeeded = success;
+                     loop.quit();
+                   });
+  if (!controller.loadCaseAsync(projectUrl))
+    return false;
+  if (!finished)
+    loop.exec();
+  return finished && succeeded;
+}
 } // namespace
 
 int verifyProjectPersistence() {
@@ -225,6 +242,15 @@ int verifyProjectPersistence() {
       throw std::runtime_error(
           "Project round-trip changed the network, layout, parameters, or "
           "scheduled event.");
+    GuiController asynchronouslyLoadedController;
+    if (!loadCaseAsyncAndWait(asynchronouslyLoadedController, projectUrl) ||
+        asynchronouslyLoadedController.projectPath() !=
+            projectUrl.toLocalFile() ||
+        asynchronouslyLoadedController.configuration() !=
+            expectedConfiguration ||
+        asynchronouslyLoadedController.workspaceState() != expectedWorkspace)
+      throw std::runtime_error(
+          "Asynchronous project load did not restore the saved document.");
     const QStringList activityLogs = controller.logs();
     if (std::any_of(activityLogs.cbegin(), activityLogs.cend(),
                     [](const QString &message) {

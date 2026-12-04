@@ -20,6 +20,9 @@
 #include <memory>
 
 class SnapshotUndoCommand;
+namespace GuiProjectStore {
+struct LoadedProject;
+}
 
 class GuiController final : public QObject {
   Q_OBJECT
@@ -47,6 +50,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(bool cimImporting READ cimImporting NOTIFY cimImportingChanged)
   Q_PROPERTY(bool cimExporting READ cimExporting NOTIFY cimExportingChanged)
   Q_PROPERTY(bool projectSaving READ projectSaving NOTIFY projectSavingChanged)
+  Q_PROPERTY(
+      bool projectLoading READ projectLoading NOTIFY projectLoadingChanged)
   Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -98,6 +103,7 @@ public:
   bool cimImporting() const { return m_cimImportInProgress; }
   bool cimExporting() const { return m_cimExportInProgress; }
   bool projectSaving() const { return m_projectSaveInProgress; }
+  bool projectLoading() const { return m_projectLoadInProgress; }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   int maxConcurrentLayoutWorkersForTesting() const {
     return m_maxConcurrentLayoutWorkers->load();
@@ -209,6 +215,7 @@ public:
   Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE bool saveCaseAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProjectAsync();
+  Q_INVOKABLE bool loadCaseAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool autosaveRecoverySnapshot();
   Q_INVOKABLE bool restoreRecoverySnapshot();
   Q_INVOKABLE void discardRecoverySnapshot();
@@ -268,6 +275,8 @@ signals:
   void cimExportingChanged();
   void projectSavingChanged();
   void projectSaveFinished(bool success);
+  void projectLoadingChanged();
+  void projectLoadFinished(bool success);
   void logsChanged();
   void statusChanged();
   void resultsChanged();
@@ -286,6 +295,8 @@ signals:
 private:
   void invalidateResults();
   void applyCimImportResult(const GuiCimImportJob::Result &result);
+  bool applyLoadedProject(const QString &path,
+                          const GuiProjectStore::LoadedProject &project);
   QByteArray projectFingerprint() const;
   void updateProjectModified();
   void setProjectSaved(const QString &path);
@@ -369,6 +380,7 @@ private:
   bool m_cimImportInProgress = false;
   bool m_cimExportInProgress = false;
   bool m_projectSaveInProgress = false;
+  bool m_projectLoadInProgress = false;
   bool m_layouting = false;
   bool m_layoutWorkerActive = false;
   bool m_hasDeferredLayout = false;

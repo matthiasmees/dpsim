@@ -67,6 +67,15 @@ struct GuiProjectSaveResult {
   bool success = false;
 };
 
+struct GuiProjectLoadResult {
+  GuiProjectStore::LoadedProject project;
+  GuiProjectStore::Error error;
+  QString path;
+  QByteArray startingFingerprint;
+  QString startingProjectPath;
+  bool success = false;
+};
+
 QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   QVariantMap signature = configuration;
   for (const QString &key :
@@ -2750,8 +2759,8 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
     return false;
   }
-  if (m_projectSaveInProgress) {
-    appendLog(QStringLiteral("A project save is already in progress."));
+  if (m_projectSaveInProgress || m_projectLoadInProgress) {
+    appendLog(QStringLiteral("A project operation is already in progress."));
     return false;
   }
 
@@ -3023,6 +3032,13 @@ void GuiController::removePlotWorkspaceLayout(const QString &name) {
 }
 
 bool GuiController::loadCase(const QUrl &fileUrl) {
+  if (m_running || m_previewing || m_layouting) {
+    reportError(QStringLiteral("Could not open model"),
+                QStringLiteral("A simulation, preview, or layout is active."),
+                QStringLiteral("Wait for the current activity to finish, then "
+                               "open the project again."));
+    return false;
+  }
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
     appendLog(QStringLiteral("Open cancelled: choose a local case file."));
@@ -3041,6 +3057,19 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
           },
           &project, &error)) {
     reportError(error.title, error.message, error.guidance);
+    return false;
+  }
+  return applyLoadedProject(path, project);
+}
+
+bool GuiController::applyLoadedProject(
+    const QString &path, const GuiProjectStore::LoadedProject &project) {
+  if (m_running || m_previewing || m_layouting) {
+    reportError(QStringLiteral("Could not finish opening project"),
+                QStringLiteral("A simulation, preview, or layout became "
+                               "active while the project was loading."),
+                QStringLiteral("Wait for the current activity to finish, then "
+                               "open the project again."));
     return false;
   }
   if (project.upgradedFrom > 0) {
@@ -3075,6 +3104,92 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   m_undoStack.clear();
   m_lastUndoSnapshot = editorSnapshot();
   appendLog(QStringLiteral("Loaded case from %1").arg(path));
+  return true;
+}
+
+bool GuiController::loadCaseAsync(const QUrl &fileUrl) {
+  if (m_running || m_previewing || m_layouting) {
+    reportError(QStringLiteral("Could not open model"),
+                QStringLiteral("A simulation, preview, or layout is active."),
+                QStringLiteral("Wait for the current activity to finish, then "
+                               "open the project again."));
+    return false;
+  }
+  const QString path = fileUrl.toLocalFile();
+  if (path.isEmpty()) {
+    appendLog(QStringLiteral("Open cancelled: choose a local case file."));
+    return false;
+  }
+  if (m_projectLoadInProgress || m_projectSaveInProgress) {
+    appendLog(QStringLiteral("A project operation is already in progress."));
+    return false;
+  }
+
+  QStringList availableTemplateIds;
+  for (const QVariant &value : m_adapter.templates())
+    availableTemplateIds.push_back(
+        value.toMap().value(QStringLiteral("id")).toString());
+  const QString dataDirectory = GuiPaths::appDataDirectory();
+  GuiProjectLoadResult snapshot;
+  snapshot.path = path;
+  snapshot.startingFingerprint = projectFingerprint();
+  snapshot.startingProjectPath = m_projectPath;
+
+  m_projectLoadInProgress = true;
+  emit projectLoadingChanged();
+  m_status = QStringLiteral("Opening project…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Opening project from %1").arg(path));
+
+  auto *watcher = new QFutureWatcher<GuiProjectLoadResult>(this);
+  connect(watcher, &QFutureWatcher<GuiProjectLoadResult>::finished, this,
+          [this, watcher]() {
+            m_projectLoadInProgress = false;
+            emit projectLoadingChanged();
+            bool success = false;
+            try {
+              const GuiProjectLoadResult result = watcher->result();
+              if (!result.success) {
+                reportError(result.error.title, result.error.message,
+                            result.error.guidance);
+              } else if (projectFingerprint() != result.startingFingerprint ||
+                         m_projectPath != result.startingProjectPath) {
+                reportError(
+                    QStringLiteral("Could not finish opening project"),
+                    QStringLiteral(
+                        "The current project changed while the selected file "
+                        "was being prepared."),
+                    QStringLiteral(
+                        "Retry opening the project after the current action "
+                        "has finished."));
+              } else {
+                success = applyLoadedProject(result.path, result.project);
+                if (success) {
+                  m_status = QStringLiteral("Project opened");
+                  emit statusChanged();
+                }
+              }
+            } catch (const std::exception &error) {
+              reportError(QStringLiteral("Could not open model"),
+                          QString::fromUtf8(error.what()),
+                          QStringLiteral("Choose a readable DPsim project and "
+                                         "try opening it again."));
+            }
+            emit projectLoadFinished(success);
+            watcher->deleteLater();
+          });
+  watcher->setFuture(QtConcurrent::run([snapshot, availableTemplateIds,
+                                        dataDirectory]() mutable {
+    const auto archiveSnapshot = [&dataDirectory](const QString &runId,
+                                                  const QVariantMap &result) {
+      return GuiPlotRunSnapshots::archive(dataDirectory, runId, result,
+                                          nullptr);
+    };
+    snapshot.success = GuiProjectStore::load(
+        snapshot.path, availableTemplateIds, dataDirectory, archiveSnapshot,
+        &snapshot.project, &snapshot.error);
+    return snapshot;
+  }));
   return true;
 }
 

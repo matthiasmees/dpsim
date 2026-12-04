@@ -1845,3 +1845,9 @@ claim that the full scope is complete.
   after a successful write. Synchronous save remains for recovery and
   integration callers. The macOS Release build and project-persistence CTest
   passed; Linux and Windows validation remain pending.
+- Asynchronous project load (2026-12-04): GUI Open actions now validate the
+  project and restore embedded result attachments on a Qt worker, then apply
+  the prepared project on the GUI thread only if the active project fingerprint
+  is unchanged. Synchronous load remains for recovery and integration callers.
+  The macOS Release build and project-persistence CTest passed; Linux and
+  Windows validation remain pending.

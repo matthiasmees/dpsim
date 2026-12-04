@@ -1275,3 +1275,15 @@ dialog prevents conflicting document actions during the write. Existing
 synchronous APIs remain for recovery and integration callers. The macOS
 Release GUI build and project-persistence CTest passed; Linux and Windows
 validation remain pending.
+
+## Asynchronous project load (2026-12-04)
+
+GUI Open actions now validate `.sim`/legacy data, decompress embedded results,
+and materialize archived plot snapshots on Qt's worker pool. The controller
+applies the prepared project on the GUI thread only if the active document
+fingerprint and path still match the values captured at open start. The UI
+shows a modal loading state and reports completion to pending document actions;
+synchronous load remains for recovery and integration callers. The existing
+project-persistence verifier exercises both asynchronous save and load. The
+macOS Release GUI build and focused CTest passed; Linux and Windows validation
+remain pending.

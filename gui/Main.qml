@@ -19,11 +19,11 @@ ApplicationWindow {
 	minimumHeight: Math.min(520, Screen.height)
 	title: "DPsim · Power System Studio" + (guiController.modified ? " *" : "")
 	onClosing: function(close) {
-		rootWindow.persistProjectWorkspaceState()
-		if (guiController.projectSaving) {
+		if (guiController.projectSaving || guiController.projectLoading) {
 			close.accepted = false
 			return
 		}
+		rootWindow.persistProjectWorkspaceState()
 		if (rootWindow.allowCloseWithoutSave) {
 			rootWindow.allowCloseWithoutSave = false
 			return
@@ -319,6 +319,12 @@ ApplicationWindow {
 		function onProjectSaveFinished(success) {
 			if (success && rootWindow.pendingDocumentAction.length > 0)
 				rootWindow.continuePendingDocumentAction()
+		}
+		function onProjectLoadFinished(success) {
+			if (success) {
+				rootWindow.selectedComponentId = ""
+				rootWindow.selectedBusId = ""
+			}
 		}
 	}
 	Connections {
@@ -1060,10 +1066,7 @@ ApplicationWindow {
 			rootWindow.selectedComponentId = ""
 			rootWindow.selectedBusId = ""
 		} else if (action === "open" && url) {
-			if (guiController.loadCase(url)) {
-				rootWindow.selectedComponentId = ""
-				rootWindow.selectedBusId = ""
-			}
+			guiController.loadCaseAsync(url)
 		} else if (action === "template") {
 			guiController.templateId = rootWindow.pendingTemplateId
 			rootWindow.pendingTemplateId = ""
@@ -5168,9 +5171,7 @@ ApplicationWindow {
 				rootWindow.pendingDocumentUrl = selectedFile
 				unsavedChangesDialog.open()
 			} else {
-				guiController.loadCase(selectedFile)
-				rootWindow.selectedComponentId = ""
-				rootWindow.selectedBusId = ""
+				guiController.loadCaseAsync(selectedFile)
 			}
 		}
 	}
@@ -5309,6 +5310,28 @@ ApplicationWindow {
 			Label {
 				Layout.fillWidth: true
 				text: "Packaging results and saving the project…"
+				color: rootWindow.colorText
+				wrapMode: Text.WordWrap
+				horizontalAlignment: Text.AlignHCenter
+			}
+		}
+	}
+	Dialog {
+		id: projectLoadingDialog
+		objectName: "projectLoadingDialog"
+		title: "Opening project"
+		visible: guiController.projectLoading
+		modal: true
+		closePolicy: Popup.NoAutoClose
+		anchors.centerIn: Overlay.overlay
+		width: Math.min(360, rootWindow.width - 40)
+		standardButtons: Dialog.NoButton
+		ColumnLayout {
+			width: parent.width
+			BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: guiController.projectLoading }
+			Label {
+				Layout.fillWidth: true
+				text: "Validating project and restoring result attachments…"
 				color: rootWindow.colorText
 				wrapMode: Text.WordWrap
 				horizontalAlignment: Text.AlignHCenter
