@@ -557,3 +557,14 @@ verifier. The macOS Release GUI built and the focused `emt3-canvas-ui`
 integration verifier passed after correcting a controller-property naming
 collision found by the first run. Linux and Windows runtime validation remain
 pending.
+
+## Parameter Overview presentation extraction (2026-12-04)
+
+The detached Parameter Overview window now lives in the reusable
+`ParameterTableWindow.qml` component. It receives the application window and
+controller explicitly and emits a request for the existing bulk-edit dialog.
+The parameter table model and edit rules remain owned by the shared main
+window/controller boundary, so this is a presentation extraction without a
+data-model rewrite. The macOS Release GUI built and the focused Blank Canvas
+integration verifier passed, including parameter tabs, editing, and sizing.
+Linux and Windows runtime validation remain pending.
