@@ -119,6 +119,7 @@ flowchart TB
 - Keep compact results, signal selection, plots, and activity-log presentation in `ResultsDock.qml`; `Main.qml` provides the host window state and controller facade.
 - Keep the application header and menu presentation in `ApplicationHeader.qml`; action objects and platform-native shortcut resolution remain owned by `Main.qml` and are passed as grouped maps.
 - Keep canvas rendering, scene layers, port hit targets, and canvas-local controls in `NetworkCanvasView.qml`; host window logic remains the shared command/state owner and the canvas component exposes stable visual aliases for zoom, selection, and view persistence.
+- Keep selected component properties and case-level parameter controls in `PropertiesEditor.qml`; the host window remains the source of selection, parameter projections, validation, and edit commands.
 - Keep the application header and menu presentation in `ApplicationHeader.qml`; action objects and platform-native shortcut resolution remain owned by `Main.qml` and are passed into the shared header.
 - Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.

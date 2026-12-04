@@ -1542,3 +1542,13 @@ persistence, selection, render scheduling, and canvas inspection connected to
 the existing workflows. The macOS Release GUI build passed. Component-drop,
 port-connection, and layout/zoom stress checks passed (3/3). Linux and Windows
 validation remain pending.
+
+## Properties editor presentation extraction (2026-12-04)
+
+The selected-component editor, shared parameter overview, canvas configuration
+controls, and built-in case parameter controls now live in `PropertiesEditor.qml`.
+The same host-owned selection and parameter projections feed the editor, and
+the component remains the direct `SplitView` child so panel sizing and collapse
+behavior are preserved. The macOS Release GUI build passed; canvas-settings,
+power-flow-role, and undo/redo checks passed (3/3). Linux and Windows validation
+remain pending.
