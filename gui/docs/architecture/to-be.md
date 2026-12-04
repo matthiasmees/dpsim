@@ -126,4 +126,5 @@ flowchart TB
 - Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
 - Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.
+- Move the real CIM canvas and parameter-overview workflow out of `main.cpp` into `CimCanvasVerifier.cpp`; keep the same CLI flag and result contract while continuing to migrate remaining verifier dispatch paths.
 - Preserve the current simulation adapter and distinct PF/DP/EMT paths. The diagram does not prescribe solver or numerical changes.

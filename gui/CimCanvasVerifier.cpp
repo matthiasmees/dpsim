@@ -1,0 +1,670 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "CimCanvasVerifier.h"
+
+#include "DpsimTopologyLayout.h"
+#include "GuiController.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QMetaObject>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QSet>
+#include <QTextStream>
+#include <QTimer>
+#include <QUrl>
+#include <QVariantMap>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <exception>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+QQuickItem *findVisualItem(QQuickItem *parent, const QString &objectName) {
+  if (!parent)
+    return nullptr;
+  if (parent->objectName() == objectName)
+    return parent;
+  for (QQuickItem *child : parent->childItems())
+    if (QQuickItem *match = findVisualItem(child, objectName))
+      return match;
+  return nullptr;
+}
+} // namespace
+
+namespace GuiCimCanvasVerifier {
+int run(QObject *root, GuiController &controller,
+        const QStringList &arguments) {
+  try {
+    const bool expectIncompleteProfileGuidance =
+        arguments.contains(QStringLiteral("--expect-incomplete-cim-guidance"));
+    struct SymbolStyleRestore {
+      GuiController &controller;
+      QString original;
+      ~SymbolStyleRestore() { controller.setSymbolStyle(original); }
+    } restoreSymbolStyle{controller, controller.symbolStyle()};
+    controller.setSymbolStyle(QStringLiteral("IEC"));
+    const int flagIndex =
+        arguments.indexOf(QStringLiteral("--verify-cim-canvas"));
+    QVariantList files;
+    for (int i = flagIndex + 1; i < arguments.size(); ++i) {
+      if (arguments[i].startsWith(QLatin1Char('-')))
+        break;
+      files.push_back(QUrl::fromLocalFile(arguments[i]));
+    }
+    if (files.isEmpty())
+      throw std::runtime_error(
+          "Pass the real CIM/CGMES profile XML files to this canvas check.");
+    controller.importCimFiles(files);
+    if (!controller.errorTitle().isEmpty())
+      throw std::runtime_error(controller.errorDetails().toStdString());
+    const QVariantMap importedLayout = DpsimTopologyLayout{}.renderLayout(
+        QStringLiteral("cim-import"), controller.configuration(),
+        QStringLiteral("Grid-aware Graphviz"), 1600.0, 900.0);
+    if (importedLayout.value(QStringLiteral("positions")).toMap().isEmpty())
+      throw std::runtime_error(
+          "The imported CIM layout produced no positions.");
+    {
+      const QVariantMap positions =
+          importedLayout.value(QStringLiteral("positions")).toMap();
+      const QVariantMap routes =
+          importedLayout.value(QStringLiteral("routes")).toMap();
+      const double width =
+          importedLayout.value(QStringLiteral("canvasWidth")).toDouble();
+      const double height =
+          importedLayout.value(QStringLiteral("canvasHeight")).toDouble();
+      for (auto route = routes.cbegin(); route != routes.cend(); ++route) {
+        const QString busId = route.key().section(QLatin1Char('|'), 1);
+        const QVariantMap bus =
+            positions.value(QStringLiteral("bus:") + busId).toMap();
+        const QVariantList points = route.value().toList();
+        if (bus.isEmpty() || points.isEmpty())
+          throw std::runtime_error(
+              "An IEC route is missing its bus or port anchor.");
+        const QVariantMap anchor = points.front().toMap();
+        const QVariantMap escape =
+            points.size() > 1 ? points[1].toMap() : QVariantMap{};
+        const double dx = (anchor.value(QStringLiteral("x")).toDouble() -
+                           bus.value(QStringLiteral("x")).toDouble()) *
+                          width;
+        const double dy = (anchor.value(QStringLiteral("y")).toDouble() -
+                           bus.value(QStringLiteral("y")).toDouble()) *
+                          height;
+        const bool verticalBus =
+            qRound(bus.value(QStringLiteral("rotationDeg")).toDouble()) % 180 !=
+            0;
+        const bool midpointPort =
+            verticalBus
+                ? std::abs(std::abs(dx) - 4.0) < 1e-5 && std::abs(dy) < 1e-5
+                : std::abs(dx) < 1e-5 && std::abs(std::abs(dy) - 4.0) < 1e-5;
+        if (!midpointPort)
+          throw std::runtime_error(
+              "An IEC route misses the midpoint connector on its busbar.");
+        const double escapeDx = (escape.value(QStringLiteral("x")).toDouble() -
+                                 anchor.value(QStringLiteral("x")).toDouble()) *
+                                width;
+        const double escapeDy = (escape.value(QStringLiteral("y")).toDouble() -
+                                 anchor.value(QStringLiteral("y")).toDouble()) *
+                                height;
+        const bool exitsLongEdge =
+            verticalBus ? std::abs(escapeDy) < 1e-5 && escapeDx * dx > 1e-5
+                        : std::abs(escapeDx) < 1e-5 && escapeDy * dy > 1e-5;
+        if (!exitsLongEdge)
+          throw std::runtime_error("An IEC route does not leave its busbar "
+                                   "through the selected long edge.");
+      }
+    }
+    const QVariantMap repeatedImportedLayout =
+        DpsimTopologyLayout{}.renderLayout(
+            QStringLiteral("cim-import"), controller.configuration(),
+            QStringLiteral("Grid-aware Graphviz"), 1600.0, 900.0);
+    for (const QString &field :
+         {QStringLiteral("positions"), QStringLiteral("routes"),
+          QStringLiteral("canvasWidth"), QStringLiteral("canvasHeight")})
+      if (repeatedImportedLayout.value(field) != importedLayout.value(field))
+        throw std::runtime_error(("Repeated CIM auto layout changed " +
+                                  field.toStdString() + " for identical input.")
+                                     .c_str());
+    QCoreApplication::processEvents();
+    QVariantMap settledConfiguration = controller.configuration();
+    QElapsedTimer configurationQuietTime;
+    QElapsedTimer configurationSettleDeadline;
+    configurationQuietTime.start();
+    configurationSettleDeadline.start();
+    QEventLoop configurationSettleLoop;
+    QTimer configurationSettleTimer;
+    configurationSettleTimer.setInterval(20);
+    QObject::connect(
+        &configurationSettleTimer, &QTimer::timeout, &configurationSettleLoop,
+        [&]() {
+          const QVariantMap latest = controller.configuration();
+          if (latest != settledConfiguration) {
+            settledConfiguration = latest;
+            configurationQuietTime.restart();
+          }
+          const bool layoutReady =
+              !controller.layouting() &&
+              !latest.value(QStringLiteral("diagramPositions"))
+                   .toMap()
+                   .isEmpty();
+          if ((layoutReady && configurationQuietTime.elapsed() >= 250) ||
+              configurationSettleDeadline.elapsed() >= 30000)
+            configurationSettleLoop.quit();
+        });
+    configurationSettleTimer.start();
+    configurationSettleLoop.exec();
+    configurationSettleTimer.stop();
+    if (controller.layouting() || controller.configuration()
+                                      .value(QStringLiteral("diagramPositions"))
+                                      .toMap()
+                                      .isEmpty())
+      throw std::runtime_error(
+          "The imported CIM Qt canvas did not finish its auto layout.");
+
+    const auto invokeRoot = [root](const char *method) {
+      QVariant value;
+      if (!QMetaObject::invokeMethod(root, method,
+                                     Q_RETURN_ARG(QVariant, value)))
+        throw std::runtime_error(
+            (std::string("Could not read canvas ") + method + ".").c_str());
+      return value;
+    };
+    const QVariantList buses = invokeRoot("diagramBuses").toList();
+    const QVariantList blocks = invokeRoot("componentBlocks").toList();
+    const int captureIndex =
+        arguments.indexOf(QStringLiteral("--capture-cim-canvas"));
+    if (captureIndex >= 0) {
+      if (captureIndex + 1 >= arguments.size())
+        throw std::runtime_error(
+            "--capture-cim-canvas requires an output image path.");
+      auto *window = qobject_cast<QQuickWindow *>(root);
+      if (window)
+        window->resize(1920, 1080);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 300);
+      QMetaObject::invokeMethod(root, "applyCanvasViewFit");
+      QElapsedTimer loaderDeadline;
+      loaderDeadline.start();
+      const qsizetype expectedSymbols = buses.size() + blocks.size();
+      bool allOverviewSymbolsReady = expectedSymbols == 0;
+      qsizetype overviewSymbolCount = 0;
+      qsizetype overviewReadyCount = 0;
+      qsizetype overviewLoadingCount = 0;
+      qsizetype overviewErrorCount = 0;
+      while (loaderDeadline.elapsed() < 10000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        overviewSymbolCount = 0;
+        overviewReadyCount = 0;
+        overviewLoadingCount = 0;
+        overviewErrorCount = 0;
+        std::function<void(QQuickItem *)> inspectOverviewImages =
+            [&](QQuickItem *parent) {
+              for (QQuickItem *item : parent->childItems()) {
+                const QString source =
+                    item->property("source").toUrl().toString();
+                if (source.startsWith(
+                        QStringLiteral("image://dpsim-symbols/"))) {
+                  ++overviewSymbolCount;
+                  const int status = item->property("status").toInt();
+                  if (status == 1)
+                    ++overviewReadyCount;
+                  else if (status == 2)
+                    ++overviewLoadingCount;
+                  else if (status == 3)
+                    ++overviewErrorCount;
+                }
+                inspectOverviewImages(item);
+              }
+            };
+        if (auto *window = qobject_cast<QQuickWindow *>(root))
+          inspectOverviewImages(window->contentItem());
+        if (overviewSymbolCount >= expectedSymbols &&
+            overviewReadyCount == overviewSymbolCount) {
+          allOverviewSymbolsReady = true;
+          break;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+      }
+      if (!allOverviewSymbolsReady)
+        QTextStream(stderr)
+            << "Large-network symbol capture after " << loaderDeadline.elapsed()
+            << " ms: " << overviewReadyCount << "/" << overviewSymbolCount
+            << " images ready (expected " << expectedSymbols << ", loading "
+            << overviewLoadingCount << ", errors " << overviewErrorCount
+            << ").\n";
+      const QImage capture = window ? window->grabWindow() : QImage{};
+      if (capture.isNull() || !capture.save(arguments[captureIndex + 1]))
+        throw std::runtime_error(
+            "Could not capture the imported CIM canvas window.");
+    }
+    const bool largeNetworkView = invokeRoot("largeNetworkView").toBool();
+    const QVariantMap configuration = controller.configuration();
+    QObject *canvas =
+        root->findChild<QObject *>(QStringLiteral("networkCanvas"));
+    const QVariantList modelBuses =
+        configuration.value(QStringLiteral("buses")).toList();
+    const QVariantList lines =
+        configuration.value(QStringLiteral("lines")).toList();
+    const QVariantList transformers =
+        configuration.value(QStringLiteral("transformers")).toList();
+    const QVariantList loads =
+        configuration.value(QStringLiteral("loads")).toList();
+    const QVariantList generators =
+        configuration.value(QStringLiteral("generators")).toList();
+    const double layoutWidth =
+        configuration.value(QStringLiteral("diagramCanvasWidth")).toDouble();
+    const double layoutHeight =
+        configuration.value(QStringLiteral("diagramCanvasHeight")).toDouble();
+    QMap<QString, QVariantMap> positionedBuses;
+    QMap<QString, std::array<double, 3>> busAxisEvidence;
+    for (const QVariant &value : modelBuses) {
+      const QVariantMap bus = value.toMap();
+      const QString id = bus.value(QStringLiteral("id")).toString();
+      if (!id.isEmpty())
+        positionedBuses.insert(id, bus);
+    }
+    QMap<QString, QVariantMap> orientationComponents;
+    const auto collectOrientationComponents = [&orientationComponents](
+                                                  const QVariantList &items) {
+      for (const QVariant &value : items) {
+        QVariantMap item = value.toMap();
+        const QVariantList connections =
+            item.value(QStringLiteral("connections")).toList();
+        if (item.value(QStringLiteral("from")).toString().isEmpty() &&
+            connections.size() > 1)
+          item.insert(QStringLiteral("from"), connections[0].toString());
+        if (item.value(QStringLiteral("to")).toString().isEmpty() &&
+            connections.size() > 1)
+          item.insert(QStringLiteral("to"), connections[1].toString());
+        if (item.value(QStringLiteral("bus")).toString().isEmpty() &&
+            connections.size() == 1)
+          item.insert(QStringLiteral("bus"), connections.front().toString());
+        const QString id = item.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty())
+          orientationComponents.insert(id, item);
+      }
+    };
+    for (const QString &key :
+         {QStringLiteral("baseComponents"), QStringLiteral("emt3Components"),
+          QStringLiteral("lines"), QStringLiteral("transformers"),
+          QStringLiteral("extraLines"), QStringLiteral("extraTransformers")})
+      collectOrientationComponents(configuration.value(key).toList());
+    for (const QVariantMap &branch : orientationComponents) {
+      const QString kind = branch.value(QStringLiteral("kind")).toString();
+      if (!branch.value(QStringLiteral("bus")).toString().isEmpty() ||
+          kind == QStringLiteral("load") ||
+          kind == QStringLiteral("generator") ||
+          kind == QStringLiteral("source"))
+        continue;
+      const QString fromId = branch.value(QStringLiteral("from")).toString();
+      const QString toId = branch.value(QStringLiteral("to")).toString();
+      if (!positionedBuses.contains(fromId) || !positionedBuses.contains(toId))
+        continue;
+      const QVariantMap from = positionedBuses.value(fromId);
+      const QVariantMap to = positionedBuses.value(toId);
+      const double dx = (to.value(QStringLiteral("x")).toDouble() -
+                         from.value(QStringLiteral("x")).toDouble()) *
+                        layoutWidth;
+      const double dy = (to.value(QStringLiteral("y")).toDouble() -
+                         from.value(QStringLiteral("y")).toDouble()) *
+                        layoutHeight;
+      for (const QString &busId : {fromId, toId}) {
+        auto &axis = busAxisEvidence[busId];
+        axis[0] += dx * dx;
+        axis[1] += dx * dy;
+        axis[2] += dy * dy;
+      }
+    }
+    for (auto bus = positionedBuses.cbegin(); bus != positionedBuses.cend();
+         ++bus) {
+      if (!busAxisEvidence.contains(bus.key()))
+        continue;
+      const auto axis = busAxisEvidence.value(bus.key());
+      const double angle = 0.5 * std::atan2(2.0 * axis[1], axis[0] - axis[2]);
+      const bool branchHorizontal =
+          std::abs(std::cos(angle)) >= std::abs(std::sin(angle));
+      const int expectedRotation = branchHorizontal ? 90 : 0;
+      if (std::abs(bus.value().value(QStringLiteral("rotationDeg")).toInt()) %
+              180 !=
+          expectedRotation)
+        throw std::runtime_error(
+            ("Busbar orientation mismatch at " + bus.key().toStdString() +
+             " (actual=" +
+             std::to_string(
+                 bus.value().value(QStringLiteral("rotationDeg")).toInt()) +
+             ", expected=" + std::to_string(expectedRotation) + ", xx=" +
+             std::to_string(axis[0]) + ", xy=" + std::to_string(axis[1]) +
+             ", yy=" + std::to_string(axis[2]) + ")."));
+    }
+    if (!generators.isEmpty()) {
+      const QString generatorId =
+          generators.first().toMap().value(QStringLiteral("id")).toString();
+      for (const QString &dynamicMode :
+           {QStringLiteral("DP"), QStringLiteral("EMT")}) {
+        controller.setMode(dynamicMode);
+        QVariant targetsValue;
+        if (!QMetaObject::invokeMethod(
+                root, "eventTargets", Q_RETURN_ARG(QVariant, targetsValue),
+                Q_ARG(QVariant, QVariant(QStringLiteral("setpoint")))))
+          throw std::runtime_error(
+              "Could not query imported CIM event targets.");
+        const QVariantList targets = targetsValue.toList();
+        const bool generatorAvailable = std::any_of(
+            targets.cbegin(), targets.cend(),
+            [&generatorId](const QVariant &targetValue) {
+              const QVariantMap target = targetValue.toMap();
+              return target.value(QStringLiteral("id")) == generatorId &&
+                     target.value(QStringLiteral("kind")) ==
+                         QStringLiteral("generator");
+            });
+        if (!generatorAvailable)
+          throw std::runtime_error(
+              ("Imported CIM " + dynamicMode.toStdString() +
+               " event menu does not expose its SSN synchronous generator.")
+                  .c_str());
+      }
+      controller.setMode(QStringLiteral("PF"));
+    }
+    if (modelBuses.size() > 40 && !largeNetworkView)
+      throw std::runtime_error(
+          "The imported CIM network did not activate the large-network "
+          "canvas above 40 buses.");
+    const qsizetype slackSource =
+        configuration.value(QStringLiteral("sourceBus")).toString().isEmpty()
+            ? 0
+            : 1;
+    const qsizetype expectedBlocks = lines.size() + transformers.size() +
+                                     loads.size() + generators.size() +
+                                     slackSource;
+    if (!canvas ||
+        (largeNetworkView &&
+         (canvas->property("overviewBusCount").toInt() != modelBuses.size() ||
+          canvas->property("overviewComponentCount").toInt() !=
+              expectedBlocks)) ||
+        buses.size() != modelBuses.size() || blocks.size() != expectedBlocks)
+      throw std::runtime_error(
+          QStringLiteral(
+              "CIM canvas mapping counts differ (canvas buses/components "
+              "%1/%2, QML buses %3/%4, blocks %5/%6).")
+              .arg(canvas ? canvas->property("overviewBusCount").toInt() : -1)
+              .arg(canvas ? canvas->property("overviewComponentCount").toInt()
+                          : -1)
+              .arg(buses.size())
+              .arg(modelBuses.size())
+              .arg(blocks.size())
+              .arg(expectedBlocks)
+              .toStdString());
+
+    QSet<QString> busIds;
+    for (const QVariant &busValue : buses) {
+      const QVariantMap bus = busValue.toMap();
+      const QString id = bus.value(QStringLiteral("id")).toString();
+      if (id.isEmpty() || busIds.contains(id))
+        throw std::runtime_error(
+            "The CIM canvas contains a missing or duplicate bus identifier.");
+      busIds.insert(id);
+    }
+    QSet<QString> blockIds;
+    QMap<QString, int> artworkCounts;
+    int mappedGenerators = 0;
+    for (const QVariant &blockValue : blocks) {
+      const QVariantMap block = blockValue.toMap();
+      const QString id = block.value(QStringLiteral("id")).toString();
+      const QString kind = block.value(QStringLiteral("kind")).toString();
+      const QString symbolKind =
+          block.value(QStringLiteral("symbolKind")).toString();
+      const QString title = block.value(QStringLiteral("title")).toString();
+      if (id.isEmpty() || blockIds.contains(id))
+        throw std::runtime_error("The CIM canvas contains a missing or "
+                                 "duplicate component identifier.");
+      blockIds.insert(id);
+      if (symbolKind == QStringLiteral("generator") ||
+          kind.contains(QStringLiteral("generator"), Qt::CaseInsensitive) ||
+          title.contains(QStringLiteral("generator"), Qt::CaseInsensitive))
+        ++mappedGenerators;
+      if (!block.value(QStringLiteral("bus")).toString().isEmpty() &&
+          !busIds.contains(block.value(QStringLiteral("bus")).toString()))
+        throw std::runtime_error(("CIM canvas device " + id.toStdString() +
+                                  " references an unknown bus.")
+                                     .c_str());
+      for (const QString &terminal :
+           {block.value(QStringLiteral("from")).toString(),
+            block.value(QStringLiteral("to")).toString()})
+        if (!terminal.isEmpty() && !busIds.contains(terminal))
+          throw std::runtime_error(("CIM canvas branch " + id.toStdString() +
+                                    " references an unknown terminal bus.")
+                                       .c_str());
+      QVariant symbol;
+      if (!QMetaObject::invokeMethod(
+              root, "componentArtworkName", Q_RETURN_ARG(QVariant, symbol),
+              Q_ARG(QVariant, QVariant(kind)), Q_ARG(QVariant, QVariant(title)),
+              Q_ARG(QVariant, QVariant(symbolKind))) ||
+          symbol.toString().isEmpty())
+        throw std::runtime_error(("CIM canvas component " + id.toStdString() +
+                                  " has no IEC artwork for kind " +
+                                  kind.toStdString() + ".")
+                                     .c_str());
+      artworkCounts.insert(symbol.toString(),
+                           artworkCounts.value(symbol.toString()) + 1);
+    }
+    if (mappedGenerators != generators.size())
+      throw std::runtime_error(
+          "Imported generators must use generator artwork even when their "
+          "CIM names are generic.");
+    const QList<QPair<QString, bool>> expectedArtwork{
+        {QStringLiteral("line"), !lines.isEmpty()},
+        {QStringLiteral("transformer"), !transformers.isEmpty()},
+        {QStringLiteral("load"), !loads.isEmpty()},
+        {QStringLiteral("generator"), !generators.isEmpty()}};
+    for (const auto &[requiredArtwork, required] : expectedArtwork)
+      if (required && artworkCounts.value(requiredArtwork) == 0)
+        throw std::runtime_error(("The imported CIM canvas is missing " +
+                                  requiredArtwork.toStdString() + " artwork.")
+                                     .c_str());
+
+    if (root->findChild<QObject *>(QStringLiteral("parameterTableDock")))
+      throw std::runtime_error(
+          "The parameter overview window was created during app startup.");
+    root->setProperty("parameterTableExpanded", true);
+    root->setProperty("parameterTableTabIndex", 0);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    auto *overviewWindow = qobject_cast<QQuickWindow *>(
+        root->findChild<QObject *>(QStringLiteral("parameterTableDock")));
+    const QVariantList parameterRows =
+        invokeRoot("allParameterTableRows").toList();
+    const QStringList overviewCategories{
+        QStringLiteral("Buses"),      QStringLiteral("Transformers"),
+        QStringLiteral("Lines"),      QStringLiteral("Loads"),
+        QStringLiteral("Generators"), QStringLiteral("Converters"),
+        QStringLiteral("Switches"),   QStringLiteral("Other")};
+    QMap<QString, qsizetype> parameterCategoryCounts;
+    bool readableParameterNames = !parameterRows.isEmpty();
+    bool readableConnections = true;
+    bool parameterUnitsPresent = true;
+    QVariantMap firstNamedRow;
+    QVariantMap firstEditableParameter;
+    for (const QVariant &rowValue : parameterRows) {
+      const QVariantMap row = rowValue.toMap();
+      const QString name = row.value(QStringLiteral("name")).toString();
+      const QString id = row.value(QStringLiteral("id")).toString();
+      const int categoryIndex = row.value(QStringLiteral("category")).toInt();
+      const QString category = overviewCategories.value(categoryIndex);
+      const QString connected =
+          row.value(QStringLiteral("connected")).toString();
+      readableParameterNames =
+          readableParameterNames && !name.trimmed().isEmpty() &&
+          !QRegularExpression(QStringLiteral("^[0-9a-f-]{30,}$"),
+                              QRegularExpression::CaseInsensitiveOption)
+               .match(name)
+               .hasMatch();
+      readableConnections =
+          readableConnections &&
+          !QRegularExpression(QStringLiteral("^[0-9a-f-]{30,}$"),
+                              QRegularExpression::CaseInsensitiveOption)
+               .match(connected)
+               .hasMatch();
+      if (firstNamedRow.isEmpty() && !id.isEmpty() && !name.isEmpty())
+        firstNamedRow = row;
+      parameterCategoryCounts[category]++;
+      const QVariantList editable =
+          row.value(QStringLiteral("editable")).toList();
+      for (const QVariant &parameterValue : editable) {
+        const QVariantMap parameter = parameterValue.toMap();
+        const QString label =
+            parameter.value(QStringLiteral("label")).toString();
+        parameterUnitsPresent =
+            parameterUnitsPresent && !label.trimmed().isEmpty();
+        if (firstEditableParameter.isEmpty() && !label.isEmpty()) {
+          firstEditableParameter = parameter;
+          firstEditableParameter.insert(QStringLiteral("id"), id);
+          firstEditableParameter.insert(QStringLiteral("category"), category);
+        }
+      }
+    }
+    const bool parameterOverviewWindowReady =
+        overviewWindow &&
+        overviewWindow != qobject_cast<QQuickWindow *>(root) &&
+        overviewWindow->isVisible() &&
+        overviewWindow->visibility() == QWindow::Maximized &&
+        overviewWindow->width() >= 600 && overviewWindow->height() >= 500 &&
+        parameterCategoryCounts.value(QStringLiteral("Buses")) ==
+            modelBuses.size() &&
+        parameterCategoryCounts.value(QStringLiteral("Lines")) ==
+            lines.size() &&
+        parameterCategoryCounts.value(QStringLiteral("Transformers")) ==
+            transformers.size() &&
+        parameterCategoryCounts.value(QStringLiteral("Loads")) ==
+            loads.size() &&
+        parameterCategoryCounts.value(QStringLiteral("Generators")) ==
+            generators.size() &&
+        readableParameterNames && readableConnections && parameterUnitsPresent;
+    bool fullNameTooltip = false;
+    bool fullParameterTooltip = false;
+    QQuickItem *valueEditor = nullptr;
+    QQuickItem *columnLabel = nullptr;
+    if (overviewWindow && !firstNamedRow.isEmpty()) {
+      const QString rowId =
+          firstNamedRow.value(QStringLiteral("id")).toString();
+      const QString name =
+          firstNamedRow.value(QStringLiteral("name")).toString();
+      QQuickItem *nameEditor =
+          findVisualItem(overviewWindow->contentItem(),
+                         QStringLiteral("parameterTableName_%1").arg(rowId));
+      if (nameEditor) {
+        fullNameTooltip =
+            nameEditor->property("fullNameTooltipText").toString() == name;
+      }
+    }
+    if (overviewWindow && !firstEditableParameter.isEmpty()) {
+      const QString category =
+          firstEditableParameter.value(QStringLiteral("category")).toString();
+      const int tabIndex = overviewCategories.indexOf(category);
+      root->setProperty("parameterTableTabIndex", tabIndex);
+      const QString rowId =
+          firstEditableParameter.value(QStringLiteral("id")).toString();
+      // The parameter table uses a virtualized list, so filter to the row
+      // under test before inspecting its editor and exact-value tooltip.
+      root->setProperty("parameterTableSearch", rowId);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      const QString key =
+          firstEditableParameter.value(QStringLiteral("key")).toString();
+      valueEditor = findVisualItem(
+          overviewWindow->contentItem(),
+          QStringLiteral("parameterTableValue_%1_%2").arg(rowId, key));
+      columnLabel = findVisualItem(
+          overviewWindow->contentItem(),
+          QStringLiteral("parameterTableColumnLabel_%1").arg(key));
+      if (valueEditor && columnLabel) {
+        const QString tooltipText =
+            valueEditor->property("fullValueTooltipText").toString();
+        fullParameterTooltip =
+            tooltipText.startsWith(columnLabel->property("text").toString() +
+                                   QStringLiteral(": ")) &&
+            tooltipText.contains(QStringLiteral("[exact: ")) &&
+            tooltipText.endsWith(QLatin1Char(']'));
+      }
+    }
+    if (!parameterOverviewWindowReady || !fullNameTooltip ||
+        !fullParameterTooltip)
+      throw std::runtime_error(
+          QStringLiteral("CIM Parameter Overview readability failed "
+                         "(window/categories/names/connections/units=%1, "
+                         "full-name tooltip=%2, value+unit tooltip=%3).")
+              .arg(parameterOverviewWindowReady)
+              .arg(fullNameTooltip)
+              .arg(fullParameterTooltip)
+              .toStdString());
+    root->setProperty("parameterTableExpanded", false);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    if (root->findChild<QObject *>(QStringLiteral("parameterTableDock")))
+      throw std::runtime_error(
+          "The parameter overview window remained after it was closed.");
+
+    QEventLoop runLoop;
+    QObject::connect(&controller, &GuiController::runningChanged, &runLoop,
+                     [&controller, &runLoop]() {
+                       if (!controller.running())
+                         runLoop.quit();
+                     });
+    QObject::connect(&controller, &GuiController::resultsChanged, &runLoop,
+                     &QEventLoop::quit);
+    QTimer::singleShot(120000, &runLoop, &QEventLoop::quit);
+    controller.runSimulation();
+    if (controller.running())
+      runLoop.exec();
+    if (expectIncompleteProfileGuidance) {
+      const bool usefulHint =
+          !controller.running() && !controller.errorTitle().isEmpty() &&
+          controller.errorDetails().contains(QStringLiteral("Transformer"),
+                                             Qt::CaseInsensitive) &&
+          controller.errorGuidance().contains(
+              QStringLiteral("boundary/common-data"), Qt::CaseInsensitive);
+      if (!usefulHint)
+        throw std::runtime_error("Incomplete CIM profiles did not produce an "
+                                 "actionable boundary-profile hint.");
+      QTextStream(stdout) << "Partial CIM import: transformer mismatch "
+                             "reports boundary/common-data guidance\n";
+      return EXIT_SUCCESS;
+    }
+    const QVariantList voltagePu =
+        controller.results().value(QStringLiteral("voltagePu")).toList();
+    bool finiteVoltages = voltagePu.size() == buses.size();
+    for (const QVariant &voltage : voltagePu)
+      finiteVoltages = finiteVoltages && std::isfinite(voltage.toDouble());
+    if (controller.running() || !controller.errorTitle().isEmpty() ||
+        !finiteVoltages)
+      throw std::runtime_error(
+          controller.errorDetails().isEmpty()
+              ? QStringLiteral(
+                    "The imported CIM canvas did not produce one finite PF "
+                    "voltage per bus (received %1/%2; status: %3; running: "
+                    "%4; error title: %5).")
+                    .arg(voltagePu.size())
+                    .arg(buses.size())
+                    .arg(controller.status(),
+                         controller.running() ? QStringLiteral("true")
+                                              : QStringLiteral("false"),
+                         controller.errorTitle())
+                    .toStdString()
+              : controller.errorDetails().toStdString());
+    QTextStream(stdout) << "Real CIM canvas: " << buses.size() << " buses, "
+                        << blocks.size() << " equipment blocks, "
+                        << mappedGenerators
+                        << " generator symbols; PF produced "
+                        << voltagePu.size() << " finite bus voltages; layout "
+                        << layoutWidth << " x " << layoutHeight
+                        << " logical units.\n";
+    return EXIT_SUCCESS;
+  } catch (const std::exception &error) {
+    std::cerr << "CIM canvas verification failed: " << error.what() << '\n';
+    return EXIT_FAILURE;
+  }
+}
+} // namespace GuiCimCanvasVerifier

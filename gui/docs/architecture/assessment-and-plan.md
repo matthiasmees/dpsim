@@ -1567,3 +1567,15 @@ the audit baseline). The macOS Release GUI target builds, and the existing
 IEEE118 parameter-overview verifier passes. This is a focused macOS check;
 Linux and Windows validation for these new component boundaries remains
 pending.
+
+## Verification entrypoint extraction follow-up (2026-12-04)
+
+The `--verify-cim-canvas` workflow, including imported topology/layout checks,
+parameter overview readability, and PF result checks, now lives in
+`CimCanvasVerifier.cpp` behind a small `run(root, controller, arguments)`
+interface. `main.cpp` keeps the existing command-line dispatch and passes the
+already loaded shared QML root and controller. The macOS Release target builds,
+and `dpsim-gui-cim-parameter-overview-ieee118` passes after the move. This
+reduces the entrypoint by roughly 630 lines without changing the verifier
+coverage; other remaining verifier branches still need extraction, and Linux
+and Windows validation remain pending.
