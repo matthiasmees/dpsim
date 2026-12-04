@@ -382,6 +382,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			TIMEOUT 240)
 	endforeach()
 	set_tests_properties(dpsim-gui-layout-zoom-stress PROPERTIES RUN_SERIAL TRUE)
+	# The network benchmark includes repeated IEEE118 DP/EMT event runs; on
+	# slower native runners these numerical regressions can exceed four minutes.
+	set_tests_properties(dpsim-gui-network-benchmarks PROPERTIES TIMEOUT 480)
 	add_test(NAME dpsim-gui-cpp-import-path
 		COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cpp-import-path")
 	set_tests_properties(dpsim-gui-cpp-import-path PROPERTIES
