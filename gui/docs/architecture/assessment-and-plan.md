@@ -266,3 +266,17 @@ plotting, sequential runs, EMT canvas editing, and CIM import fixtures. The
 same CTest selection passed locally on the current Release build (22/22 in
 34.51 seconds). The long network-benchmark verifier stays outside this platform
 smoke group; the full local suite remains the broader Linux regression gate.
+
+## QML generic-example lookup experiment (2026-12-04)
+
+A proposed hot-path simplification replaced two calls to
+`isGenericCxxExample()` in connection routing and Canvas paint setup with direct
+reads of its cached property. The Release build and the focused benchmark-
+switching, layout/zoom stress, and large-network interaction tests passed. Three
+visible XCB stress runs also passed. Their IEEE118 medians were 4,402 ms layout,
+1,289 ms request/zoom/pan batch, 20 ms maximum Canvas paint, 135 ms heartbeat
+gap, and 105 ms maximum zoom-button latency. The preceding three-run baseline
+was 4,471/1,281/19/133/117 ms for those measures. These small mixed changes do
+not establish a performance gain; the source experiment was reverted. The
+50 ms responsiveness target remains unmet, so future optimization should follow
+profiling evidence rather than this call-site substitution.
