@@ -489,3 +489,18 @@ project-document test, case-file roundtrip, layout persistence, and project
 persistence passed (5/5). Linux and Windows execution remain pending; this
 change removes the specific POSIX path assumption but is not a full platform
 validation.
+
+## CSV export serialization extraction (2026-12-04)
+
+Power-flow result CSV, dynamic result CSV, and Plot Workspace CSV formatting
+now live in `GuiCsvExport`. `GuiController` retains destination selection,
+atomic `QSaveFile` handling, logging/status updates, and the full-resolution
+solver CSV passthrough. Both the generated result rows and selected workspace
+columns continue to stream into the output device instead of assembling a
+second full-size byte buffer.
+
+The macOS Release GUI rebuilt successfully. `dpsim-gui-csv-export` checks PF
+row formatting and label escaping, dynamic fallback signal units and
+non-finite values, missing result handling, and workspace quoting/row lengths.
+That test plus project persistence and sequential simulation regressions
+passed 3/3. Linux and Windows execution remain pending.

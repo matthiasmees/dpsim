@@ -2,6 +2,7 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimPowerFlow.h"
 #include "ComponentGeometry.h"
+#include "GuiCsvExport.h"
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
 #include "GuiZipArchive.h"
@@ -4502,109 +4503,12 @@ QString GuiController::saveResultsCsv() {
   }
 
   QTextStream stream(&output);
-  const auto csvField = [](QString value) {
-    value.replace(QLatin1Char('"'), QStringLiteral("\"\""));
-    if (value.contains(QLatin1Char(',')) || value.contains(QLatin1Char('"')) ||
-        value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\r')))
-      value = QLatin1Char('"') + value + QLatin1Char('"');
-    return value;
-  };
-  const auto csvNumber = [](const QVariant &value) {
-    bool ok = false;
-    const double number = value.toDouble(&ok);
-    return ok && std::isfinite(number) ? QString::number(number, 'g', 16)
-                                       : QString{};
-  };
-
-  const QVariantList labels =
-      m_results.value(QStringLiteral("labels")).toList();
-  if (m_mode == QStringLiteral("PF")) {
-    const QVariantList voltage =
-        m_results.value(QStringLiteral("voltagePu")).toList();
-    const QVariantList active =
-        m_results.value(QStringLiteral("activePowerMw")).toList();
-    const QVariantList reactive =
-        m_results.value(QStringLiteral("reactivePowerMvar")).toList();
-    stream << "Bus,Voltage (pu),Active power (MW),Reactive power (Mvar)\n";
-    for (qsizetype row = 0; row < voltage.size(); ++row) {
-      const QString bus = row < labels.size()
-                              ? labels[row].toString()
-                              : QStringLiteral("Bus %1").arg(row + 1);
-      stream << csvField(bus) << ',' << csvNumber(voltage[row]) << ','
-             << (row < active.size() ? csvNumber(active[row]) : QString{})
-             << ','
-             << (row < reactive.size() ? csvNumber(reactive[row]) : QString{})
-             << '\n';
-    }
-    if (voltage.isEmpty()) {
-      appendLog(
-          QStringLiteral("The latest PF run has no bus results to export."));
-      return {};
-    }
-  } else {
-    QVariantList times = m_results.value(QStringLiteral("time")).toList();
-    QVariantList plotSeries =
-        m_results.value(QStringLiteral("plotSeries")).toList();
-    if (plotSeries.isEmpty()) {
-      for (const QString &key :
-           {QStringLiteral("voltage"), QStringLiteral("current"),
-            QStringLiteral("activePower"), QStringLiteral("reactivePower"),
-            QStringLiteral("frequency")}) {
-        const QVariantList values = m_results.value(key).toList();
-        if (values.isEmpty())
-          continue;
-        QString unit = QStringLiteral("value");
-        if (key == QStringLiteral("voltage"))
-          unit = m_mode == QStringLiteral("EMT") ? QStringLiteral("V")
-                                                 : QStringLiteral("V rms");
-        else if (key == QStringLiteral("current"))
-          unit = m_mode == QStringLiteral("EMT") ? QStringLiteral("A")
-                                                 : QStringLiteral("A rms");
-        else if (key == QStringLiteral("activePower"))
-          unit = QStringLiteral("MW");
-        else if (key == QStringLiteral("reactivePower"))
-          unit = QStringLiteral("Mvar");
-        else if (key == QStringLiteral("frequency"))
-          unit = QStringLiteral("Hz");
-        plotSeries.push_back(QVariantMap{{QStringLiteral("name"), key},
-                                         {QStringLiteral("unit"), unit},
-                                         {QStringLiteral("values"), values}});
-      }
-    }
-    if (plotSeries.isEmpty()) {
-      appendLog(
-          QStringLiteral("The latest run has no plotted signals to export."));
-      return {};
-    }
-    if (times.isEmpty())
-      times =
-          plotSeries.first().toMap().value(QStringLiteral("times")).toList();
-    stream << "Time (s)";
-    QList<QVariantList> valuesBySeries;
-    qsizetype rowCount = times.size();
-    for (const QVariant &entry : plotSeries) {
-      const QVariantMap series = entry.toMap();
-      QString heading = series.value(QStringLiteral("name")).toString();
-      const QString unit = series.value(QStringLiteral("unit")).toString();
-      if (!unit.isEmpty())
-        heading += QStringLiteral(" (%1)").arg(unit);
-      stream << ',' << csvField(heading);
-      const QVariantList values =
-          series.value(QStringLiteral("values")).toList();
-      valuesBySeries.push_back(values);
-      rowCount = qMax(rowCount, values.size());
-    }
-    stream << '\n';
-    for (qsizetype row = 0; row < rowCount; ++row) {
-      stream << (row < times.size() ? csvNumber(times[row])
-                                    : QString::number(row));
-      for (const QVariantList &values : valuesBySeries)
-        stream << ','
-               << (row < values.size() ? csvNumber(values[row]) : QString{});
-      stream << '\n';
-    }
+  QString exportError;
+  if (!GuiCsvExport::writeRunResultsCsv(stream, m_mode, m_results,
+                                        &exportError)) {
+    appendLog(exportError);
+    return {};
   }
-
   stream.flush();
   if (stream.status() != QTextStream::Ok || !output.commit()) {
     appendLog(QStringLiteral("Could not finish results CSV: %1")
@@ -4631,40 +4535,7 @@ bool GuiController::exportPlotWorkspaceCsv(const QString &path,
     return false;
   }
   QTextStream stream(&output);
-  const auto csvField = [](QString value) {
-    value.replace(QLatin1Char('"'), QStringLiteral("\"\""));
-    if (value.contains(QLatin1Char(',')) || value.contains(QLatin1Char('"')) ||
-        value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\r')))
-      value = QLatin1Char('"') + value + QLatin1Char('"');
-    return value;
-  };
-  const auto csvNumber = [](const QVariant &value) {
-    bool ok = false;
-    const double number = value.toDouble(&ok);
-    return ok && std::isfinite(number) ? QString::number(number, 'g', 16)
-                                       : QString{};
-  };
-  stream << "Run,Plot,Time (s),Category,Value,Unit\n";
-  for (const QVariant &columnValue : columns) {
-    const QVariantMap column = columnValue.toMap();
-    const QString run =
-        csvField(column.value(QStringLiteral("run")).toString());
-    const QString plot =
-        csvField(column.value(QStringLiteral("plot")).toString());
-    const QString unit =
-        csvField(column.value(QStringLiteral("unit")).toString());
-    const QVariantList values = column.value(QStringLiteral("values")).toList();
-    const QVariantList times = column.value(QStringLiteral("times")).toList();
-    const QVariantList labels = column.value(QStringLiteral("labels")).toList();
-    for (qsizetype row = 0; row < values.size(); ++row) {
-      const QString time =
-          row < times.size() ? csvNumber(times[row]) : QString{};
-      const QString category =
-          row < labels.size() ? csvField(labels[row].toString()) : QString{};
-      stream << run << ',' << plot << ',' << time << ',' << category << ','
-             << csvNumber(values[row]) << ',' << unit << '\n';
-    }
-  }
+  GuiCsvExport::writePlotWorkspaceCsv(stream, columns);
   stream.flush();
   if (stream.status() != QTextStream::Ok || !output.commit()) {
     appendLog(QStringLiteral("Could not finish Plot Workspace CSV: %1")
