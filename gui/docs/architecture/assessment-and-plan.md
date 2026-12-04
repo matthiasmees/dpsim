@@ -809,3 +809,12 @@ numeric range validation. `GuiController` retains batch orchestration, undo
 snapshot creation, and rollback if an applied value does not match the request.
 The macOS Release GUI target rebuilt successfully; functional parameter-edit
 regressions were not rerun in this implementation-focused pass.
+
+## Platform-native primary modifier for canvas commands (2026-12-04)
+
+Duplicate, reset-zoom, and the international keyboard-layout aliases for canvas
+zoom now resolve their primary modifier from `Qt.platform.os`: Meta on macOS,
+Control on Linux and Windows. All sequences still trigger the shared `Action`
+objects used by menus, and the existing text-editor guards remain in place. The
+macOS Release GUI target rebuilt successfully. Runtime shortcut behavior on
+macOS, Linux, and Windows still requires interactive validation.

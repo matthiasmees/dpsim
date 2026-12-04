@@ -10,6 +10,7 @@ import "CanvasModel.js" as CanvasModel
 
 ApplicationWindow {
 	id: rootWindow
+	readonly property string primaryShortcutModifier: Qt.platform.os === "osx" ? "Meta+" : "Ctrl+"
 	visible: true
 	visibility: Window.Maximized
 	width: Math.min(1440, Screen.width)
@@ -372,7 +373,7 @@ ApplicationWindow {
 	Action {
 		id: duplicateComponentAction
 		text: "Duplicate component"
-		shortcut: "Ctrl+D"
+		shortcut: rootWindow.primaryShortcutModifier + "D"
 		enabled: !!rootWindow.selectedComponentBlock() &&
 			rootWindow.selectedComponentBlock().emt3 &&
 			!rootWindow.textEditorHasFocus()
@@ -395,7 +396,7 @@ ApplicationWindow {
 	Action {
 		id: resetCanvasZoomAction
 		text: "Reset zoom"
-		shortcut: "Ctrl+0"
+		shortcut: rootWindow.primaryShortcutModifier + "0"
 		enabled: !rootWindow.textEditorHasFocus()
 		onTriggered: {
 			networkCanvas.scaleFactor = 1.0
@@ -444,14 +445,24 @@ ApplicationWindow {
 	}
 	Shortcut {
 		objectName: "canvasZoomInShortcut"
-		sequences: ["Ctrl++", "Ctrl+=", "Ctrl+Shift+=", "Ctrl+Shift+Plus", "Ctrl+Shift+Equal", "Ctrl+Plus", "Ctrl+KP_Add"]
+		sequences: [
+			rootWindow.primaryShortcutModifier + "+",
+			rootWindow.primaryShortcutModifier + "=",
+			rootWindow.primaryShortcutModifier + "Shift+=",
+			rootWindow.primaryShortcutModifier + "Shift+Plus",
+			rootWindow.primaryShortcutModifier + "Shift+Equal",
+			rootWindow.primaryShortcutModifier + "Plus",
+			rootWindow.primaryShortcutModifier + "KP_Add"]
 		context: Qt.ApplicationShortcut
 		enabled: zoomCanvasInAction.enabled
 		onActivated: zoomCanvasInAction.trigger()
 	}
 	Shortcut {
 		objectName: "canvasZoomOutShortcut"
-		sequences: ["Ctrl+-", "Ctrl+Minus", "Ctrl+KP_Subtract"]
+		sequences: [
+			rootWindow.primaryShortcutModifier + "-",
+			rootWindow.primaryShortcutModifier + "Minus",
+			rootWindow.primaryShortcutModifier + "KP_Subtract"]
 		context: Qt.ApplicationShortcut
 		enabled: zoomCanvasOutAction.enabled
 		onActivated: zoomCanvasOutAction.trigger()

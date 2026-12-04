@@ -1634,3 +1634,8 @@ claim that the full scope is complete.
   controller retains transactional application, undo history, and rollback.
   The macOS Release GUI target rebuilt successfully. Functional edit checks
   were not rerun in this implementation-focused pass.
+- Platform-native shortcut modifier (2026-12-04): duplicate, reset zoom, and
+  explicit plus/minus zoom aliases now use Meta on macOS and Control on Linux
+  and Windows. Menus and shortcuts continue to share their `Action` objects.
+  The macOS Release GUI build passed; interactive validation on all platforms
+  remains pending.
