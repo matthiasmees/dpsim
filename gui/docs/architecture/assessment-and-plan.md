@@ -685,3 +685,15 @@ components, which were sending empty URLs to the SVG provider. `SymbolImage.qml`
 now clears the source for those cases. Repeating the same verifier still passes
 for all 128 examples, and the captured output contains no provider failures.
 Linux and Windows runtime validation remain pending.
+
+## Plot-run snapshot service extraction (2026-12-04)
+
+Plot result archive writes and snapshot reads now live in
+`GuiPlotRunSnapshots`, with synchronous and asynchronous controller paths
+sharing the same JSON parser and missing-full-resolution-data reporting. The
+controller keeps its QML-facing API and log/event behavior, and the archive
+path and JSON representation remain unchanged. The macOS Release GUI target
+rebuilt successfully. Linux runtime behavior and Windows validation remain
+pending; the existing `build-macos-check` tree could not regenerate because
+`dpsim-fmi/CMakeLists.txt` is absent, so the build used the configured
+`build-macos-gui` tree instead.

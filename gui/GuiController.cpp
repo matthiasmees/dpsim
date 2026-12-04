@@ -9,6 +9,7 @@
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
 #include "GuiProjectAttachments.h"
+#include "GuiPlotRunSnapshots.h"
 #include "GuiZipArchive.h"
 #include "DpsimIeee9NetworkAdapter.h"
 #include "NetworkLibraryStore.h"
@@ -3894,69 +3895,22 @@ void GuiController::setWorkspaceState(const QVariantMap &state) {
 
 QString GuiController::archivePlotRunSnapshot(const QString &runId,
                                               const QVariantMap &result) {
-  if (runId.trimmed().isEmpty() || result.isEmpty())
-    return {};
-  const QString dataDirectory = GuiPaths::appDataDirectory();
-  const QString archiveDirectory =
-      QDir(dataDirectory).filePath(QStringLiteral("plot-results"));
-  if (!QDir().mkpath(archiveDirectory)) {
-    appendLog(
-        QStringLiteral("Could not create the plot result archive folder."));
-    return {};
-  }
-  QString safeRunId = runId;
-  safeRunId.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
-                    QStringLiteral("-"));
-  const QString path =
-      QDir(archiveDirectory).filePath(safeRunId + QStringLiteral(".json"));
-  const QByteArray bytes = QJsonDocument(QJsonObject::fromVariantMap(result))
-                               .toJson(QJsonDocument::Compact);
-  QSaveFile output(path);
-  if (!output.open(QIODevice::WriteOnly) ||
-      output.write(bytes) != bytes.size() || !output.commit()) {
-    appendLog(QStringLiteral("Could not archive plot data for run %1: %2")
-                  .arg(runId, output.errorString()));
-    return {};
-  }
+  QString error;
+  const QString path = GuiPlotRunSnapshots::archive(
+      GuiPaths::appDataDirectory(), runId, result, &error);
+  if (!error.isEmpty())
+    appendLog(error);
   return path;
 }
 
 QVariantMap GuiController::loadPlotRunSnapshot(const QString &filePath) {
-  QFile input(filePath);
-  if (!input.open(QIODevice::ReadOnly)) {
-    appendLog(
-        QStringLiteral("Saved plot data is unavailable at %1.").arg(filePath));
-    return {};
-  }
-  QJsonParseError parseError{};
-  const QJsonDocument document =
-      QJsonDocument::fromJson(input.readAll(), &parseError);
-  if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-    appendLog(QStringLiteral("Saved plot data at %1 is invalid: %2")
-                  .arg(filePath, parseError.errorString()));
-    return {};
-  }
-  const QVariantMap snapshot = document.object().toVariantMap();
-  for (const QVariant &sourceValue :
-       snapshot.value(QStringLiteral("rawDataSources")).toList()) {
-    if (sourceValue.toMap()
-            .value(QStringLiteral("unavailableAtSave"))
-            .toBool()) {
-      appendLog(QStringLiteral("Full-resolution CSV data was unavailable "
-                               "when this project was saved; archived plot "
-                               "samples are still available."));
-      break;
-    }
-    const QString sourcePath =
-        sourceValue.toMap().value(QStringLiteral("path")).toString();
-    if (!sourcePath.isEmpty() && !QFileInfo::exists(sourcePath)) {
-      appendLog(QStringLiteral("Full-resolution CSV data is unavailable at %1; "
-                               "the archived plot samples are still available.")
-                    .arg(sourcePath));
-      break;
-    }
-  }
-  return snapshot;
+  const GuiPlotRunSnapshots::ReadResult response =
+      GuiPlotRunSnapshots::read(filePath);
+  if (!response.error.isEmpty())
+    appendLog(response.error);
+  if (!response.warning.isEmpty())
+    appendLog(response.warning);
+  return response.snapshot;
 }
 
 void GuiController::loadPlotRunSnapshotAsync(const QString &runId,
@@ -3976,44 +3930,14 @@ void GuiController::loadPlotRunSnapshotAsync(const QString &runId,
             watcher->deleteLater();
           });
   watcher->setFuture(QtConcurrent::run([filePath]() {
-    QFile input(filePath);
-    if (!input.open(QIODevice::ReadOnly))
-      return QVariantMap{
-          {QStringLiteral("error"),
-           QStringLiteral("Saved plot data is unavailable at %1.")
-               .arg(filePath)}};
-    QJsonParseError parseError{};
-    const QJsonDocument document =
-        QJsonDocument::fromJson(input.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !document.isObject())
-      return QVariantMap{{QStringLiteral("error"),
-                          QStringLiteral("Saved plot data at %1 is invalid: %2")
-                              .arg(filePath, parseError.errorString())}};
-    const QVariantMap snapshot = document.object().toVariantMap();
-    for (const QVariant &sourceValue :
-         snapshot.value(QStringLiteral("rawDataSources")).toList()) {
-      if (sourceValue.toMap()
-              .value(QStringLiteral("unavailableAtSave"))
-              .toBool()) {
-        return QVariantMap{
-            {QStringLiteral("result"), snapshot},
-            {QStringLiteral("error"),
-             QStringLiteral("Full-resolution CSV data was unavailable when "
-                            "this project was saved; archived plot samples "
-                            "are still available.")}};
-      }
-      const QString sourcePath =
-          sourceValue.toMap().value(QStringLiteral("path")).toString();
-      if (!sourcePath.isEmpty() && !QFileInfo::exists(sourcePath)) {
-        return QVariantMap{
-            {QStringLiteral("result"), snapshot},
-            {QStringLiteral("error"),
-             QStringLiteral("Full-resolution CSV data is unavailable at %1; "
-                            "the archived plot samples are still available.")
-                 .arg(sourcePath)}};
-      }
-    }
-    return QVariantMap{{QStringLiteral("result"), snapshot}};
+    const GuiPlotRunSnapshots::ReadResult response =
+        GuiPlotRunSnapshots::read(filePath);
+    QVariantMap result{{QStringLiteral("result"), response.snapshot}};
+    if (!response.error.isEmpty())
+      result.insert(QStringLiteral("error"), response.error);
+    else if (!response.warning.isEmpty())
+      result.insert(QStringLiteral("error"), response.warning);
+    return result;
   }));
 }
 

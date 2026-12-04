@@ -24,18 +24,24 @@ claim that the full scope is complete.
 ## Work order
 
 1. Audit the GUI component palette against PF, DP SSN and EMT SSN model coverage.
-2. Implement and validate missing SSN counterparts, beginning with linear models
+1. Implement and validate missing SSN counterparts, beginning with linear models
    whose DP representation follows directly from the existing SSN state-space
    infrastructure.
-3. Add a central PF-to-SSN model registry and integrate its supported-domain
+1. Add a central PF-to-SSN model registry and integrate its supported-domain
    information with the GUI palette; unsupported combinations must be explicit.
-4. Preserve current canvas symbols, anchors, editing, simulation, and project
+1. Preserve current canvas symbols, anchors, editing, simulation, and project
    features while simplifying the library to physical component types.
-5. Continue with CGMES, complete `.sim` persistence, parameter tables, events,
+1. Continue with CGMES, complete `.sim` persistence, parameter tables, events,
    plotting, numerical regression, installed Linux GUI stability, and release
    readiness in the order specified by the master prompt.
 
 ## Current checkpoint
+
+- Plot-run snapshot archive and JSON loading now live in the standalone
+  `GuiPlotRunSnapshots` service. Synchronous and asynchronous controller paths
+  share the same parsing and missing-CSV reporting logic while retaining the
+  existing QML API and on-disk format. The macOS Release GUI target rebuilt;
+  Linux runtime and Windows validation remain pending.
 
 - Imported equipment `displayName`/`name` values now survive case parsing and
   are used by plotted labels; component current channels without phase suffixes
@@ -1160,7 +1166,6 @@ claim that the full scope is complete.
   review of the imported benchmark layout is still open; the installed desktop
   entry was launched during this check, and the user should inspect the canvas
   in the live Linux app before this visual criterion is closed.
-
 
 - Benchmark canvas connection follow-up on 2026-11-27: IEEE39/IEEE118 and
   matching numbered CIM imports retain their reviewed component placements,
