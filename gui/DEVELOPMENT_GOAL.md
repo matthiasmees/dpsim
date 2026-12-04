@@ -1829,3 +1829,8 @@ claim that the full scope is complete.
   available to other callers.
   The macOS Release build and CIM import/export roundtrip CTest passed; Linux
   and Windows validation remain pending.
+- Engineering-units verifier extraction (2026-12-04): the existing
+  `--verify-engineering-units` assertions now live in
+  `EngineeringUnitsVerifier`; the CLI flag and checks are unchanged. The
+  macOS Release build and focused CTest passed. Linux and Windows validation
+  remain pending.

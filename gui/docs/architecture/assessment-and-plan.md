@@ -1246,3 +1246,11 @@ export state and prevents duplicate requests. Synchronous export remains for
 CLI and integration callers. The macOS Release GUI build and
 `dpsim-gui-cim-import` roundtrip verifier passed with both asynchronous CIM
 import and export. Linux and Windows validation remain pending.
+
+## Engineering-units verifier extraction (2026-12-04)
+
+The `--verify-engineering-units` command now delegates its QML engineering
+formatting, SI writeback, plot scaling, and benchmark parameter-editability
+checks to `EngineeringUnitsVerifier`. The CLI flag, assertions, and output
+remain unchanged. The macOS Release GUI build and focused CTest passed; Linux
+and Windows validation remain pending.

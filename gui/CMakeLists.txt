@@ -78,6 +78,8 @@ qt_add_executable(dpsim-gui
 	DpsimNetworkRunner.h
 	DpsimSimulationVerifier.cpp
 	DpsimSimulationVerifier.h
+	EngineeringUnitsVerifier.cpp
+	EngineeringUnitsVerifier.h
 	DpsimIeee9NetworkAdapter.cpp
 	DpsimIeee9NetworkAdapter.h
 	DpsimCppExampleIntegration.cpp
