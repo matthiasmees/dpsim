@@ -1998,3 +1998,9 @@ across source types and operating systems.
   project-persistence and C++ import-path checks passed (2/2); the focused
   undo/redo and component-port checks also pass. Broader case coverage, direct
   visual interaction, and Linux/Windows validation remain pending.
+- Run eligibility ownership (2026-12-04): moved the network-source and
+  topology-specific Run-button readiness rules into
+  `NetworkRunEligibility.qml`. `Main.qml` retains its compatibility function;
+  actual simulation validation remains in the C++ preflight path. The macOS
+  Release GUI build and layout-menu workflow passed; Linux and Windows
+  validation remain pending.
