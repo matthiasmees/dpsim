@@ -109,13 +109,24 @@ private slots:
         GuiResultCsvExport::saveToDownloads(QStringLiteral("test-case"),
                                             QStringLiteral("EMT"), results,
                                             temporary.path());
+    const GuiResultCsvExport::SaveResult savedAgain =
+        GuiResultCsvExport::saveToDownloads(QStringLiteral("test-case"),
+                                            QStringLiteral("EMT"), results,
+                                            temporary.path());
 
     QVERIFY(saved.error.isEmpty());
+    QVERIFY(savedAgain.error.isEmpty());
     QVERIFY(saved.fullResolution);
+    QVERIFY(savedAgain.fullResolution);
     QVERIFY(!saved.path.isEmpty());
+    QVERIFY(!savedAgain.path.isEmpty());
+    QVERIFY(saved.path != savedAgain.path);
     QFile exported(saved.path);
     QVERIFY(exported.open(QIODevice::ReadOnly));
     QCOMPARE(exported.readAll(), solverCsv);
+    QFile exportedAgain(savedAgain.path);
+    QVERIFY(exportedAgain.open(QIODevice::ReadOnly));
+    QCOMPARE(exportedAgain.readAll(), solverCsv);
   }
 };
 

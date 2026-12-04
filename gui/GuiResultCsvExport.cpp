@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
+#include <QUuid>
 #include <QVariantList>
 
 #include <memory>
@@ -39,10 +40,17 @@ SaveResult saveToDownloads(const QString &templateId, const QString &mode,
   QString caseName = templateId;
   caseName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
                    QStringLiteral("-"));
+  QString runId = results.value(QStringLiteral("runId")).toString();
+  runId.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
+                QStringLiteral("-"));
+  if (runId.isEmpty())
+    runId = QStringLiteral("unidentified");
   const QString fileName =
-      QStringLiteral("dpsim-%1-%2.csv")
-          .arg(caseName, QDateTime::currentDateTime().toString(
-                             QStringLiteral("yyyyMMdd-HHmmss")));
+      QStringLiteral("dpsim-%1-%2-%3-%4.csv")
+          .arg(caseName,
+               QDateTime::currentDateTime().toString(
+                   QStringLiteral("yyyyMMdd-HHmmss-zzz")),
+               runId, QUuid::createUuid().toString(QUuid::WithoutBraces));
 
   QString path;
   QString lastOpenError;
