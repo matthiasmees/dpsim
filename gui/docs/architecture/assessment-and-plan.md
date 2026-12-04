@@ -1658,6 +1658,25 @@ state object. The macOS Release GUI builds, and component-port-connection,
 undo-redo, and large-network-interactions pass (3/3). Linux and Windows build
 and runtime validation remain pending.
 
+## Project workspace persistence extraction follow-up (2026-12-04)
+
+`ProjectWorkspaceState.qml` now owns the persisted GUI snapshot for panel
+visibility, parameter-table selection, canvas viewport, archived plot runs,
+and plot tiles. It also owns restoration and migration of pre-version-2 plot
+asset references; `Main.qml` preserves its lifecycle functions and debounced
+canvas-persistence timer. The macOS Release GUI builds, and the existing
+`layout-persistence` and `plot-workspace` checks pass (2/2). Linux and Windows
+build and runtime validation remain pending.
+
+## Canvas connection interaction extraction follow-up (2026-12-04)
+
+`CanvasConnectionState.qml` now owns bus/component port picking, pending wire
+transitions, and large-network connection hit testing. The regular and tiled
+canvas continue calling the same host functions, which delegate to this one
+implementation and the existing controller command. The focused connection
+and large-network checks passed with the macOS Release build (2/2); Linux and
+Windows runtime validation remain pending.
+
 ## Scheduled event projection extraction follow-up (2026-12-04)
 
 `ScheduledEventsState.qml` now owns event-support availability, target discovery,

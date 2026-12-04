@@ -171,6 +171,7 @@ qt_add_qml_module(dpsim-gui
 		NetworkCanvasView.qml
 		CanvasGeometryState.qml
 		CanvasSelectionState.qml
+		CanvasConnectionState.qml
 		PropertiesEditor.qml
 		PropertiesEditorState.qml
 		NetworkLibraryWindow.qml
@@ -180,6 +181,7 @@ qt_add_qml_module(dpsim-gui
 		CanvasModel.js
 		PlotWorkspaceWindow.qml
 		PlotWorkspaceState.qml
+		ProjectWorkspaceState.qml
 		PlotResultState.qml
 		LoggingSettingsPopup.qml
 		SimulationSettingsPopup.qml

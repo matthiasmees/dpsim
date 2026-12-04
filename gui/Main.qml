@@ -125,6 +125,11 @@ ApplicationWindow {
 		hostWindow: rootWindow
 		controller: guiController
 	}
+	CanvasConnectionState {
+		id: canvasConnectionState
+		hostWindow: rootWindow
+		controller: guiController
+	}
 	ScheduledEventsState {
 		id: scheduledEventsState
 		hostWindow: rootWindow
@@ -132,6 +137,11 @@ ApplicationWindow {
 	}
 	PlotWorkspaceState {
 		id: plotWorkspaceState
+		hostWindow: rootWindow
+		controller: guiController
+	}
+	ProjectWorkspaceState {
+		id: projectWorkspaceState
 		hostWindow: rootWindow
 		controller: guiController
 	}
@@ -1145,108 +1155,23 @@ ApplicationWindow {
 	}
 
 	function startBusWire(busId, busPort) {
-		pendingWire = {kind:"bus", id:busId, busPort:busPort}
+		canvasConnectionState.startBusWire(busId, busPort)
 	}
 
 	function handleComponentPort(block, port) {
-		if (block.generic) {
-			selectComponent(block)
-			return
-		}
-		if (pendingWire && pendingWire.kind === "bus") {
-			guiController.connectComponent(block.kind, block.id, pendingWire.id, port, pendingWire.busPort)
-			if (connectionWasApplied(block.kind, block.id, pendingWire.id, port))
-				pendingWire = null
-		} else {
-			selectComponent(block)
-			startWire(block, port)
-		}
+		canvasConnectionState.handleComponentPort(block, port)
 	}
 
 	function nearestComponentPort(block, x, y) {
-		var count = isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
-		var nearest = -1, nearestDistance = Infinity
-		for (var port = 0; port < count; port++) {
-			var offset = componentPortOffset(block, port, 1)
-			var dx = x - componentGlyphWidth(block) / 2 - offset.x
-			var dy = y - componentGlyphHeight(block) / 2 - offset.y
-			var distance = dx * dx + dy * dy
-			if (distance < nearestDistance) { nearest = port; nearestDistance = distance }
-		}
-		return nearestDistance <= 18 * 18 ? nearest : -1
+		return canvasConnectionState.nearestComponentPort(block, x, y)
 	}
 
 	function nearestBusPort(bus, x, y, width, height) {
-		var ports = busPortIndices(bus), nearest = -1, nearestDistance = Infinity
-		for (var i = 0; i < ports.length; i++) {
-			var side = ports[i]
-			var dx = x - busPortMarkerX(bus, side, width)
-			var dy = y - busPortMarkerY(bus, side, height)
-			var distance = dx * dx + dy * dy
-			if (distance < nearestDistance) { nearest = side; nearestDistance = distance }
-		}
-		return nearestDistance <= 20 * 20 ? nearest : -1
+		return canvasConnectionState.nearestBusPort(bus, x, y, width, height)
 	}
 
 	function handleLargeNetworkClick(x, y) {
-		var scale = Math.max(0.01, networkCanvas.scaleFactor)
-		var sceneX = networkCanvas.viewOriginX + x / scale
-		var sceneY = networkCanvas.viewOriginY + y / scale
-		var blocks = componentBlocks()
-		var radiusSquared = Math.pow(18 / scale, 2)
-		function hitComponentPort() {
-			var nearestBlock = null, nearestPort = -1, nearestDistance = radiusSquared
-			for (var i = 0; i < blocks.length; i++) {
-				var block = blocks[i]
-				var count = isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
-				for (var port = 0; port < count; port++) {
-					var offset = componentPortOffset(block, port, canvasGlyphScale())
-					var dx = sceneX - (block.x * networkCanvas.sceneWidth + offset.x)
-					var dy = sceneY - (block.y * networkCanvas.sceneHeight + offset.y)
-					var distance = dx * dx + dy * dy
-					if (distance <= nearestDistance) {
-						nearestBlock = block
-						nearestPort = port
-						nearestDistance = distance
-					}
-				}
-			}
-			if (!nearestBlock) return false
-			handleComponentPort(nearestBlock, nearestPort)
-			return true
-		}
-		function hitBusPort() {
-			var buses = diagramBuses(), nearestBus = null, nearestPort = -1
-			var nearestDistance = radiusSquared
-			for (var i = 0; i < buses.length; i++) {
-				var bus = buses[i]
-				var ports = busPortIndices(bus)
-				for (var pi = 0; pi < ports.length; pi++) {
-					var side = ports[pi]
-					var offset = busPortOffset(bus, side, canvasGlyphScale())
-					var dx = sceneX - (bus.x * networkCanvas.sceneWidth + offset.x)
-					var dy = sceneY - (bus.y * networkCanvas.sceneHeight + offset.y)
-					var distance = dx * dx + dy * dy
-					if (distance <= nearestDistance) {
-						nearestBus = bus
-						nearestPort = side
-						nearestDistance = distance
-					}
-				}
-			}
-			if (!nearestBus) return false
-			if (pendingWire && pendingWire.kind !== "bus") connectPending(nearestBus.id, nearestPort)
-			else startBusWire(nearestBus.id, nearestPort)
-			return true
-		}
-		// The large-network hit layer sits above the symbol delegates. Route the
-		// click to the opposite endpoint type first so connection attempts work
-		// identically at overview zoom and at normal canvas zoom.
-		if (pendingWire && pendingWire.kind === "bus")
-			return hitComponentPort()
-		if (pendingWire)
-			return hitBusPort()
-		return hitComponentPort() || hitBusPort()
+		return canvasConnectionState.handleLargeNetworkClick(x, y)
 	}
 
 	function canRunCase() {
@@ -1588,23 +1513,7 @@ ApplicationWindow {
 	function syncWorkspaceXRange(source, start, end) { return plotWorkspaceState.syncWorkspaceXRange(source, start, end) }
 
 	function currentProjectWorkspaceState() {
-		var savedRuns = []
-		for (var i = 0; i < plotRuns.length; i++) {
-			var run = plotRuns[i]
-			savedRuns.push({runId: run.runId, sequence: run.sequence, mode: run.mode,
-				templateId: run.templateId, resultReference: run.resultReference || ""})
-		}
-		return {rows: plotWorkspaceRows, columns: plotWorkspaceColumns,
-			tiles: plotTileConfigurations, syncX: plotWorkspaceSyncX,
-			plotAssetLayoutVersion: 2,
-			plotRuns: savedRuns,
-			maximizedTile: plotWorkspaceMaximizedTile,
-			leftPanelExpanded: leftPanelExpanded, rightPanelExpanded: rightPanelExpanded,
-			resultsExpanded: resultsExpanded,
-			parameterTableExpanded: parameterTableExpanded,
-			parameterTableTabIndex: parameterTableTabIndex,
-			canvasScale: networkCanvas.scaleFactor,
-			canvasX: canvasViewport.contentX, canvasY: canvasViewport.contentY}
+		return projectWorkspaceState.currentState()
 	}
 	function persistProjectWorkspaceState() {
 		canvasWorkspacePersistTimer.stop()
@@ -1621,78 +1530,7 @@ ApplicationWindow {
 		canvasWorkspacePersistTimer.restart()
 	}
 	function restoreProjectWorkspaceState() {
-		var state = guiController.workspaceState || {}
-		// The parameter overview is an auxiliary window, not a restored app
-		// window. Always start each workspace restore with it closed.
-		parameterTableExpanded = false
-		fitCanvasViewActive = false
-		applyingWorkspaceState = true
-		var existingRuns = plotRuns, restoredRuns = [], restoredLoadingIds = ({})
-		if (state.plotRuns instanceof Array) {
-			for (var i = 0; i < state.plotRuns.length && i < maximumArchivedPlotRuns; i++) {
-				var savedRun = state.plotRuns[i]
-				var runId = savedRun.runId || "", reference = savedRun.resultReference || ""
-				var existing = null
-				for (var existingIndex = 0; existingIndex < existingRuns.length; existingIndex++) {
-					if (existingRuns[existingIndex].runId === runId &&
-						existingRuns[existingIndex].resultReference === reference) {
-						existing = existingRuns[existingIndex]
-						break
-					}
-				}
-				if (existing) {
-					restoredRuns.push(existing)
-					if (loadingPlotRunIds[runId]) restoredLoadingIds[runId] = true
-				} else restoredRuns.push({runId: runId, sequence: savedRun.sequence || 0,
-					mode: savedRun.mode || "", templateId: savedRun.templateId || "",
-					resultReference: reference,
-					available: !!savedRun.resultReference, loaded: false, result: {}})
-			}
-		}
-		plotRuns = restoredRuns
-		loadingPlotRunIds = restoredLoadingIds
-		var rows = Number(state.rows), columns = Number(state.columns)
-		if (state.rows !== undefined && isFinite(rows)) plotWorkspaceRows = Math.max(1, Math.min(6, rows))
-		if (state.columns !== undefined && isFinite(columns)) plotWorkspaceColumns = Math.max(1, Math.min(6, columns))
-		if (state.tiles instanceof Array) {
-			plotTileConfigurations = state.tiles
-			if (Number(state.plotAssetLayoutVersion || 1) < 2) {
-				var migratedTiles = plotTileConfigurations.slice(0)
-				var assets = workspaceRunAssets()
-				for (var ti = 0; ti < migratedTiles.length; ti++) {
-					if (!migratedTiles[ti]) continue
-					var migrated = {}, oldConfig = migratedTiles[ti]
-					for (var oldKey in oldConfig) migrated[oldKey] = oldConfig[oldKey]
-					for (var ri = 0; ri < 2; ri++) {
-						var key = ri === 0 ? "run" : "compareRun"
-						if (migrated[key] === undefined || Number(migrated[key]) < 0) continue
-						var oldRunIndex = Number(migrated[key]), mapped = -1
-						for (var ai = 0; ai < assets.length; ai++)
-							if (assets[ai].runIndex === oldRunIndex && assets[ai].kind === "main") { mapped = ai; break }
-						migrated[key] = mapped >= 0 ? mapped : (key === "compareRun" ? -1 : 0)
-					}
-					migratedTiles[ti] = migrated
-				}
-				plotTileConfigurations = migratedTiles
-			}
-		}
-		if (state.syncX !== undefined) plotWorkspaceSyncX = !!state.syncX
-		if (state.maximizedTile !== undefined && isFinite(Number(state.maximizedTile)))
-			plotWorkspaceMaximizedTile = Math.max(-1, Math.min(plotWorkspaceRows * plotWorkspaceColumns - 1, Number(state.maximizedTile)))
-		if (state.leftPanelExpanded !== undefined) leftPanelExpanded = !!state.leftPanelExpanded
-		if (state.rightPanelExpanded !== undefined) rightPanelExpanded = !!state.rightPanelExpanded
-		if (state.resultsExpanded !== undefined) resultsExpanded = !!state.resultsExpanded
-		if (state.parameterTableTabIndex !== undefined && isFinite(Number(state.parameterTableTabIndex)))
-			parameterTableTabIndex = Math.max(0, Math.min(7, Number(state.parameterTableTabIndex)))
-		Qt.callLater(function() {
-			if (state.canvasScale !== undefined && isFinite(Number(state.canvasScale))) networkCanvas.scaleFactor = Math.max(0.02, Math.min(2.0, Number(state.canvasScale)))
-			if (state.canvasX !== undefined && isFinite(Number(state.canvasX))) canvasViewport.contentX = Math.max(0, Number(state.canvasX))
-			if (state.canvasY !== undefined && isFinite(Number(state.canvasY))) canvasViewport.contentY = Math.max(0, Number(state.canvasY))
-			rootWindow.applyingWorkspaceState = false
-			rootWindow.workspaceStateReady = true
-			if (rootWindow.plotWorkspaceVisible)
-				rootWindow.requestVisibleWorkspaceRunSnapshots()
-		})
+		projectWorkspaceState.restore()
 	}
 	function openPlotWorkspace() {
 		rootWindow.recordPlotRun()
