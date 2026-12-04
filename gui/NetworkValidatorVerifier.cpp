@@ -1,5 +1,6 @@
 #include "NetworkValidatorVerifier.h"
 
+#include "DpsimEmt3CaseGenerator.h"
 #include "GuiController.h"
 #include "NetworkValidator.h"
 
@@ -32,8 +33,7 @@ int verifyNetworkValidator() {
       {QStringLiteral("timeSeconds"), 0.15}};
   QVariantMap invalidConfiguration = validConfiguration;
   invalidConfiguration.insert(QStringLiteral("timeStepSeconds"), 0.0);
-  invalidConfiguration.insert(QStringLiteral("events"),
-                              QVariantList{badEvent});
+  invalidConfiguration.insert(QStringLiteral("events"), QVariantList{badEvent});
   const QVariantMap invalid = NetworkValidator::validate(
       QStringLiteral("EMT"), QStringLiteral("test"), invalidConfiguration);
   const QVariantMap powerFlowEvents = NetworkValidator::validate(
@@ -42,9 +42,9 @@ int verifyNetworkValidator() {
   excessiveStepsConfiguration.insert(QStringLiteral("timeStepSeconds"), 1e-8);
   excessiveStepsConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
                                      1.0);
-  const QVariantMap excessiveSteps = NetworkValidator::validate(
-      QStringLiteral("EMT"), QStringLiteral("test"),
-      excessiveStepsConfiguration);
+  const QVariantMap excessiveSteps =
+      NetworkValidator::validate(QStringLiteral("EMT"), QStringLiteral("test"),
+                                 excessiveStepsConfiguration);
   const QVariantMap invalidTopology = NetworkValidator::validate(
       QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
       QVariantMap{{QStringLiteral("buses"),
@@ -60,17 +60,16 @@ int verifyNetworkValidator() {
                                      QStringLiteral("missing_bus")}}}}}});
   const QVariantMap groundedBranch = NetworkValidator::validate(
       QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
-      QVariantMap{
-          {QStringLiteral("buses"),
-           QVariantList{
-               QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")}}}},
-          {QStringLiteral("emt3Components"),
-           QVariantList{QVariantMap{
-               {QStringLiteral("id"), QStringLiteral("line_grounded")},
-               {QStringLiteral("kind"), QStringLiteral("pi-line")},
-               {QStringLiteral("terminalCount"), 2},
-               {QStringLiteral("connections"),
-                QVariantList{QStringLiteral("bus1"), QString{}}}}}}});
+      QVariantMap{{QStringLiteral("buses"),
+                   QVariantList{QVariantMap{
+                       {QStringLiteral("id"), QStringLiteral("bus1")}}}},
+                  {QStringLiteral("emt3Components"),
+                   QVariantList{QVariantMap{
+                       {QStringLiteral("id"), QStringLiteral("line_grounded")},
+                       {QStringLiteral("kind"), QStringLiteral("pi-line")},
+                       {QStringLiteral("terminalCount"), 2},
+                       {QStringLiteral("connections"),
+                        QVariantList{QStringLiteral("bus1"), QString{}}}}}}});
   const QVariantMap danglingBenchmarkBranch = NetworkValidator::validate(
       QStringLiteral("PF"), QStringLiteral("ieee-test"),
       QVariantMap{
@@ -94,9 +93,9 @@ int verifyNetworkValidator() {
                QVariantMap{{QStringLiteral("id"), QStringLiteral("load1")},
                            {QStringLiteral("bus"), QStringLiteral("bus1")}}}},
           {QStringLiteral("generators"),
-           QVariantList{QVariantMap{
-               {QStringLiteral("id"), QStringLiteral("generator1")},
-               {QStringLiteral("bus"), QStringLiteral("bus2")}}}}});
+           QVariantList{
+               QVariantMap{{QStringLiteral("id"), QStringLiteral("generator1")},
+                           {QStringLiteral("bus"), QStringLiteral("bus2")}}}}});
   QVariantMap missingReferenceConfiguration = validConfiguration;
   missingReferenceConfiguration.remove(QStringLiteral("generators"));
   const QVariantMap missingPowerFlowReference = NetworkValidator::validate(
@@ -150,15 +149,13 @@ int verifyNetworkValidator() {
           {QStringLiteral("value"), -250.0},
           {QStringLiteral("timeSeconds"), 0.05}}});
   const bool inverterEventAccepted =
-      NetworkValidator::validate(QStringLiteral("EMT"),
-                                 QStringLiteral("test"),
+      NetworkValidator::validate(QStringLiteral("EMT"), QStringLiteral("test"),
                                  inverterEventConfiguration)
           .value(QStringLiteral("errors"))
           .toStringList()
           .isEmpty();
   const bool inverterEventRejectedInDp =
-      !NetworkValidator::validate(QStringLiteral("DP"),
-                                  QStringLiteral("test"),
+      !NetworkValidator::validate(QStringLiteral("DP"), QStringLiteral("test"),
                                   inverterEventConfiguration)
            .value(QStringLiteral("errors"))
            .toStringList()
@@ -174,8 +171,7 @@ int verifyNetworkValidator() {
                   {QStringLiteral("reactivePowerVar"), 5000.0},
                   {QStringLiteral("ratedApparentPowerVA"), 100000.0}});
   gfmComponents[0] = gfmComponent;
-  gfmEventConfiguration.insert(QStringLiteral("emt3Components"),
-                               gfmComponents);
+  gfmEventConfiguration.insert(QStringLiteral("emt3Components"), gfmComponents);
   const bool gfmEventAccepted =
       NetworkValidator::validate(QStringLiteral("EMT"),
                                  QStringLiteral("emt3-canvas"),
@@ -228,9 +224,9 @@ int verifyNetworkValidator() {
   const bool pfEventRejected =
       powerFlowEvents.value(QStringLiteral("errors"))
           .toStringList()
-          .contains(QStringLiteral(
-              "Scheduled events require DP or EMT because power "
-              "flow has no time axis."));
+          .contains(
+              QStringLiteral("Scheduled events require DP or EMT because power "
+                             "flow has no time axis."));
   const bool excessiveStepsRejected =
       excessiveSteps.value(QStringLiteral("errors"))
           .toStringList()
@@ -252,8 +248,7 @@ int verifyNetworkValidator() {
       danglingBenchmarkBranch.value(QStringLiteral("errors"))
           .toStringList()
           .join(QLatin1Char('\n'))
-          .contains(
-              QStringLiteral("Line 'line_bad' references missing bus")) &&
+          .contains(QStringLiteral("Line 'line_bad' references missing bus")) &&
       danglingBenchmarkBranch.value(QStringLiteral("errorComponentIds"))
           .toStringList()
           .contains(QStringLiteral("line_bad")) &&
@@ -267,8 +262,8 @@ int verifyNetworkValidator() {
        {QStringLiteral("ieee9-pf"), QStringLiteral("ieee39"),
         QStringLiteral("ieee118")}) {
     benchmarkValidator.setTemplateId(benchmarkId);
-    for (const QString &domain : {QStringLiteral("PF"), QStringLiteral("DP"),
-                                  QStringLiteral("EMT")}) {
+    for (const QString &domain :
+         {QStringLiteral("PF"), QStringLiteral("DP"), QStringLiteral("EMT")}) {
       const QVariantMap findings = NetworkValidator::validate(
           domain, benchmarkId, benchmarkValidator.configuration());
       const QStringList errors =
@@ -276,8 +271,7 @@ int verifyNetworkValidator() {
       if (!errors.isEmpty())
         benchmarkValidationErrors
             << QStringLiteral("%1/%2: %3")
-                   .arg(benchmarkId, domain,
-                        errors.join(QStringLiteral("; ")));
+                   .arg(benchmarkId, domain, errors.join(QStringLiteral("; ")));
     }
   }
   const bool missingPowerFlowReferenceRejected =
@@ -307,22 +301,21 @@ int verifyNetworkValidator() {
       !preflightController.running() &&
       preflightController.errorTitle() ==
           QStringLiteral("Check the model before running") &&
-      preflightController.errorDetails().contains(QStringLiteral(
-          "Timestep must be a finite number greater than 0")) &&
+      preflightController.errorDetails().contains(
+          QStringLiteral("Timestep must be a finite number greater than 0")) &&
       std::none_of(preflightLogs.cbegin(), preflightLogs.cend(),
                    [](const QString &line) {
                      return line.contains(QStringLiteral("Starting run "));
                    });
   GuiController disconnectedComponentController;
-  disconnectedComponentController.setTemplateId(
-      QStringLiteral("emt3-canvas"));
+  disconnectedComponentController.setTemplateId(QStringLiteral("emt3-canvas"));
   disconnectedComponentController.createComponent(QStringLiteral("bus"), 0.25,
                                                   0.5);
   disconnectedComponentController.createComponent(QStringLiteral("bus"), 0.75,
                                                   0.5);
   const QString disconnectedLine =
-      disconnectedComponentController.createComponent(
-          QStringLiteral("pi-line"), 0.5, 0.5);
+      disconnectedComponentController.createComponent(QStringLiteral("pi-line"),
+                                                      0.5, 0.5);
   disconnectedComponentController.runSimulation();
   const bool disconnectedComponentHighlighted =
       !disconnectedComponentController.running() &&
@@ -335,8 +328,7 @@ int verifyNetworkValidator() {
   const QString invalidSource = invalidParameterController.createComponent(
       QStringLiteral("voltage-source-norton"), 0.5, 0.25);
   invalidParameterController.connectComponent(
-      QStringLiteral("voltage-source-norton"), invalidSource, parameterBus,
-      0);
+      QStringLiteral("voltage-source-norton"), invalidSource, parameterBus, 0);
   invalidParameterController.setComponentValue(
       QStringLiteral("voltage-source-norton"), invalidSource,
       QStringLiteral("resistanceOhm"), 0.0);
@@ -346,6 +338,58 @@ int verifyNetworkValidator() {
       invalidParameterController.validationComponentIds().contains(
           invalidSource) &&
       invalidParameterController.errorDetails().contains(invalidSource);
+  GuiController signedPhaseShiftController;
+  signedPhaseShiftController.setTemplateId(QStringLiteral("emt3-canvas"));
+  const QString phaseBusA = signedPhaseShiftController.createComponent(
+      QStringLiteral("bus"), 0.3, 0.5);
+  const QString phaseBusB = signedPhaseShiftController.createComponent(
+      QStringLiteral("bus"), 0.7, 0.5);
+  const QString phaseSource = signedPhaseShiftController.createComponent(
+      QStringLiteral("voltage-source"), 0.3, 0.2);
+  signedPhaseShiftController.connectComponent(QStringLiteral("voltage-source"),
+                                              phaseSource, phaseBusA, 0);
+  const QString phaseTransformer = signedPhaseShiftController.createComponent(
+      QStringLiteral("transformer"), 0.5, 0.5);
+  signedPhaseShiftController.connectComponent(QStringLiteral("transformer"),
+                                              phaseTransformer, phaseBusA, 0);
+  signedPhaseShiftController.connectComponent(QStringLiteral("transformer"),
+                                              phaseTransformer, phaseBusB, 1);
+  const QString phaseLine = signedPhaseShiftController.createComponent(
+      QStringLiteral("pi-line"), 0.5, 0.3);
+  signedPhaseShiftController.connectComponent(QStringLiteral("pi-line"),
+                                              phaseLine, phaseBusA, 0);
+  signedPhaseShiftController.connectComponent(QStringLiteral("pi-line"),
+                                              phaseLine, phaseBusB, 1);
+  signedPhaseShiftController.setComponentValue(
+      QStringLiteral("transformer"), phaseTransformer,
+      QStringLiteral("phaseShiftRad"), -0.25);
+  const QVariantMap phaseNetwork =
+      DpsimEmt3CaseGenerator::toNetworkConfiguration(
+          signedPhaseShiftController.configuration());
+  const QVariantMap translatedConfiguration =
+      phaseNetwork.value(QStringLiteral("configuration")).toMap();
+  const QVariantList translatedTransformers =
+      translatedConfiguration.value(QStringLiteral("transformers")).toList();
+  QStringList phaseComponentSummary;
+  for (const QVariant &entry : signedPhaseShiftController.configuration()
+                                   .value(QStringLiteral("emt3Components"))
+                                   .toList()) {
+    const QVariantMap component = entry.toMap();
+    phaseComponentSummary
+        << QStringLiteral("%1:%2:%3")
+               .arg(component.value(QStringLiteral("kind")).toString(),
+                    component.value(QStringLiteral("id")).toString(),
+                    component.value(QStringLiteral("connections"))
+                        .toStringList()
+                        .join(QLatin1Char(',')));
+  }
+  const bool signedPhaseShiftPropagated =
+      phaseNetwork.value(QStringLiteral("errors")).toStringList().isEmpty() &&
+      translatedTransformers.size() == 1 &&
+      translatedTransformers.front()
+              .toMap()
+              .value(QStringLiteral("phaseShiftRad"))
+              .toDouble() == -0.25;
   if (!validAccepted || !invalidRejected || !pfEventRejected ||
       !excessiveStepsRejected || !rejectedBeforeLaunch ||
       !inverterEventAccepted || !inverterEventRejectedInDp ||
@@ -354,17 +398,16 @@ int verifyNetworkValidator() {
       !oneBusGroundingAccepted || !danglingBenchmarkReferenceRejected ||
       !missingPowerFlowReferenceRejected || !gfmPowerFlowReferenceAccepted ||
       !benchmarkValidationErrors.isEmpty() || !unsupportedComponentRejected ||
-      !disconnectedComponentHighlighted || !invalidParameterHighlighted) {
+      !disconnectedComponentHighlighted || !invalidParameterHighlighted ||
+      !signedPhaseShiftPropagated) {
     std::cerr
         << "Network validator failed: valid=" << validAccepted
-        << ", invalid=" << invalidRejected
-        << ", PF events=" << pfEventRejected
+        << ", invalid=" << invalidRejected << ", PF events=" << pfEventRejected
         << ", step limit=" << excessiveStepsRejected
         << ", preflight launch guard=" << rejectedBeforeLaunch
         << ", EMT inverter event=" << inverterEventAccepted
         << ", EMT GFM event=" << gfmEventAccepted
-        << ", benchmark generator-list GFM event="
-        << benchmarkGfmEventAccepted
+        << ", benchmark generator-list GFM event=" << benchmarkGfmEventAccepted
         << ", benchmark DP GFM rejection=" << benchmarkGfmEventRejectedInDp
         << ", DP inverter rejection=" << inverterEventRejectedInDp
         << ", dangling bus=" << danglingBusRejected
@@ -379,6 +422,19 @@ int verifyNetworkValidator() {
         << ", disconnected component highlighted="
         << disconnectedComponentHighlighted
         << ", invalid parameter highlighted=" << invalidParameterHighlighted
+        << ", signed transformer phase shift propagated="
+        << signedPhaseShiftPropagated
+        << ", phase connections=" << phaseBusA.toStdString() << ","
+        << phaseBusB.toStdString() << ", source=" << phaseSource.toStdString()
+        << ", transformer=" << phaseTransformer.toStdString()
+        << ", translated errors="
+        << phaseNetwork.value(QStringLiteral("errors"))
+               .toStringList()
+               .join(QStringLiteral(" | "))
+               .toStdString()
+        << ", translated transformer count=" << translatedTransformers.size()
+        << ", canvas components="
+        << phaseComponentSummary.join(QStringLiteral("; ")).toStdString()
         << '\n';
     return EXIT_FAILURE;
   }
@@ -390,6 +446,7 @@ int verifyNetworkValidator() {
                "grounded branches accepted; oversized runs rejected before "
                "PF reference sources validated; "
                "solver start; IEEE 9/39/118 pass PF/DP/EMT preflight; "
-               "supported VSI/GFM P/Q setpoints accepted in EMT only\n";
+               "supported VSI/GFM P/Q setpoints accepted in EMT only; signed "
+               "transformer phase shift reaches PF/DP network input\n";
   return EXIT_SUCCESS;
 }

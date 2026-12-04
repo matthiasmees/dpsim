@@ -412,7 +412,7 @@ Rectangle {
 							onEditingFinished: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, "ratioAbs", Number(text))
 							onAccepted: focus = false
 						}
-						Label { visible: hostWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(hostWindow.selectedComponentKind); text: "Phase shift · rad (EMT supports 0)"; color: hostWindow.colorMuted; font.pixelSize: 10 }
+						Label { visible: hostWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(hostWindow.selectedComponentKind); text: "Phase shift · rad (PF/DP; EMT requires 0)"; color: hostWindow.colorMuted; font.pixelSize: 10 }
 						TextField {
 							visible: hostWindow.isEmtCanvas() && ["transformer", "ssn-transformer"].includes(hostWindow.selectedComponentKind); Layout.fillWidth: true; implicitHeight: 32
 							text: String(hostWindow.selectedComponentValue("phaseShiftRad", 0))

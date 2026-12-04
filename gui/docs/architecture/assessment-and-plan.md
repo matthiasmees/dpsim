@@ -1690,6 +1690,19 @@ C++ import/export, the general CIM importer, plus the local GUI IEEE9/39/118 CIM
 fixtures pass (6/6). These fixtures are under `gui/data/`; `examples/cim/` was
 not touched or run. Linux and Windows validation remain pending.
 
+## Signed transformer phase-shift parameter fix (2026-12-04)
+
+The transformer phase-shift field advertises a signed range, but the QML
+precheck and native canvas parameter editor rejected every negative value.
+Both validation paths now permit signed phaseShiftRad values while keeping
+the nonnegative rules for other parameters. The existing network-validation
+verifier checks that a negative phase shift survives controller editing and
+canvas-to-network translation. The EMT translator still rejects nonzero phase
+shifts explicitly because its current EMT transformer model cannot represent
+them; PF/DP translation preserves the value. The macOS Release GUI rebuilt,
+and the existing network-validator check passed with the signed propagation
+case. Linux and Windows validation remain pending.
+
 ## Scheduled event projection extraction follow-up (2026-12-04)
 
 `ScheduledEventsState.qml` now owns event-support availability, target discovery,

@@ -308,7 +308,8 @@ ApplicationWindow {
 		var requiresPositive = key.endsWith("Ohm") || key.endsWith("H") || key === "ratioAbs" ||
 			(kind === "ssn-rlc" && key === "capacitanceF")
 		if (!isFinite(numeric) || numeric > 1e12 || numeric < -1e12 ||
-			(key !== "susceptanceS" && numeric < 0) || (requiresPositive && numeric <= 0))
+			(key !== "susceptanceS" && key !== "phaseShiftRad" && numeric < 0) ||
+			(requiresPositive && numeric <= 0))
 			return false
 		guiController.setComponentValue(kind, id, key, value)
 		return true
