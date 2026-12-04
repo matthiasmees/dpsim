@@ -335,6 +335,103 @@ ApplicationWindow {
 		function onContentXChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
 		function onContentYChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
 	}
+	Action {
+		id: saveProjectAction
+		text: "Save"
+		shortcut: StandardKey.Save
+		onTriggered: rootWindow.saveAndContinue()
+	}
+	Action {
+		id: openProjectAction
+		text: "Open…"
+		shortcut: StandardKey.Open
+		onTriggered: openCaseDialog.open()
+	}
+	Action {
+		id: undoAction
+		text: "Undo"
+		shortcut: StandardKey.Undo
+		enabled: guiController.canUndo && !rootWindow.textEditorHasFocus()
+		onTriggered: guiController.undo()
+	}
+	Action {
+		id: redoAction
+		text: "Redo"
+		shortcut: StandardKey.Redo
+		enabled: guiController.canRedo && !rootWindow.textEditorHasFocus()
+		onTriggered: guiController.redo()
+	}
+	Action {
+		id: findComponentAction
+		shortcut: StandardKey.Find
+		onTriggered: {
+			componentSearchField.forceActiveFocus()
+			componentSearchField.selectAll()
+		}
+	}
+	Action {
+		id: copyComponentAction
+		text: "Copy component"
+		shortcut: StandardKey.Copy
+		enabled: rootWindow.canCopySelectedComponent()
+		onTriggered: rootWindow.copySelectedComponent()
+	}
+	Action {
+		id: pasteComponentAction
+		text: "Paste component"
+		shortcut: StandardKey.Paste
+		enabled: rootWindow.copiedComponentId !== "" &&
+			!rootWindow.textEditorHasFocus()
+		onTriggered: rootWindow.pasteCopiedComponentAtViewCenter()
+	}
+	Action {
+		id: duplicateComponentAction
+		text: "Duplicate component"
+		shortcut: Qt.platform.os === "osx" ? "Meta+D" : "Ctrl+D"
+		enabled: !!rootWindow.selectedComponentBlock() &&
+			rootWindow.selectedComponentBlock().emt3 &&
+			!rootWindow.textEditorHasFocus()
+		onTriggered: rootWindow.duplicateSelectedComponent()
+	}
+	Action {
+		id: rotateComponentAction
+		text: "Rotate 90°"
+		shortcut: "R"
+		enabled: rootWindow.canRotateSelectedComponent()
+		onTriggered: rootWindow.rotateSelectedComponent()
+	}
+	Action {
+		id: fitCanvasAction
+		text: "Fit to view"
+		shortcut: "F"
+		enabled: !rootWindow.textEditorHasFocus()
+		onTriggered: rootWindow.fitCanvasView()
+	}
+	Action {
+		id: resetCanvasZoomAction
+		text: "Reset zoom"
+		shortcut: Qt.platform.os === "osx" ? "Meta+0" : "Ctrl+0"
+		enabled: !rootWindow.textEditorHasFocus()
+		onTriggered: {
+			networkCanvas.scaleFactor = 1.0
+			canvasViewport.contentX = 0
+			canvasViewport.contentY = 0
+		}
+	}
+	Action {
+		id: zoomCanvasInAction
+		text: "Zoom in"
+		shortcut: StandardKey.ZoomIn
+		enabled: !rootWindow.textEditorHasFocus()
+		onTriggered: rootWindow.zoomCanvas(1.2)
+	}
+	Action {
+		id: zoomCanvasOutAction
+		text: "Zoom out"
+		shortcut: StandardKey.ZoomOut
+		enabled: !rootWindow.textEditorHasFocus()
+		onTriggered: rootWindow.zoomCanvas(1 / 1.2)
+	}
 
 	Shortcut {
 		sequence: "Escape"
@@ -347,15 +444,17 @@ ApplicationWindow {
 	}
 	Shortcut {
 		objectName: "canvasZoomInShortcut"
-		sequences: [StandardKey.ZoomIn, "Ctrl++", "Ctrl+=", "Ctrl+Shift+=", "Ctrl+Shift+Plus", "Ctrl+Shift+Equal", "Ctrl+Plus", "Ctrl+KP_Add"]
+		sequences: ["Ctrl++", "Ctrl+=", "Ctrl+Shift+=", "Ctrl+Shift+Plus", "Ctrl+Shift+Equal", "Ctrl+Plus", "Ctrl+KP_Add"]
 		context: Qt.ApplicationShortcut
-		onActivated: rootWindow.zoomCanvas(1.2)
+		enabled: zoomCanvasInAction.enabled
+		onActivated: zoomCanvasInAction.trigger()
 	}
 	Shortcut {
 		objectName: "canvasZoomOutShortcut"
-		sequences: [StandardKey.ZoomOut, "Ctrl+-", "Ctrl+Minus", "Ctrl+KP_Subtract"]
+		sequences: ["Ctrl+-", "Ctrl+Minus", "Ctrl+KP_Subtract"]
 		context: Qt.ApplicationShortcut
-		onActivated: rootWindow.zoomCanvas(1 / 1.2)
+		enabled: zoomCanvasOutAction.enabled
+		onActivated: zoomCanvasOutAction.trigger()
 	}
 	property var ieee9Buses: [
 		({id:"BUS1", name:"Bus 1", x:0.12, y:0.26}), ({id:"BUS2", name:"Bus 2", x:0.35, y:0.26}),
@@ -1067,36 +1166,6 @@ ApplicationWindow {
 	}
 
 	Shortcut {
-		sequences: [StandardKey.Save]
-		context: Qt.ApplicationShortcut
-		onActivated: rootWindow.saveAndContinue()
-	}
-	Shortcut {
-		sequences: [StandardKey.Open]
-		context: Qt.ApplicationShortcut
-		onActivated: openCaseDialog.open()
-	}
-	Shortcut {
-		sequences: [StandardKey.Undo]
-		context: Qt.ApplicationShortcut
-		enabled: guiController.canUndo
-		onActivated: guiController.undo()
-	}
-	Shortcut {
-		sequences: [StandardKey.Find]
-		 onActivated: {
-			componentSearchField.forceActiveFocus()
-			componentSearchField.selectAll()
-		}
-	}
-	Shortcut {
-		sequences: [StandardKey.Redo]
-		context: Qt.ApplicationShortcut
-		enabled: guiController.canRedo
-		onActivated: guiController.redo()
-	}
-
-	Shortcut {
 		sequence: "Backspace"
 		context: Qt.ApplicationShortcut
 		enabled: rootWindow.canDeleteSelectedComponent()
@@ -1422,6 +1491,70 @@ ApplicationWindow {
 		selectedType = block.kind
 	}
 
+	function textEditorHasFocus() {
+		var focused = activeFocusItem
+		while (focused) {
+			if (focused instanceof TextField || focused instanceof TextArea ||
+				focused instanceof TextEdit || focused instanceof TextInput ||
+				focused instanceof SpinBox ||
+				focused instanceof ComboBox)
+				return true
+			focused = focused.parent
+		}
+		return false
+	}
+
+	function selectedComponentBlock() {
+		if (!selectedComponentId) return null
+		var blocks = componentBlocks()
+		for (var i = 0; i < blocks.length; ++i)
+			if (blocks[i].id === selectedComponentId) return blocks[i]
+		return null
+	}
+
+	function canCopySelectedComponent() {
+		var block = selectedComponentBlock()
+		return !textEditorHasFocus() && block && block.emt3
+	}
+
+	function copySelectedComponent() {
+		if (!canCopySelectedComponent()) return false
+		copiedComponentId = selectedComponentId
+		return true
+	}
+
+	function duplicateSelectedComponent() {
+		var block = selectedComponentBlock()
+		if (textEditorHasFocus() || !block || !block.emt3) return ""
+		var copyId = guiController.duplicateComponent(block.id,
+			block.x + 0.045, block.y + 0.045)
+		if (!copyId) return ""
+		var blocks = componentBlocks()
+		for (var i = 0; i < blocks.length; ++i)
+			if (blocks[i].id === copyId) { selectComponent(blocks[i]); break }
+		return copyId
+	}
+
+	function canRotateSelectedComponent() {
+		var block = selectedComponentBlock()
+		return !textEditorHasFocus() && block && block.emt3 && block.removable
+	}
+
+	function rotateSelectedComponent() {
+		if (!canRotateSelectedComponent()) return false
+		guiController.rotateComponent(selectedComponentId)
+		return true
+	}
+
+	function pasteCopiedComponentAtViewCenter() {
+		if (textEditorHasFocus() || !copiedComponentId) return ""
+		var center = canvasScene.mapFromItem(canvasViewport,
+			canvasViewport.width / 2, canvasViewport.height / 2)
+		return pasteCopiedComponentAt(
+			center.x / Math.max(1, networkCanvas.sceneWidth),
+			center.y / Math.max(1, networkCanvas.sceneHeight))
+	}
+
 	function canDeleteSelectedComponent() {
 		if (!selectedComponentId) return false
 		var blocks = componentBlocks(), removable = false
@@ -1432,15 +1565,7 @@ ApplicationWindow {
 			}
 		}
 		if (!removable) return false
-		var focused = activeFocusItem
-		while (focused) {
-			if (focused instanceof TextField || focused instanceof TextArea ||
-				focused instanceof TextInput || focused instanceof SpinBox ||
-				focused instanceof ComboBox)
-				return false
-			focused = focused.parent
-		}
-		return true
+		return !textEditorHasFocus()
 	}
 
 	function deleteSelectedComponent() {
@@ -1470,14 +1595,7 @@ ApplicationWindow {
 			break
 		}
 		if (!removable) return false
-		var focused = activeFocusItem
-		while (focused) {
-			if (focused instanceof TextField || focused instanceof TextArea ||
-				focused instanceof TextInput || focused instanceof SpinBox ||
-				focused instanceof ComboBox) return false
-			focused = focused.parent
-		}
-		return true
+		return !textEditorHasFocus()
 	}
 
 	function deleteSelectedBus() {
@@ -2862,9 +2980,9 @@ ApplicationWindow {
 						MenuItem { text: "New blank model"; onTriggered: rootWindow.requestNewModel(false) }
 						MenuItem { text: "New guided starter circuit"; onTriggered: rootWindow.requestNewModel(true) }
 						MenuSeparator {}
-						MenuItem { text: "Open…"; onTriggered: openCaseDialog.open() }
+						MenuItem { action: openProjectAction }
 						MenuItem { objectName: "networkLibraryMenuItem"; text: "Network Library…"; onTriggered: { rootWindow.refreshNetworkLibrary(); networkLibraryWindow.show(); networkLibraryWindow.raise(); networkLibraryWindow.requestActivate() } }
-						MenuItem { text: "Save"; onTriggered: rootWindow.saveAndContinue() }
+						MenuItem { action: saveProjectAction }
 						MenuItem { text: "Save As…"; onTriggered: saveCaseDialog.open() }
 						MenuSeparator {}
 						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: exportCppOptionsDialog.open() }
@@ -2877,8 +2995,14 @@ ApplicationWindow {
 					Menu {
 						id: editMenuPopup
 						objectName: "editMenu"
-						MenuItem { text: "Undo"; enabled: guiController.canUndo; onTriggered: guiController.undo() }
-						MenuItem { text: "Redo"; enabled: guiController.canRedo; onTriggered: guiController.redo() }
+						MenuItem { action: undoAction }
+						MenuItem { action: redoAction }
+						MenuItem { action: findComponentAction; text: "Find component" }
+						MenuSeparator {}
+						MenuItem { action: copyComponentAction }
+						MenuItem { action: pasteComponentAction }
+						MenuItem { action: duplicateComponentAction }
+						MenuItem { action: rotateComponentAction }
 				}
 				}
 				ToolButton {
@@ -2890,8 +3014,10 @@ ApplicationWindow {
 						objectName: "viewMenu"
 						MenuItem { objectName: "viewAutoLayoutAction"; text: "Auto layout"; enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample()); onTriggered: rootWindow.performAutoLayout() }
 						MenuSeparator {}
-						MenuItem { text: "Fit to view"; onTriggered: rootWindow.fitCanvasView() }
-						MenuItem { text: "Reset zoom"; onTriggered: { networkCanvas.scaleFactor = 1.0; canvasViewport.contentX = 0; canvasViewport.contentY = 0 } }
+						MenuItem { action: fitCanvasAction }
+						MenuItem { action: zoomCanvasInAction }
+						MenuItem { action: zoomCanvasOutAction }
+						MenuItem { action: resetCanvasZoomAction }
 					}
 				}
 				ToolButton {
@@ -6122,8 +6248,7 @@ ApplicationWindow {
 		MenuItem {
 			text: "Copy"
 			objectName: "contextCopyComponentAction"
-			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
-			onTriggered: rootWindow.copiedComponentId = rootWindow.contextComponent.id
+			action: copyComponentAction
 		}
 		MenuItem {
 			text: "Paste beside component"
@@ -6137,22 +6262,14 @@ ApplicationWindow {
 		}
 		MenuItem {
 			text: "Duplicate"
-			enabled: rootWindow.contextComponent && rootWindow.contextComponent.emt3
-			onTriggered: {
-				var block = rootWindow.contextComponent
-				var copyId = guiController.duplicateComponent(block.id, block.x + 0.045, block.y + 0.045)
-				var blocks = rootWindow.componentBlocks()
-				for (var i = 0; i < blocks.length; ++i) if (blocks[i].id === copyId) rootWindow.selectComponent(blocks[i])
-			}
+			action: duplicateComponentAction
 		}
 		MenuItem { objectName: "contextPowerFlowPQAction"; text: "Set as PQ node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "PQ") }
 		MenuItem { objectName: "contextPowerFlowPVAction"; text: "Set as PV node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "PV") }
 		MenuItem { objectName: "contextPowerFlowVDAction"; text: "Set as VD / reference node"; visible: rootWindow.contextComponentCanSetPowerFlowRole(); onTriggered: guiController.setComponentPowerFlowRole(rootWindow.contextComponent.id, "VD") }
 		MenuItem {
 			objectName: "contextRotateComponentAction"
-			text: "Rotate 90°"
-			enabled: rootWindow.contextComponent && rootWindow.contextComponent.removable && rootWindow.contextComponent.emt3
-			onTriggered: guiController.rotateComponent(rootWindow.contextComponent.id)
+			action: rotateComponentAction
 		}
 		MenuSeparator {}
 		MenuItem { objectName: "contextAddLoadStepEventAction"; text: "Add load step event"; visible: rootWindow.contextComponentIsLoad(); onTriggered: rootWindow.addEventForContextComponent("load-step") }
@@ -6196,7 +6313,7 @@ ApplicationWindow {
 		MenuItem {
 			text: "Paste component"
 			objectName: "canvasPasteComponentAction"
-			enabled: rootWindow.copiedComponentId !== ""
+			enabled: rootWindow.copiedComponentId !== "" && !rootWindow.textEditorHasFocus()
 			onTriggered: rootWindow.pasteCopiedComponentAt(rootWindow.contextCanvasPosition.x, rootWindow.contextCanvasPosition.y)
 		}
 		MenuItem { text: "Show component palette"; onTriggered: rootWindow.leftPanelExpanded = true }
@@ -6207,8 +6324,8 @@ ApplicationWindow {
 			enabled: !guiController.layouting && !rootWindow.isEmtCanvas() && (!guiController.running || !rootWindow.isGenericCxxExample())
 			onTriggered: rootWindow.performAutoLayout()
 		}
-		MenuItem { text: "Fit to view"; onTriggered: rootWindow.fitCanvasView() }
-		MenuItem { text: "Reset zoom"; onTriggered: { networkCanvas.scaleFactor = 1.0; canvasViewport.contentX = 0; canvasViewport.contentY = 0 } }
+		MenuItem { action: fitCanvasAction }
+		MenuItem { action: resetCanvasZoomAction }
 	}
 	Dialog {
 		id: unsavedChangesDialog

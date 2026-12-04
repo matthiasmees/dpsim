@@ -148,6 +148,13 @@ public:
     const bool zoomOut = key == Qt::Key_Minus || key == Qt::Key_Underscore;
     if (!zoomIn && !zoomOut)
       return QObject::eventFilter(watched, event);
+    QVariant textEditorFocused;
+    if (m_window &&
+        QMetaObject::invokeMethod(m_window, "textEditorHasFocus",
+                                  Qt::DirectConnection,
+                                  Q_RETURN_ARG(QVariant, textEditorFocused)) &&
+        textEditorFocused.toBool())
+      return QObject::eventFilter(watched, event);
     if (event->type() == QEvent::ShortcutOverride) {
       keyEvent->accept();
       return false;
@@ -16551,6 +16558,33 @@ int main(int argc, char *argv[]) {
             .value(QStringLiteral("diagramRoutes"))
             .toMap()
             .isEmpty();
+    QQuickItem *searchField =
+        findVisualItem(window->contentItem(),
+                       QStringLiteral("componentSearchField"));
+    bool zoomShortcutIgnoredWhileEditing = false;
+    if (searchField) {
+      searchField->forceActiveFocus();
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      QVariant textEditorFocused;
+      const bool focusCheckAvailable = QMetaObject::invokeMethod(
+          window, "textEditorHasFocus", Qt::DirectConnection,
+          Q_RETURN_ARG(QVariant, textEditorFocused));
+      const double zoomBeforeEditingShortcut =
+          canvas->property("scaleFactor").toDouble();
+      QKeyEvent editingZoomKey(QEvent::KeyPress, Qt::Key_Plus,
+                               Qt::ControlModifier);
+      QCoreApplication::sendEvent(window, &editingZoomKey);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      const double zoomAfterEditingShortcut =
+          canvas->property("scaleFactor").toDouble();
+      zoomShortcutIgnoredWhileEditing =
+          focusCheckAvailable && textEditorFocused.toBool() &&
+          qFuzzyCompare(zoomBeforeEditingShortcut + 1.0,
+                        zoomAfterEditingShortcut + 1.0);
+      searchField->setFocus(false);
+      window->requestActivate();
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    }
     const double zoomBefore = canvas->property("scaleFactor").toDouble();
     window->requestActivate();
     QKeyEvent zoomInKey(QEvent::KeyPress, Qt::Key_Plus, Qt::ControlModifier);
@@ -16567,7 +16601,8 @@ int main(int argc, char *argv[]) {
         window->findChild<QObject *>(QStringLiteral("canvasZoomOutShortcut"));
     const bool canvasZoomActionWorked = zoomInShortcut && zoomOutShortcut &&
                                         zoomAfterIn > zoomBefore + 1e-5 &&
-                                        zoomAfterOut < zoomAfterIn - 1e-5;
+                                        zoomAfterOut < zoomAfterIn - 1e-5 &&
+                                        zoomShortcutIgnoredWhileEditing;
     const bool passed =
         componentCreated && contextMenuOpened &&
         selectedId == addedBlock.value(QStringLiteral("id")).toString() &&
@@ -16595,6 +16630,9 @@ int main(int argc, char *argv[]) {
                         << " [" << parameterCategoryResults.join(", ") << "]"
                         << ", zoom action and shortcuts registered "
                         << (canvasZoomActionWorked ? "passed" : "failed")
+                        << ", zoom preserved editor typing focus "
+                        << (zoomShortcutIgnoredWhileEditing ? "passed"
+                                                            : "failed")
                         << ", item "
                         << addedBlock.value(QStringLiteral("id")).toString()
                         << ", selected " << selectedId << ", menu visible "
