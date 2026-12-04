@@ -165,6 +165,7 @@ qt_add_qml_module(dpsim-gui
 	QML_FILES
 		Main.qml
 		ApplicationHeader.qml
+		NetworkCanvasView.qml
 		NetworkLibraryWindow.qml
 		ParameterTableWindow.qml
 		ParameterTableModel.js

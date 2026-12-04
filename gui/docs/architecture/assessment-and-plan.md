@@ -1531,3 +1531,14 @@ effective. The macOS Release GUI build passed, along with menu-layout and theme
 checks; the result-dock plot checks also passed after ensuring its
 `SplitView` sizing remains on the component root (4/4 combined). Linux and
 Windows validation remain pending.
+
+## Interactive canvas view extraction (2026-12-04)
+
+Canvas rendering, the diagram scene, tiled large-network paint layers, SVG bus
+delegates, canvas-local search/zoom controls, and pointer/port interactions now
+live in `NetworkCanvasView.qml`. The host window remains the shared owner of
+application state and edit commands; stable aliases keep zoom, viewport
+persistence, selection, render scheduling, and canvas inspection connected to
+the existing workflows. The macOS Release GUI build passed. Component-drop,
+port-connection, and layout/zoom stress checks passed (3/3). Linux and Windows
+validation remain pending.
