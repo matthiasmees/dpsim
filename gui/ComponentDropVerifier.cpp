@@ -39,8 +39,7 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       Q_ARG(QVariant, QVariant(QStringLiteral("Network"))));
   QVariant networkCollapsed;
   QMetaObject::invokeMethod(
-      window, "paletteGroupCollapsed",
-      Q_RETURN_ARG(QVariant, networkCollapsed),
+      window, "paletteGroupCollapsed", Q_RETURN_ARG(QVariant, networkCollapsed),
       Q_ARG(QVariant, QVariant(QStringLiteral("Network"))));
   QCoreApplication::processEvents();
   QTest::qWait(80);
@@ -48,8 +47,8 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       window->contentItem(), QStringLiteral("componentPaletteBlock-bus"));
   QQuickItem *canvas = findComponentDropVisualItem(
       window->contentItem(), QStringLiteral("networkCanvas"));
-  QQuickItem *viewport =
-      findComponentDropVisualItem(window->contentItem(), QStringLiteral("canvasViewport"));
+  QQuickItem *viewport = findComponentDropVisualItem(
+      window->contentItem(), QStringLiteral("canvasViewport"));
   if (!source || !canvas || !viewport) {
     QStringList names;
     for (QObject *object : window->findChildren<QObject *>())
@@ -60,9 +59,9 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
         << names.join(QLatin1Char(',')) << ")";
     if (QObject *palette = window->findChild<QObject *>(
             QStringLiteral("componentPaletteRepeater")))
-      QTextStream(stderr)
-          << " paletteCount=" << palette->property("count").toInt()
-          << " visible=" << palette->property("visible").toBool();
+      QTextStream(stderr) << " paletteCount="
+                          << palette->property("count").toInt() << " visible="
+                          << palette->property("visible").toBool();
     QTextStream(stderr) << " template=" << controller.templateId() << "\n";
     return EXIT_FAILURE;
   }
@@ -146,25 +145,22 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
           .toList()
           .size();
   if (componentSource && componentDragArea) {
-    const QPoint loadTarget =
-        toWindowPoint(viewport, QPointF(viewport->width() * 0.65,
-                                        viewport->height() * 0.65));
+    const QPoint loadTarget = toWindowPoint(
+        viewport, QPointF(viewport->width() * 0.65, viewport->height() * 0.65));
     dragPaletteItem(componentSource, componentDragArea, loadTarget);
   }
-  const qsizetype afterComponents =
-      controller.configuration()
-          .value(QStringLiteral("emt3Components"))
-          .toList()
-          .size();
-  QObject *addComponentAction = window->findChild<QObject *>(
-      QStringLiteral("canvasAddComponentAction"));
+  const qsizetype afterComponents = controller.configuration()
+                                        .value(QStringLiteral("emt3Components"))
+                                        .toList()
+                                        .size();
+  QObject *addComponentAction =
+      window->findChild<QObject *>(QStringLiteral("canvasAddComponentAction"));
   window->setProperty("contextCanvasPosition",
                       QVariant::fromValue(QPointF(0.72, 0.38)));
   const bool placementStarted =
       QMetaObject::invokeMethod(window, "beginPalettePlacementAtContext");
   const bool palettePlacementArmed =
-      placementStarted &&
-      window->property("awaitingPaletteComponent").toBool();
+      placementStarted && window->property("awaitingPaletteComponent").toBool();
   QVariant placedComponentId;
   const bool placementFinished = QMetaObject::invokeMethod(
       window, "finishPalettePlacementAtContext",
@@ -190,16 +186,15 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       !window->property("awaitingPaletteComponent").toBool() &&
       componentPlacedAtContext;
   window->setProperty("copiedComponentId", placedComponentId);
-  window->setProperty(
-      "contextComponent",
-      QVariant::fromValue(
-          QVariantMap{{QStringLiteral("id"), placedComponentId},
-                      {QStringLiteral("kind"), QStringLiteral("resistor")},
-                      {QStringLiteral("title"), QStringLiteral("Resistor")},
-                      {QStringLiteral("x"), 0.72},
-                      {QStringLiteral("y"), 0.38},
-                      {QStringLiteral("emt3"), true},
-                      {QStringLiteral("removable"), true}}));
+  window->setProperty("contextComponent",
+                      QVariant::fromValue(QVariantMap{
+                          {QStringLiteral("id"), placedComponentId},
+                          {QStringLiteral("kind"), QStringLiteral("resistor")},
+                          {QStringLiteral("title"), QStringLiteral("Resistor")},
+                          {QStringLiteral("x"), 0.72},
+                          {QStringLiteral("y"), 0.38},
+                          {QStringLiteral("emt3"), true},
+                          {QStringLiteral("removable"), true}}));
   const qsizetype beforePaste = controller.configuration()
                                     .value(QStringLiteral("emt3Components"))
                                     .toList()
@@ -246,15 +241,14 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
                                      .value(QStringLiteral("layoutBuses"))
                                      .toList()) {
       const QVariantMap bus = value.toMap();
-      if (bus.value(QStringLiteral("id")).toString() ==
-          QStringLiteral("BUS10"))
+      if (bus.value(QStringLiteral("id")).toString() == QStringLiteral("BUS10"))
         return bus.value(QStringLiteral("x")).toDouble();
     }
     return -1.0;
   };
   const double busXBeforeDrag = busX();
-  QQuickItem *busItem = findComponentDropVisualItem(window->contentItem(),
-                                       QStringLiteral("networkBus-BUS10"));
+  QQuickItem *busItem = findComponentDropVisualItem(
+      window->contentItem(), QStringLiteral("networkBus-BUS10"));
   bool dragPreviewStayedLocal = false;
   bool dragCommittedOnRelease = false;
   QVariantMap releasedDragPreview;
@@ -296,13 +290,19 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
     dragCommittedOnRelease = releasedDragPreview.isEmpty() &&
                              std::abs(busX() - busXBeforeDrag) > 1e-4;
   }
-  const bool passed = busSearchSelected && componentSearchSelected &&
-                      after == before + 1 && componentSource &&
-                      afterComponents == beforeComponents + 1 &&
-                      addComponentAction && palettePlacementArmed &&
-                      palettePlacementFinished && pasteActionsAvailable &&
-                      componentPasteWorks && busItem &&
-                      dragPreviewStayedLocal && dragCommittedOnRelease;
+  controller.createStarterModel();
+  QCoreApplication::processEvents();
+  const bool staleSelectionCleared =
+      window->property("selectedBusId").toString().isEmpty() &&
+      window->property("selectedComponentId").toString().isEmpty() &&
+      window->property("selectedName").toString().isEmpty() &&
+      window->property("selectedType").toString().isEmpty();
+  const bool passed =
+      busSearchSelected && componentSearchSelected && after == before + 1 &&
+      componentSource && afterComponents == beforeComponents + 1 &&
+      addComponentAction && palettePlacementArmed && palettePlacementFinished &&
+      pasteActionsAvailable && componentPasteWorks && busItem &&
+      dragPreviewStayedLocal && dragCommittedOnRelease && staleSelectionCleared;
   QTextStream(stdout)
       << "Component palette drops: " << (passed ? "passed" : "failed")
       << " (folder toggle " << networkFolderOpened << ", bus visible "
@@ -318,8 +318,7 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
               : "failed")
       << ") (context/canvas paste "
       << (pasteActionsAvailable && componentPasteWorks ? "passed" : "failed")
-      << "; actions=" << pasteActionsAvailable
-      << ", operation=" << pasteInvoked
+      << "; actions=" << pasteActionsAvailable << ", operation=" << pasteInvoked
       << ", copied=" << placedComponentId.toString()
       << ", pasted=" << pastedComponentId.toString()
       << ", model=" << pastedComponentCorrectly << ", selected="
@@ -332,5 +331,9 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       << (dragPreviewStayedLocal && dragCommittedOnRelease ? "passed"
                                                            : "failed")
       << " (wire preview during drag; model commit on release)\n";
+  QTextStream(stdout) << "Selection after replacing the model: "
+                      << (staleSelectionCleared ? "cleared"
+                                                : "stale selection remains")
+                      << '\n';
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

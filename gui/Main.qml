@@ -301,9 +301,9 @@ ApplicationWindow {
 	palette.toolTipBase: rootWindow.colorPanel
 	palette.toolTipText: rootWindow.colorText
 	palette.brightText: rootWindow.colorAccent
-	property string selectedName: "Bus 5"
-	property string selectedType: "Bus"
-	property string selectedBusId: "BUS5"
+	property string selectedName: ""
+	property string selectedType: ""
+	property string selectedBusId: ""
 	property string selectedComponentId: ""
 	property string selectedComponentKind: ""
 	property string resultMetric: "Active power"
@@ -411,6 +411,9 @@ ApplicationWindow {
 
 	Connections {
 		target: guiController
+		function onConfigurationChanged() {
+			canvasSelectionState.clearMissingSelection()
+		}
 		function onCimImportingChanged() {
 			if (!guiController.cimImporting && rootWindow.caseLoading) {
 				rootWindow.caseLoading = false
@@ -524,33 +527,7 @@ ApplicationWindow {
 	}
 
 	function findCanvasComponent(query) {
-		var needle = String(query || "").trim().toLowerCase()
-		if (!needle) return false
-		var buses = diagramBuses()
-		for (var i = 0; i < buses.length; i++) {
-			var bus = buses[i]
-			if (String(bus.id || "").toLowerCase().indexOf(needle) >= 0 ||
-				String(bus.name || "").toLowerCase().indexOf(needle) >= 0) {
-				selectNode(bus.id, bus.name || bus.id)
-				centerCanvasPoint(Number(bus.x), Number(bus.y))
-				networkCanvas.requestPaint()
-				return true
-			}
-		}
-		var blocks = componentBlocks()
-		for (var j = 0; j < blocks.length; j++) {
-			var block = blocks[j]
-			if (String(block.id || "").toLowerCase().indexOf(needle) >= 0 ||
-				String(block.title || "").toLowerCase().indexOf(needle) >= 0 ||
-				String(block.kind || "").toLowerCase().indexOf(needle) >= 0) {
-				selectComponent(block)
-				centerCanvasPoint(Number(block.x), Number(block.y))
-				networkCanvas.requestPaint()
-				return true
-			}
-		}
-		guiController.appendLog("No bus or component matches ‘" + query + "’.")
-		return false
+		return canvasSelectionState.findCanvasComponent(query)
 	}
 
 	function applyDragPreview(items, kind) {
@@ -623,46 +600,10 @@ ApplicationWindow {
 		return largeNetworkView() ? Math.min(1.8, 1 / Math.max(networkCanvas.scaleFactor, 0.25)) : 1
 	}
 	function selectNearestLargeBus(x, y) {
-		var scale = Math.max(0.01, networkCanvas.scaleFactor)
-		x = networkCanvas.viewOriginX + x / scale
-		y = networkCanvas.viewOriginY + y / scale
-		var blocks = rootWindow.componentBlocks(), nearestBlock = null, nearestBlockDistance = Infinity
-		for (var ci = 0; ci < blocks.length; ci++) {
-			var block = blocks[ci]
-			var cdx = block.x * networkCanvas.sceneWidth - x
-			var cdy = block.y * networkCanvas.sceneHeight - y
-			var distance = cdx * cdx + cdy * cdy
-			if (distance < nearestBlockDistance) { nearestBlock = block; nearestBlockDistance = distance }
-		}
-		// Canvas blocks are 88×50 scene pixels. Select them before the wider bus
-		// hit area so benchmark components can expose their parameters too.
-		if (nearestBlock && nearestBlockDistance <= 48 * 48) {
-			rootWindow.selectComponent(nearestBlock)
-			return
-		}
-		var buses = rootWindow.networkConfiguration.buses || [], best = null, bestDistance = Infinity
-		for (var i = 0; i < buses.length; i++) {
-			var bus = buses[i]
-			var dx = bus.x * networkCanvas.sceneWidth - x
-			var dy = bus.y * networkCanvas.sceneHeight - y
-			var distance = dx * dx + dy * dy
-			if (distance < bestDistance) { best = bus; bestDistance = distance }
-		}
-		if (best) rootWindow.selectNode(best.id, best.name || best.id)
+		canvasSelectionState.selectNearestLargeBus(x, y)
 	}
 	function nearestLargeComponent(x, y) {
-		var scale = Math.max(0.01, networkCanvas.scaleFactor)
-		x = networkCanvas.viewOriginX + x / scale
-		y = networkCanvas.viewOriginY + y / scale
-		var blocks = rootWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
-		for (var i = 0; i < blocks.length; i++) {
-			var block = blocks[i]
-			var dx = block.x * networkCanvas.sceneWidth - x
-			var dy = block.y * networkCanvas.sceneHeight - y
-			var distance = dx * dx + dy * dy
-			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
-		}
-		return nearest && nearestDistance <= 48 * 48 ? nearest : null
+		return canvasSelectionState.nearestLargeComponent(x, y)
 	}
 
 	function performAutoLayout() {

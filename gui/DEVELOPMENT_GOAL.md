@@ -2004,3 +2004,12 @@ across source types and operating systems.
   actual simulation validation remains in the C++ preflight path. The macOS
   Release GUI build and layout-menu workflow passed; Linux and Windows
   validation remain pending.
+- Canvas selection ownership (2026-12-04): component/bus search, large-network
+  nearest-component hit selection, and large-network click selection now live
+  in `CanvasSelectionState.qml`. It also clears selection IDs when a model
+  replacement removes the selected object; initial selection is empty instead
+  of assuming a `BUS5` exists. `Main.qml` keeps the stable functions used by the
+  canvas and existing verifiers. The macOS Release GUI build and focused
+  component-drop, Blank Canvas UI, project-persistence, and large-network
+  interaction checks passed (4/4), including model-replacement selection
+  cleanup. Linux and Windows validation remain pending.

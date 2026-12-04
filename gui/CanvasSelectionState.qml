@@ -30,6 +30,113 @@ QtObject {
 		hostWindow.selectedType = block.kind
 	}
 
+	function clearMissingSelection() {
+		var changed = false
+		if (hostWindow.selectedBusId) {
+			var buses = hostWindow.diagramBuses(), busFound = false
+			for (var i = 0; i < buses.length; i++) {
+				if (buses[i].id === hostWindow.selectedBusId) { busFound = true; break }
+			}
+			if (!busFound) {
+				hostWindow.selectedBusId = ""
+				hostWindow.selectedName = ""
+				hostWindow.selectedType = ""
+				changed = true
+			}
+		}
+		if (hostWindow.selectedComponentId) {
+			var blocks = hostWindow.componentBlocks(), componentFound = false
+			for (var j = 0; j < blocks.length; j++) {
+				if (blocks[j].id === hostWindow.selectedComponentId) { componentFound = true; break }
+			}
+			if (!componentFound) {
+				hostWindow.selectedComponentId = ""
+				hostWindow.selectedComponentKind = ""
+				hostWindow.selectedName = ""
+				hostWindow.selectedType = ""
+				changed = true
+			}
+		}
+		if (changed) hostWindow.networkCanvas.requestPaint()
+		return changed
+	}
+
+	function findCanvasComponent(query) {
+		var needle = String(query || "").trim().toLowerCase()
+		if (!needle) return false
+		var buses = hostWindow.diagramBuses()
+		for (var i = 0; i < buses.length; i++) {
+			var bus = buses[i]
+			if (String(bus.id || "").toLowerCase().indexOf(needle) >= 0 ||
+				String(bus.name || "").toLowerCase().indexOf(needle) >= 0) {
+				selectNode(bus.id, bus.name || bus.id)
+				hostWindow.centerCanvasPoint(Number(bus.x), Number(bus.y))
+				hostWindow.networkCanvas.requestPaint()
+				return true
+			}
+		}
+		var blocks = hostWindow.componentBlocks()
+		for (var j = 0; j < blocks.length; j++) {
+			var block = blocks[j]
+			if (String(block.id || "").toLowerCase().indexOf(needle) >= 0 ||
+				String(block.title || "").toLowerCase().indexOf(needle) >= 0 ||
+				String(block.kind || "").toLowerCase().indexOf(needle) >= 0) {
+				selectComponent(block)
+				hostWindow.centerCanvasPoint(Number(block.x), Number(block.y))
+				hostWindow.networkCanvas.requestPaint()
+				return true
+			}
+		}
+		controller.appendLog("No bus or component matches ‘" + query + "’.")
+		return false
+	}
+
+	function selectNearestLargeBus(x, y) {
+		var canvas = hostWindow.networkCanvas
+		var scale = Math.max(0.01, canvas.scaleFactor)
+		x = canvas.viewOriginX + x / scale
+		y = canvas.viewOriginY + y / scale
+		var blocks = hostWindow.componentBlocks(), nearestBlock = null, nearestBlockDistance = Infinity
+		for (var ci = 0; ci < blocks.length; ci++) {
+			var block = blocks[ci]
+			var cdx = block.x * canvas.sceneWidth - x
+			var cdy = block.y * canvas.sceneHeight - y
+			var distance = cdx * cdx + cdy * cdy
+			if (distance < nearestBlockDistance) { nearestBlock = block; nearestBlockDistance = distance }
+		}
+		// Canvas blocks are 88×50 scene pixels. Select them before the wider bus
+		// hit area so benchmark components can expose their parameters too.
+		if (nearestBlock && nearestBlockDistance <= 48 * 48) {
+			selectComponent(nearestBlock)
+			return
+		}
+		var buses = hostWindow.networkConfiguration.buses || [], best = null, bestDistance = Infinity
+		for (var i = 0; i < buses.length; i++) {
+			var bus = buses[i]
+			var dx = bus.x * canvas.sceneWidth - x
+			var dy = bus.y * canvas.sceneHeight - y
+			var distance = dx * dx + dy * dy
+			if (distance < bestDistance) { best = bus; bestDistance = distance }
+		}
+		if (best) selectNode(best.id, best.name || best.id)
+	}
+
+	function nearestLargeComponent(x, y) {
+		var canvas = hostWindow.networkCanvas
+		var scale = Math.max(0.01, canvas.scaleFactor)
+		x = canvas.viewOriginX + x / scale
+		y = canvas.viewOriginY + y / scale
+		var blocks = hostWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
+		for (var i = 0; i < blocks.length; i++) {
+			var block = blocks[i]
+			var dx = block.x * canvas.sceneWidth - x
+			var dy = block.y * canvas.sceneHeight - y
+			var distance = dx * dx + dy * dy
+			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
+		}
+		return nearest && nearestDistance <= 48 * 48 ? nearest : null
+	}
+
 	function textEditorHasFocus() {
 		var focused = hostWindow.activeFocusItem
 		while (focused) {
