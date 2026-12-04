@@ -4,6 +4,7 @@
 #include "DpsimCppExampleIntegration.h"
 #include "DpsimCppNetworkAdapter.h"
 #include "DpsimCimExporter.h"
+#include "DpsimCimRdfReader.h"
 #include "ComponentGeometry.h"
 #include "ComponentModelRegistry.h"
 #include "GuiCsvExport.h"
@@ -4462,30 +4463,9 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
     setMode(QStringLiteral("EMT"));
     return;
   }
-  struct CimObject {
-    QString type;
-    QVariantMap fields;
-  };
-  QMap<QString, CimObject> objects;
   QStringList paths;
-  QStringList observedCimSchemas;
-  auto localAttribute = [](const QXmlStreamAttributes &attributes,
-                           const QString &name) {
-    for (const auto &attribute : attributes)
-      if (attribute.name().toString() == name ||
-          attribute.qualifiedName().toString().endsWith(QLatin1Char(':') +
-                                                        name))
-        return attribute.value().toString();
-    return QString{};
-  };
-  auto cleanReference = [](QString value) {
-    value = value.trimmed();
-    if (value.startsWith(QLatin1Char('#')))
-      value.remove(0, 1);
-    return value;
-  };
   for (const QVariant &fileValue : fileUrls) {
-    QUrl fileUrl = fileValue.toUrl();
+    const QUrl fileUrl = fileValue.toUrl();
     QString path = fileUrl.toLocalFile();
     if (path.isEmpty())
       path = fileValue.toString();
@@ -4496,108 +4476,17 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                       "Choose one or more local CIM RDF/XML profile files."));
       return;
     }
-    QFile input(path);
-    if (!input.open(QIODevice::ReadOnly)) {
-      reportError(
-          QStringLiteral("Could not read CIM file"),
-          QStringLiteral("%1: %2").arg(path, input.errorString()),
-          QStringLiteral(
-              "Choose readable CIM RDF/XML or CGMES XML profile files."));
-      return;
-    }
     paths.push_back(path);
-    QXmlStreamReader xml(&input);
-    QString objectId, objectType;
-    QVariantMap fields;
-    int objectDepth = -1;
-    int depth = 0;
-    while (!xml.atEnd()) {
-      xml.readNext();
-      if (xml.isStartElement()) {
-        ++depth;
-        if (xml.name() == QStringLiteral("RDF"))
-          for (const QXmlStreamNamespaceDeclaration &declaration :
-               xml.namespaceDeclarations()) {
-            const QString namespaceUri =
-                declaration.namespaceUri().toString().toLower();
-            const QString schema =
-                namespaceUri.contains(QStringLiteral("cim-schema-cim16"))
-                    ? QStringLiteral("CIM16")
-                : (namespaceUri.endsWith(QStringLiteral("/cim100#")) ||
-                   namespaceUri.endsWith(QStringLiteral("/cim100")))
-                    ? QStringLiteral("CIM100")
-                    : QString{};
-            if (!schema.isEmpty() && !observedCimSchemas.contains(schema))
-              observedCimSchemas.push_back(schema);
-          }
-        const QString id =
-            localAttribute(xml.attributes(), QStringLiteral("ID"));
-        const QString about =
-            localAttribute(xml.attributes(), QStringLiteral("about"));
-        if (objectDepth < 0 && (!id.isEmpty() || !about.isEmpty())) {
-          objectId = cleanReference(id.isEmpty() ? about : id);
-          objectType = xml.name().toString();
-          fields.clear();
-          objectDepth = depth;
-        } else if (objectDepth >= 0 && depth == objectDepth + 1) {
-          QString key = xml.name().toString();
-          const qsizetype dot = key.lastIndexOf(QLatin1Char('.'));
-          if (dot >= 0)
-            key = key.mid(dot + 1);
-          QString value =
-              localAttribute(xml.attributes(), QStringLiteral("resource"));
-          if (value.isEmpty())
-            value =
-                localAttribute(xml.attributes(), QStringLiteral("resourceURI"));
-          if (value.isEmpty())
-            value = localAttribute(xml.attributes(), QStringLiteral("value"));
-          if (value.isEmpty()) {
-            value = xml.readElementText(QXmlStreamReader::IncludeChildElements);
-            --depth;
-          }
-          value = cleanReference(value);
-          if (!fields.contains(key)) {
-            fields.insert(key, value);
-          } else {
-            QVariantList values = fields.value(key).toList();
-            if (values.isEmpty())
-              values.push_back(fields.value(key));
-            values.push_back(value);
-            fields.insert(key, values);
-          }
-        }
-      } else if (xml.isEndElement()) {
-        if (objectDepth == depth) {
-          if (!objectId.isEmpty()) {
-            CimObject &object = objects[objectId];
-            const auto isGenericEquipmentType = [](const QString &type) {
-              return type == QStringLiteral("Equipment") ||
-                     type == QStringLiteral("ConductingEquipment") ||
-                     type == QStringLiteral("PowerSystemResource") ||
-                     type == QStringLiteral("IdentifiedObject");
-            };
-            if (object.type.isEmpty() || (isGenericEquipmentType(object.type) &&
-                                          !isGenericEquipmentType(objectType)))
-              object.type = objectType;
-            for (auto field = fields.cbegin(); field != fields.cend(); ++field)
-              object.fields.insert(field.key(), field.value());
-          }
-          objectId.clear();
-          objectType.clear();
-          fields.clear();
-          objectDepth = -1;
-        }
-        --depth;
-      }
-    }
-    if (xml.hasError()) {
-      reportError(QStringLiteral("Invalid CIM XML"),
-                  QStringLiteral("%1: %2").arg(path, xml.errorString()),
-                  QStringLiteral("Check that all selected CIM profile files "
-                                 "are well-formed RDF/XML."));
-      return;
-    }
   }
+  const DpsimCimRdfReader::Result parsed =
+      DpsimCimRdfReader::readFiles(paths);
+  if (!parsed.errorTitle.isEmpty()) {
+    reportError(parsed.errorTitle, parsed.errorMessage, parsed.errorGuidance);
+    return;
+  }
+  const auto &objects = parsed.objects;
+  const QStringList &observedCimSchemas = parsed.observedSchemas;
+
   QStringList declaredCgmesProfiles;
   QStringList declaredCgmesReleases;
   QStringList unclassifiedCgmesProfiles;
@@ -4732,7 +4621,7 @@ void GuiController::importCimFiles(const QVariantList &fileUrls) {
                  it->fields.value(QStringLiteral("name")).toString().trimmed());
     const QString mrid =
         it->fields.value(QStringLiteral("mRID")).toString().trimmed();
-    mrids.insert(it.key(), mrid.isEmpty() ? it.key() : cleanReference(mrid));
+    mrids.insert(it.key(), mrid.isEmpty() ? it.key() : DpsimCimRdfReader::cleanReference(mrid));
     objectFields.insert(it.key(), it->fields);
   }
   QMap<QString, double> baseFrequencyById;

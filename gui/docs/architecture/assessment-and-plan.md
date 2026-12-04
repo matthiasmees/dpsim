@@ -706,7 +706,7 @@ export eligibility, file selection, and user-facing errors, while the adapter
 owns the network-to-component mapping and voltage-base conversion. This keeps
 the C++ export representation independently reviewable without changing its
 format or controller workflow. macOS Release build validation is pending for
-this follow-up.
+this follow-up. The macOS Release GUI target rebuilt successfully.
 
 ## Native project save service extraction (2026-12-04)
 
@@ -714,7 +714,7 @@ this follow-up.
 512 MiB file limit, and atomic file writing now live in `GuiProjectStore`.
 `GuiController` retains recovery and saved-project state transitions and
 continues to present the same errors to the user. Loading uses the same shared
-file-size limit. macOS Release build validation is pending for this change;
+file-size limit. The macOS Release GUI target rebuilt successfully;
 Linux runtime and Windows validation remain pending.
 
 Project reading now uses the same service for size checks, JSON/schema upgrade,
@@ -732,3 +732,12 @@ and success status; the exporter receives the selected template and model data
 and returns structured errors. The CIM document mappings and numeric values are
 unchanged. The macOS Release GUI target rebuilt successfully. Linux import/export
 behavior and Windows validation remain pending.
+
+## CIM RDF/XML reader extraction (2026-12-04)
+
+Low-level RDF/XML profile reading now lives in `DpsimCimRdfReader`, including
+namespace detection, local-name attribute handling, repeated fields, and
+cross-profile object merging. The controller keeps source selection, CGMES
+profile compatibility decisions, domain mapping, and live-model application.
+The macOS Release GUI target rebuilt successfully. Linux and Windows import
+behavior remain pending.
