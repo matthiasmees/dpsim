@@ -3,13 +3,16 @@
 #include "GuiProjectAttachments.h"
 #include "GuiProjectDocument.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonParseError>
 #include <QSaveFile>
 
 namespace GuiProjectStore {
 namespace {
 
-void setError(SaveError *error, const QString &title, const QString &message,
+void setError(Error *error, const QString &title, const QString &message,
               const QString &guidance) {
   if (!error)
     return;
@@ -22,7 +25,7 @@ void setError(SaveError *error, const QString &title, const QString &message,
 
 bool save(const QString &path, const QString &templateId, const QString &mode,
           const QVariantMap &configuration, const QVariantMap &workspace,
-          const QString &symbolStyle, SaveError *error) {
+          const QString &symbolStyle, Error *error) {
   QVariantMap portableWorkspace = workspace;
   QString attachmentError;
   QString attachmentGuidance;
@@ -56,6 +59,111 @@ bool save(const QString &path, const QString &templateId, const QString &mode,
                             "the file is not locked."));
     return false;
   }
+  return true;
+}
+
+bool load(const QString &path, const QStringList &availableTemplateIds,
+          const QString &dataDirectory, const ArchiveSnapshot &archiveSnapshot,
+          LoadedProject *project, Error *error) {
+  QFile input(path);
+  if (QFileInfo(path).size() > MaximumFileBytes) {
+    setError(error, QStringLiteral("Could not open model"),
+             QStringLiteral("The `.sim` project exceeds the 512 MiB file "
+                            "limit."),
+             QStringLiteral("Choose a supported DPsim project file no larger "
+                            "than 512 MiB."));
+    return false;
+  }
+  if (!input.open(QIODevice::ReadOnly)) {
+    setError(error, QStringLiteral("Could not open model"), input.errorString(),
+             QStringLiteral("Choose a readable DPsim .dpsim.json file."));
+    return false;
+  }
+  QJsonParseError parseError{};
+  const QJsonDocument document =
+      QJsonDocument::fromJson(input.readAll(), &parseError);
+  if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+    setError(error, QStringLiteral("Invalid model file"),
+             parseError.errorString(),
+             QStringLiteral("Check that the file is valid JSON and was saved "
+                            "by a compatible DPsim GUI version."));
+    return false;
+  }
+
+  QJsonObject root = document.object();
+  if (root.contains(QStringLiteral("formatId")) &&
+      (!root.value(QStringLiteral("formatId")).isString() ||
+       root.value(QStringLiteral("formatId")).toString() !=
+           GuiProjectDocument::formatId())) {
+    setError(error, QStringLiteral("Unsupported model format"),
+             QStringLiteral("This file identifies itself as an unsupported "
+                            "project format."),
+             QStringLiteral("Open a DPsim GUI project or a legacy DPsim case "
+                            "file."));
+    return false;
+  }
+  LoadedProject loaded;
+  loaded.upgradedFrom = GuiProjectDocument::upgradeSchema(&root);
+  loaded.templateId = root.value(QStringLiteral("templateId")).toString();
+  loaded.mode = root.value(QStringLiteral("mode")).toString();
+  loaded.configuration = root.value(QStringLiteral("configuration")).toObject();
+  const QJsonObject appearance =
+      root.value(QStringLiteral("appearance")).toObject();
+  loaded.workspace =
+      root.value(QStringLiteral("workspace")).toObject().toVariantMap();
+  if (root.value(QStringLiteral("formatId")).toString() !=
+          GuiProjectDocument::formatId() ||
+      root.value(QStringLiteral("schemaVersion")).toInt() !=
+          GuiProjectDocument::CurrentSchemaVersion ||
+      loaded.configuration.isEmpty() ||
+      (root.contains(QStringLiteral("workspace")) &&
+       !root.value(QStringLiteral("workspace")).isObject()) ||
+      (root.contains(QStringLiteral("appearance")) &&
+       !root.value(QStringLiteral("appearance")).isObject()) ||
+      (loaded.mode != QStringLiteral("PF") &&
+       loaded.mode != QStringLiteral("DP") &&
+       loaded.mode != QStringLiteral("EMT"))) {
+    setError(error, QStringLiteral("Unsupported model file"),
+             QStringLiteral("The file is missing required model data or uses "
+                            "an unsupported format, schema, or simulation "
+                            "mode."),
+             QStringLiteral("Open a supported DPsim .sim or legacy "
+                            ".dpsim.json model using PF, DP, or EMT mode."));
+    return false;
+  }
+  if (!availableTemplateIds.contains(loaded.templateId)) {
+    setError(error, QStringLiteral("Unsupported model template"),
+             QStringLiteral("This model refers to a template that is not "
+                            "available in this build."),
+             QStringLiteral("Select a supported template or rebuild with the "
+                            "required DPsim example."));
+    return false;
+  }
+  const QString structureError = GuiProjectDocument::validateCollections(
+      loaded.configuration, root.value(QStringLiteral("workspace")).toObject(),
+      appearance);
+  if (!structureError.isEmpty()) {
+    setError(error, QStringLiteral("Invalid model contents"), structureError,
+             QStringLiteral("Correct the named field or reopen a valid DPsim "
+                            "project file. The current model was left "
+                            "unchanged."));
+    return false;
+  }
+  loaded.symbolStyle =
+      appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
+
+  QString embeddedResultsError;
+  if (!GuiProjectAttachments::restoreWorkspace(&loaded.workspace, dataDirectory,
+                                               archiveSnapshot,
+                                               &embeddedResultsError)) {
+    setError(error, QStringLiteral("Could not restore project results"),
+             embeddedResultsError,
+             QStringLiteral("The current model was left unchanged. Check "
+                            "that the `.sim` file is intact."));
+    return false;
+  }
+  if (project)
+    *project = loaded;
   return true;
 }
 

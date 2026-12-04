@@ -3541,7 +3541,7 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
     return false;
   }
-  GuiProjectStore::SaveError error;
+  GuiProjectStore::Error error;
   if (!GuiProjectStore::save(path, m_templateId, m_mode, m_configuration,
                              m_workspaceState, m_symbolStyle, &error)) {
     reportError(error.title, error.message, error.guidance);
@@ -3926,119 +3926,34 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Open cancelled: choose a local case file."));
     return false;
   }
-  QFile input(path);
-  if (QFileInfo(path).size() > GuiProjectStore::MaximumFileBytes) {
-    reportError(QStringLiteral("Could not open model"),
-                QStringLiteral("The `.sim` project exceeds the 512 MiB file "
-                               "limit."),
-                QStringLiteral("Choose a supported DPsim project file no "
-                               "larger than 512 MiB."));
-    return false;
-  }
-  if (!input.open(QIODevice::ReadOnly)) {
-    reportError(QStringLiteral("Could not open model"), input.errorString(),
-                QStringLiteral("Choose a readable DPsim .dpsim.json file."));
-    return false;
-  }
-  QJsonParseError parseError{};
-  const QJsonDocument document =
-      QJsonDocument::fromJson(input.readAll(), &parseError);
-  if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-    reportError(QStringLiteral("Invalid model file"), parseError.errorString(),
-                QStringLiteral("Check that the file is valid JSON and was "
-                               "saved by a compatible DPsim GUI version."));
-    return false;
-  }
-  QJsonObject root = document.object();
-  if (root.contains(QStringLiteral("formatId")) &&
-      (!root.value(QStringLiteral("formatId")).isString() ||
-       root.value(QStringLiteral("formatId")).toString() !=
-           GuiProjectDocument::formatId())) {
-    reportError(QStringLiteral("Unsupported model format"),
-                QStringLiteral("This file identifies itself as an unsupported "
-                               "project format."),
-                QStringLiteral("Open a DPsim GUI project or a legacy DPsim "
-                               "case file."));
-    return false;
-  }
-  const int upgradedFrom = GuiProjectDocument::upgradeSchema(&root);
-  if (upgradedFrom > 0) {
-    appendLog(QStringLiteral("Upgraded version %1 project data in memory.")
-                  .arg(upgradedFrom));
-  }
-  const QString templateId =
-      root.value(QStringLiteral("templateId")).toString();
-  const QString mode = root.value(QStringLiteral("mode")).toString();
-  const QJsonObject configObject =
-      root.value(QStringLiteral("configuration")).toObject();
-  const QJsonObject appearance =
-      root.value(QStringLiteral("appearance")).toObject();
-  const QVariantMap workspace =
-      root.value(QStringLiteral("workspace")).toObject().toVariantMap();
-  if (root.value(QStringLiteral("formatId")).toString() !=
-          GuiProjectDocument::formatId() ||
-      root.value(QStringLiteral("schemaVersion")).toInt() !=
-          GuiProjectDocument::CurrentSchemaVersion ||
-      configObject.isEmpty() ||
-      (root.contains(QStringLiteral("workspace")) &&
-       !root.value(QStringLiteral("workspace")).isObject()) ||
-      (root.contains(QStringLiteral("appearance")) &&
-       !root.value(QStringLiteral("appearance")).isObject()) ||
-      (mode != QStringLiteral("PF") && mode != QStringLiteral("DP") &&
-       mode != QStringLiteral("EMT"))) {
-    reportError(
-        QStringLiteral("Unsupported model file"),
-        QStringLiteral("The file is missing required model data or uses an "
-                       "unsupported format, schema, or simulation mode."),
-        QStringLiteral(
-            "Open a supported DPsim .sim or legacy .dpsim.json model using "
-            "PF, DP, or EMT mode."));
-    return false;
-  }
-  bool knownTemplate = false;
-  for (const auto &value : m_adapter.templates())
-    knownTemplate =
-        knownTemplate ||
-        value.toMap().value(QStringLiteral("id")).toString() == templateId;
-  if (!knownTemplate) {
-    reportError(QStringLiteral("Unsupported model template"),
-                QStringLiteral("This model refers to a template that is not "
-                               "available in this build."),
-                QStringLiteral("Select a supported template or rebuild with "
-                               "the required DPsim example."));
-    return false;
-  }
-  const QString structureError = GuiProjectDocument::validateCollections(
-      configObject, root.value(QStringLiteral("workspace")).toObject(),
-      appearance);
-  if (!structureError.isEmpty()) {
-    reportError(QStringLiteral("Invalid model contents"), structureError,
-                QStringLiteral("Correct the named field or reopen a valid "
-                               "DPsim project file. The current model was "
-                               "left unchanged."));
-    return false;
-  }
-  QVariantMap workspaceToLoad = workspace;
-  QString embeddedResultsError;
-  if (!GuiProjectAttachments::restoreWorkspace(
-          &workspaceToLoad, GuiPaths::appDataDirectory(),
+  QStringList availableTemplateIds;
+  for (const QVariant &value : m_adapter.templates())
+    availableTemplateIds.push_back(
+        value.toMap().value(QStringLiteral("id")).toString());
+  GuiProjectStore::LoadedProject project;
+  GuiProjectStore::Error error;
+  if (!GuiProjectStore::load(
+          path, availableTemplateIds, GuiPaths::appDataDirectory(),
           [this](const QString &runId, const QVariantMap &snapshot) {
             return archivePlotRunSnapshot(runId, snapshot);
           },
-          &embeddedResultsError)) {
-    reportError(QStringLiteral("Could not restore project results"),
-                embeddedResultsError,
-                QStringLiteral("The current model was left unchanged. Check "
-                               "that the `.sim` file is intact."));
+          &project, &error)) {
+    reportError(error.title, error.message, error.guidance);
     return false;
   }
+  if (project.upgradedFrom > 0) {
+    appendLog(QStringLiteral("Upgraded version %1 project data in memory.")
+                  .arg(project.upgradedFrom));
+  }
+  const QString &templateId = project.templateId;
+  const QString &mode = project.mode;
+  const QVariantMap &workspaceToLoad = project.workspace;
+  const QString &savedSymbolStyle = project.symbolStyle;
   const bool previewWillComplete = m_previewing || m_templateId != templateId;
   setTemplateId(templateId);
   setMode(mode);
-  m_configuration = configObject.toVariantMap();
+  m_configuration = project.configuration.toVariantMap();
   m_workspaceState = workspaceToLoad;
-  const QString savedSymbolStyle =
-      appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
   if (savedSymbolStyle == QStringLiteral("Rectangle") ||
       savedSymbolStyle == QStringLiteral("IEC") ||
       savedSymbolStyle == QStringLiteral("IEEE"))

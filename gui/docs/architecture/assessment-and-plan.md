@@ -716,3 +716,10 @@ this follow-up.
 continues to present the same errors to the user. Loading uses the same shared
 file-size limit. macOS Release build validation is pending for this change;
 Linux runtime and Windows validation remain pending.
+
+Project reading now uses the same service for size checks, JSON/schema upgrade,
+catalog and collection validation, and embedded result restoration. The
+controller applies the loaded model to live UI state only after that operation
+succeeds, preserving the existing no-partial-load behavior. The macOS Release
+GUI target rebuilt after the save/load extraction; Linux project workflows and
+Windows validation remain pending.

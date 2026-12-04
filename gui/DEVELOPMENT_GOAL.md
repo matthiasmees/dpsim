@@ -37,6 +37,12 @@ claim that the full scope is complete.
 
 ## Current checkpoint
 
+- Project loading now shares `GuiProjectStore` for size checks, JSON/schema
+  validation, template/collection validation, and embedded result restoration.
+  The controller updates live model state only after the load succeeds. The
+  macOS Release GUI target rebuilt; Linux and Windows runtime validation remain
+  pending.
+
 - `.sim` save packaging, document creation, the shared 512 MiB limit, and
   atomic writing now live in `GuiProjectStore`. The controller still owns
   recovery and UI state transitions; loading shares the same file-size limit.
