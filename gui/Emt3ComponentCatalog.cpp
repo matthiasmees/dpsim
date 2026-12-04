@@ -3,12 +3,13 @@
 #include "Emt3ComponentCatalog.h"
 #include "ComponentModelRegistry.h"
 
+#include <QHash>
 #include <QVariantMap>
 #include <dpsim-models/Config.h>
 
 #include <iterator>
 
-QVariantList emt3ComponentCatalog() {
+static QVariantList buildEmt3ComponentCatalog() {
 #ifdef WITH_SUNDIALS
   constexpr bool dqOdeRunnable = true;
 #else
@@ -161,4 +162,22 @@ QVariantList emt3ComponentCatalog() {
                             Qt::CaseInsensitive) < 0;
       });
   return result;
+}
+
+QVariantList emt3ComponentCatalog() {
+  static const QVariantList catalog = buildEmt3ComponentCatalog();
+  return catalog;
+}
+
+QVariantMap emt3ComponentDescriptor(const QString &kind) {
+  static const QHash<QString, QVariantMap> descriptors = [] {
+    QHash<QString, QVariantMap> result;
+    for (const QVariant &entry : emt3ComponentCatalog()) {
+      const QVariantMap descriptor = entry.toMap();
+      result.insert(descriptor.value(QStringLiteral("kind")).toString(),
+                    descriptor);
+    }
+    return result;
+  }();
+  return descriptors.value(kind);
 }

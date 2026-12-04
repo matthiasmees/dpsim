@@ -1753,3 +1753,8 @@ claim that the full scope is complete.
   as single edits. Accepted batches publish one configuration update and one
   undo step; rejected batches leave live state untouched. The macOS Release GUI
   build passed; interactive bulk-edit validation remains pending.
+- Cached EMT catalog descriptors (2026-12-04): the component catalog is now
+  built once per process, with a cached kind-to-descriptor index shared by
+  library placement and network validation. Validation no longer rebuilds and
+  sorts the full catalog for every canvas component. The macOS Release GUI
+  build passed; no runtime speedup is claimed without measurement.

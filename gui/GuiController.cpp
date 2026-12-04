@@ -1805,14 +1805,7 @@ QString GuiController::createComponent(const QString &kind, double x,
         }
       }
     }
-    QVariantMap descriptor;
-    for (const QVariant &value : emt3ComponentCatalog()) {
-      const QVariantMap candidate = value.toMap();
-      if (candidate.value(QStringLiteral("kind")).toString() == kind) {
-        descriptor = candidate;
-        break;
-      }
-    }
+    const QVariantMap descriptor = emt3ComponentDescriptor(kind);
     if (descriptor.isEmpty()) {
       appendLog(
           QStringLiteral("That component is not in the component library."));

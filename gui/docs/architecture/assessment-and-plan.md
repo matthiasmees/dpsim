@@ -919,6 +919,15 @@ Rejected batches never notify the UI of an intermediate model and need no
 rollback. The macOS Release GUI target rebuilt successfully; interactive bulk
 editing and Linux/Windows validation remain pending.
 
+## Cache EMT catalog descriptors (2026-12-04)
+
+The EMT component catalog is now materialized once per process, and a
+kind-to-descriptor hash is initialized from that catalog on first lookup.
+`NetworkValidator` and `GuiController` share the descriptor lookup instead of
+rebuilding and scanning the sorted catalog for each component. Catalog content
+and ordering are unchanged. The macOS Release GUI target rebuilt successfully;
+runtime performance comparison and Linux/Windows validation remain pending.
+
 ## Shared Qt child-process shutdown (2026-12-04)
 
 External build, generated EMT, and imported C++ processes now use one

@@ -257,14 +257,7 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     else if (kind == QStringLiteral("ssn-gfm"))
       setpointGfms.insert(id);
 
-    QVariantMap descriptor;
-    for (const QVariant &catalogEntry : emt3ComponentCatalog()) {
-      const QVariantMap candidate = catalogEntry.toMap();
-      if (candidate.value(QStringLiteral("kind")).toString() == kind) {
-        descriptor = candidate;
-        break;
-      }
-    }
+    const QVariantMap descriptor = emt3ComponentDescriptor(kind);
     if (id.isEmpty()) {
       errors << QStringLiteral("A library component has no component ID.");
     } else if (kind.isEmpty() || descriptor.isEmpty()) {
