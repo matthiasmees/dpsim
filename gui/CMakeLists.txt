@@ -19,6 +19,8 @@ qt_add_executable(dpsim-gui
 	GuiPaths.h
 	GuiZipArchive.cpp
 	GuiZipArchive.h
+	GuiProjectDocument.cpp
+	GuiProjectDocument.h
 	LoggingSettingsVerifier.cpp
 	LoggingSettingsVerifier.h
 	NetworkLibraryStore.cpp
@@ -221,6 +223,15 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-zip-archive
 		COMMAND $<TARGET_FILE:dpsim-gui-zip-archive-tests>)
 	set_tests_properties(dpsim-gui-zip-archive PROPERTIES TIMEOUT 30)
+	add_executable(dpsim-gui-project-document-tests
+		GuiProjectDocumentTests.cpp
+		GuiProjectDocument.cpp
+		GuiProjectDocument.h)
+	target_link_libraries(dpsim-gui-project-document-tests PRIVATE Qt6::Core)
+	target_compile_features(dpsim-gui-project-document-tests PRIVATE cxx_std_17)
+	add_test(NAME dpsim-gui-project-document
+		COMMAND $<TARGET_FILE:dpsim-gui-project-document-tests>)
+	set_tests_properties(dpsim-gui-project-document PROPERTIES TIMEOUT 30)
 	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
 	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
 endif()

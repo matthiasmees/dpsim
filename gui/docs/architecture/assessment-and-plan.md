@@ -431,3 +431,16 @@ incremental build regenerated version metadata and rebuilt GUI objects that
 embed the revision; the `dpsim` target remained up to date and no
 `dpsim/src` translation unit recompiled. Linux and Windows builds remain
 pending.
+
+## Project document schema extraction (2026-12-04)
+
+Project format identity, schema version, document construction, project
+fingerprinting, supported legacy-schema upgrades, and JSON collection
+validation now live in `GuiProjectDocument`. `GuiController` retains file I/O,
+user-facing diagnostics, controller-state mutation, and embedded result-file
+materialization. This keeps `.sim` storage policy testable without coupling the
+document rules to the `QObject` controller.
+
+The macOS Release build passed. The new project-document unit test and the
+case-file roundtrip, layout persistence, and project-persistence CTests passed
+4/4. Linux and Windows execution remain pending.

@@ -3,6 +3,7 @@
 #include "DpsimPowerFlow.h"
 #include "ComponentGeometry.h"
 #include "GuiPaths.h"
+#include "GuiProjectDocument.h"
 #include "GuiZipArchive.h"
 #include "NetworkLibraryStore.h"
 #include "NetworkValidator.h"
@@ -50,12 +51,9 @@
 #include <utility>
 
 namespace {
-constexpr int CurrentProjectSchemaVersion = 4;
-constexpr int FirstProjectSchemaVersion = 1;
 constexpr quint32 MaximumEmbeddedArtifactBytes = 128u * 1024u * 1024u;
 constexpr quint64 MaximumEmbeddedProjectBytes = 256ull * 1024ull * 1024ull;
 constexpr qint64 MaximumProjectFileBytes = 512ll * 1024ll * 1024ll;
-const QString ProjectFormatId = QStringLiteral("org.dpsim.gui.project");
 
 QVariantMap importedCppRegistration(const QString &sourceRootPath,
                                     const QString &sourcePath,
@@ -559,110 +557,6 @@ bool supportsMechanicalPowerEvent(const QString &kind) {
       QStringLiteral("synchronous-generator-4pcm"),
       QStringLiteral("ssn-synchronous-generator")};
   return supported.contains(kind);
-}
-
-QString validateProjectCollections(const QJsonObject &configuration,
-                                   const QJsonObject &workspace,
-                                   const QJsonObject &appearance) {
-  static const QSet<QString> collectionKeys{
-      QStringLiteral("baseComponents"), QStringLiteral("buses"),
-      QStringLiteral("emt3Components"), QStringLiteral("events"),
-      QStringLiteral("extraBuses"),     QStringLiteral("extraLines"),
-      QStringLiteral("extraLoads"),     QStringLiteral("extraTransformers"),
-      QStringLiteral("generators"),     QStringLiteral("layoutBuses"),
-      QStringLiteral("lines"),          QStringLiteral("loads"),
-      QStringLiteral("switches"),       QStringLiteral("transformers")};
-  for (const QString &key : collectionKeys) {
-    if (!configuration.contains(key))
-      continue;
-    const QJsonValue value = configuration.value(key);
-    if (!value.isArray())
-      return QStringLiteral("configuration.%1 must be an array.").arg(key);
-    const QJsonArray entries = value.toArray();
-    QSet<QString> identifiers;
-    for (qsizetype index = 0; index < entries.size(); ++index) {
-      const QJsonValue entry = entries.at(index);
-      if (!entry.isObject())
-        return QStringLiteral("configuration.%1[%2] must be an object.")
-            .arg(key)
-            .arg(index);
-      const QJsonObject object = entry.toObject();
-      const QJsonValue idValue = object.value(QStringLiteral("id"));
-      if (key != QStringLiteral("events") &&
-          (!idValue.isString() || idValue.toString().trimmed().isEmpty()))
-        return QStringLiteral("configuration.%1[%2].id must be a non-empty "
-                              "string.")
-            .arg(key)
-            .arg(index);
-      if (idValue.isString()) {
-        const QString id = idValue.toString().trimmed();
-        if (!id.isEmpty() && identifiers.contains(id))
-          return QStringLiteral("configuration.%1 contains duplicate id "
-                                "'%2'.")
-              .arg(key, id);
-        if (!id.isEmpty())
-          identifiers.insert(id);
-      }
-    }
-  }
-
-  for (const QString &key :
-       {QStringLiteral("genericTopology"), QStringLiteral("diagramPositions"),
-        QStringLiteral("diagramRoutes")}) {
-    if (configuration.contains(key) && !configuration.value(key).isObject())
-      return QStringLiteral("configuration.%1 must be an object.").arg(key);
-  }
-
-  if (workspace.contains(QStringLiteral("plotRuns"))) {
-    const QJsonValue runsValue = workspace.value(QStringLiteral("plotRuns"));
-    if (!runsValue.isArray())
-      return QStringLiteral("workspace.plotRuns must be an array.");
-    const QJsonArray runs = runsValue.toArray();
-    for (qsizetype index = 0; index < runs.size(); ++index) {
-      if (!runs.at(index).isObject())
-        return QStringLiteral("workspace.plotRuns[%1] must be an object.")
-            .arg(index);
-      const QJsonObject run = runs.at(index).toObject();
-      if (run.contains(QStringLiteral("embeddedSnapshotZ")) &&
-          (!run.value(QStringLiteral("embeddedSnapshotZ")).isString() ||
-           run.value(QStringLiteral("embeddedSnapshotZ")).toString().isEmpty()))
-        return QStringLiteral(
-                   "workspace.plotRuns[%1].embeddedSnapshotZ must be a "
-                   "non-empty string.")
-            .arg(index);
-      if (run.contains(QStringLiteral("embeddedRawFiles")) &&
-          !run.value(QStringLiteral("embeddedRawFiles")).isArray())
-        return QStringLiteral(
-                   "workspace.plotRuns[%1].embeddedRawFiles must be an "
-                   "array.")
-            .arg(index);
-      if (run.contains(QStringLiteral("embeddedRawFiles")) &&
-          !run.contains(QStringLiteral("embeddedSnapshotZ")))
-        return QStringLiteral(
-                   "workspace.plotRuns[%1] has raw result files without an "
-                   "embedded plot snapshot.")
-            .arg(index);
-    }
-  }
-  if (workspace.contains(QStringLiteral("tiles"))) {
-    const QJsonValue tilesValue = workspace.value(QStringLiteral("tiles"));
-    if (!tilesValue.isArray())
-      return QStringLiteral("workspace.tiles must be an array.");
-    const QJsonArray tiles = tilesValue.toArray();
-    for (qsizetype index = 0; index < tiles.size(); ++index) {
-      if (!tiles.at(index).isObject() && !tiles.at(index).isNull())
-        return QStringLiteral("workspace.tiles[%1] must be an object or null.")
-            .arg(index);
-    }
-  }
-  if (appearance.contains(QStringLiteral("canvasSymbolStyle"))) {
-    const QString style =
-        appearance.value(QStringLiteral("canvasSymbolStyle")).toString();
-    if (style != QStringLiteral("Rectangle") &&
-        style != QStringLiteral("IEC") && style != QStringLiteral("IEEE"))
-      return QStringLiteral("appearance.canvasSymbolStyle is unsupported.");
-  }
-  return {};
 }
 
 QStringList modelIdentifiers(const QVariantMap &configuration) {
@@ -1206,24 +1100,9 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
 }
 
 QByteArray GuiController::projectFingerprint() const {
-  QJsonObject configuration = QJsonObject::fromVariantMap(m_configuration);
-  // Runtime topology snapshots and prebuilt backend payloads are caches rather
-  // than edits to the user's model.
-  configuration.remove(QStringLiteral("genericTopology"));
-  configuration.remove(QStringLiteral("_generatedCppSource"));
-  configuration.remove(QStringLiteral("_canvasNetworkConfiguration"));
-  configuration.remove(QStringLiteral("_guiTopologyLayout"));
-  QJsonObject state{
-      {QStringLiteral("formatId"), ProjectFormatId},
-      {QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion},
-      {QStringLiteral("templateId"), m_templateId},
-      {QStringLiteral("mode"), m_mode},
-      {QStringLiteral("configuration"), configuration},
-      {QStringLiteral("workspace"),
-       QJsonObject::fromVariantMap(m_workspaceState)},
-      {QStringLiteral("appearance"),
-       QJsonObject{{QStringLiteral("canvasSymbolStyle"), m_symbolStyle}}}};
-  return QJsonDocument(state).toJson(QJsonDocument::Compact);
+  return GuiProjectDocument::fingerprint(
+      m_templateId, m_mode, QJsonObject::fromVariantMap(m_configuration),
+      QJsonObject::fromVariantMap(m_workspaceState), m_symbolStyle);
 }
 
 void GuiController::updateProjectModified() {
@@ -4303,18 +4182,9 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
   }
   portableWorkspace.insert(QStringLiteral("plotRuns"), plotRuns);
 
-  QJsonObject document;
-  document.insert(QStringLiteral("formatId"), ProjectFormatId);
-  document.insert(QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion);
-  document.insert(QStringLiteral("templateId"), m_templateId);
-  document.insert(QStringLiteral("mode"), m_mode);
-  document.insert(QStringLiteral("configuration"),
-                  QJsonObject::fromVariantMap(m_configuration));
-  document.insert(QStringLiteral("workspace"),
-                  QJsonObject::fromVariantMap(portableWorkspace));
-  document.insert(
-      QStringLiteral("appearance"),
-      QJsonObject{{QStringLiteral("canvasSymbolStyle"), m_symbolStyle}});
+  const QJsonObject document = GuiProjectDocument::create(
+      m_templateId, m_mode, QJsonObject::fromVariantMap(m_configuration),
+      QJsonObject::fromVariantMap(portableWorkspace), m_symbolStyle);
   QSaveFile output(path);
   const QByteArray bytes =
       QJsonDocument(document).toJson(QJsonDocument::Indented);
@@ -4988,7 +4858,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
   QJsonObject root = document.object();
   if (root.contains(QStringLiteral("formatId")) &&
       (!root.value(QStringLiteral("formatId")).isString() ||
-       root.value(QStringLiteral("formatId")).toString() != ProjectFormatId)) {
+       root.value(QStringLiteral("formatId")).toString() !=
+           GuiProjectDocument::formatId())) {
     reportError(QStringLiteral("Unsupported model format"),
                 QStringLiteral("This file identifies itself as an unsupported "
                                "project format."),
@@ -4996,20 +4867,10 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
                                "case file."));
     return false;
   }
-  const int storedSchemaVersion =
-      root.value(QStringLiteral("schemaVersion")).toInt(-1);
-  if (storedSchemaVersion >= FirstProjectSchemaVersion &&
-      storedSchemaVersion < CurrentProjectSchemaVersion) {
-    // Version 1 predates per-project canvas appearance, version 2 predates
-    // the explicit project format ID, and version 3 stores plot runs as
-    // machine-local references instead of portable result attachments.
-    root.insert(QStringLiteral("schemaVersion"), CurrentProjectSchemaVersion);
-    if (storedSchemaVersion == FirstProjectSchemaVersion &&
-        !root.contains(QStringLiteral("appearance")))
-      root.insert(QStringLiteral("appearance"), QJsonObject{});
-    root.insert(QStringLiteral("formatId"), ProjectFormatId);
+  const int upgradedFrom = GuiProjectDocument::upgradeSchema(&root);
+  if (upgradedFrom > 0) {
     appendLog(QStringLiteral("Upgraded version %1 project data in memory.")
-                  .arg(storedSchemaVersion));
+                  .arg(upgradedFrom));
   }
   const QString templateId =
       root.value(QStringLiteral("templateId")).toString();
@@ -5020,9 +4881,10 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
       root.value(QStringLiteral("appearance")).toObject();
   const QVariantMap workspace =
       root.value(QStringLiteral("workspace")).toObject().toVariantMap();
-  if (root.value(QStringLiteral("formatId")).toString() != ProjectFormatId ||
+  if (root.value(QStringLiteral("formatId")).toString() !=
+          GuiProjectDocument::formatId() ||
       root.value(QStringLiteral("schemaVersion")).toInt() !=
-          CurrentProjectSchemaVersion ||
+          GuiProjectDocument::CurrentSchemaVersion ||
       configObject.isEmpty() ||
       (root.contains(QStringLiteral("workspace")) &&
        !root.value(QStringLiteral("workspace")).isObject()) ||
@@ -5052,7 +4914,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
                                "the required DPsim example."));
     return false;
   }
-  const QString structureError = validateProjectCollections(
+  const QString structureError = GuiProjectDocument::validateCollections(
       configObject, root.value(QStringLiteral("workspace")).toObject(),
       appearance);
   if (!structureError.isEmpty()) {
