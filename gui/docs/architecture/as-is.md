@@ -38,6 +38,7 @@ flowchart TB
     Preflight[GuiSimulationPreflight\nconfiguration, validation and network translation]
     CimArchive[GuiCimArchiveImport\nCIM ZIP profile expansion and temporary-file lifetime]
     CimJob[GuiCimImportJob\nbackground RDF/XML reading and network conversion]
+    CimExportJob[QtConcurrent snapshot export\nworker invocation of DpsimCimExporter]
     CppImport[GuiCppExampleImport\nregistered-source resolution and read-only source validation]
     CppExport[GuiCppExampleExport\nC++ source generation/copy, atomic output and optional integration]
     QMLBridge[QQmlContext context property: guiController\nQt signals notify QML; QML calls invokables]
@@ -66,6 +67,7 @@ flowchart TB
     Controller --> Preflight
     Controller --> CimArchive
     Controller --> CimJob
+    Controller --> CimExportJob
   end
 
   subgraph SERVICES[Backend services — currently mostly source files/functions]

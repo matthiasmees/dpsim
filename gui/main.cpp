@@ -386,6 +386,21 @@ int main(int argc, char *argv[]) {
                                   QStringLiteral(": ") +
                                   controller.errorDetails())
                                      .toStdString());
+      const auto exportCimAndWait = [](GuiController &exporter,
+                                       const QString &path) {
+        QEventLoop exportLoop;
+        QObject::connect(&exporter, &GuiController::cimExportingChanged,
+                         &exportLoop, [&exporter, &exportLoop]() {
+                           if (!exporter.cimExporting())
+                             exportLoop.quit();
+                         });
+        QTimer::singleShot(240000, &exportLoop, &QEventLoop::quit);
+        exporter.exportCimAsync(QUrl::fromLocalFile(path));
+        if (exporter.cimExporting())
+          exportLoop.exec();
+        if (exporter.cimExporting())
+          throw std::runtime_error("CIM export did not finish before timeout.");
+      };
       const QVariantMap configuration = controller.configuration();
       const qsizetype busCount =
           configuration.value(QStringLiteral("buses")).toList().size();
@@ -869,7 +884,7 @@ int main(int argc, char *argv[]) {
                                  "CIM round-trip check.");
       const QString exportedPath =
           roundTripFolder.filePath(QStringLiteral("round-trip.xml"));
-      controller.exportCim(QUrl::fromLocalFile(exportedPath));
+      exportCimAndWait(controller, exportedPath);
       if (!controller.errorTitle().isEmpty() ||
           !QFileInfo::exists(exportedPath))
         throw std::runtime_error(
@@ -1032,7 +1047,11 @@ int main(int argc, char *argv[]) {
             "CGMES naming did not derive readable labels from topology.");
       const QString unnamedExportPath =
           roundTripFolder.filePath(QStringLiteral("unnamed-round-trip.xml"));
-      unnamedController.exportCim(QUrl::fromLocalFile(unnamedExportPath));
+      exportCimAndWait(unnamedController, unnamedExportPath);
+      if (!unnamedController.errorTitle().isEmpty() ||
+          !QFileInfo::exists(unnamedExportPath))
+        throw std::runtime_error(
+            "Unnamed CGMES export did not write its RDF/XML profile.");
       GuiController unnamedRoundTripController;
       unnamedRoundTripController.importCim(
           QUrl::fromLocalFile(unnamedExportPath));

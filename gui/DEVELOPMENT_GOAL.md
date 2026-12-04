@@ -1822,3 +1822,8 @@ claim that the full scope is complete.
   CLI/integration callers retain the synchronous entry point. The macOS build,
   CIM import CTest, and synthetic ZIP PF/DP/EMT verifier passed. Linux and
   Windows validation remain pending; `examples/cim/` remains unexecuted.
+- Asynchronous CIM export (2026-12-04): the GUI now exports an immutable
+  template/configuration snapshot through `DpsimCimExporter` on a Qt worker.
+  The synchronous controller entry point remains available to other callers.
+  The macOS Release build and CIM import/export roundtrip CTest passed; Linux
+  and Windows validation remain pending.

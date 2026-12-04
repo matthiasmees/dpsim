@@ -5261,7 +5261,7 @@ ApplicationWindow {
 		fileMode: FileDialog.SaveFile
 		defaultSuffix: "xml"
 		nameFilters: ["CIM RDF/XML (*.xml)"]
-		onAccepted: guiController.exportCim(selectedFile)
+		onAccepted: guiController.exportCimAsync(selectedFile)
 	}
 	FileDialog {
 		id: saveCaseDialog

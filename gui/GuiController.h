@@ -45,6 +45,7 @@ class GuiController final : public QObject {
   Q_PROPERTY(bool previewing READ previewing NOTIFY previewingChanged)
   Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
   Q_PROPERTY(bool cimImporting READ cimImporting NOTIFY cimImportingChanged)
+  Q_PROPERTY(bool cimExporting READ cimExporting NOTIFY cimExportingChanged)
   Q_PROPERTY(QStringList logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logsChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -94,6 +95,7 @@ public:
   bool previewing() const { return m_previewing; }
   bool layouting() const { return m_layouting; }
   bool cimImporting() const { return m_cimImportInProgress; }
+  bool cimExporting() const { return m_cimExportInProgress; }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   int maxConcurrentLayoutWorkersForTesting() const {
     return m_maxConcurrentLayoutWorkers->load();
@@ -232,6 +234,7 @@ public:
   Q_INVOKABLE void importDpsimCpp(const QUrl &fileUrl);
   Q_INVOKABLE void loadCimDemo(const QString &demoId);
   Q_INVOKABLE void exportCim(const QUrl &fileUrl);
+  Q_INVOKABLE void exportCimAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool exportCpp(const QUrl &fileUrl,
                              bool integrateToDpsim = false);
   Q_INVOKABLE void stopPreview();
@@ -258,6 +261,7 @@ signals:
   void previewingChanged();
   void layoutingChanged();
   void cimImportingChanged();
+  void cimExportingChanged();
   void logsChanged();
   void statusChanged();
   void resultsChanged();
@@ -356,6 +360,7 @@ private:
   bool m_running = false;
   bool m_previewing = false;
   bool m_cimImportInProgress = false;
+  bool m_cimExportInProgress = false;
   bool m_layouting = false;
   bool m_layoutWorkerActive = false;
   bool m_hasDeferredLayout = false;

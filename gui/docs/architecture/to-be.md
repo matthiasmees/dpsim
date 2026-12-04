@@ -33,7 +33,7 @@ flowchart TB
     Layout[Topology layout service]
     Persistence[Project and recovery persistence\n.sim compatibility, atomic writes, plot snapshots]
     Library[NetworkLibraryStore\nsaved network index and validation history]
-    Interchange[Import/export services\nC++ source resolution/export and asynchronous CIM/CGMES archive/roundtrips]
+    Interchange[Import/export services\nC++ source resolution/export and asynchronous CIM/CGMES import/export]
     Adapter[SimulationAdapter\nQt-value boundary and dispatch]
     Results[Result and logging service\nCSV extraction, signal metadata, display sampling]
     Renderer[Canvas rendering in QML\nshared orientation and anchor calculations]
@@ -105,7 +105,7 @@ flowchart TB
 ## Changes from AS-IS
 
 - Make the current implicit state boundaries explicit: editable document, UI preferences, workspace, and run lifecycle.
-- Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, and worker-side CIM parsing/conversion are now extracted, while the controller retains import application and UI state changes.
+- Keep C++ source resolution/export, CIM/CGMES archive parsing/mapping, and project persistence in cohesive modules; C++ services, CIM ZIP expansion, worker-side import preparation, and worker-side export are now in place, while the controller retains UI state changes.
 - Keep the canvas in Qt Quick, but centralize geometry/rotation/anchor rules shared between previews, rendering, hit testing, and connections.
 - Separate application startup from the large built-in verification suite so production startup remains small and each regression suite has a clear home; retain the existing command-line verification behavior while migrating.
 - Preserve the current simulation adapter and distinct PF/DP/EMT paths. The diagram does not prescribe solver or numerical changes.

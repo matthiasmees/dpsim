@@ -3170,6 +3170,59 @@ void GuiController::exportCim(const QUrl &fileUrl) {
   emit statusChanged();
 }
 
+void GuiController::exportCimAsync(const QUrl &fileUrl) {
+  QString path = fileUrl.toLocalFile();
+  if (path.isEmpty())
+    path = fileUrl.toString();
+  if (path.isEmpty()) {
+    reportError(
+        QStringLiteral("Could not export CIM network"),
+        QStringLiteral("No output file was selected."),
+        QStringLiteral("Choose a destination for the CIM RDF/XML file."));
+    return;
+  }
+  if (m_cimExportInProgress) {
+    appendLog(QStringLiteral("A CIM export is already in progress."));
+    return;
+  }
+
+  m_cimExportInProgress = true;
+  emit cimExportingChanged();
+  m_status = QStringLiteral("Exporting CIM network…");
+  emit statusChanged();
+  appendLog(QStringLiteral("Exporting the current network as CIM RDF/XML."));
+
+  const QString templateId = m_templateId;
+  const QVariantMap configuration = m_configuration;
+  auto *watcher = new QFutureWatcher<DpsimCimExporter::Result>(this);
+  connect(
+      watcher, &QFutureWatcher<DpsimCimExporter::Result>::finished, this,
+      [this, watcher, path]() {
+        m_cimExportInProgress = false;
+        emit cimExportingChanged();
+        try {
+          const DpsimCimExporter::Result result = watcher->result();
+          if (!result.success) {
+            reportError(result.title, result.message, result.guidance);
+          } else {
+            appendLog(
+                QStringLiteral("Exported CIM RDF/XML network to %1").arg(path));
+            m_status = QStringLiteral("CIM network exported");
+            emit statusChanged();
+          }
+        } catch (const std::exception &error) {
+          reportError(QStringLiteral("Could not export CIM network"),
+                      QString::fromUtf8(error.what()),
+                      QStringLiteral("Check the selected destination and "
+                                     "try exporting again."));
+        }
+        watcher->deleteLater();
+      });
+  watcher->setFuture(QtConcurrent::run([templateId, configuration, path]() {
+    return DpsimCimExporter::exportNetwork(templateId, configuration, path);
+  }));
+}
+
 void GuiController::importCim(const QUrl &fileUrl) {
   importCimFiles(QVariantList{QVariant::fromValue(fileUrl)});
 }
