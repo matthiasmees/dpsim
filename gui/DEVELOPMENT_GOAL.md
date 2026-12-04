@@ -1758,3 +1758,15 @@ claim that the full scope is complete.
   library placement and network validation. Validation no longer rebuilds and
   sorts the full catalog for every canvas component. The macOS Release GUI
   build passed; no runtime speedup is claimed without measurement.
+- Run CSV export ownership (2026-12-04): run-result path selection, atomic
+  output, full-resolution solver CSV copy, and serialized-result fallback now
+  live in `GuiResultCsvExport`; the controller retains workflow guards and
+  user-facing status messages. The focused exact-source-copy test and macOS
+  Release GUI build passed. Interactive export and Linux/Windows behavior
+  remain pending.
+- Canvas drag-preview allocations (2026-12-04): Canvas paints now preserve
+  unchanged model objects during a drag and copy only the moved item. Component
+  drop, rotated-port connections, and IEEE39/118 large-network interaction
+  verifiers passed on macOS, and the Release GUI rebuilt. No frame-time gain is
+  claimed without a controlled profile; Linux/Windows validation remains
+  pending.
