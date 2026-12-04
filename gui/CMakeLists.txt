@@ -31,6 +31,8 @@ qt_add_executable(dpsim-gui
 	GuiProcessControl.h
 	GuiOutputRetention.cpp
 	GuiOutputRetention.h
+	GuiOutputRetentionVerifier.cpp
+	GuiOutputRetentionVerifier.h
 	SimulationErrorDetails.h
 	SingleInstanceGuard.cpp
 	SingleInstanceGuard.h

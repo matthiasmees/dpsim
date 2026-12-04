@@ -1086,3 +1086,12 @@ The `--verify-built-in-logging` simulation matrix now lives in
 verifier keeps the same IEEE39/IEEE118 EMT cases, logging toggles, signal-count
 checks, and exit behavior. The macOS Release GUI target rebuilt successfully;
 runtime verification and Linux/Windows validation remain pending.
+
+## Output-retention verifier extraction (2026-12-04)
+
+The temporary-directory cleanup scenario for `--verify-output-retention` now
+lives in `GuiOutputRetentionVerifier`; `main.cpp` keeps the command dispatch.
+It still creates old generated CSV/run-folder fixtures, exercises the
+production retention policy, and checks that plot archives are preserved.
+The macOS Release GUI target rebuilt successfully; runtime verification and
+Linux/Windows validation remain pending.
