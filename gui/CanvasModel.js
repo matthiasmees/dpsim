@@ -1,5 +1,15 @@
 .pragma library
 
+function diagramBuses(templateId, configuration, genericCxxExample) {
+	if (genericCxxExample) {
+		var topology = configuration.genericTopology || {}
+		return topology.buses || []
+	}
+	return templateId === "ieee9-pf"
+		? (configuration.layoutBuses || [])
+		: (configuration.buses || [])
+}
+
 function componentBlocks(templateId, configuration, genericCxxExample, busesById) {
 	if (templateId === "emt3-canvas") {
 		var nativeComponents = configuration.emt3Components || []

@@ -492,19 +492,9 @@ ApplicationWindow {
 		({id:"BUS9", name:"Bus 9", x:0.82, y:0.76})
 	]
 
-	function storedDiagramBuses() {
-		var buses
-		if (rootWindow.isGenericCxxExample()) {
-			var topology = rootWindow.networkConfiguration.genericTopology || {}
-			buses = topology.buses || []
-		} else {
-			buses = guiController.templateId === "ieee9-pf" ? rootWindow.networkConfiguration.layoutBuses : rootWindow.networkConfiguration.buses
-		}
-		return buses
-	}
-
 	function diagramBuses() {
-		return storedDiagramBuses()
+		return CanvasModel.diagramBuses(guiController.templateId,
+			networkConfiguration, genericCxxExampleCached)
 	}
 
 	function busRotationSteps(bus) { return canvasGeometryState.busRotationSteps(bus) }

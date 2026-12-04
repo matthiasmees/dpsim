@@ -2013,3 +2013,9 @@ across source types and operating systems.
   component-drop, Blank Canvas UI, project-persistence, and large-network
   interaction checks passed (4/4), including model-replacement selection
   cleanup. Linux and Windows validation remain pending.
+- Source-to-canvas projection (2026-12-04): `CanvasModel.js` now owns bus-list
+  projection for built-in networks, Blank Canvas, and loaded C++ topology, next
+  to its component projection. `Main.qml` keeps the stable `diagramBuses()`
+  entry point. The macOS Release build plus benchmark switching, component
+  drop, large-network interaction, and C++ import-path checks passed (4/4);
+  Linux and Windows validation remain pending.
