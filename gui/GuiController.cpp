@@ -6,6 +6,7 @@
 #include "GuiSettingsStore.h"
 #include "GuiPaths.h"
 #include "GuiProjectDocument.h"
+#include "GuiProjectAttachments.h"
 #include "GuiZipArchive.h"
 #include "DpsimIeee9NetworkAdapter.h"
 #include "NetworkLibraryStore.h"
@@ -509,10 +510,6 @@ QString layoutBusListKey(const QVariantMap &configuration,
                       .isEmpty()
              ? QStringLiteral("layoutBuses")
              : QStringLiteral("buses");
-}
-
-QString compressedBase64(const QByteArray &bytes) {
-  return QString::fromLatin1(qCompress(bytes, 6).toBase64());
 }
 
 bool decompressBase64(const QString &encoded, QByteArray *bytes,
@@ -3985,148 +3982,14 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     return false;
   }
   QVariantMap portableWorkspace = m_workspaceState;
-  QVariantList plotRuns =
-      portableWorkspace.value(QStringLiteral("plotRuns")).toList();
-  quint64 embeddedBytes = 0;
-  const auto includeAttachment = [&embeddedBytes](qint64 size, QString *error) {
-    if (size < 0 || size > MaximumEmbeddedArtifactBytes) {
-      *error = QStringLiteral("A result attachment exceeds the 128 MiB "
-                              "per-file limit.");
-      return false;
-    }
-    embeddedBytes += static_cast<quint64>(size);
-    if (embeddedBytes > MaximumEmbeddedProjectBytes) {
-      *error = QStringLiteral("Result attachments exceed the 256 MiB `.sim` "
-                              "project limit.");
-      return false;
-    }
-    return true;
-  };
-  for (QVariant &plotRunValue : plotRuns) {
-    QVariantMap plotRun = plotRunValue.toMap();
-    const QString runId = plotRun.value(QStringLiteral("runId")).toString();
-    const QString reference =
-        plotRun.value(QStringLiteral("resultReference")).toString();
-    if (runId.isEmpty() || reference.isEmpty())
-      continue;
-    if (!QFileInfo::exists(reference)) {
-      plotRun.remove(QStringLiteral("resultReference"));
-      plotRunValue = plotRun;
-      continue;
-    }
-
-    QFile snapshotFile(reference);
-    if (!snapshotFile.open(QIODevice::ReadOnly)) {
-      reportError(QStringLiteral("Could not package project results"),
-                  snapshotFile.errorString(),
-                  QStringLiteral("Check that the archived result file is "
-                                 "readable, then save the project again."));
-      return false;
-    }
-    QString attachmentError;
-    const qint64 originalSnapshotSize = snapshotFile.size();
-    if (!includeAttachment(originalSnapshotSize, &attachmentError)) {
-      reportError(QStringLiteral("Could not package project results"),
-                  attachmentError,
-                  QStringLiteral("Reduce the retained run history or export "
-                                 "the results separately before saving."));
-      return false;
-    }
-    const QByteArray snapshotBytes = snapshotFile.readAll();
-    if (snapshotBytes.size() != originalSnapshotSize) {
-      reportError(QStringLiteral("Could not package project results"),
-                  QStringLiteral("The archived plot snapshot changed while "
-                                 "it was being read."),
-                  QStringLiteral("Run the case again to create a stable plot "
-                                 "snapshot before saving."));
-      return false;
-    }
-    QJsonParseError snapshotParseError{};
-    const QJsonDocument snapshotDocument =
-        QJsonDocument::fromJson(snapshotBytes, &snapshotParseError);
-    if (snapshotParseError.error != QJsonParseError::NoError ||
-        !snapshotDocument.isObject() ||
-        snapshotDocument.object().value(QStringLiteral("runId")).toString() !=
-            runId) {
-      reportError(QStringLiteral("Could not package project results"),
-                  QStringLiteral("The saved plot snapshot does not match run "
-                                 "%1.")
-                      .arg(runId),
-                  QStringLiteral("Run the case again to create a valid plot "
-                                 "snapshot before saving."));
-      return false;
-    }
-
-    QVariantMap snapshot = snapshotDocument.object().toVariantMap();
-    QVariantList rawSources =
-        snapshot.value(QStringLiteral("rawDataSources")).toList();
-    QVariantList embeddedRawFiles;
-    for (qsizetype sourceIndex = 0; sourceIndex < rawSources.size();
-         ++sourceIndex) {
-      QVariantMap source = rawSources[sourceIndex].toMap();
-      const QString sourcePath =
-          source.value(QStringLiteral("path")).toString();
-      if (sourcePath.isEmpty())
-        continue;
-      if (!QFileInfo::exists(sourcePath)) {
-        source.remove(QStringLiteral("path"));
-        source.insert(QStringLiteral("unavailableAtSave"), true);
-        rawSources[sourceIndex] = source;
-        continue;
-      }
-      QFile rawFile(sourcePath);
-      if (!rawFile.open(QIODevice::ReadOnly)) {
-        reportError(QStringLiteral("Could not package project results"),
-                    rawFile.errorString(),
-                    QStringLiteral("Check that the full-resolution result "
-                                   "file is readable, then save again."));
-        return false;
-      }
-      const qint64 rawFileSize = rawFile.size();
-      if (!includeAttachment(rawFileSize, &attachmentError)) {
-        reportError(QStringLiteral("Could not package project results"),
-                    attachmentError,
-                    QStringLiteral("Reduce the retained run history or "
-                                   "export the results separately before "
-                                   "saving."));
-        return false;
-      }
-      const QByteArray rawBytes = rawFile.readAll();
-      if (rawBytes.size() != rawFileSize) {
-        reportError(QStringLiteral("Could not package project results"),
-                    QStringLiteral("A full-resolution result file changed "
-                                   "while it was being read."),
-                    QStringLiteral("Wait for the simulation output to stop "
-                                   "changing, then save again."));
-        return false;
-      }
-      embeddedRawFiles.push_back(QVariantMap{
-          {QStringLiteral("sourceIndex"), sourceIndex},
-          {QStringLiteral("fileName"), QFileInfo(sourcePath).fileName()},
-          {QStringLiteral("contentsZ"), compressedBase64(rawBytes)}});
-      source.remove(QStringLiteral("path"));
-      source.insert(QStringLiteral("embeddedRawIndex"), sourceIndex);
-      rawSources[sourceIndex] = source;
-    }
-    snapshot.insert(QStringLiteral("rawDataSources"), rawSources);
-    const QByteArray portableSnapshotBytes =
-        QJsonDocument(QJsonObject::fromVariantMap(snapshot))
-            .toJson(QJsonDocument::Compact);
-    embeddedBytes -= static_cast<quint64>(originalSnapshotSize);
-    if (!includeAttachment(portableSnapshotBytes.size(), &attachmentError)) {
-      reportError(QStringLiteral("Could not package project results"),
-                  attachmentError,
-                  QStringLiteral("Reduce the retained run history or export "
-                                 "the results separately before saving."));
-      return false;
-    }
-    plotRun.insert(QStringLiteral("embeddedSnapshotZ"),
-                   compressedBase64(portableSnapshotBytes));
-    plotRun.insert(QStringLiteral("embeddedRawFiles"), embeddedRawFiles);
-    plotRun.remove(QStringLiteral("resultReference"));
-    plotRunValue = plotRun;
+  QString attachmentError;
+  QString attachmentGuidance;
+  if (!GuiProjectAttachments::prepareWorkspaceForSave(
+          &portableWorkspace, &attachmentError, &attachmentGuidance)) {
+    reportError(QStringLiteral("Could not package project results"),
+                attachmentError, attachmentGuidance);
+    return false;
   }
-  portableWorkspace.insert(QStringLiteral("plotRuns"), plotRuns);
 
   const QJsonObject document = GuiProjectDocument::create(
       m_templateId, m_mode, QJsonObject::fromVariantMap(m_configuration),

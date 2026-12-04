@@ -609,3 +609,14 @@ The 100,000-point plot render-cache check now lives in
 verifier instead of relying on the startup file's shared test helper. The
 macOS Release GUI rebuilt and the focused plot render-cache check passed.
 Linux and Windows verifier execution remain pending.
+
+## Project result attachment packaging extraction (2026-12-04)
+
+`GuiProjectAttachments` now prepares a portable workspace by embedding
+referenced plot snapshots and full-resolution result files, while enforcing the
+existing per-file and project size limits. `GuiController::saveCase()` retains
+the QML-facing save workflow, user error reporting, project serialization, and
+atomic file write. The attachment helper uses Qt file, JSON, compression, and
+container APIs and does not depend on operating-system-specific paths. The
+macOS Release GUI rebuilt successfully. Linux and Windows builds and project
+save/load runtime validation remain pending.
