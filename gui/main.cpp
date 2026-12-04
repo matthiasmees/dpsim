@@ -14928,19 +14928,22 @@ int main(int argc, char *argv[]) {
                                   ? window->findChild<QObject *>(
                                         QStringLiteral("networkLibraryWindow"))
                                   : nullptr;
-    if (window)
-      QMetaObject::invokeMethod(window, "refreshNetworkLibrary");
+    if (networkLibrary)
+      QMetaObject::invokeMethod(networkLibrary, "refreshNetworkLibrary");
     QCoreApplication::processEvents();
     bool networkLibrarySearchWorks = false;
     bool networkLibraryModeFilterWorks = false;
-    if (window) {
-      window->setProperty("networkLibraryCategory", QStringLiteral("Examples"));
-      window->setProperty("networkLibraryModeFilter",
-                          QStringLiteral("Any mode"));
-      window->setProperty("networkLibrarySearch", QStringLiteral("IEEE 118"));
+    if (networkLibrary) {
+      networkLibrary->setProperty("networkLibraryCategory",
+                                  QStringLiteral("Examples"));
+      networkLibrary->setProperty("networkLibraryModeFilter",
+                                  QStringLiteral("Any mode"));
+      networkLibrary->setProperty("networkLibrarySearch",
+                                  QStringLiteral("IEEE 118"));
       QVariant searchMatches;
       const bool searchInvoked =
-          QMetaObject::invokeMethod(window, "filteredNetworkLibraryEntries",
+          QMetaObject::invokeMethod(networkLibrary,
+                                    "filteredNetworkLibraryEntries",
                                     Q_RETURN_ARG(QVariant, searchMatches));
       const QVariantList searchedEntries = searchMatches.toList();
       networkLibrarySearchWorks =
@@ -14949,11 +14952,13 @@ int main(int argc, char *argv[]) {
                   .toMap()
                   .value(QStringLiteral("templateId"))
                   .toString() == QStringLiteral("ieee118");
-      window->setProperty("networkLibrarySearch", QString{});
-      window->setProperty("networkLibraryModeFilter", QStringLiteral("DP"));
+      networkLibrary->setProperty("networkLibrarySearch", QString{});
+      networkLibrary->setProperty("networkLibraryModeFilter",
+                                  QStringLiteral("DP"));
       QVariant modeMatches;
       const bool modeFilterInvoked =
-          QMetaObject::invokeMethod(window, "filteredNetworkLibraryEntries",
+          QMetaObject::invokeMethod(networkLibrary,
+                                    "filteredNetworkLibraryEntries",
                                     Q_RETURN_ARG(QVariant, modeMatches));
       const QVariantList dynamicExamples = modeMatches.toList();
       networkLibraryModeFilterWorks =
@@ -14968,8 +14973,8 @@ int main(int argc, char *argv[]) {
                        entry.value(QStringLiteral("templateId")).toString() !=
                            QStringLiteral("ieee9-pf");
               });
-      window->setProperty("networkLibraryModeFilter",
-                          QStringLiteral("Any mode"));
+      networkLibrary->setProperty("networkLibraryModeFilter",
+                                  QStringLiteral("Any mode"));
     }
     QObject *networkLibraryList =
         networkLibrary ? networkLibrary->findChild<QObject *>(

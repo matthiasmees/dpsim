@@ -544,3 +544,16 @@ source-specific network input mapping. The adapter returns the same generic
 network runner input and leaves shared simulation and solver paths unchanged.
 The macOS Release GUI and adapter test built, and the focused conversion test
 passed. Linux and Windows execution of this source adapter remain pending.
+
+## Network Library presentation extraction (2026-12-04)
+
+The Network Library window is now a standalone `NetworkLibraryWindow.qml`
+component registered by the shared Qt QML module. It owns its category,
+search, mode filter, model, and filtering logic; the main window now supplies
+the controller and theme colors and handles open/import requests through
+signals. This removes the library's presentation and transient filter state
+from `Main.qml` while preserving the existing object names used by the GUI
+verifier. The macOS Release GUI built and the focused `emt3-canvas-ui`
+integration verifier passed after correcting a controller-property naming
+collision found by the first run. Linux and Windows runtime validation remain
+pending.
