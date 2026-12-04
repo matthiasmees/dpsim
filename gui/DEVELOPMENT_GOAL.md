@@ -1648,3 +1648,8 @@ claim that the full scope is complete.
   and canvas toolbar now trigger one `Action` with centralized eligibility
   rules. The macOS Release GUI build passed; interactive command parity remains
   pending.
+- Scheduled-event model extraction (2026-12-04): event target eligibility,
+  default event construction, field validation, and removal moved into
+  `CanvasEventEditor`. `GuiController` keeps the QML boundary and owns result
+  invalidation, signals, and user logs. The macOS Release GUI build passed;
+  interactive and Linux/Windows validation remain pending.

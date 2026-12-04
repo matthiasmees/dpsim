@@ -834,3 +834,12 @@ Auto-layout now uses one QML `Action` from the View menu, canvas context menu,
 and canvas toolbar. Layout-running, EMT-canvas, and running C++-example
 eligibility are defined once on the action. The macOS Release GUI target
 rebuilt successfully; interactive command parity remains pending.
+
+## Scheduled-event editor extraction (2026-12-04)
+
+`CanvasEventEditor` now owns supported event-target selection, default event
+construction, edit-key/value validation, and event removal against a supplied
+configuration map. `GuiController` retains its QML API and applies result
+invalidation, change notifications, and user-facing log messages after the
+service reports a change. The macOS Release GUI target rebuilt successfully;
+interactive event editing and Linux/Windows validation remain pending.
