@@ -3149,6 +3149,7 @@ ApplicationWindow {
 								onClicked: rootWindow.rightPanelExpanded = true
 							}
 							Button {
+								objectName: "canvasAutoLayoutButton"
 								visible: !rootWindow.isEmtCanvas()
 								text: guiController.layouting ? (rootWindow.compact ? "…" : "Arranging…") : (rootWindow.compact ? "Auto" : "Auto layout")
 								enabled: !guiController.layouting && (!guiController.running || !rootWindow.isGenericCxxExample())
@@ -3168,9 +3169,9 @@ ApplicationWindow {
 									rootWindow.findCanvasComponent(text)
 								}
 							}
-							Button { text: "−"; onClicked: rootWindow.zoomCanvas(1 / 1.2) }
+							Button { objectName: "canvasZoomOutButton"; text: "−"; onClicked: rootWindow.zoomCanvas(1 / 1.2) }
 							Label { text: Math.round(networkCanvas.scaleFactor * 100) + "%"; color: rootWindow.colorMuted; font.pixelSize: 10 }
-							Button { text: "+"; onClicked: rootWindow.zoomCanvas(1.2) }
+							Button { objectName: "canvasZoomInButton"; text: "+"; onClicked: rootWindow.zoomCanvas(1.2) }
 						}
 						Rectangle {
 							id: diagram

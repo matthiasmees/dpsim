@@ -4,15 +4,18 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QGuiApplication>
 #include <QQuickItem>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+#include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #if defined(Q_OS_LINUX)
 #include <sys/resource.h>
@@ -100,8 +103,20 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     QTextStream(stderr) << "Layout/zoom stress test has no canvas item.\n";
     return EXIT_FAILURE;
   }
+  auto *autoLayoutButton = findStressVisualItem(
+      window->contentItem(), QStringLiteral("canvasAutoLayoutButton"));
+  auto *zoomInButton = findStressVisualItem(
+      window->contentItem(), QStringLiteral("canvasZoomInButton"));
+  auto *zoomOutButton = findStressVisualItem(
+      window->contentItem(), QStringLiteral("canvasZoomOutButton"));
+  QSignalSpy autoLayoutButtonClicks(autoLayoutButton, SIGNAL(clicked()));
+  QSignalSpy zoomInButtonClicks(zoomInButton, SIGNAL(clicked()));
+  QSignalSpy zoomOutButtonClicks(zoomOutButton, SIGNAL(clicked()));
   networkCanvas->setProperty("profileStressPaint", true);
   window->show();
+  window->requestActivate();
+  const bool windowActive = QTest::qWaitForWindowActive(window, 1000);
+  QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
   const QList<QPair<QString, qsizetype>> fixtures{
       {QStringLiteral("ieee9-pf"), 9},
       {QStringLiteral("ieee39"), 39},
@@ -140,6 +155,22 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     qint64 maximumLayoutRequestMs = 0;
     qint64 maximumZoomInvocationMs = 0;
     qint64 maximumPanInvocationMs = 0;
+    qint64 maximumUiButtonClickMs = 0;
+    int uiAutoLayoutClicks = 0;
+    QString uiButtonFailure;
+    bool uiButtonInteractionsWorked = autoLayoutButton && zoomInButton &&
+                                      zoomOutButton &&
+                                      autoLayoutButton->isVisible() &&
+                                      zoomInButton->isVisible() &&
+                                      zoomOutButton->isVisible() &&
+                                      autoLayoutButtonClicks.isValid() &&
+                                      zoomInButtonClicks.isValid() &&
+                                      zoomOutButtonClicks.isValid() &&
+                                      (QGuiApplication::platformName() ==
+                                           QStringLiteral("offscreen") ||
+                                       windowActive);
+    if (!uiButtonInteractionsWorked)
+      uiButtonFailure = QStringLiteral("canvas buttons were not visible");
     qint64 maximumEventPumpMs = 0;
     qint64 maximumCanvasPaintMs = 0;
     QVariantMap maximumCanvasPhaseMs{
@@ -204,6 +235,88 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     }
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     QTest::qWait(40);
+    for (int cycle = 0; cycle < 2 && uiButtonInteractionsWorked; ++cycle) {
+      if (controller.layouting() || !autoLayoutButton->isEnabled()) {
+        uiButtonInteractionsWorked = false;
+        uiButtonFailure = QStringLiteral("auto-layout button was disabled");
+        break;
+      }
+      QElapsedTimer layoutButtonTimer;
+      layoutButtonTimer.start();
+      const qsizetype layoutClicksBefore = autoLayoutButtonClicks.size();
+      const QPointF layoutButtonPosition = autoLayoutButton->mapToScene(
+          QPointF(autoLayoutButton->width() / 2.0,
+                  autoLayoutButton->height() / 2.0));
+      QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                        layoutButtonPosition.toPoint(), 20);
+      const bool autoLayoutClicked =
+          autoLayoutButtonClicks.size() == layoutClicksBefore + 1;
+      maximumUiButtonClickMs = std::max(maximumUiButtonClickMs,
+                                        layoutButtonTimer.elapsed());
+      ++uiAutoLayoutClicks;
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+      uiButtonInteractionsWorked = autoLayoutClicked;
+      if (!uiButtonInteractionsWorked)
+        uiButtonFailure = QStringLiteral(
+            "auto-layout button activation could not be invoked");
+
+      const double scaleBeforeZoomButtons =
+          networkCanvas->property("scaleFactor").toDouble();
+      QElapsedTimer zoomOutTimer;
+      zoomOutTimer.start();
+      const qsizetype zoomOutClicksBefore = zoomOutButtonClicks.size();
+      const QPointF zoomOutPosition = zoomOutButton->mapToScene(
+          QPointF(zoomOutButton->width() / 2.0,
+                  zoomOutButton->height() / 2.0));
+      QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                        zoomOutPosition.toPoint(), 20);
+      const bool zoomOutClicked =
+          zoomOutButtonClicks.size() == zoomOutClicksBefore + 1;
+      const double scaleAfterZoomOut =
+          networkCanvas->property("scaleFactor").toDouble();
+      maximumUiButtonClickMs =
+          std::max(maximumUiButtonClickMs, zoomOutTimer.elapsed());
+      QElapsedTimer zoomInTimer;
+      zoomInTimer.start();
+      const qsizetype zoomInClicksBefore = zoomInButtonClicks.size();
+      const QPointF zoomInPosition = zoomInButton->mapToScene(
+          QPointF(zoomInButton->width() / 2.0,
+                  zoomInButton->height() / 2.0));
+      QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                        zoomInPosition.toPoint(), 20);
+      const bool zoomInClicked =
+          zoomInButtonClicks.size() == zoomInClicksBefore + 1;
+      const double scaleAfterZoomIn =
+          networkCanvas->property("scaleFactor").toDouble();
+      maximumUiButtonClickMs =
+          std::max(maximumUiButtonClickMs, zoomInTimer.elapsed());
+      uiButtonInteractionsWorked =
+          uiButtonInteractionsWorked && zoomOutClicked && zoomInClicked;
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+      uiButtonInteractionsWorked =
+          uiButtonInteractionsWorked &&
+          scaleAfterZoomOut <= scaleBeforeZoomButtons + 1e-6 &&
+          scaleAfterZoomIn >= scaleAfterZoomOut - 1e-6 &&
+          (scaleAfterZoomOut < scaleBeforeZoomButtons - 1e-6 ||
+           scaleAfterZoomIn > scaleAfterZoomOut + 1e-6);
+      if (!uiButtonInteractionsWorked && uiButtonFailure.isEmpty())
+        uiButtonFailure =
+            QStringLiteral("zoom button activation did not restore the scale");
+      QElapsedTimer uiLayoutWait;
+      uiLayoutWait.start();
+      while (controller.layouting() && uiLayoutWait.elapsed() < 90000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        QTest::qWait(1);
+      }
+      uiButtonInteractionsWorked = uiButtonInteractionsWorked &&
+                                   !controller.layouting() &&
+                                   controller.errorTitle().isEmpty();
+      if (uiButtonInteractionsWorked && cycle == 0)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 40);
+      else if (!uiButtonInteractionsWorked && uiButtonFailure.isEmpty())
+        uiButtonFailure = QStringLiteral(
+            "layout did not settle after button interaction");
+    }
     heartbeat.stop();
     QObject::disconnect(transitionConnection);
     const QVariantMap configuration = controller.configuration();
@@ -221,9 +334,11 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
         controller.errorTitle().isEmpty();
     const bool responsive = maximumHeartbeatGapMs < 1000 &&
                             maximumInteractionMs < 1000 &&
-                            layoutTransitions <= 2;
+                            maximumUiButtonClickMs < 1000 &&
+                            layoutTransitions <= 6;
     const bool fixturePassed = interactionsInvoked && validLayout &&
-                               responsive && !controller.layouting();
+                               uiButtonInteractionsWorked && responsive &&
+                               !controller.layouting();
     passed = passed && fixturePassed;
     const QString fixtureReport =
         QStringLiteral("%1: %2 buses, layout %3 ms, request/zoom/pan batch "
@@ -231,7 +346,8 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
                        "ms, max pan call %7 ms, max event pump %8 ms, max "
                        "canvas JS paint %9 ms, max combined iteration "
                        "%10 ms, max GUI heartbeat gap %11 ms, layout state "
-                       "transitions %12 (%13)")
+                       "transitions %12, UI layout clicks %13, max UI button "
+                       "click %14 ms, UI status %15 (%16)")
             .arg(fixture.first)
             .arg(buses.size())
             .arg(layoutTimer.elapsed())
@@ -244,6 +360,10 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
             .arg(maximumInteractionMs)
             .arg(maximumHeartbeatGapMs)
             .arg(layoutTransitions)
+            .arg(uiAutoLayoutClicks)
+            .arg(maximumUiButtonClickMs)
+            .arg(uiButtonInteractionsWorked ? QStringLiteral("passed")
+                                           : uiButtonFailure)
             .arg(fixturePassed ? QStringLiteral("passed")
                                : QStringLiteral("failed"));
     const QString paintPhaseReport =

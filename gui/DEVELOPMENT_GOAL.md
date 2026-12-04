@@ -1507,3 +1507,13 @@ claim that the full scope is complete.
   capture at 2,157/1,959/30/231 ms. These same-host samples show no clear
   responsiveness regression, but are not a controlled benchmark and still do
   not reproduce the system wait/force-quit dialog.
+- Actual canvas-control stress coverage (2026-12-04): the layout/zoom verifier
+  now clicks the QML Auto layout, zoom-out, and zoom-in buttons through the
+  active Qt Quick window, checks their `clicked()` signals and resulting zoom
+  direction, and waits for each layout to settle. The focused Linux group passed
+  5/5, and the complete Release CTest suite passed 59/59 in 303.73 seconds. An
+  active XCB run passed IEEE9/39/118 with two real Auto layout clicks per case;
+  maximum button click latency was 21/18/42 ms and IEEE118's maximum GUI
+  heartbeat gap was 189 ms. The 16-request changed-input burst retained one
+  concurrent layout worker. The reported system wait/force-quit issue did not
+  reproduce, so obtaining a backtrace during an actual freeze remains open.
