@@ -588,3 +588,15 @@ existing `--verify-activity-severity` and `--verify-logging-checkbox` flags.
 The verifier restores the user's logging preferences after its checkbox
 interaction. The macOS Release GUI rebuilt, and both focused logging behavior
 checks passed. Linux and Windows verifier execution remain pending.
+
+## Parameter table model extraction (2026-12-04)
+
+Parameter classification, bus and component display names, model/parameter
+labels, display formatting, and row construction now live in the stateless
+`ParameterTableModel.js` module. The main QML passes network configuration,
+the C++-example classification, and template identity as explicit inputs;
+selection, filtering, and edit lifecycle remain in the application window.
+This removes network interpretation from the presentation file while keeping
+its QML-facing helper names. The macOS Release GUI built and the focused Blank
+Canvas/Parameter Overview integration verifier passed. Linux and Windows
+validation remain pending.
