@@ -1510,3 +1510,12 @@ the existing controller/QML API and shared component catalog, geometry, and
 layout rules. The macOS Release GUI build passed; component-drop,
 port-connection, and undo/redo checks passed (3/3). Linux and Windows
 validation remain pending.
+
+## Results dock presentation extraction (2026-12-04)
+
+Compact result and signal selectors, plot presentation, CSV action, run
+identity/status, and the activity log now live in `ResultsDock.qml`. The
+component receives the existing controller facade and host window state, so
+plot selection, persistence, theme, and layout behavior remain shared with the
+main view. The macOS Release GUI build passed, along with the plot-render-cache
+and plot-workspace checks (2/2). Linux and Windows validation remain pending.
