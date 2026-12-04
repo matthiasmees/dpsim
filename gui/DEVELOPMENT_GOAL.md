@@ -1725,3 +1725,8 @@ claim that the full scope is complete.
   and tracks the root window with `QPointer`. The shortcut verifier now sends
   platform-matching key events. macOS Release GUI build passed; interactive
   shortcut and Linux/Windows validation remain pending.
+- Platform startup adapter (2026-12-04): macOS Dock icon and bundled
+  Graphviz plugin setup now live behind `GuiPlatformIntegration::initialize`;
+  `main.cpp` keeps one platform-neutral startup call. Linux and Windows compile
+  the same interface without enabling macOS code paths. macOS Release GUI build
+  validation is pending.

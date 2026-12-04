@@ -866,6 +866,14 @@ verifier now constructs platform-matching events. The macOS Release GUI target
 rebuilt successfully; interactive behavior and Linux/Windows builds remain
 pending.
 
+## Platform startup adapter (2026-12-04)
+
+macOS startup-only setup for the Dock icon and bundled Graphviz plugin path now
+lives in `GuiPlatformIntegration::initialize`. `main.cpp` calls one shared
+entry point, while platform-specific behavior remains behind compile-time
+guards in the adapter. The application bootstrap no longer includes macOS
+framework details. Build validation is pending.
+
 ## Shared Qt child-process shutdown (2026-12-04)
 
 External build, generated EMT, and imported C++ processes now use one

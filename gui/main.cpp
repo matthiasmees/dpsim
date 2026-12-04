@@ -5,6 +5,7 @@
 #include "DpsimTopologyLayout.h"
 #include "GuiCanvasZoomShortcutFilter.h"
 #include "GuiController.h"
+#include "GuiPlatformIntegration.h"
 #include "GuiTextInputEscapeFilter.h"
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include "ComponentDropVerifier.h"
@@ -20,9 +21,6 @@
 #include "GuiPaths.h"
 #include "LoggingBehaviorVerifier.h"
 #include "LoggingSettingsVerifier.h"
-#ifdef __APPLE__
-#include "MacDockIcon.h"
-#endif
 #include "NetworkValidator.h"
 #include "NetworkValidatorVerifier.h"
 #include "SimulationAdapter.h"
@@ -46,7 +44,6 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
-#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -149,23 +146,7 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 #endif
-#if defined(__APPLE__)
-  // Qt's macOS Dock tile can keep the icon it discovered before the app bundle
-  // was refreshed. Set the current branded mark directly on NSApplication via
-  // Qt as well as declaring the bundle's .icns icon in Info.plist.
-  const QString dockIconPath =
-      QDir(QCoreApplication::applicationDirPath())
-          .filePath(QStringLiteral("../Resources/dpsim_icon_dark.png"));
-  app.setWindowIcon(QIcon(dockIconPath));
-  setMacDockIcon();
-#endif
-#if defined(__APPLE__) && defined(WITH_GRAPHVIZ)
-  const QString graphvizPluginDirectory =
-      QDir::cleanPath(QDir(QCoreApplication::applicationDirPath())
-                          .filePath(QStringLiteral("../PlugIns/graphviz")));
-  if (QFileInfo(graphvizPluginDirectory).isDir())
-    qputenv("GVBINDIR", graphvizPluginDirectory.toUtf8());
-#endif
+  GuiPlatformIntegration::initialize(app);
   GuiTextInputEscapeFilter textInputEscapeCancelFilter;
   app.installEventFilter(&textInputEscapeCancelFilter);
   GuiCanvasZoomShortcutFilter canvasZoomShortcutFilter;
