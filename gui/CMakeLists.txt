@@ -27,6 +27,8 @@ qt_add_executable(dpsim-gui
 	GuiProjectDocument.h
 	LoggingSettingsVerifier.cpp
 	LoggingSettingsVerifier.h
+	LoggingBehaviorVerifier.cpp
+	LoggingBehaviorVerifier.h
 	NetworkLibraryStore.cpp
 	NetworkLibraryStore.h
 	NetworkValidator.cpp

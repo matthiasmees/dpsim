@@ -579,3 +579,12 @@ export path reaching directly into a QML child ID, so that dependency was
 replaced by the component method. The macOS Release GUI rebuilt and the
 `plot-workspace` integration verifier passed, including export and persistence
 flows. Linux and Windows runtime validation remain pending.
+
+## Logging behavior verifier extraction (2026-12-04)
+
+The activity severity and logging checkbox checks now live in
+`LoggingBehaviorVerifier`, leaving `main.cpp` to preserve and dispatch the
+existing `--verify-activity-severity` and `--verify-logging-checkbox` flags.
+The verifier restores the user's logging preferences after its checkbox
+interaction. The macOS Release GUI rebuilt, and both focused logging behavior
+checks passed. Linux and Windows verifier execution remain pending.

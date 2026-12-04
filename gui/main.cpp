@@ -15,6 +15,7 @@
 #endif
 #include "GuiOutputRetention.h"
 #include "GuiPaths.h"
+#include "LoggingBehaviorVerifier.h"
 #include "LoggingSettingsVerifier.h"
 #ifdef __APPLE__
 #include "MacDockIcon.h"
@@ -7788,50 +7789,7 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   canvasZoomShortcutFilter.setWindow(engine.rootObjects().first());
   if (app.arguments().contains(QStringLiteral("--verify-logging-checkbox"))) {
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    QObject *loggingPopup = window ? window->findChild<QObject *>(
-                                        QStringLiteral("loggingPopup"))
-                                   : nullptr;
-    QObject *currentPhases = window ? window->findChild<QObject *>(
-                                          QStringLiteral("logCurrentPhasesCheckBox"))
-                                    : nullptr;
-    const QVariantMap originalOptions = controller.loggingOptions();
-    if (loggingPopup)
-      QMetaObject::invokeMethod(loggingPopup, "open");
-    controller.setLoggingOption(QStringLiteral("componentCurrents"), false);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
-    const bool disabledLooksClear =
-        currentPhases && !currentPhases->property("enabled").toBool() &&
-        !currentPhases->property("checked").toBool();
-    controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
-    controller.setLoggingOption(QStringLiteral("currentPhases"), true);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
-    const bool canTurnOn =
-        currentPhases && currentPhases->property("enabled").toBool() &&
-        currentPhases->property("checked").toBool();
-    controller.setLoggingOption(QStringLiteral("currentPhases"), false);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
-    const bool canTurnOff =
-        currentPhases && !currentPhases->property("checked").toBool();
-    const bool restoreCurrents =
-        originalOptions.value(QStringLiteral("componentCurrents"), true)
-            .toBool();
-    controller.setLoggingOption(QStringLiteral("componentCurrents"),
-                                restoreCurrents);
-    controller.setLoggingOption(
-        QStringLiteral("currentPhases"),
-        restoreCurrents &&
-            originalOptions.value(QStringLiteral("currentPhases"), false)
-                .toBool());
-    if (loggingPopup)
-      QMetaObject::invokeMethod(loggingPopup, "close");
-    const bool passed = disabledLooksClear && canTurnOn && canTurnOff;
-    QTextStream(stdout)
-        << "Current phase logging checkbox " << (passed ? "passed" : "failed")
-        << " (disabled appears clear=" << disabledLooksClear
-        << ", can turn on=" << canTurnOn
-        << ", can turn off=" << canTurnOff << ")\n";
-    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+    return verifyLoggingCheckbox(controller, engine.rootObjects().first());
   }
   const int simRerunIndex =
       app.arguments().indexOf(QStringLiteral("--verify-sim-rerun"));
@@ -11248,34 +11206,7 @@ int main(int argc, char *argv[]) {
     }
   }
   if (app.arguments().contains(QStringLiteral("--verify-activity-severity"))) {
-    controller.appendLog(QStringLiteral("Completed a test simulation run."));
-    controller.appendLog(QStringLiteral("Warning: test topology warning."));
-    controller.reportError(QStringLiteral("Test simulation failed"),
-                           QStringLiteral("Full diagnostic details."),
-                           QStringLiteral("Check the test component."));
-    const QVariantList entries = controller.logEntries();
-    const QStringList logs = controller.logs();
-    if (entries.size() < 3 || logs.size() < 3 ||
-        entries[0].toMap().value(QStringLiteral("severity")).toString() !=
-            QStringLiteral("error") ||
-        entries[0].toMap().value(QStringLiteral("message")).toString() !=
-            QStringLiteral(
-                "Test simulation failed: Full diagnostic details.") ||
-        entries[1].toMap().value(QStringLiteral("severity")).toString() !=
-            QStringLiteral("warning") ||
-        entries[2].toMap().value(QStringLiteral("severity")).toString() !=
-            QStringLiteral("activity") ||
-        logs[0] !=
-            entries[0].toMap().value(QStringLiteral("message")).toString() ||
-        logs[1] !=
-            entries[1].toMap().value(QStringLiteral("message")).toString() ||
-        logs[2] !=
-            entries[2].toMap().value(QStringLiteral("message")).toString())
-      throw std::runtime_error(
-          "Activity severity or message ordering is inconsistent.");
-    QTextStream(stdout) << "Activity keeps full messages and distinguishes "
-                           "errors, warnings and general updates: passed\n";
-    return EXIT_SUCCESS;
+    return verifyActivitySeverity(controller);
   }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   if (app.arguments().contains(
