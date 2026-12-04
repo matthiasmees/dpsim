@@ -94,6 +94,8 @@ qt_add_executable(dpsim-gui
 	GuiTimeSeriesCsvReader.h
 	DpsimPowerFlow.cpp
 	DpsimPowerFlow.h
+	DpsimNetworkCaseSpec.cpp
+	DpsimNetworkCaseSpec.h
 	DpsimNetworkRunner.cpp
 	DpsimNetworkRunner.h
 	DpsimSimulationVerifier.cpp

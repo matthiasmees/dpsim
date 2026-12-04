@@ -1775,3 +1775,14 @@ same action and hint aliases so the header, context menus, canvas, and existing
 verifiers keep using one set of commands. The macOS Release GUI build passed;
 layout-menu and large-network interaction/shortcut checks passed (2/2). Linux
 and Windows validation remain pending.
+
+## Network case parsing boundary (2026-12-04)
+
+The editable-network input schema, SI conversions, defaults, and connectivity/
+parameter/event validation now live in `DpsimNetworkCaseSpec`. The runner
+consumes its validated `CaseSpec` snapshot for shared PF/DP/EMT preparation,
+while solver-specific model assembly remains in `DpsimNetworkRunner.cpp`.
+This establishes a clear shared-input boundary without merging domain-specific
+solver behavior. The macOS Release GUI target builds, and the existing network
+validator, sequential-run workflow, and inverter setpoint-event checks pass
+(3/3). Linux and Windows validation remain pending.
