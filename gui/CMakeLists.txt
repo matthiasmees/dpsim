@@ -21,6 +21,8 @@ qt_add_executable(dpsim-gui
 	GuiZipArchive.h
 	NetworkValidator.cpp
 	NetworkValidator.h
+	NetworkValidatorVerifier.cpp
+	NetworkValidatorVerifier.h
 	SimulationAdapter.cpp
 	DpsimPowerFlow.cpp
 	DpsimPowerFlow.h

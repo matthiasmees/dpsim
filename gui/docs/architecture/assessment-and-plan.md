@@ -280,3 +280,14 @@ was 4,471/1,281/19/133/117 ms for those measures. These small mixed changes do
 not establish a performance gain; the source experiment was reverted. The
 50 ms responsiveness target remains unmet, so future optimization should follow
 profiling evidence rather than this call-site substitution.
+
+## Network validator verifier extraction (2026-12-04)
+
+The 384-line `--verify-network-validator` scenario moved from `main.cpp` into
+`NetworkValidatorVerifier`, with its existing command-line entry and assertions
+preserved. The Release GUI rebuilt successfully, and both
+`dpsim-gui-network-validator` and `dpsim-gui-simulation-error-details` passed.
+The refreshed `~/.local` Linux installation passed `VerifyGuiInstall.cmake`,
+including runtime-library resolution and all manifest-listed C++ example
+sources/executables; the installed theme check passed and the updated desktop
+application launched in the active Linux session for interactive review.
