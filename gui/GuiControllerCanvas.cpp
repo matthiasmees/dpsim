@@ -2,14 +2,11 @@
 
 #include "GuiController.h"
 
-#include "CanvasEventEditor.h"
 #include "ComponentGeometry.h"
 #include "ComponentModelRegistry.h"
-#include "ComponentParameterEditor.h"
 #include "Emt3ComponentCatalog.h"
 #include "GuiCppExamplePreviewWorkspace.h"
 #include "GuiLayoutConfiguration.h"
-#include "SimulationEventSupport.h"
 
 #include <QDir>
 #include <QFile>
@@ -189,111 +186,6 @@ void GuiController::setGenericTopologyLayout() {
   }
   if (!m_previewing && !m_running)
     previewTopology();
-}
-
-void GuiController::setConfigurationValue(const QString &key, double value) {
-  if (!std::isfinite(value))
-    return;
-  if (m_configuration.value(key).toDouble() == value)
-    return;
-  m_configuration.insert(key, value);
-  emit configurationChanged();
-  appendLog(
-      QStringLiteral("Case parameter changed: %1 = %2").arg(key).arg(value));
-}
-
-int GuiController::addCanvasEvent(const QString &type) {
-  const CanvasEventCreation result = CanvasEventEditor::createDefault(
-      m_templateId, m_mode, m_configuration, type);
-  if (!result.created) {
-    if (!result.message.isEmpty())
-      appendLog(result.message);
-    return -1;
-  }
-  QVariantList events =
-      m_configuration.value(QStringLiteral("events")).toList();
-  events.push_back(result.event);
-  m_configuration.insert(QStringLiteral("events"), events);
-  invalidateResults();
-  emit configurationChanged();
-  appendLog(result.message);
-  return events.size() - 1;
-}
-
-bool GuiController::supportsMechanicalPowerEvent(const QString &kind) const {
-  return SimulationEventSupport::supportsMechanicalPowerSetpoint(kind, m_mode);
-}
-
-void GuiController::updateCanvasEvent(int index, const QString &key,
-                                      const QVariant &value) {
-  if (!CanvasEventEditor::update(m_configuration, index, key, value))
-    return;
-  invalidateResults();
-  emit configurationChanged();
-}
-
-void GuiController::removeCanvasEvent(int index) {
-  if (!CanvasEventEditor::remove(m_configuration, index))
-    return;
-  invalidateResults();
-  emit configurationChanged();
-}
-
-void GuiController::setComponentValue(const QString &kind,
-                                      const QString &componentId,
-                                      const QString &key, double value) {
-  if (!std::isfinite(value))
-    return;
-  const ComponentParameterEditResult result = ComponentParameterEditor::apply(
-      m_configuration, m_templateId, kind, componentId, key, value);
-  if (!result.changed)
-    return;
-  emit configurationChanged();
-  appendLog(result.logMessage);
-}
-
-bool GuiController::isComponentParameterEditable(const QString &componentId,
-                                                 const QString &key) const {
-  return ComponentParameterEditor::isEditable(m_configuration, m_templateId,
-                                              componentId, key);
-}
-
-bool GuiController::isComponentParameterDisplayable(
-    const QString &componentId, const QString &key, const QString &kind,
-    const QString &listKey) const {
-  return ComponentParameterEditor::isDisplayable(m_configuration, componentId,
-                                                 key, kind, listKey);
-}
-
-bool GuiController::setComponentValues(const QVariantList &edits) {
-  if (edits.isEmpty() || m_running || m_previewing)
-    return false;
-
-  QVariantMap updatedConfiguration = m_configuration;
-  QStringList editMessages;
-  if (!ComponentParameterEditor::applyBatch(updatedConfiguration, m_templateId,
-                                            edits, &editMessages))
-    return false;
-  if (updatedConfiguration == m_configuration)
-    return true;
-
-  m_batchEditing = true;
-  m_configuration = updatedConfiguration;
-  emit configurationChanged();
-  m_batchEditing = false;
-
-  for (const QString &message : editMessages)
-    appendLog(message);
-  recordUndoSnapshot();
-  return true;
-}
-
-void GuiController::setConfigurationString(const QString &key,
-                                           const QString &value) {
-  if (m_configuration.value(key).toString() == value)
-    return;
-  m_configuration.insert(key, value);
-  emit configurationChanged();
 }
 
 void GuiController::addBus() {

@@ -1479,3 +1479,14 @@ blank/starter model setup, and snapshot-based undo/redo now live in
 service wiring; undo merge behavior and emitted state signals are unchanged.
 The macOS Release GUI built, and the benchmark-switching, project-persistence,
 and undo/redo checks passed (3/3). Linux and Windows validation remain pending.
+
+## Controller parameter and event editing extraction (2026-12-04)
+
+Scalar case values, component parameter queries and edits, batched component
+edits, and configuration strings now live in `GuiControllerParameters.cpp`.
+Scheduled canvas event create/update/remove operations and mechanical setpoint
+capability checks now live in `GuiControllerEvents.cpp`. Both modules continue
+to use the existing shared editor/policy services and preserve the same QML
+facade, signals, logging, result invalidation, and undo behavior. The macOS
+Release GUI build passed, as did focused canvas-settings, scheduled-event, and
+undo/redo checks (3/3). Linux and Windows validation remain pending.
