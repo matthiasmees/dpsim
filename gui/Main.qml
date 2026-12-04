@@ -194,6 +194,7 @@ ApplicationWindow {
 	property bool dragCommitInProgress: false
 	property bool fitCanvasAfterLayout: false
 	property bool fitCanvasViewActive: false
+	property int canvasViewInteractionGeneration: 0
 	Timer {
 		id: canvasWorkspacePersistTimer
 		interval: 60
@@ -286,8 +287,12 @@ ApplicationWindow {
 		function onLayoutingChanged() {
 			if (!guiController.layouting && rootWindow.fitCanvasAfterLayout) {
 				rootWindow.fitCanvasAfterLayout = false
+				var fitGeneration = rootWindow.canvasViewInteractionGeneration
 				Qt.callLater(function() {
-					Qt.callLater(function() { rootWindow.fitCanvasView() })
+					Qt.callLater(function() {
+						if (rootWindow.canvasViewInteractionGeneration === fitGeneration)
+							rootWindow.fitCanvasView()
+					})
 				})
 			}
 		}
@@ -436,6 +441,9 @@ ApplicationWindow {
 	}
 
 	function zoomCanvas(factor) {
+		// The initial-fit content-size handlers must not recenter on this scale
+		// change; zoomCanvas restores the point under the viewport center below.
+		cancelCanvasAutoFit()
 		var oldScale = Math.max(0.01, networkCanvas.scaleFactor)
 		var centerX = (canvasViewport.contentX + canvasViewport.width / 2 - canvasScene.x) / oldScale
 		var centerY = (canvasViewport.contentY + canvasViewport.height / 2 - canvasScene.y) / oldScale
@@ -651,7 +659,11 @@ ApplicationWindow {
 		// Very large editable networks use a synchronous grid fallback.
 		if (fitCanvasAfterLayout && !guiController.layouting) {
 			fitCanvasAfterLayout = false
-			Qt.callLater(function() { rootWindow.fitCanvasView() })
+			var fitGeneration = canvasViewInteractionGeneration
+			Qt.callLater(function() {
+				if (canvasViewInteractionGeneration === fitGeneration)
+					rootWindow.fitCanvasView()
+			})
 		}
 	}
 
@@ -1569,6 +1581,12 @@ ApplicationWindow {
 	}
 
 	function fitCanvasView() { fitCanvasTimer.restart() }
+	function cancelCanvasAutoFit() {
+		canvasViewInteractionGeneration += 1
+		fitCanvasAfterLayout = false
+		fitCanvasViewActive = false
+		fitCanvasTimer.stop()
+	}
 	function applyCanvasViewFit() {
 		applyingWorkspaceState = true
 		fitCanvasViewActive = rootWindow.diagramBuses().length > 0
@@ -3205,6 +3223,7 @@ ApplicationWindow {
 								clip: true
 								boundsBehavior: Flickable.StopAtBounds
 								flickableDirection: Flickable.HorizontalAndVerticalFlick
+								onMovementStarted: rootWindow.cancelCanvasAutoFit()
 								contentWidth: Math.max(width, diagram.layoutWidth * diagram.scaleFactor)
 								contentHeight: Math.max(height, diagram.layoutHeight * diagram.scaleFactor)
 								ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }

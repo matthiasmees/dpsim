@@ -99,7 +99,11 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
   }
   auto *networkCanvas = findStressVisualItem(window->contentItem(),
                                              QStringLiteral("networkCanvas"));
-  if (!networkCanvas) {
+  auto *canvasViewport = findStressVisualItem(
+      window->contentItem(), QStringLiteral("canvasViewport"));
+  auto *canvasScene = findStressVisualItem(window->contentItem(),
+                                           QStringLiteral("canvasScene"));
+  if (!networkCanvas || !canvasViewport || !canvasScene) {
     QTextStream(stderr) << "Layout/zoom stress test has no canvas item.\n";
     return EXIT_FAILURE;
   }
@@ -345,6 +349,10 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
 
       const double scaleBeforeZoomButtons =
           networkCanvas->property("scaleFactor").toDouble();
+      const QPointF viewportCenter(canvasViewport->width() / 2.0,
+                                   canvasViewport->height() / 2.0);
+      const QPointF scenePointBeforeZoom =
+          canvasViewport->mapToItem(canvasScene, viewportCenter);
       QElapsedTimer zoomOutTimer;
       zoomOutTimer.start();
       const qsizetype zoomOutClicksBefore = zoomOutButtonClicks.size();
@@ -380,9 +388,24 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           scaleAfterZoomIn >= scaleAfterZoomOut - 1e-6 &&
           (scaleAfterZoomOut < scaleBeforeZoomButtons - 1e-6 ||
            scaleAfterZoomIn > scaleAfterZoomOut + 1e-6);
+      const QPointF scenePointAfterZoom =
+          canvasViewport->mapToItem(canvasScene, viewportCenter);
+      const double zoomAnchorDriftPixels =
+          std::hypot(scenePointAfterZoom.x() - scenePointBeforeZoom.x(),
+                     scenePointAfterZoom.y() - scenePointBeforeZoom.y()) *
+          canvasScene->scale();
+      const bool zoomAnchorPreserved =
+          !window->property("fitCanvasViewActive").toBool() &&
+          zoomAnchorDriftPixels <= 2.0;
+      uiButtonInteractionsWorked =
+          uiButtonInteractionsWorked && zoomAnchorPreserved;
       if (!uiButtonInteractionsWorked && uiButtonFailure.isEmpty())
         uiButtonFailure =
-            QStringLiteral("zoom button activation did not restore the scale");
+            QStringLiteral("zoom anchoring failed (drift %1 px, auto-fit active %2, clicked %3/%4)")
+                .arg(zoomAnchorDriftPixels, 0, 'f', 2)
+                .arg(window->property("fitCanvasViewActive").toBool())
+                .arg(zoomOutClicked)
+                .arg(zoomInClicked);
       QElapsedTimer uiLayoutWait;
       uiLayoutWait.start();
       while (controller.layouting() && uiLayoutWait.elapsed() < 90000) {

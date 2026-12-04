@@ -1548,3 +1548,16 @@ claim that the full scope is complete.
   maximum zoom-button latency was 134 ms, still above the 50 ms target; layout
   duration varied from earlier desktop captures, so no end-to-end speedup is
   claimed. The reported wait/force-quit issue remains unreproduced.
+- Auto-fit/zoom race (2026-12-04): profiling and the viewport-anchor assertion
+  exposed queued auto-fit work recentering the canvas after a user zoom while
+  layout was completing. Manual zoom/pan now cancels the pending fit timer and
+  invalidates queued fit callbacks with a view-interaction generation. The
+  stress verifier checks the viewport-center anchor; it passed five consecutive
+  offscreen runs and the active XCB workflow. A follow-up profile measured
+  `centerFittedCanvasViewport` at 0.001 s and workspace persistence at 0.042 s,
+  down from 1.587 s and 1.298 s in the prior trace; the zoom function's max
+  recorded time decreased from 145.6 ms to 91.5 ms. Profiler timings are
+  instrumented comparisons, not production latencies. Full Linux Release CTest
+  passed 59/59 in 180.10 s. The XCB IEEE118 heartbeat gap was 141 ms and zoom
+  button latency 94 ms, still above the 50 ms target; overall responsiveness
+  remains under investigation.

@@ -180,3 +180,28 @@ took 5,211 ms, the request/zoom/pan batch 879 ms, the maximum heartbeat gap
 captures, layout duration varied substantially; no overall speedup is
 claimed. The 50 ms interaction target is still exceeded, and a visible freeze
 with a thread backtrace remains an open investigation.
+
+## Zoom and auto-fit cancellation follow-up (2026-12-04)
+
+The next profiler trace showed that a scale change could trigger content-size
+handlers while initial-fit mode was still active. Those handlers recentered and
+synchronously persisted the workspace before `zoomCanvas` restored the
+viewport anchor. A separate queued fit from a finishing layout could also run
+after a manual zoom and replace the user's view. Manual zoom and Flickable
+movement now cancel fit mode, stop the pending fit timer, and invalidate
+queued layout-fit callbacks with a view-interaction generation. The stress
+verifier checks that the viewport center remains on the same canvas point
+after zoom. It passed five consecutive offscreen runs and the active XCB
+workflow.
+
+In comparable profiler captures, `centerFittedCanvasViewport` dropped from
+1.587 s over 178 calls to 0.001 s over 390 calls, and synchronous
+`persistProjectWorkspaceState` from 1.298 s over 141 calls to 0.042 s over 7
+calls. `zoomCanvas` fell from 5.747 s / 145.6 ms maximum to 5.475 s / 91.5 ms
+maximum across 186 calls. These instrumented figures show less redundant
+recenter/persistence work but do not prove an overall UI speedup. With the
+profiling endpoint disabled, the full Linux Release CTest suite passed 59/59
+in 180.10 seconds. An XCB stress run passed with IEEE118 at 4,553 ms layout,
+1,312 ms request/zoom/pan batch, 141 ms maximum heartbeat gap, and 94 ms
+maximum zoom-button latency. The 50 ms interaction target and visible freeze
+reproduction remain open.
