@@ -1590,3 +1590,12 @@ project-wide workspace serialization and window visibility/image-export
 coordination. The macOS Release GUI target builds, and the existing
 `dpsim-gui-plot-workspace` scenario passes after extraction. Linux and Windows
 runtime/persistence validation remain pending.
+
+## Properties editor state extraction follow-up (2026-12-04)
+
+`PropertiesEditorState.qml` now owns selected component data lookup, parameter
+row formatting/editability, component title lookup, and selected-value lookup.
+`Main.qml` keeps compatibility functions for the editor and verifier callers;
+selection and edit commands remain in the host, with parameter validation in the
+controller. The macOS Release GUI target builds with the extracted QML type.
+Linux and Windows builds and editor interaction validation remain pending.
