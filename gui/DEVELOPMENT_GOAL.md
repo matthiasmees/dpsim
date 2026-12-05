@@ -2073,3 +2073,12 @@ must be consistent across source types and operating systems.
   tracking/stability (late P/Q about 1.65 kW/69.7 kvar DP and 4.27 kW/70.0
   kvar EMT; peak frequency about 51.76 Hz), so long-run GFM behavior remains an
   open model-level issue and is not claimed fixed.
+- Imported CIM transformer parameter editing (2026-12-05): the shared editor
+  now allows validated ratio, rating, impedance, and magnetizing-branch edits
+  on CIM transformers; invalid winding or magnetizing combinations are rejected
+  before mutation. The Parameter Overview exposes these fields, and the canvas
+  verifier changes transformer ratio through the QML editor and confirms the
+  shared PF/DP/EMT case parser receives the new ratio on IEEE39/118. The three
+  bundled CIM canvas checks pass; IEEE9 correctly exercises the no-transformer
+  case. Other imported-CIM edit propagation remains partial. `examples/cim/`
+  remains untouched and unexecuted.

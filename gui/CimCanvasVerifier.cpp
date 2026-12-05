@@ -2,6 +2,7 @@
 
 #include "CimCanvasVerifier.h"
 
+#include "DpsimNetworkCaseSpec.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiController.h"
 
@@ -602,6 +603,78 @@ int run(QObject *root, GuiController &controller,
               .arg(fullNameTooltip)
               .arg(fullParameterTooltip)
               .toStdString());
+
+    bool cimTransformerEditPropagated = transformers.isEmpty();
+    QVariantMap transformerForEdit;
+    if (!transformers.isEmpty()) {
+      for (const QVariant &value : transformers) {
+        const QVariantMap transformer = value.toMap();
+        if (transformer.value(QStringLiteral("ratioAbs"))
+                .canConvert<double>()) {
+          transformerForEdit = transformer;
+          break;
+        }
+      }
+      const QString transformerEditId =
+          transformerForEdit.value(QStringLiteral("id")).toString();
+      const double originalTransformerRatio =
+          transformerForEdit.value(QStringLiteral("ratioAbs")).toDouble();
+      const double editedTransformerRatio = originalTransformerRatio * 1.01;
+      root->setProperty("parameterTableTabIndex", 1);
+      root->setProperty("parameterTableSearch", transformerEditId);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      QQuickItem *transformerRatioCell =
+          !transformerEditId.isEmpty()
+              ? findVisualItem(overviewWindow->contentItem(),
+                               QStringLiteral("parameterTableCell_%1_ratioAbs")
+                                   .arg(transformerEditId))
+              : nullptr;
+      if (transformerRatioCell)
+        transformerRatioCell->setProperty("editing", true);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      QQuickItem *transformerRatioInput =
+          !transformerEditId.isEmpty()
+              ? findVisualItem(overviewWindow->contentItem(),
+                               QStringLiteral("parameterTableValue_%1_ratioAbs")
+                                   .arg(transformerEditId))
+              : nullptr;
+      if (transformerRatioInput) {
+        transformerRatioInput->forceActiveFocus();
+        transformerRatioInput->setProperty(
+            "text", QString::number(editedTransformerRatio, 'g', 12));
+        QMetaObject::invokeMethod(transformerRatioInput, "editingFinished");
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      }
+      const bool invalidTransformerRatioRejected =
+          !controller.setComponentValue(QStringLiteral("transformer"),
+                                        transformerEditId,
+                                        QStringLiteral("ratioAbs"), 0.0);
+      const GuiNetworkCase::CaseSpec editedCase =
+          GuiNetworkCase::parse(controller.configuration());
+      const auto parsedTransformer = std::find_if(
+          editedCase.transformers.cbegin(), editedCase.transformers.cend(),
+          [&transformerEditId](const GuiNetworkCase::TransformerSpec &value) {
+            return value.id == transformerEditId;
+          });
+      cimTransformerEditPropagated =
+          transformerRatioInput && invalidTransformerRatioRejected &&
+          parsedTransformer != editedCase.transformers.cend() &&
+          std::abs(parsedTransformer->ratio - editedTransformerRatio) < 1e-12 &&
+          controller.isComponentParameterEditable(transformerEditId,
+                                                  QStringLiteral("ratioAbs"));
+      if (!cimTransformerEditPropagated)
+        throw std::runtime_error(
+            QStringLiteral("Imported CIM transformer ratio edit did not reach "
+                           "the shared DP/EMT case model (editor=%1, invalid "
+                           "ratio rejected=%2, ID=%3, original=%4, "
+                           "requested=%5).")
+                .arg(transformerRatioInput != nullptr)
+                .arg(invalidTransformerRatioRejected)
+                .arg(transformerEditId)
+                .arg(originalTransformerRatio)
+                .arg(editedTransformerRatio)
+                .toStdString());
+    }
     root->setProperty("parameterTableExpanded", false);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     if (root->findChild<QObject *>(QStringLiteral("parameterTableDock")))

@@ -81,6 +81,8 @@ QtObject {
 					benchmarkEditable = ["activePowerMw", "reactivePowerMvar", "activePowerKw", "reactivePowerKvar"].includes(key)
 				else if (hostWindow.selectedComponentKind === "line")
 					benchmarkEditable = ["resistanceOhm", "inductanceH", "capacitanceF"].includes(key) || (isIeee9BaseComponent && key === "conductanceS")
+				else if (hostWindow.selectedComponentKind === "transformer" && controller.templateId === "cim-import")
+					benchmarkEditable = ["resistanceOhm", "inductanceH", "ratioAbs", "ratedPowerVA", "noLoadCurrentPu", "noLoadLossPu"].includes(key)
 				else if (hostWindow.selectedComponentKind === "transformer" && controller.templateId === "ieee9-pf")
 					benchmarkEditable = ["resistanceOhm", "inductanceH"].includes(key) || (isIeee9BaseComponent && ["nominalVoltagePrimaryV", "nominalVoltageSecondaryV", "ratioAbs"].includes(key))
 			}

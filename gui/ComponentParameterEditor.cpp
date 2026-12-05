@@ -288,6 +288,50 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
     }
     return {};
   }
+  if (kind == QStringLiteral("transformer") &&
+      templateId == QStringLiteral("cim-import")) {
+    static const QSet<QString> supportedKeys{
+        QStringLiteral("resistanceOhm"),   QStringLiteral("inductanceH"),
+        QStringLiteral("ratioAbs"),        QStringLiteral("ratedPowerVA"),
+        QStringLiteral("noLoadCurrentPu"), QStringLiteral("noLoadLossPu")};
+    if (!supportedKeys.contains(key) || value < 0.0 || value > 1e12 ||
+        ((key == QStringLiteral("ratioAbs") ||
+          key == QStringLiteral("ratedPowerVA") ||
+          key == QStringLiteral("noLoadCurrentPu") ||
+          key == QStringLiteral("noLoadLossPu")) &&
+         value <= 0.0))
+      return {};
+    QVariantList transformers =
+        configuration.value(QStringLiteral("transformers")).toList();
+    for (QVariant &entry : transformers) {
+      QVariantMap transformer = entry.toMap();
+      if (transformer.value(QStringLiteral("id")).toString() != componentId)
+        continue;
+      if (transformer.value(key).isValid() &&
+          transformer.value(key).toDouble() == value)
+        return {false, true, {}};
+      transformer.insert(key, value);
+      const double resistance =
+          transformer.value(QStringLiteral("resistanceOhm")).toDouble();
+      const double inductance =
+          transformer.value(QStringLiteral("inductanceH")).toDouble();
+      const double noLoadCurrent =
+          transformer.value(QStringLiteral("noLoadCurrentPu"), 0.01).toDouble();
+      const double noLoadLoss =
+          transformer.value(QStringLiteral("noLoadLossPu"), 1e-3).toDouble();
+      if ((resistance == 0.0 && inductance == 0.0) ||
+          !std::isfinite(noLoadCurrent) || !std::isfinite(noLoadLoss) ||
+          noLoadLoss <= 0.0 || noLoadCurrent <= noLoadLoss)
+        return {};
+      entry = transformer;
+      configuration.insert(QStringLiteral("transformers"), transformers);
+      return {true, true,
+              QStringLiteral("Updated %1 on CIM transformer %2; run the case "
+                             "to refresh results.")
+                  .arg(key, componentId)};
+    }
+    return {};
+  }
   if (kind == QStringLiteral("load")) {
     const QSet<QString> supportedKeys = {QStringLiteral("activePowerW"),
                                          QStringLiteral("activePowerKw"),
@@ -592,6 +636,14 @@ bool ComponentParameterEditor::isEditable(const QVariantMap &configuration,
   const QVariantMap transformer = itemForId(QStringLiteral("transformers"));
   const QVariantMap extraTransformer =
       itemForId(QStringLiteral("extraTransformers"));
+  if (!transformer.isEmpty() && hasNumericValue(transformer, false) &&
+      templateId == QStringLiteral("cim-import")) {
+    static const QSet<QString> keys{
+        QStringLiteral("resistanceOhm"),   QStringLiteral("inductanceH"),
+        QStringLiteral("ratioAbs"),        QStringLiteral("ratedPowerVA"),
+        QStringLiteral("noLoadCurrentPu"), QStringLiteral("noLoadLossPu")};
+    return keys.contains(key);
+  }
   if (((!transformer.isEmpty() && hasNumericValue(transformer, false)) ||
        (!extraTransformer.isEmpty() &&
         hasNumericValue(extraTransformer, false))) &&
@@ -679,9 +731,14 @@ bool ComponentParameterEditor::isDisplayable(const QVariantMap &configuration,
       QStringLiteral("resistanceOhm"), QStringLiteral("inductanceH"),
       QStringLiteral("capacitanceF"), QStringLiteral("conductanceS")};
   static const QSet<QString> transformerFields{
-      QStringLiteral("resistanceOhm"), QStringLiteral("inductanceH"),
+      QStringLiteral("resistanceOhm"),
+      QStringLiteral("inductanceH"),
       QStringLiteral("nominalVoltagePrimaryV"),
-      QStringLiteral("nominalVoltageSecondaryV"), QStringLiteral("ratioAbs")};
+      QStringLiteral("nominalVoltageSecondaryV"),
+      QStringLiteral("ratioAbs"),
+      QStringLiteral("ratedPowerVA"),
+      QStringLiteral("noLoadCurrentPu"),
+      QStringLiteral("noLoadLossPu")};
   static const QSet<QString> sourceFields{
       QStringLiteral("activePowerW"),
       QStringLiteral("activePowerKw"),
