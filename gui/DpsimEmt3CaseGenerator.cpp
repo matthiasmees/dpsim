@@ -1272,37 +1272,19 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
             component.parameters
                 .value(QStringLiteral("reactivePowerDroopGain"), 1.0 / 15.0)
                 .toDouble();
-        const double reactiveDroopCutoffHz =
-            component.parameters
-                .value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
-                .toDouble();
-        const double gridCurrentFeedforward =
-            component.parameters
-                .value(QStringLiteral("gridCurrentFeedforward"), 0.0)
-                .toDouble();
-        const double virtualResistance =
-            component.parameters
-                .value(QStringLiteral("virtualResistanceOhm"), 0.0)
-                .toDouble();
-        const double virtualReactance =
-            component.parameters
-                .value(QStringLiteral("virtualReactanceOhm"), 0.0)
-                .toDouble();
         if (!std::isfinite(ratedApparentPower) || ratedApparentPower <= 0.0 ||
             !std::isfinite(virtualInertia) || virtualInertia <= 0.0 ||
             !std::isfinite(damping) || damping < 0.0 ||
             !std::isfinite(voltageDroop) || voltageDroop < 0.0 ||
             !std::isfinite(reactiveIntegralGain) ||
             reactiveIntegralGain < 0.0 || !std::isfinite(reactiveDroop) ||
-            reactiveDroop < 0.0 || !std::isfinite(reactiveDroopCutoffHz) ||
-            reactiveDroopCutoffHz < 0.0 ||
-            !std::isfinite(gridCurrentFeedforward) ||
-            !std::isfinite(virtualResistance) || virtualResistance < 0.0 ||
-            !std::isfinite(virtualReactance))
+            reactiveDroop < 0.0 ||
+            !isValidGfmControllerConfiguration(component.parameters))
           errors << QStringLiteral(
                         "%1 needs positive virtual inertia and finite, "
-                        "non-negative damping/droop settings and valid "
-                        "virtual impedance/feedforward parameters.")
+                        "non-negative damping/droop settings, a positive "
+                        "power-filter cutoff, and valid virtual "
+                        "impedance/feedforward parameters.")
                         .arg(component.id);
       }
       if (component.kind ==

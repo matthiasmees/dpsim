@@ -2060,6 +2060,15 @@ must be consistent across source types and operating systems.
 - GFM active-damping baseline (2026-12-05): GUI DP/EMT builders and generated
   C++ now default active damping to zero, matching the Core GFM example's
   explicitly sign-cautious baseline; diagnostic CLI tuning can override it.
+  Blank Canvas now exposes active damping and power-filter cutoff in the GFM
+  property editor. The generator rejects non-finite/negative active damping
+  and non-positive/non-finite filter cutoff values, and the EMT canvas UI check
+  confirms both settings are editable and emitted in generated C++. Shared GFM
+  validation now also protects DP/EMT preflight for both Blank Canvas and
+  network generator configurations. The macOS Release GUI build and focused
+  network-validator/Canvas UI checks passed (2/2). The macOS app-icon bundle
+  executable has been refreshed and its signature verified; a running app
+  process still needs relaunching to load it.
   The 0.2 s DP/EMT parity check passes. A 2 s run still fails setpoint
   tracking/stability (late P/Q about 1.65 kW/69.7 kvar DP and 4.27 kW/70.0
   kvar EMT; peak frequency about 51.76 Hz), so long-run GFM behavior remains an

@@ -212,6 +212,51 @@ int verifyNetworkValidator() {
            .value(QStringLiteral("errors"))
            .toStringList()
            .isEmpty();
+  QVariantMap invalidCanvasGfmConfiguration = gfmEventConfiguration;
+  invalidCanvasGfmConfiguration.remove(QStringLiteral("events"));
+  QVariantList invalidCanvasGfmComponents =
+      invalidCanvasGfmConfiguration.value(QStringLiteral("emt3Components"))
+          .toList();
+  QVariantMap invalidCanvasGfm = invalidCanvasGfmComponents.first().toMap();
+  QVariantMap invalidCanvasGfmParameters =
+      invalidCanvasGfm.value(QStringLiteral("parameters")).toMap();
+  invalidCanvasGfmParameters.insert(QStringLiteral("powerFilterCutoffHz"),
+                                    0.0);
+  invalidCanvasGfm.insert(QStringLiteral("parameters"),
+                          invalidCanvasGfmParameters);
+  invalidCanvasGfmComponents[0] = invalidCanvasGfm;
+  invalidCanvasGfmConfiguration.insert(QStringLiteral("emt3Components"),
+                                       invalidCanvasGfmComponents);
+  const QStringList invalidCanvasGfmErrors =
+      NetworkValidator::validate(QStringLiteral("DP"),
+                                 QStringLiteral("emt3-canvas"),
+                                 invalidCanvasGfmConfiguration)
+          .value(QStringLiteral("errors"))
+          .toStringList();
+  QVariantMap invalidNetworkGfmConfiguration = benchmarkGfmEventConfiguration;
+  invalidNetworkGfmConfiguration.remove(QStringLiteral("events"));
+  QVariantList invalidNetworkGfmGenerators =
+      invalidNetworkGfmConfiguration.value(QStringLiteral("generators"))
+          .toList();
+  QVariantMap invalidNetworkGfm = invalidNetworkGfmGenerators.last().toMap();
+  invalidNetworkGfm.insert(
+      QStringLiteral("modelParameters"),
+      QVariantMap{{QStringLiteral("activeDampingGain"), -1.0}});
+  invalidNetworkGfmGenerators.last() = invalidNetworkGfm;
+  invalidNetworkGfmConfiguration.insert(QStringLiteral("generators"),
+                                        invalidNetworkGfmGenerators);
+  const QStringList invalidNetworkGfmErrors =
+      NetworkValidator::validate(QStringLiteral("EMT"),
+                                 QStringLiteral("ieee39"),
+                                 invalidNetworkGfmConfiguration)
+          .value(QStringLiteral("errors"))
+          .toStringList();
+  const bool invalidCanvasGfmControllerRejected =
+      invalidCanvasGfmErrors.join(QLatin1Char('\n'))
+          .contains(QStringLiteral("GFM 'inv1' has invalid controller"));
+  const bool invalidNetworkGfmControllerRejected =
+      invalidNetworkGfmErrors.join(QLatin1Char('\n'))
+          .contains(QStringLiteral("GFM 'benchmark_gfm' has invalid controller"));
   const QStringList invalidErrors =
       invalid.value(QStringLiteral("errors")).toStringList();
   const QStringList invalidComponentIds =
@@ -404,6 +449,8 @@ int verifyNetworkValidator() {
       !inverterEventAccepted || !inverterEventRejectedInDp ||
       !gfmEventAccepted || !benchmarkGfmEventAccepted ||
       !benchmarkGfmEventRejectedInDp || !danglingBusRejected ||
+      !invalidCanvasGfmControllerRejected ||
+      !invalidNetworkGfmControllerRejected ||
       !oneBusGroundingAccepted || !danglingBenchmarkReferenceRejected ||
       !missingPowerFlowReferenceRejected || !gfmPowerFlowReferenceAccepted ||
       !benchmarkValidationErrors.isEmpty() || !unsupportedComponentRejected ||
@@ -418,6 +465,10 @@ int verifyNetworkValidator() {
         << ", EMT GFM event=" << gfmEventAccepted
         << ", benchmark generator-list GFM event=" << benchmarkGfmEventAccepted
         << ", benchmark DP GFM rejection=" << benchmarkGfmEventRejectedInDp
+        << ", invalid canvas GFM settings="
+        << invalidCanvasGfmControllerRejected
+        << ", invalid network GFM settings="
+        << invalidNetworkGfmControllerRejected
         << ", DP inverter rejection=" << inverterEventRejectedInDp
         << ", dangling bus=" << danglingBusRejected
         << ", one-bus grounded branch=" << oneBusGroundingAccepted

@@ -2,9 +2,44 @@
 
 #pragma once
 
+#include <QMetaType>
+#include <QVariant>
 #include <QVariantMap>
 
 #include <cmath>
+#include <limits>
+
+inline bool isValidGfmControllerConfiguration(const QVariantMap &parameters) {
+  const auto value = [&parameters](const QString &key, double fallback) {
+    if (!parameters.contains(key))
+      return fallback;
+    const QVariant raw = parameters.value(key);
+    if (raw.metaType().id() == QMetaType::Bool)
+      return std::numeric_limits<double>::quiet_NaN();
+    bool ok = false;
+    const double result = raw.toDouble(&ok);
+    return ok ? result : std::numeric_limits<double>::quiet_NaN();
+  };
+  const double activeDampingGain =
+      value(QStringLiteral("activeDampingGain"), 0.0);
+  const double powerFilterCutoffHz =
+      value(QStringLiteral("powerFilterCutoffHz"), 100.0);
+  const double reactiveDroopCutoffHz =
+      value(QStringLiteral("reactiveDroopCutoffHz"), 10.0);
+  const double gridCurrentFeedforward =
+      value(QStringLiteral("gridCurrentFeedforward"), 0.0);
+  const double virtualResistanceOhm =
+      value(QStringLiteral("virtualResistanceOhm"), 0.0);
+  const double virtualReactanceOhm =
+      value(QStringLiteral("virtualReactanceOhm"), 0.0);
+  return std::isfinite(activeDampingGain) && activeDampingGain >= 0.0 &&
+         std::isfinite(powerFilterCutoffHz) && powerFilterCutoffHz > 0.0 &&
+         std::isfinite(reactiveDroopCutoffHz) &&
+         reactiveDroopCutoffHz >= 0.0 &&
+         std::isfinite(gridCurrentFeedforward) &&
+         std::isfinite(virtualResistanceOhm) && virtualResistanceOhm >= 0.0 &&
+         std::isfinite(virtualReactanceOhm);
+}
 
 struct GfmPhysicalParameters {
   double filterInductanceH = 0.0;

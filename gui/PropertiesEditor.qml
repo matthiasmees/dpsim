@@ -142,6 +142,8 @@ Rectangle {
 								{ key: "reactiveIntegralGain", label: "Reactive power integral gain", value: 0.3 },
 								{ key: "reactivePowerDroopGain", label: "Reactive power droop · pu/pu", value: 1.0 / 15.0 },
 								{ key: "reactiveDroopCutoffHz", label: "Reactive droop cutoff · Hz", value: 10.0 },
+								{ key: "activeDampingGain", label: "Active damping gain", value: 0.0 },
+								{ key: "powerFilterCutoffHz", label: "Power filter cutoff · Hz", value: 100.0, minimum: 0.000001 },
 								{ key: "gridCurrentFeedforward", label: "Grid current feedforward", value: 0.0, minimum: -1e9 },
 								{ key: "virtualResistanceOhm", label: "Virtual resistance · Ω", value: 0.0 },
 								{ key: "virtualReactanceOhm", label: "Virtual reactance · Ω", value: 0.0, minimum: -1e9 }

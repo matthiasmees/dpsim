@@ -1,5 +1,6 @@
 #include "NetworkValidator.h"
 #include "Emt3ComponentCatalog.h"
+#include "GfmParameterScaling.h"
 
 #include <QSet>
 #include <QStringList>
@@ -16,6 +17,15 @@ bool isLoadKind(QString kind) {
 
 bool isSwitchKind(QString kind) {
   return kind.toLower().contains(QStringLiteral("switch"));
+}
+
+QString invalidGfmControllerMessage(const QString &id) {
+  return QStringLiteral(
+             "GFM '%1' has invalid controller settings: active damping and "
+             "reactive droop cutoff must be non-negative, power filter cutoff "
+             "must be positive, virtual resistance must be non-negative, and "
+             "virtual reactance/feedforward values must be finite.")
+      .arg(id);
 }
 
 void collectComponents(const QVariantList &components,
@@ -254,8 +264,16 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     }
     if (kind == QStringLiteral("vsi-average-dq"))
       setpointInverters.insert(id);
-    else if (kind == QStringLiteral("ssn-gfm"))
+    else if (kind == QStringLiteral("ssn-gfm")) {
       setpointGfms.insert(id);
+      if (dynamic &&
+          !isValidGfmControllerConfiguration(
+              component.value(QStringLiteral("parameters")).toMap())) {
+        errors << invalidGfmControllerMessage(id);
+        if (!id.isEmpty())
+          errorComponentIds.insert(id);
+      }
+    }
 
     const QVariantMap descriptor = emt3ComponentDescriptor(kind);
     if (id.isEmpty()) {
@@ -334,9 +352,18 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   for (const QVariant &entry :
        configuration.value(QStringLiteral("generators")).toList()) {
     const QVariantMap generator = entry.toMap();
-    if (generator.value(QStringLiteral("modelKind")).toString() ==
+    if (generator.value(QStringLiteral("modelKind")).toString() !=
         QStringLiteral("ssn-gfm"))
-      setpointGfms.insert(generator.value(QStringLiteral("id")).toString());
+      continue;
+    const QString id = generator.value(QStringLiteral("id")).toString();
+    setpointGfms.insert(id);
+    if (dynamic && !isValidGfmControllerConfiguration(
+                       generator.value(QStringLiteral("modelParameters"))
+                           .toMap())) {
+      errors << invalidGfmControllerMessage(id);
+      if (!id.isEmpty())
+        errorComponentIds.insert(id);
+    }
   }
 
   if (dynamic && std::isfinite(duration) && duration > 0.0) {

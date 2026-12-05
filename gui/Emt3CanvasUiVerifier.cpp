@@ -919,6 +919,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const bool gfmVirtualReactanceEditable =
       controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
                                    QStringLiteral("virtualReactanceOhm"), -4.0);
+  const bool gfmActiveDampingEditable = controller.setComponentValue(
+      QStringLiteral("ssn-gfm"), ssnGfm,
+      QStringLiteral("activeDampingGain"), 0.75);
+  const bool gfmPowerFilterCutoffEditable = controller.setComponentValue(
+      QStringLiteral("ssn-gfm"), ssnGfm,
+      QStringLiteral("powerFilterCutoffHz"), 80.0);
+  const bool invalidGfmPowerFilterRejectedByEditor =
+      !controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
+                                    QStringLiteral("powerFilterCutoffHz"),
+                                    0.0);
   controller.setComponentValue(QStringLiteral("vsi-average-dq"), averageDqVsi,
                                QStringLiteral("activePowerW"), 1000.0);
   controller.setComponentValue(QStringLiteral("vsi-state-space"), stateSpaceVsi,
@@ -964,6 +974,30 @@ int verifyEmt3CanvasUi(GuiController &controller,
           .toStringList()
           .join(QLatin1Char(' '))
           .contains(QStringLiteral("virtual impedance"));
+  QVariantMap invalidGfmFilterConfiguration = controller.configuration();
+  QVariantList invalidGfmFilterComponents =
+      invalidGfmFilterConfiguration.value(QStringLiteral("emt3Components"))
+          .toList();
+  for (QVariant &entry : invalidGfmFilterComponents) {
+    QVariantMap component = entry.toMap();
+    if (component.value(QStringLiteral("id")).toString() != ssnGfm)
+      continue;
+    QVariantMap parameters =
+        component.value(QStringLiteral("parameters")).toMap();
+    parameters.insert(QStringLiteral("powerFilterCutoffHz"), 0.0);
+    component.insert(QStringLiteral("parameters"), parameters);
+    entry = component;
+    break;
+  }
+  invalidGfmFilterConfiguration.insert(
+      QStringLiteral("emt3Components"), invalidGfmFilterComponents);
+  const QVariantMap invalidGfmFilterGeneration =
+      DpsimEmt3CaseGenerator::generate(invalidGfmFilterConfiguration);
+  const bool invalidGfmFilterRejected =
+      invalidGfmFilterGeneration.value(QStringLiteral("errors"))
+          .toStringList()
+          .join(QLatin1Char(' '))
+          .contains(QStringLiteral("non-negative damping/droop"));
   const QString editableTransformer =
       controller.createComponent(QStringLiteral("transformer"), 0.55, 0.5);
   controller.setComponentValue(QStringLiteral("transformer"),
@@ -1317,7 +1351,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const bool gfmSettingsGenerated =
       generatedSource.contains(
           QStringLiteral("setGridCurrentFeedforward(0.125)")) &&
-      generatedSource.contains(QStringLiteral("setVirtualImpedance(3, -4)"));
+      generatedSource.contains(QStringLiteral("setVirtualImpedance(3, -4)")) &&
+      generatedSource.contains(QStringLiteral("      0.75, 80,"));
   const int feedforwardCall =
       generatedSource.indexOf(QStringLiteral("setGridCurrentFeedforward"));
   const QString gfmSettingsSnippet =
@@ -1338,8 +1373,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
           QStringLiteral("EMT::Ph3::SSN::Full_Serial_RLC")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFM")) &&
       gfmFeedforwardEditable && gfmVirtualResistanceEditable &&
-      gfmVirtualReactanceEditable && gfmSettingsGenerated &&
-      invalidGfmResistanceRejected &&
+      gfmVirtualReactanceEditable && gfmActiveDampingEditable &&
+      gfmPowerFilterCutoffEditable && gfmSettingsGenerated &&
+      invalidGfmResistanceRejected && invalidGfmFilterRejected &&
+      invalidGfmPowerFilterRejectedByEditor &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL_Split")) &&

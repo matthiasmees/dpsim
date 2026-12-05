@@ -175,7 +175,12 @@ palette and are rejected by dynamic-run validation.
 The shared GUI runner and generated C++ now default `activeDampingGain` to
 `0.0`, matching the Core example's sign-cautious baseline. The diagnostic CLI
 accepts `--gfm-active-damping=` and `--gfm-power-filter-cutoff-hz=` for explicit
-experiments. At zero active damping, the 0.2 s DP/EMT GFM parity check passes:
+experiments. Blank Canvas now exposes active damping and power-filter cutoff,
+and rejects non-finite/negative damping and non-positive/non-finite cutoff
+values in the editor, shared network preflight, and generator preflight for
+both Blank Canvas and network generator configurations. The canvas UI verifier
+checks that the settings are editable and emitted by C++ generation. At zero
+active damping, the 0.2 s DP/EMT GFM parity check passes:
 baseline P/Q means are 4.984/0.796 kW/kvar (DP) and 5.002/0.784 kW/kvar (EMT);
 post-event values are 5.008/−0.365 and 5.025/−0.377 kW/kvar. The 2 s P-only
 diagnostic still fails tracking and long-run stability: tail P/Q is

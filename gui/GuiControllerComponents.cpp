@@ -231,6 +231,8 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"reactiveIntegralGain", 0.3},
                     {"reactivePowerDroopGain", 1.0 / 15.0},
                     {"reactiveDroopCutoffHz", 10.0},
+                    {"activeDampingGain", 0.0},
+                    {"powerFilterCutoffHz", 100.0},
                     {"gridCurrentFeedforward", 0.0},
                     {"virtualResistanceOhm", 0.0},
                     {"virtualReactanceOhm", 0.0}};

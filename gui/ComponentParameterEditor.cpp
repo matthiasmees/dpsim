@@ -145,6 +145,8 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
                             QStringLiteral("reactiveIntegralGain"),
                             QStringLiteral("reactivePowerDroopGain"),
                             QStringLiteral("reactiveDroopCutoffHz"),
+                            QStringLiteral("activeDampingGain"),
+                            QStringLiteral("powerFilterCutoffHz"),
                             QStringLiteral("gridCurrentFeedforward"),
                             QStringLiteral("virtualResistanceOhm"),
                             QStringLiteral("virtualReactanceOhm")}
@@ -241,6 +243,9 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
         key == QStringLiteral("virtualReactanceOhm");
     if ((!supportedKeys.contains(key) && !hasEditableNativeParameter) ||
         value > 1e12 || (!signedParameter && value < 0.0) || value < -1e12)
+      return {};
+    if (kind == QStringLiteral("ssn-gfm") &&
+        key == QStringLiteral("powerFilterCutoffHz") && value <= 0.0)
       return {};
     QVariantList components =
         configuration.value(QStringLiteral("emt3Components")).toList();
