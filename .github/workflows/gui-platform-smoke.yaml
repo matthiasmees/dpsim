@@ -89,7 +89,7 @@ jobs:
           shell: bash
           run: >-
             ctest --test-dir build-gui --output-on-failure --parallel 2
-            -R 'dpsim-gui-(cpp-readonly-import|cpp-import-export|cpp-import-path|case-file-roundtrip|project-persistence|component-drop|component-port-connection|large-network-interactions|layout-zoom-stress|power-flow-roles|logging-checkbox|logging-settings|plot-render-cache|plot-workspace|sequential-runs|emt3-canvas-ui|emt-simulation-matrix|cim-import|ieee118-open|theme-consistency)'
+            -R 'dpsim-gui-(cpp-readonly-import|cpp-import-export|cpp-import-path|case-file-roundtrip|project-persistence|component-drop|component-port-connection|large-network-interactions|layout-zoom-stress|power-flow-roles|network-validator|logging-checkbox|logging-settings|plot-render-cache|plot-workspace|sequential-runs|emt3-canvas-ui|emt-simulation-matrix|cim-import|ieee118-open|theme-consistency)'
         - name: Run installed Linux application checks
           if: runner.os == 'Linux'
           shell: bash
