@@ -2043,3 +2043,8 @@ must be consistent across source types and operating systems.
   QML bool-binding warning when read-only rows omit boolean metadata. The macOS
   Release build plus C++ import-path and Blank Canvas UI checks passed (2/2);
   Linux and Windows validation remain pending.
+- GFM runner ownership refactor (2026-12-05): extracted the common DP/EMT
+  mapping of controller bandwidths, damping, delay, feedforward, virtual
+  impedance, and reactive-droop cutoff into `GfmParameterScaling.h`. Existing
+  defaults and formulas are preserved; the macOS Release GUI target builds.
+  Linux and Windows builds and runtime parity remain pending.

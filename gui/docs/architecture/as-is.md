@@ -1,6 +1,6 @@
 # DPsim GUI architecture — AS-IS
 
-Architecture map refreshed at `codex/gui-mvp` after extracting component-drop, component-port, layout stress, undo/redo, and other verification flows, and sharing quarter-turn and anchor geometry. The controller coalesces overlapping topology-layout requests, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. Simulation preflight and C++ source import/export are now cohesive services, while the controller remains the application facade and owns UI-facing state transitions.
+Architecture map refreshed at `codex/gui-mvp` after extracting component-drop, component-port, layout stress, undo/redo, and other verification flows, and sharing quarter-turn and anchor geometry. The controller coalesces overlapping topology-layout requests, and `ComponentGeometry` supplies rotation, port-side, component-anchor, and busbar-anchor rules to QML and topology layout. `GfmParameterScaling` now owns physical scaling and controller tuning shared by DP and EMT network builders. Simulation preflight and C++ source import/export are now cohesive services, while the controller remains the application facade and owns UI-facing state transitions.
 This diagram describes the checked-in implementation, not a proposed design.
 
 ```mermaid

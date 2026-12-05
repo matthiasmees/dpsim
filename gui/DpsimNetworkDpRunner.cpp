@@ -327,21 +327,8 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
       const GfmPhysicalParameters gfm =
           scaleGfmParameters(parameters, generatorSpec.voltage,
                              generatorSpec.ratedPower, spec.frequency);
-      const Real bandwidthConversion = 2.0 * std::acos(-1.0);
-      const Real voltageBandwidthRadPerSecond =
-          bandwidthConversion * parameters
-                                    .value(QStringLiteral("voltageBandwidthHz"),
-                                           200.0 / bandwidthConversion)
-                                    .toDouble();
-      const Real currentBandwidthRadPerSecond =
-          bandwidthConversion * parameters
-                                    .value(QStringLiteral("currentBandwidthHz"),
-                                           1683.0 / bandwidthConversion)
-                                    .toDouble();
-      const Real controllerDamping =
-          parameters
-              .value(QStringLiteral("controllerDamping"), 1.0 / std::sqrt(2.0))
-              .toDouble();
+      const GfmControllerParameters controller =
+          scaleGfmControllerParameters(parameters, gfm);
       auto converter = DP::Ph3::SSN::GridFormingInverter::make(
           generatorSpec.id.toStdString(), Logger::Level::off);
       converter->setParameters(
@@ -354,26 +341,16 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
               .toDouble(),
           parameters.value(QStringLiteral("reactiveIntegralGain"), 0.3)
               .toDouble(),
-          2.0 * controllerDamping * voltageBandwidthRadPerSecond *
-              gfm.filterCapacitanceF,
-          voltageBandwidthRadPerSecond * voltageBandwidthRadPerSecond *
-              gfm.filterCapacitanceF,
-          currentBandwidthRadPerSecond * gfm.filterInductanceH,
-          currentBandwidthRadPerSecond * gfm.filterResistanceOhm, 15.0, 100.0,
-          2.0 * std::acos(-1.0) * 20e3 / 1.5);
-      converter->setGridCurrentFeedforward(
-          parameters.value(QStringLiteral("gridCurrentFeedforward"), 0.0)
-              .toDouble());
-      converter->setVirtualImpedance(
-          parameters.value(QStringLiteral("virtualResistanceOhm"), 0.0)
-              .toDouble(),
-          parameters.value(QStringLiteral("virtualReactanceOhm"), 0.0)
-              .toDouble());
-      converter->setReactivePowerDroop(
-          gfm.reactivePowerDroopVoltsPerVar,
-          2.0 * std::acos(-1.0) *
-              parameters.value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
-                  .toDouble());
+          controller.kpVoltage, controller.kiVoltage, controller.kpCurrent,
+          controller.kiCurrent, controller.activeDampingGain,
+          controller.powerFilterCutoffHz,
+          controller.delayBandwidthRadPerSecond);
+      converter->setGridCurrentFeedforward(controller.gridCurrentFeedforward);
+      converter->setVirtualImpedance(controller.virtualResistanceOhm,
+                                     controller.virtualReactanceOhm);
+      converter->setReactivePowerDroop(gfm.reactivePowerDroopVoltsPerVar,
+                                       2.0 * std::acos(-1.0) *
+                                           controller.reactiveDroopCutoffHz);
       converter->connect(
           {DP::SimNode::GND,
            nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});

@@ -50,14 +50,13 @@
 #include <string>
 #include <vector>
 
-
 namespace GuiNetworkEmtRunner {
 namespace {
 using namespace DPsim;
 using namespace CPS;
 using namespace GuiNetworkCase;
 using GuiNetworkSimulation::CallbackEvent;
-}
+} // namespace
 
 QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
             const QString &name,
@@ -85,7 +84,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   ssnNetworkSource->setParameters(RMS3PH_TO_PEAK1PH * sourceBusVoltage,
                                   spec.frequency, spec.sourceResistance);
   ssnNetworkSource->connect(
-      {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
+      {EMT::SimNode::GND,
+       nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
   SystemComponentList components;
   components.push_back(ssnNetworkSource);
   std::vector<SimPowerComp<Real>::Ptr> lines;
@@ -115,8 +115,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           Math::singlePhaseParameterToThreePhase(ls.capacitance));
       line = ssnRlc;
     } else if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::PiLine")) {
-      auto ssnLine = EMT::Ph3::SSN::PiLine::make(ls.id.toStdString(),
-                                                 Logger::Level::off);
+      auto ssnLine =
+          EMT::Ph3::SSN::PiLine::make(ls.id.toStdString(), Logger::Level::off);
       ssnLine->setParameters(
           Math::singlePhaseParameterToThreePhase(ls.resistance),
           Math::singlePhaseParameterToThreePhase(ls.inductance),
@@ -128,8 +128,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           "No registered three-phase EMT SSN line model for " +
           ls.id.toStdString() + ".");
     }
-    line->connect(
-        {nodes[GuiNetworkCase::busIndex(spec, ls.from)], nodes[GuiNetworkCase::busIndex(spec, ls.to)]});
+    line->connect({nodes[GuiNetworkCase::busIndex(spec, ls.from)],
+                   nodes[GuiNetworkCase::busIndex(spec, ls.to)]});
     components.push_back(line);
     lines.push_back(line);
   }
@@ -147,8 +147,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         ts.phase, Math::singlePhaseParameterToThreePhase(ts.resistance),
         Math::singlePhaseParameterToThreePhase(ts.inductance));
     transformer->setMagnetizingBranch(ts.noLoadCurrent, ts.noLoadLoss);
-    transformer->connect(
-        {nodes[GuiNetworkCase::busIndex(spec, ts.from)], nodes[GuiNetworkCase::busIndex(spec, ts.to)]});
+    transformer->connect({nodes[GuiNetworkCase::busIndex(spec, ts.from)],
+                          nodes[GuiNetworkCase::busIndex(spec, ts.to)]});
     components.push_back(transformer);
     transformers.push_back(transformer);
   }
@@ -159,14 +159,15 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       throw std::invalid_argument(
           "The EMT builder has no implementation for the registered "
           "resistor model.");
-    auto resistor = EMT::Ph3::SSN::Resistor::make(rs.id.toStdString(),
-                                                  Logger::Level::off);
+    auto resistor =
+        EMT::Ph3::SSN::Resistor::make(rs.id.toStdString(), Logger::Level::off);
     resistor->setParameters(
         Math::singlePhaseParameterToThreePhase(rs.resistance));
     resistor->connect(
         {rs.from.isEmpty() ? EMT::SimNode::GND
                            : nodes[GuiNetworkCase::busIndex(spec, rs.from)],
-         rs.to.isEmpty() ? EMT::SimNode::GND : nodes[GuiNetworkCase::busIndex(spec, rs.to)]});
+         rs.to.isEmpty() ? EMT::SimNode::GND
+                         : nodes[GuiNetworkCase::busIndex(spec, rs.to)]});
     components.push_back(resistor);
     resistors.push_back(resistor);
   }
@@ -181,8 +182,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
             passive.id.toStdString(), Logger::Level::off);
         component->setParameters(
             Math::singlePhaseParameterToThreePhase(passive.value));
-        component->connect(
-            {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], EMT::SimNode::GND});
+        component->connect({nodes[GuiNetworkCase::busIndex(spec, passive.bus)],
+                            EMT::SimNode::GND});
         components.push_back(component);
         continue;
       }
@@ -191,18 +192,17 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           passive.id.toStdString() + ".");
     } else {
       if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN::Inductor")) {
-        auto component = EMT::Ph3::SSN::Inductor::make(
-            passive.id.toStdString(), Logger::Level::off);
+        auto component = EMT::Ph3::SSN::Inductor::make(passive.id.toStdString(),
+                                                       Logger::Level::off);
         component->setParameters(
             Math::singlePhaseParameterToThreePhase(passive.value));
-        component->connect(
-            {nodes[GuiNetworkCase::busIndex(spec, passive.bus)], EMT::SimNode::GND});
+        component->connect({nodes[GuiNetworkCase::busIndex(spec, passive.bus)],
+                            EMT::SimNode::GND});
         components.push_back(component);
         continue;
       }
       if (passive.kind == QStringLiteral("piecewise-linear-inductor") &&
-          emtSsnModel ==
-              QStringLiteral("EMT::Ph3::PiecewiseLinearInductor")) {
+          emtSsnModel == QStringLiteral("EMT::Ph3::PiecewiseLinearInductor")) {
         const QVariantMap &p = passive.modelParameters;
         const Real inductance =
             p.value(QStringLiteral("inductanceH"), passive.value).toDouble();
@@ -211,18 +211,17 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         const Real saturationCurrent =
             p.value(QStringLiteral("saturationCurrentA"), 200.0).toDouble();
         const Real saturationInductance =
-            p.value(QStringLiteral("saturationInductanceH"), 0.001)
-                .toDouble();
+            p.value(QStringLiteral("saturationInductanceH"), 0.001).toDouble();
         const Real kneeFlux = inductance * kneeCurrent;
         const Real saturationFlux =
-            kneeFlux +
-            saturationInductance * (saturationCurrent - kneeCurrent);
+            kneeFlux + saturationInductance * (saturationCurrent - kneeCurrent);
         auto component = EMT::Ph3::PiecewiseLinearInductor::make(
             passive.id.toStdString(), Logger::Level::off);
         component->setParameters({0.0, kneeFlux, saturationFlux},
                                  {0.0, kneeCurrent, saturationCurrent});
         component->connect(
-            {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, passive.bus)]});
+            {EMT::SimNode::GND,
+             nodes[GuiNetworkCase::busIndex(spec, passive.bus)]});
         components.push_back(component);
         continue;
       }
@@ -237,8 +236,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       auto resistor = EMT::Ph3::SSN::Resistor::make(
           shuntSpec.id.toStdString() + "_G", Logger::Level::off);
       resistor->setParameters(Matrix::Identity(3, 3) / shuntSpec.conductance);
-      resistor->connect(
-          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
+      resistor->connect({nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)],
+                         EMT::SimNode::GND});
       components.push_back(resistor);
     }
     if (shuntSpec.susceptance > 0.0) {
@@ -246,16 +245,16 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           shuntSpec.id.toStdString() + "_B", Logger::Level::off);
       capacitor->setParameters(Matrix::Identity(3, 3) *
                                (shuntSpec.susceptance / omega));
-      capacitor->connect(
-          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
+      capacitor->connect({nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)],
+                          EMT::SimNode::GND});
       components.push_back(capacitor);
     } else if (shuntSpec.susceptance < 0.0) {
       auto inductor = EMT::Ph3::SSN::Inductor::make(
           shuntSpec.id.toStdString() + "_B", Logger::Level::off);
       inductor->setParameters(Matrix::Identity(3, 3) *
                               (-1.0 / (omega * shuntSpec.susceptance)));
-      inductor->connect(
-          {nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)], EMT::SimNode::GND});
+      inductor->connect({nodes[GuiNetworkCase::busIndex(spec, shuntSpec.bus)],
+                         EMT::SimNode::GND});
       components.push_back(inductor);
     }
   }
@@ -271,8 +270,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
     component->setParameters(Matrix::Identity(3, 3) * sw.openResistance,
                              Matrix::Identity(3, 3) * sw.closedResistance,
                              sw.closed);
-    component->connect(
-        {nodes[GuiNetworkCase::busIndex(spec, sw.from)], nodes[GuiNetworkCase::busIndex(spec, sw.to)]});
+    component->connect({nodes[GuiNetworkCase::busIndex(spec, sw.from)],
+                        nodes[GuiNetworkCase::busIndex(spec, sw.to)]});
     components.push_back(component);
     switchComponents.push_back(component);
   }
@@ -302,7 +301,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           p.value(QStringLiteral("rotorInertiaKgM2"), 0.05).toDouble(),
           p.value(QStringLiteral("mechanicalDampingNmS"), 0.003).toDouble(),
           p.value(QStringLiteral("mechanicalTorqueNm"), 0.0).toDouble());
-      motor->connect({EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, ls.bus)]});
+      motor->connect(
+          {EMT::SimNode::GND, nodes[GuiNetworkCase::busIndex(spec, ls.bus)]});
       components.push_back(motor);
       inductionMotors.push_back(motor);
       ssnLoads.push_back(nullptr);
@@ -326,30 +326,14 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       const QVariantMap &parameters = generator.modelParameters;
       const Real nominalPeakPhaseVoltage =
           std::sqrt(2.0 / 3.0) * generator.voltage;
-      const GfmPhysicalParameters gfmParameters =
-          scaleGfmParameters(parameters, generator.voltage,
-                             generator.ratedPower, spec.frequency);
+      const GfmPhysicalParameters gfmParameters = scaleGfmParameters(
+          parameters, generator.voltage, generator.ratedPower, spec.frequency);
+      const GfmControllerParameters controller =
+          scaleGfmControllerParameters(parameters, gfmParameters);
       const Real lf = gfmParameters.filterInductanceH;
       const Real cf = gfmParameters.filterCapacitanceF;
       const Real rf = gfmParameters.filterResistanceOhm;
       const Real rc = gfmParameters.converterResistanceOhm;
-      const Real bandwidthConversion = 2.0 * std::acos(-1.0);
-      const Real voltageBandwidthRadPerSecond =
-          bandwidthConversion *
-          parameters
-              .value(QStringLiteral("voltageBandwidthHz"),
-                     200.0 / bandwidthConversion)
-              .toDouble();
-      const Real currentBandwidthRadPerSecond =
-          bandwidthConversion *
-          parameters
-              .value(QStringLiteral("currentBandwidthHz"),
-                     1683.0 / bandwidthConversion)
-              .toDouble();
-      const Real damping = parameters
-                               .value(QStringLiteral("controllerDamping"),
-                                      1.0 / std::sqrt(2.0))
-                               .toDouble();
       const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
       const Real reactivePowerFromPowerFlow =
           pfGenerator->second->getApparentPower().imag();
@@ -357,31 +341,23 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                                                Logger::Level::off);
       component->setNumericalLinearizationParameters(1e-6, 1e-8);
       component->setParameters(
-          lf, cf, rf, rc, nominalPeakPhaseVoltage, omega,
-          generator.activePower, reactivePowerFromPowerFlow,
-          gfmParameters.virtualInertiaKgM2, gfmParameters.dampingCoefficient,
+          lf, cf, rf, rc, nominalPeakPhaseVoltage, omega, generator.activePower,
+          reactivePowerFromPowerFlow, gfmParameters.virtualInertiaKgM2,
+          gfmParameters.dampingCoefficient,
           parameters.value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
               .toDouble(),
           parameters.value(QStringLiteral("reactiveIntegralGain"), 0.3)
               .toDouble(),
-          2.0 * damping * voltageBandwidthRadPerSecond * cf,
-          voltageBandwidthRadPerSecond * voltageBandwidthRadPerSecond * cf,
-          currentBandwidthRadPerSecond * lf,
-          currentBandwidthRadPerSecond * rf, 15.0, 100.0,
-          2.0 * std::acos(-1.0) * 20e3 / 1.5);
-      component->setGridCurrentFeedforward(
-          parameters.value(QStringLiteral("gridCurrentFeedforward"), 0.0)
-              .toDouble());
-      component->setVirtualImpedance(
-          parameters.value(QStringLiteral("virtualResistanceOhm"), 0.0)
-              .toDouble(),
-          parameters.value(QStringLiteral("virtualReactanceOhm"), 0.0)
-              .toDouble());
+          controller.kpVoltage, controller.kiVoltage, controller.kpCurrent,
+          controller.kiCurrent, controller.activeDampingGain,
+          controller.powerFilterCutoffHz,
+          controller.delayBandwidthRadPerSecond);
+      component->setGridCurrentFeedforward(controller.gridCurrentFeedforward);
+      component->setVirtualImpedance(controller.virtualResistanceOhm,
+                                     controller.virtualReactanceOhm);
       component->setReactivePowerDroop(
           gfmParameters.reactivePowerDroopVoltsPerVar,
-          2.0 * std::acos(-1.0) *
-              parameters.value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
-                  .toDouble());
+          2.0 * std::acos(-1.0) * controller.reactiveDroopCutoffHz);
       component->connect({EMT::SimNode::GND, bus});
       components.push_back(component);
       gridFormingConverters.push_back(component);
@@ -452,8 +428,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           value(QStringLiteral("pllKi"), 0.2),
           value(QStringLiteral("powerFilterCutoffHz"), spec.frequency) * 2.0 *
               std::acos(-1.0),
-          generator.activePower,
-          pfGenerator->second->getApparentPower().imag(),
+          generator.activePower, pfGenerator->second->getApparentPower().imag(),
           value(QStringLiteral("powerKp"), 0.05),
           value(QStringLiteral("powerKi"), 0.2),
           value(QStringLiteral("currentKp"), 0.25),
@@ -491,7 +466,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
             "Power-flow initialization did not create a solved model for " +
             generator.id.toStdString() + ".");
       const Complex pfVoltage =
-          pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]->singleVoltage();
+          pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]
+              ->singleVoltage();
       const Complex pfPower = pfGenerator->second->getApparentPower();
       component->setPowerflowInitialValues(
           pfPower.real() / generator.ratedPower,
@@ -502,8 +478,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       synchronousGenerators.push_back(component);
     }
   }
-  SystemTopology system(
-      spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
+  SystemTopology system(spec.frequency,
+                        SystemNodeList(nodes.begin(), nodes.end()), components);
   system.initWithPowerflow(pfSystem, Domain::EMT);
   auto logger = DataLogger::make(name.toStdString());
   const auto plotIndex = GuiNetworkCase::busIndex(spec, spec.plotBus);
@@ -523,10 +499,10 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
            {"p_filtered_W", "q_filtered_var", "omega_rad_per_s", "theta_rad",
             "voltage_magnitude_V", "voltage_integrator_d_Vs",
             "voltage_integrator_q_Vs", "current_integrator_d_As",
-            "current_integrator_q_As", "delay_voltage_d_V",
-            "delay_voltage_q_V", "capacitor_voltage_a_V",
-            "capacitor_voltage_b_V", "capacitor_voltage_c_V",
-            "filter_current_a_A", "filter_current_b_A", "filter_current_c_A"})
+            "current_integrator_q_As", "delay_voltage_d_V", "delay_voltage_q_V",
+            "capacitor_voltage_a_V", "capacitor_voltage_b_V",
+            "capacitor_voltage_c_V", "filter_current_a_A", "filter_current_b_A",
+            "filter_current_c_A"})
         logger->logAttribute("controller_" + gfm->name() + "_" + state,
                              gfm->attribute("state_" + state));
     }
@@ -549,10 +525,9 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   for (const auto &gfl : gridFollowingConverters) {
     if (spec.logControllerStates) {
       for (const std::string state :
-           {"theta_pll_rad", "pll_integrator", "p_filtered_W",
-            "q_filtered_var", "active_power_integrator",
-            "reactive_power_integrator", "voltage_d_integrator",
-            "voltage_q_integrator"})
+           {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
+            "active_power_integrator", "reactive_power_integrator",
+            "voltage_d_integrator", "voltage_q_integrator"})
         logger->logAttribute("controller_" + gfl->name() + "_" + state,
                              gfl->attribute("state_" + state));
     }
@@ -563,8 +538,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                            gfl->attribute("q_inst"));
     }
     if (spec.logDeviceState) {
-      logger->logAttribute("omega_" + gfl->name(),
-                           gfl->attribute("omega_pll"));
+      logger->logAttribute("omega_" + gfl->name(), gfl->attribute("omega_pll"));
       logger->logAttribute("frequency_" + gfl->name(),
                            gfl->attribute("frequency_hz"));
     }
@@ -572,10 +546,9 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   for (const auto &gfl : splitGridFollowingConverters) {
     if (spec.logControllerStates) {
       for (const std::string state :
-           {"theta_pll_rad", "pll_integrator", "p_filtered_W",
-            "q_filtered_var", "active_power_integrator",
-            "reactive_power_integrator", "voltage_d_integrator",
-            "voltage_q_integrator"})
+           {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
+            "active_power_integrator", "reactive_power_integrator",
+            "voltage_d_integrator", "voltage_q_integrator"})
         logger->logAttribute("controller_" + gfl->name() + "_" + state,
                              gfl->attribute("state_" + state));
     }
@@ -586,8 +559,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                            gfl->attribute("q_inst"));
     }
     if (spec.logDeviceState) {
-      logger->logAttribute("omega_" + gfl->name(),
-                           gfl->attribute("omega_pll"));
+      logger->logAttribute("omega_" + gfl->name(), gfl->attribute("omega_pll"));
       logger->logAttribute("frequency_" + gfl->name(),
                            gfl->attribute("frequency_hz"));
     }
@@ -645,15 +617,14 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                              ssnLoads[i]->attribute("v_intf"));
     } else if (inductionMotors[i]) {
       if (spec.logPower) {
-        logger->logAttribute("p_load" + suffix, inductionMotors[i]->attribute(
-                                                    "electrical_power"));
+        logger->logAttribute("p_load" + suffix,
+                             inductionMotors[i]->attribute("electrical_power"));
         logger->logAttribute("q_load" + suffix,
                              inductionMotors[i]->attribute("reactive_power"));
       }
       if (spec.logDeviceState) {
-        logger->logAttribute(
-            "mechanical_speed_" + inductionMotors[i]->name(),
-            inductionMotors[i]->attribute("mechanical_speed"));
+        logger->logAttribute("mechanical_speed_" + inductionMotors[i]->name(),
+                             inductionMotors[i]->attribute("mechanical_speed"));
         logger->logAttribute("slip_" + inductionMotors[i]->name(),
                              inductionMotors[i]->attribute("slip"));
       }
@@ -710,8 +681,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       }
       const auto splitGfl = std::find_if(
           splitGridFollowingConverters.cbegin(),
-          splitGridFollowingConverters.cend(),
-          [&event](const auto &component) {
+          splitGridFollowingConverters.cend(), [&event](const auto &component) {
             return QString::fromStdString(component->name()) == event.target;
           });
       if (splitGfl != splitGridFollowingConverters.cend()) {
@@ -732,8 +702,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         const auto generator = std::find_if(
             synchronousGenerators.cbegin(), synchronousGenerators.cend(),
             [&event](const auto &component) {
-              return QString::fromStdString(component->name()) ==
-                     event.target;
+              return QString::fromStdString(component->name()) == event.target;
             });
         if (generator != synchronousGenerators.cend()) {
           const Real setpoint = event.value;
@@ -751,8 +720,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           spec.loads.cbegin(), spec.loads.cend(),
           [&event](const LoadSpec &item) { return item.id == event.target; });
       if (load != spec.loads.cend()) {
-        const auto index = static_cast<std::size_t>(
-            std::distance(spec.loads.cbegin(), load));
+        const auto index =
+            static_cast<std::size_t>(std::distance(spec.loads.cbegin(), load));
         if (index >= ssnLoads.size() || !ssnLoads[index])
           throw std::logic_error(
               "Validated SSN load event has no assembled EMT load.");

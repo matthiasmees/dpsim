@@ -16,6 +16,62 @@ struct GfmPhysicalParameters {
   double reactivePowerDroopVoltsPerVar = 0.0;
 };
 
+// Controller values shared by the DP and EMT GUI builders. Keeping the
+// parameter-to-model mapping here prevents the two simulation domains from
+// silently acquiring different defaults as the editor evolves.
+struct GfmControllerParameters {
+  double kpVoltage = 0.0;
+  double kiVoltage = 0.0;
+  double kpCurrent = 0.0;
+  double kiCurrent = 0.0;
+  double activeDampingGain = 15.0;
+  double powerFilterCutoffHz = 100.0;
+  double delayBandwidthRadPerSecond = 0.0;
+  double gridCurrentFeedforward = 0.0;
+  double virtualResistanceOhm = 0.0;
+  double virtualReactanceOhm = 0.0;
+  double reactiveDroopCutoffHz = 10.0;
+};
+
+inline GfmControllerParameters
+scaleGfmControllerParameters(const QVariantMap &parameters,
+                             const GfmPhysicalParameters &physical) {
+  constexpr double twoPi = 2.0 * 3.14159265358979323846;
+  const double voltageBandwidthRadPerSecond =
+      twoPi *
+      parameters.value(QStringLiteral("voltageBandwidthHz"), 200.0 / twoPi)
+          .toDouble();
+  const double currentBandwidthRadPerSecond =
+      twoPi *
+      parameters.value(QStringLiteral("currentBandwidthHz"), 1683.0 / twoPi)
+          .toDouble();
+  const double damping =
+      parameters
+          .value(QStringLiteral("controllerDamping"), 1.0 / std::sqrt(2.0))
+          .toDouble();
+
+  GfmControllerParameters result;
+  result.kpVoltage = 2.0 * damping * voltageBandwidthRadPerSecond *
+                     physical.filterCapacitanceF;
+  result.kiVoltage = voltageBandwidthRadPerSecond *
+                     voltageBandwidthRadPerSecond * physical.filterCapacitanceF;
+  result.kpCurrent = currentBandwidthRadPerSecond * physical.filterInductanceH;
+  result.kiCurrent =
+      currentBandwidthRadPerSecond * physical.filterResistanceOhm;
+  result.delayBandwidthRadPerSecond = twoPi * 20e3 / 1.5;
+  result.gridCurrentFeedforward =
+      parameters.value(QStringLiteral("gridCurrentFeedforward"), 0.0)
+          .toDouble();
+  result.virtualResistanceOhm =
+      parameters.value(QStringLiteral("virtualResistanceOhm"), 0.0).toDouble();
+  result.virtualReactanceOhm =
+      parameters.value(QStringLiteral("virtualReactanceOhm"), 0.0).toDouble();
+  result.reactiveDroopCutoffHz =
+      parameters.value(QStringLiteral("reactiveDroopCutoffHz"), 10.0)
+          .toDouble();
+  return result;
+}
+
 inline GfmPhysicalParameters scaleGfmParameters(const QVariantMap &parameters,
                                                 double ratedVoltageV,
                                                 double ratedPowerVA,
