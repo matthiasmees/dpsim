@@ -230,7 +230,10 @@ QString GuiController::createComponent(const QString &kind, double x,
                     {"voltageDroopGain", 1.0 / 15.0},
                     {"reactiveIntegralGain", 0.3},
                     {"reactivePowerDroopGain", 1.0 / 15.0},
-                    {"reactiveDroopCutoffHz", 10.0}};
+                    {"reactiveDroopCutoffHz", 10.0},
+                    {"gridCurrentFeedforward", 0.0},
+                    {"virtualResistanceOhm", 0.0},
+                    {"virtualReactanceOhm", 0.0}};
     else if (kind == QStringLiteral("synchronous-generator-dq-trapezoidal") ||
              kind == QStringLiteral("synchronous-generator-dq-ode") ||
              kind == QStringLiteral("synchronous-generator-vbr"))

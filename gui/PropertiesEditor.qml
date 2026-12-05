@@ -141,7 +141,10 @@ Rectangle {
 								{ key: "voltageDroopGain", label: "PCC voltage droop gain", value: 1.0 / 15.0 },
 								{ key: "reactiveIntegralGain", label: "Reactive power integral gain", value: 0.3 },
 								{ key: "reactivePowerDroopGain", label: "Reactive power droop · pu/pu", value: 1.0 / 15.0 },
-								{ key: "reactiveDroopCutoffHz", label: "Reactive droop cutoff · Hz", value: 10.0 }
+								{ key: "reactiveDroopCutoffHz", label: "Reactive droop cutoff · Hz", value: 10.0 },
+								{ key: "gridCurrentFeedforward", label: "Grid current feedforward", value: 0.0, minimum: -1e9 },
+								{ key: "virtualResistanceOhm", label: "Virtual resistance · Ω", value: 0.0 },
+								{ key: "virtualReactanceOhm", label: "Virtual reactance · Ω", value: 0.0, minimum: -1e9 }
 							] : []
 							delegate: ColumnLayout {
 								required property var modelData
@@ -152,7 +155,7 @@ Rectangle {
 									objectName: "gfmParameter_" + modelData.key
 									Layout.fillWidth: true; implicitHeight: 32
 									text: String(hostWindow.selectedComponentValue(modelData.key, modelData.value))
-									validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
+									validator: DoubleValidator { bottom: modelData.minimum === undefined ? 0 : modelData.minimum; top: 1e9; decimals: 9 }
 									onEditingFinished: hostWindow.applyComponentValue(hostWindow.selectedComponentKind, hostWindow.selectedComponentId, modelData.key, Number(text))
 									onAccepted: focus = false
 								}

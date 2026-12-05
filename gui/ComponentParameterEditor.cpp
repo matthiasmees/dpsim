@@ -144,7 +144,10 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
                             QStringLiteral("voltageDroopGain"),
                             QStringLiteral("reactiveIntegralGain"),
                             QStringLiteral("reactivePowerDroopGain"),
-                            QStringLiteral("reactiveDroopCutoffHz")}
+                            QStringLiteral("reactiveDroopCutoffHz"),
+                            QStringLiteral("gridCurrentFeedforward"),
+                            QStringLiteral("virtualResistanceOhm"),
+                            QStringLiteral("virtualReactanceOhm")}
         : kind == QStringLiteral("vsi-state-space")
             ? QSet<QString>{QStringLiteral("activePowerW"),
                             QStringLiteral("reactivePowerVar"),
@@ -231,11 +234,13 @@ ComponentParameterEditResult ComponentParameterEditor::apply(
           parameter.canConvert<double>();
       break;
     }
+    const bool signedParameter =
+        key == QStringLiteral("susceptanceS") ||
+        key == QStringLiteral("phaseShiftRad") ||
+        key == QStringLiteral("gridCurrentFeedforward") ||
+        key == QStringLiteral("virtualReactanceOhm");
     if ((!supportedKeys.contains(key) && !hasEditableNativeParameter) ||
-        value > 1e12 ||
-        (key != QStringLiteral("susceptanceS") &&
-         key != QStringLiteral("phaseShiftRad") && value < 0.0) ||
-        value < -1e12)
+        value > 1e12 || (!signedParameter && value < 0.0) || value < -1e12)
       return {};
     QVariantList components =
         configuration.value(QStringLiteral("emt3Components")).toList();

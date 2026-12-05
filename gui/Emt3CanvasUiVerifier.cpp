@@ -65,9 +65,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
           .isEmpty() &&
       controller.errorTitle().isEmpty() && startupErrorDialog &&
       !startupErrorDialog->property("visible").toBool();
-  QObject *recoveryDialog =
-      engine.rootObjects().first()->findChild<QObject *>(
-          QStringLiteral("recoveryDialog"));
+  QObject *recoveryDialog = engine.rootObjects().first()->findChild<QObject *>(
+      QStringLiteral("recoveryDialog"));
   const bool recoveryDialogReady = recoveryDialog != nullptr;
   QQuickItem *eventsButton =
       window ? findVisualItem(window->contentItem(),
@@ -81,14 +80,13 @@ int verifyEmt3CanvasUi(GuiController &controller,
       window ? findVisualItem(window->contentItem(),
                               QStringLiteral("simulationMenuButton"))
              : nullptr;
-  QQuickItem *canvas = window
-                           ? findVisualItem(window->contentItem(),
-                                            QStringLiteral("networkCanvas"))
-                           : nullptr;
+  QQuickItem *canvas = window ? findVisualItem(window->contentItem(),
+                                               QStringLiteral("networkCanvas"))
+                              : nullptr;
   QQuickItem *resultsDock =
-      window ? findVisualItem(window->contentItem(),
-                              QStringLiteral("resultsDock"))
-             : nullptr;
+      window
+          ? findVisualItem(window->contentItem(), QStringLiteral("resultsDock"))
+          : nullptr;
   bool eventsPopoverReady = false;
   bool settingsPopoverReady = false;
   bool simulationMenuReady = false;
@@ -102,10 +100,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                  ? simulationMenu->findChild<QObject *>(
                                        QStringLiteral("loadBuiltInMenu"))
                                  : nullptr;
-  QObject *importGridMenuItem =
-      simulationMenu ? simulationMenu->findChild<QObject *>(
-                           QStringLiteral("importGridMenuItem"))
-                     : nullptr;
+  QObject *importGridMenuItem = simulationMenu
+                                    ? simulationMenu->findChild<QObject *>(
+                                          QStringLiteral("importGridMenuItem"))
+                                    : nullptr;
   simulationMenuReady =
       simulationMenu && simulationMenu->property("visible").toBool() &&
       loadBuiltInMenu && importGridMenuItem && canvas && canvas->isVisible();
@@ -124,10 +122,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QObject *settingsPopup =
       window ? window->findChild<QObject *>(QStringLiteral("settingsPopup"))
              : nullptr;
-  settingsPopoverReady = settingsPopup &&
-                         settingsPopup->property("visible").toBool() &&
-                         canvas && canvas->isVisible() && resultsDock &&
-                         resultsDock->isVisible();
+  settingsPopoverReady =
+      settingsPopup && settingsPopup->property("visible").toBool() && canvas &&
+      canvas->isVisible() && resultsDock && resultsDock->isVisible();
   auto timingControlsVisible = [window]() {
     QQuickItem *timeStep =
         window ? findVisualItem(window->contentItem(),
@@ -216,10 +213,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
   controller.setSymbolStyle(QStringLiteral("Rectangle"));
   controller.setTemplateId(QStringLiteral("ieee9-pf"));
   QCoreApplication::processEvents();
-  QQuickItem *busBlock =
-      window ? findVisualItem(window->contentItem(),
-                              QStringLiteral("networkBus-BUS1"))
-             : nullptr;
+  QQuickItem *busBlock = window
+                             ? findVisualItem(window->contentItem(),
+                                              QStringLiteral("networkBus-BUS1"))
+                             : nullptr;
   QQuickItem *busLabel =
       window ? findVisualItem(window->contentItem(),
                               QStringLiteral("networkBusLabel-BUS1"))
@@ -240,8 +237,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       busBlock && busLabel &&
       std::abs(busBlock->width() - 76.0 * testBlockScale) < 0.1 &&
       std::abs(originalBusWidth - busBlock->width()) > 0.1 &&
-      updatedBusFontPixels > 0 &&
-      updatedBusFontPixels != originalBusFontPixels;
+      updatedBusFontPixels > 0 && updatedBusFontPixels != originalBusFontPixels;
   controller.setCanvasFontScale(originalFontScale);
   controller.setBlockSizeScale(originalBlockScale);
   controller.setSymbolStyle(originalCanvasTestSymbolStyle);
@@ -265,21 +261,22 @@ int verifyEmt3CanvasUi(GuiController &controller,
                            starterGenerated.value(QStringLiteral("source")));
     try {
       const QVariantMap starterResult = DpsimSimulationAdapter{}.run(
-          QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
-          runnableStarter, std::make_shared<std::atomic_bool>(false));
+          QStringLiteral("EMT"), QStringLiteral("emt3-canvas"), runnableStarter,
+          std::make_shared<std::atomic_bool>(false));
       const QVariantList starterRawSources =
           starterResult.value(QStringLiteral("rawDataSources")).toList();
       const bool retainedStarterCsv =
           !starterRawSources.isEmpty() &&
-          std::all_of(starterRawSources.cbegin(), starterRawSources.cend(),
-                      [](const QVariant &source) {
-                        const QVariantMap dataSource = source.toMap();
-                        return QFileInfo::exists(
-                                   dataSource.value(QStringLiteral("path"))
-                                       .toString()) &&
-                               dataSource.value(QStringLiteral("sampleCount"))
-                                       .toInt() > 1;
-                      }) &&
+          std::all_of(
+              starterRawSources.cbegin(), starterRawSources.cend(),
+              [](const QVariant &source) {
+                const QVariantMap dataSource = source.toMap();
+                return QFileInfo::exists(
+                           dataSource.value(QStringLiteral("path"))
+                               .toString()) &&
+                       dataSource.value(QStringLiteral("sampleCount")).toInt() >
+                           1;
+              }) &&
           starterResult.value(QStringLiteral("rawSampleCount")).toInt() >=
               starterResult.value(QStringLiteral("sampleCount")).toInt();
       starterSimulationReady =
@@ -302,10 +299,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       starterConfiguration.value(QStringLiteral("buses")).toList().size() ==
           2 &&
       starterComponents.size() == 3 &&
-      starterComponents[0]
-              .toMap()
-              .value(QStringLiteral("title"))
-              .toString() == QStringLiteral("Grid source");
+      starterComponents[0].toMap().value(QStringLiteral("title")).toString() ==
+          QStringLiteral("Grid source");
   const auto editTextAndEscape = [](QQuickWindow *targetWindow,
                                     QQuickItem *editor,
                                     const QString &replacement) {
@@ -316,14 +311,13 @@ int verifyEmt3CanvasUi(GuiController &controller,
     QTest::keyClick(targetWindow, Qt::Key_A, Qt::ControlModifier);
     for (const QChar character : replacement) {
       if (character.isDigit()) {
-        QTest::keyClick(
-            targetWindow,
-            static_cast<Qt::Key>(Qt::Key_0 + character.digitValue()));
+        QTest::keyClick(targetWindow, static_cast<Qt::Key>(
+                                          Qt::Key_0 + character.digitValue()));
       } else if (character.isLetter()) {
         const int offset = character.toLower().unicode() - 'a';
-        QTest::keyClick(
-            targetWindow, static_cast<Qt::Key>(Qt::Key_A + offset),
-            character.isUpper() ? Qt::ShiftModifier : Qt::NoModifier);
+        QTest::keyClick(targetWindow, static_cast<Qt::Key>(Qt::Key_A + offset),
+                        character.isUpper() ? Qt::ShiftModifier
+                                            : Qt::NoModifier);
       } else if (character == QLatin1Char(' ')) {
         QTest::keyClick(targetWindow, Qt::Key_Space);
       } else if (character == QLatin1Char('.')) {
@@ -346,9 +340,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
     QTest::keyClick(targetWindow, Qt::Key_A, Qt::ControlModifier);
     for (const QChar character : replacement) {
       if (character.isDigit())
-        QTest::keyClick(
-            targetWindow,
-            static_cast<Qt::Key>(Qt::Key_0 + character.digitValue()));
+        QTest::keyClick(targetWindow, static_cast<Qt::Key>(
+                                          Qt::Key_0 + character.digitValue()));
       else if (character == QLatin1Char('.'))
         QTest::keyClick(targetWindow, Qt::Key_Period);
     }
@@ -436,9 +429,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       editTextAndEscape(window, eventValueEditor, QStringLiteral("1234"));
   const QVariantList eventsAfterCancel =
       controller.configuration().value(QStringLiteral("events")).toList();
-  const QVariantMap restoredLoadStep =
-      eventsAfterCancel.isEmpty() ? QVariantMap{}
-                                  : eventsAfterCancel.first().toMap();
+  const QVariantMap restoredLoadStep = eventsAfterCancel.isEmpty()
+                                           ? QVariantMap{}
+                                           : eventsAfterCancel.first().toMap();
   const bool eventTimeEscapeCancels =
       eventTimeEditor && eventTimeWasEdited &&
       std::abs(
@@ -460,8 +453,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
     if (!window)
       return nullptr;
     for (QQuickWindow *candidate : window->findChildren<QQuickWindow *>(
-             QStringLiteral("parameterTableDock"),
-             Qt::FindChildrenRecursively))
+             QStringLiteral("parameterTableDock"), Qt::FindChildrenRecursively))
       if (candidate->isVisible())
         return candidate;
     return nullptr;
@@ -489,19 +481,18 @@ int verifyEmt3CanvasUi(GuiController &controller,
         libraryHasIeee39 ||
         (entry.value(QStringLiteral("templateId")).toString() ==
              QStringLiteral("ieee39") &&
-         entry.value(QStringLiteral("availableModes"))
-                 .toStringList()
-                 .size() == 3);
+         entry.value(QStringLiteral("availableModes")).toStringList().size() ==
+             3);
     libraryHasIeee118 =
         libraryHasIeee118 ||
         (entry.value(QStringLiteral("templateId")).toString() ==
              QStringLiteral("ieee118") &&
          entry.value(QStringLiteral("busCount")).toInt() == 118);
   }
-  QObject *networkLibrary = window
-                                ? window->findChild<QObject *>(
-                                      QStringLiteral("networkLibraryWindow"))
-                                : nullptr;
+  QObject *networkLibrary =
+      window
+          ? window->findChild<QObject *>(QStringLiteral("networkLibraryWindow"))
+          : nullptr;
   if (networkLibrary)
     QMetaObject::invokeMethod(networkLibrary, "refreshNetworkLibrary");
   QCoreApplication::processEvents();
@@ -548,14 +539,14 @@ int verifyEmt3CanvasUi(GuiController &controller,
     networkLibrary->setProperty("networkLibraryModeFilter",
                                 QStringLiteral("Any mode"));
   }
-  QObject *networkLibraryList =
-      networkLibrary ? networkLibrary->findChild<QObject *>(
-                           QStringLiteral("networkLibraryList"))
-                     : nullptr;
+  QObject *networkLibraryList = networkLibrary
+                                    ? networkLibrary->findChild<QObject *>(
+                                          QStringLiteral("networkLibraryList"))
+                                    : nullptr;
   const bool networkLibraryDataReady =
       networkLibrary && networkLibraryList &&
-      networkLibraryList->property("count").toInt() >= 4 &&
-      libraryHasIeee39 && libraryHasIeee118 && networkLibrarySearchWorks &&
+      networkLibraryList->property("count").toInt() >= 4 && libraryHasIeee39 &&
+      libraryHasIeee118 && networkLibrarySearchWorks &&
       networkLibraryModeFilterWorks;
   QTemporaryDir libraryProjectsDirectory;
   bool myNetworkIndexed = false;
@@ -565,15 +556,14 @@ int verifyEmt3CanvasUi(GuiController &controller,
     savedLibraryController.createStarterModel();
     const QString savedLibraryPath =
         libraryProjectsDirectory.filePath(QStringLiteral("starter.sim"));
-    const bool starterSaved = savedLibraryController.saveCase(
-        QUrl::fromLocalFile(savedLibraryPath));
+    const bool starterSaved =
+        savedLibraryController.saveCase(QUrl::fromLocalFile(savedLibraryPath));
     for (const QVariant &value :
          savedLibraryController.networkLibraryEntries()) {
       const QVariantMap entry = value.toMap();
       myNetworkIndexed =
           myNetworkIndexed ||
-          (entry.value(QStringLiteral("path")).toString() ==
-               savedLibraryPath &&
+          (entry.value(QStringLiteral("path")).toString() == savedLibraryPath &&
            entry.value(QStringLiteral("category")).toString() ==
                QStringLiteral("My Networks") &&
            entry.value(QStringLiteral("busCount")).toInt() == 2 &&
@@ -656,10 +646,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
         descriptor.value(QStringLiteral("physicalType")).toString();
     if (physicalType.isEmpty() || primaryPhysicalTypes.contains(physicalType))
       uniquePrimaryPhysicalTypes = false;
-    registryCoverageReady = registryCoverageReady &&
-                            !descriptor.value(QStringLiteral("paletteGroup"))
-                                 .toString()
-                                 .isEmpty();
+    registryCoverageReady =
+        registryCoverageReady &&
+        !descriptor.value(QStringLiteral("paletteGroup")).toString().isEmpty();
     primaryPhysicalTypes.insert(physicalType);
   }
   const int defaultPaletteCount =
@@ -682,8 +671,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       controller.createComponent(QStringLiteral("bus"), 0.35, 0.5);
   const QString bus2 =
       controller.createComponent(QStringLiteral("bus"), 0.65, 0.5);
-  const QString source = controller.createComponent(
-      QStringLiteral("network-injection"), 0.2, 0.5);
+  const QString source =
+      controller.createComponent(QStringLiteral("network-injection"), 0.2, 0.5);
   const QString line =
       controller.createComponent(QStringLiteral("pi-line"), 0.5, 0.5);
   const QString load =
@@ -718,8 +707,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       QStringLiteral("synchronous-generator-4vbr"), 0.52, 0.9);
   const QString voltageControlVco = controller.createComponent(
       QStringLiteral("vsi-voltage-control-vco"), 0.65, 0.85);
-  controller.connectComponent(QStringLiteral("network-injection"), source,
-                              bus1, 0);
+  controller.connectComponent(QStringLiteral("network-injection"), source, bus1,
+                              0);
   controller.connectComponent(QStringLiteral("pi-line"), line, bus1, 0);
   controller.connectComponent(QStringLiteral("pi-line"), line, bus2, 1);
   controller.connectComponent(QStringLiteral("pq-load"), load, bus2, 0);
@@ -732,8 +721,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
                               bus2, 0);
   controller.connectComponent(QStringLiteral("vsi-average-dq"), averageDqVsi,
                               bus2, 0);
-  controller.connectComponent(QStringLiteral("vsi-state-space"),
-                              stateSpaceVsi, bus2, 0);
+  controller.connectComponent(QStringLiteral("vsi-state-space"), stateSpaceVsi,
+                              bus2, 0);
   controller.connectComponent(
       QStringLiteral("synchronous-generator-transient-stability"),
       transientStabilityGenerator, bus2, 0);
@@ -741,8 +730,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
                               reducedOrderVbrGenerator, bus2, 0);
   controller.connectComponent(QStringLiteral("vsi-voltage-control-vco"),
                               voltageControlVco, bus2, 0);
-  controller.connectComponent(QStringLiteral("ssn-inductor"), ssnInductor,
-                              bus2, 0);
+  controller.connectComponent(QStringLiteral("ssn-inductor"), ssnInductor, bus2,
+                              0);
   controller.connectComponent(QStringLiteral("ssn-capacitor"), ssnCapacitor,
                               bus2, 0);
   controller.connectComponent(QStringLiteral("ssn-impedance-load"),
@@ -794,15 +783,13 @@ int verifyEmt3CanvasUi(GuiController &controller,
       controller.addCanvasEvent(QStringLiteral("load-step"));
   const int uiSetpointIndex =
       controller.addCanvasEvent(QStringLiteral("setpoint"));
-  const int uiSwitchIndex =
-      controller.addCanvasEvent(QStringLiteral("switch"));
+  const int uiSwitchIndex = controller.addCanvasEvent(QStringLiteral("switch"));
   const int initialUiEventCount = controller.configuration()
                                       .value(QStringLiteral("events"))
                                       .toList()
                                       .size() -
                                   3;
-  if (eventsPopup && !eventsPopup->property("visible").toBool() &&
-      eventsButton)
+  if (eventsPopup && !eventsPopup->property("visible").toBool() && eventsButton)
     QMetaObject::invokeMethod(eventsButton, "click");
   QCoreApplication::processEvents();
   QQuickItem *uiLoadValueEditor =
@@ -812,12 +799,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
              : nullptr;
   const QVariantList initialUiEvents =
       controller.configuration().value(QStringLiteral("events")).toList();
-  const double initialUiLoadValue = initialUiEvents.size() > 0
-                                        ? initialUiEvents[0]
-                                              .toMap()
-                                              .value(QStringLiteral("value"))
-                                              .toDouble()
-                                        : 0.0;
+  const double initialUiLoadValue =
+      initialUiEvents.size() > 0
+          ? initialUiEvents[0].toMap().value(QStringLiteral("value")).toDouble()
+          : 0.0;
   const bool uiLoadValueEntered =
       uiLoadValueEditor &&
       uiLoadValueEditor->setProperty("text", QStringLiteral("1")) &&
@@ -834,10 +819,11 @@ int verifyEmt3CanvasUi(GuiController &controller,
                    .toDouble() -
                initialUiLoadValue) > 1e-9;
   QQuickItem *uiSetpointParameter =
-      window ? findVisualItem(window->contentItem(),
-                              QStringLiteral("canvasEventParameter_%1")
-                                  .arg(uiSetpointIndex))
-             : nullptr;
+      window
+          ? findVisualItem(
+                window->contentItem(),
+                QStringLiteral("canvasEventParameter_%1").arg(uiSetpointIndex))
+          : nullptr;
   const bool reactiveParameterActivated =
       uiSetpointParameter &&
       uiSetpointParameter->setProperty("currentIndex", 1) &&
@@ -884,8 +870,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
                    QStringLiteral("canvasEventSwitch_%1").arg(uiSwitchIndex))
              : nullptr;
   if (uiSwitchToggle) {
-    const QPointF switchCenter = uiSwitchToggle->mapToScene(QPointF(
-        uiSwitchToggle->width() / 2.0, uiSwitchToggle->height() / 2.0));
+    const QPointF switchCenter = uiSwitchToggle->mapToScene(
+        QPointF(uiSwitchToggle->width() / 2.0, uiSwitchToggle->height() / 2.0));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                       switchCenter.toPoint());
     QCoreApplication::processEvents();
@@ -914,8 +900,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
   controller.setComponentValue(QStringLiteral("ssn-capacitor"), ssnCapacitor,
                                QStringLiteral("capacitanceF"), 10e-6);
   controller.setComponentValue(QStringLiteral("ssn-impedance-load"),
-                               ssnImpedanceLoad,
-                               QStringLiteral("activePowerW"), 1000.0);
+                               ssnImpedanceLoad, QStringLiteral("activePowerW"),
+                               1000.0);
   controller.setComponentValue(QStringLiteral("ssn-pi-line"), ssnPiLine,
                                QStringLiteral("inductanceH"), 0.0001);
   controller.setComponentValue(QStringLiteral("ssn-rlc"), ssnRlc,
@@ -924,15 +910,22 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                QStringLiteral("inductanceH"), 0.05);
   controller.setComponentValue(QStringLiteral("ssn-rlc"), ssnRlc,
                                QStringLiteral("capacitanceF"), 15e-6);
+  const bool gfmFeedforwardEditable = controller.setComponentValue(
+      QStringLiteral("ssn-gfm"), ssnGfm,
+      QStringLiteral("gridCurrentFeedforward"), 0.125);
+  const bool gfmVirtualResistanceEditable =
+      controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
+                                   QStringLiteral("virtualResistanceOhm"), 3.0);
+  const bool gfmVirtualReactanceEditable =
+      controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
+                                   QStringLiteral("virtualReactanceOhm"), -4.0);
   controller.setComponentValue(QStringLiteral("vsi-average-dq"), averageDqVsi,
                                QStringLiteral("activePowerW"), 1000.0);
-  controller.setComponentValue(QStringLiteral("vsi-state-space"),
-                               stateSpaceVsi,
+  controller.setComponentValue(QStringLiteral("vsi-state-space"), stateSpaceVsi,
                                QStringLiteral("filterInductanceH"), 1.5e-3);
   controller.setComponentValue(
       QStringLiteral("synchronous-generator-transient-stability"),
-      transientStabilityGenerator, QStringLiteral("transientReactancePu"),
-      0.3);
+      transientStabilityGenerator, QStringLiteral("transientReactancePu"), 0.3);
   controller.setComponentValue(QStringLiteral("vsi-voltage-control-vco"),
                                voltageControlVco,
                                QStringLiteral("filterCapacitanceF"), 2.5e-3);
@@ -948,11 +941,34 @@ int verifyEmt3CanvasUi(GuiController &controller,
           .contains(QStringLiteral("zero"), Qt::CaseInsensitive);
   const QString generatedSource =
       generated.value(QStringLiteral("source")).toString();
+  QVariantMap invalidGfmConfiguration = controller.configuration();
+  QVariantList invalidGfmComponents =
+      invalidGfmConfiguration.value(QStringLiteral("emt3Components")).toList();
+  for (QVariant &entry : invalidGfmComponents) {
+    QVariantMap component = entry.toMap();
+    if (component.value(QStringLiteral("id")).toString() != ssnGfm)
+      continue;
+    QVariantMap parameters =
+        component.value(QStringLiteral("parameters")).toMap();
+    parameters.insert(QStringLiteral("virtualResistanceOhm"), -1.0);
+    component.insert(QStringLiteral("parameters"), parameters);
+    entry = component;
+    break;
+  }
+  invalidGfmConfiguration.insert(QStringLiteral("emt3Components"),
+                                 invalidGfmComponents);
+  const QVariantMap invalidGfmGeneration =
+      DpsimEmt3CaseGenerator::generate(invalidGfmConfiguration);
+  const bool invalidGfmResistanceRejected =
+      invalidGfmGeneration.value(QStringLiteral("errors"))
+          .toStringList()
+          .join(QLatin1Char(' '))
+          .contains(QStringLiteral("virtual impedance"));
   const QString editableTransformer =
       controller.createComponent(QStringLiteral("transformer"), 0.55, 0.5);
-  controller.setComponentValue(
-      QStringLiteral("transformer"), editableTransformer,
-      QStringLiteral("nominalVoltagePrimaryV"), 400.0);
+  controller.setComponentValue(QStringLiteral("transformer"),
+                               editableTransformer,
+                               QStringLiteral("nominalVoltagePrimaryV"), 400.0);
   controller.setComponentValue(
       QStringLiteral("transformer"), editableTransformer,
       QStringLiteral("nominalVoltageSecondaryV"), 230.0);
@@ -977,8 +993,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
           .toList();
   for (QVariant &entry : inconsistentComponents) {
     QVariantMap component = entry.toMap();
-    if (component.value(QStringLiteral("id")).toString() !=
-        editableTransformer)
+    if (component.value(QStringLiteral("id")).toString() != editableTransformer)
       continue;
     component.insert(QStringLiteral("connections"), QStringList{bus1, bus2});
     QVariantMap parameters =
@@ -1078,9 +1093,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
           window ? window->findChild<QObject *>(QStringLiteral("eventsPopup"))
                  : nullptr)
     QMetaObject::invokeMethod(popup, "close");
-  if (QObject *popup = window ? window->findChild<QObject *>(
-                                    QStringLiteral("settingsPopup"))
-                              : nullptr)
+  if (QObject *popup =
+          window ? window->findChild<QObject *>(QStringLiteral("settingsPopup"))
+                 : nullptr)
     QMetaObject::invokeMethod(popup, "close");
   const auto typeNumericText = [parameterWindow](const QString &text) {
     for (const QChar character : text) {
@@ -1138,8 +1153,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
     }
   }
   const bool parameterInvalidSingleEditRejected =
-      parameterValue &&
-      std::abs(inductorValue(ssnInductor) - 0.002) < 1e-12 &&
+      parameterValue && std::abs(inductorValue(ssnInductor) - 0.002) < 1e-12 &&
       parameterValue->property("text").toString() == QStringLiteral("2");
   if (parameterValue) {
     parameterValue->forceActiveFocus();
@@ -1184,10 +1198,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QCoreApplication::processEvents();
   QQuickItem *unitScaledNoopEditor =
       parameterWindow
-          ? findVisualItem(
-                parameterWindow->contentItem(),
-                QStringLiteral("parameterTableValue_%1_inductanceH")
-                    .arg(ssnInductor))
+          ? findVisualItem(parameterWindow->contentItem(),
+                           QStringLiteral("parameterTableValue_%1_inductanceH")
+                               .arg(ssnInductor))
           : nullptr;
   if (unitScaledNoopEditor) {
     unitScaledNoopEditor->forceActiveFocus();
@@ -1278,9 +1291,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
   if (window) {
     window->setProperty("parameterTableTabIndex", 2);
     window->setProperty("parameterTableSearch", QString{});
-    window->setProperty(
-        "parameterTableSelection",
-        QVariantMap{{ssnInductor, true}, {bulkInductor, true}});
+    window->setProperty("parameterTableSelection",
+                        QVariantMap{{ssnInductor, true}, {bulkInductor, true}});
     QCoreApplication::processEvents();
   }
   QQuickItem *bulkEditButton =
@@ -1291,9 +1303,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
   if (bulkEditButton)
     QMetaObject::invokeMethod(bulkEditButton, "click");
   QCoreApplication::processEvents();
-  QObject *bulkEditDialog =
-      engine.rootObjects().first()->findChild<QObject *>(
-          QStringLiteral("parameterBulkEditDialog"));
+  QObject *bulkEditDialog = engine.rootObjects().first()->findChild<QObject *>(
+      QStringLiteral("parameterBulkEditDialog"));
   QObject *bulkPreview = engine.rootObjects().first()->findChild<QObject *>(
       QStringLiteral("bulkParameterPreview"));
   const bool bulkEditPreviewReady =
@@ -1303,6 +1314,19 @@ int verifyEmt3CanvasUi(GuiController &controller,
       bulkPreview->property("text").toString().contains(QChar(0x2192));
   if (bulkEditDialog)
     QMetaObject::invokeMethod(bulkEditDialog, "close");
+  const bool gfmSettingsGenerated =
+      generatedSource.contains(
+          QStringLiteral("setGridCurrentFeedforward(0.125)")) &&
+      generatedSource.contains(QStringLiteral("setVirtualImpedance(3, -4)"));
+  const int feedforwardCall =
+      generatedSource.indexOf(QStringLiteral("setGridCurrentFeedforward"));
+  const QString gfmSettingsSnippet =
+      feedforwardCall >= 0
+          ? generatedSource.mid(
+                feedforwardCall,
+                generatedSource.indexOf(QLatin1Char('\n'), feedforwardCall) -
+                    feedforwardCall + 1)
+          : QStringLiteral("<missing>");
   const bool ssnBlocksReady =
       !ssnInductor.isEmpty() && !ssnCapacitor.isEmpty() &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN::Inductor")) &&
@@ -1313,6 +1337,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       generatedSource.contains(
           QStringLiteral("EMT::Ph3::SSN::Full_Serial_RLC")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFM")) &&
+      gfmFeedforwardEditable && gfmVirtualResistanceEditable &&
+      gfmVirtualReactanceEditable && gfmSettingsGenerated &&
+      invalidGfmResistanceRejected &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL_Split")) &&
@@ -1357,18 +1384,17 @@ int verifyEmt3CanvasUi(GuiController &controller,
       parameterNoopCommitPreservesPrecisionReady && recoveryDialogReady &&
       !ssnImpedanceLoad.isEmpty() && !ssnPiLine.isEmpty() &&
       !ssnRlc.isEmpty() && !ssnGfm.isEmpty() && !gfl.isEmpty() &&
-      !ssnGfl.isEmpty() && !ssnGflSplit.isEmpty() &&
-      !averageDqVsi.isEmpty() && !transientStabilityGenerator.isEmpty() &&
-      !stateSpaceVsi.isEmpty() && !reducedOrderVbrGenerator.isEmpty() &&
-      !voltageControlVco.isEmpty() && contextLoadEventsReady &&
-      contextGeneratorEventsReady && contextInverterEventsReady &&
-      contextSwitchEventsReady && eventUiWorkflowsReady;
+      !ssnGfl.isEmpty() && !ssnGflSplit.isEmpty() && !averageDqVsi.isEmpty() &&
+      !transientStabilityGenerator.isEmpty() && !stateSpaceVsi.isEmpty() &&
+      !reducedOrderVbrGenerator.isEmpty() && !voltageControlVco.isEmpty() &&
+      contextLoadEventsReady && contextGeneratorEventsReady &&
+      contextInverterEventsReady && contextSwitchEventsReady &&
+      eventUiWorkflowsReady;
   const QString testError =
       QStringLiteral("std::runtime_error: diagnostics remain complete across "
                      "wrapped detail text: ") +
       QString(900, QLatin1Char('x'));
-  controller.reportError(QStringLiteral("Verification error dialog"),
-                         testError,
+  controller.reportError(QStringLiteral("Verification error dialog"), testError,
                          QStringLiteral("Correct the test model."));
   QCoreApplication::processEvents();
   QObject *errorDialog = engine.rootObjects().first()->findChild<QObject *>(
@@ -1387,8 +1413,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       errorDialog->property("visible").toBool() &&
       errorDetails->property("visible").toBool() &&
       errorDetails->property("text").toString() == testError &&
-      errorDetailsToggle && !logs.isEmpty() &&
-      logs.front().contains(testError);
+      errorDetailsToggle && !logs.isEmpty() && logs.front().contains(testError);
   if (errorDialog)
     QMetaObject::invokeMethod(errorDialog, "close");
   if (networkLibrary)
@@ -1402,8 +1427,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
     networkLibrary->setProperty("visible", false);
   const bool networkLibraryReady =
       networkLibraryDataReady && networkLibraryVisible;
-  const bool completePassed =
-      passed && errorDialogReady && networkLibraryReady;
+  const bool completePassed = passed && errorDialogReady && networkLibraryReady;
   QTextStream(stdout)
       << "Blank EMT canvas UI: " << (completePassed ? "passed" : "failed")
       << " (" << catalogCount << " EMT components, " << primaryCount
@@ -1470,9 +1494,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
               ? QStringLiteral("passed")
               : QStringLiteral(
                     "failed(tab=%1,search=%2,cell=%3,input=%4,value=%5)")
-                    .arg(window ? window->property("parameterTableTabIndex")
-                                      .toInt()
-                                : -1)
+                    .arg(
+                        window
+                            ? window->property("parameterTableTabIndex").toInt()
+                            : -1)
                     .arg(window ? window->property("parameterTableSearch")
                                       .toString()
                                 : QStringLiteral("<no-window>"))
@@ -1509,6 +1534,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << (parameterNoopCommitPreservesPrecisionReady ? "passed" : "failed")
       << "; SSN passive blocks "
       << (ssnBlocksReady ? "wired and generated" : "missing")
+      << " (GFM edit/export " << gfmFeedforwardEditable << "/"
+      << gfmVirtualResistanceEditable << "/" << gfmVirtualReactanceEditable
+      << ", invalid R rejected: " << invalidGfmResistanceRejected
+      << ", source: " << gfmSettingsSnippet << ")"
       << "; SSN impedance load "
       << (!ssnImpedanceLoad.isEmpty() ? "generated" : "missing")
       << "; SSN PiLine " << (!ssnPiLine.isEmpty() ? "generated" : "missing")
@@ -1539,6 +1568,5 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << "; full error popup/log " << (errorDialogReady ? "passed" : "failed")
       << ")\n";
   return completePassed ? EXIT_SUCCESS : EXIT_FAILURE;
-
 }
 #endif

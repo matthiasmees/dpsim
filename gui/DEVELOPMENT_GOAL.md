@@ -2048,8 +2048,12 @@ must be consistent across source types and operating systems.
   impedance, and reactive-droop cutoff into `GfmParameterScaling.h`. Existing
   defaults and formulas are preserved; the macOS Release GUI target builds.
   Linux and Windows builds and runtime parity remain pending.
-- GFM C++ export parity (2026-12-05): generated Canvas EMT source now obtains
-  controller gains and shared defaults from `GfmParameterScaling`, and emits
-  the configured feedforward and virtual impedance. The macOS Release GUI
-  build and EMT canvas UI plus C++ import/export checks passed; Linux and
-  Windows validation remain pending.
+- GFM C++ export and parameter editing parity (2026-12-05): generated Canvas
+  EMT source now obtains controller gains and shared defaults from
+  `GfmParameterScaling`, and emits configured grid-current feedforward and
+  virtual impedance. Blank Canvas exposes feedforward and virtual-impedance
+  fields; signed feedforward/reactance values are accepted, while negative
+  virtual resistance is rejected during validation. The EMT canvas UI verifier
+  confirms edited values survive generation (`0.125`, `3`, `-4`). The macOS
+  Release GUI build and EMT canvas UI plus C++ import/export checks passed;
+  Linux and Windows validation remain pending.
