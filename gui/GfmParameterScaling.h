@@ -24,7 +24,7 @@ struct GfmControllerParameters {
   double kiVoltage = 0.0;
   double kpCurrent = 0.0;
   double kiCurrent = 0.0;
-  double activeDampingGain = 15.0;
+  double activeDampingGain = 0.0;
   double powerFilterCutoffHz = 100.0;
   double delayBandwidthRadPerSecond = 0.0;
   double gridCurrentFeedforward = 0.0;
@@ -58,6 +58,10 @@ scaleGfmControllerParameters(const QVariantMap &parameters,
   result.kpCurrent = currentBandwidthRadPerSecond * physical.filterInductanceH;
   result.kiCurrent =
       currentBandwidthRadPerSecond * physical.filterResistanceOhm;
+  result.activeDampingGain =
+      parameters.value(QStringLiteral("activeDampingGain"), 0.0).toDouble();
+  result.powerFilterCutoffHz =
+      parameters.value(QStringLiteral("powerFilterCutoffHz"), 100.0).toDouble();
   result.delayBandwidthRadPerSecond = twoPi * 20e3 / 1.5;
   result.gridCurrentFeedforward =
       parameters.value(QStringLiteral("gridCurrentFeedforward"), 0.0)

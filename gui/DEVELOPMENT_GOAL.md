@@ -2057,3 +2057,10 @@ must be consistent across source types and operating systems.
   confirms edited values survive generation (`0.125`, `3`, `-4`). The macOS
   Release GUI build and EMT canvas UI plus C++ import/export checks passed;
   Linux and Windows validation remain pending.
+- GFM active-damping baseline (2026-12-05): GUI DP/EMT builders and generated
+  C++ now default active damping to zero, matching the Core GFM example's
+  explicitly sign-cautious baseline; diagnostic CLI tuning can override it.
+  The 0.2 s DP/EMT parity check passes. A 2 s run still fails setpoint
+  tracking/stability (late P/Q about 1.65 kW/69.7 kvar DP and 4.27 kW/70.0
+  kvar EMT; peak frequency about 51.76 Hz), so long-run GFM behavior remains an
+  open model-level issue and is not claimed fixed.
