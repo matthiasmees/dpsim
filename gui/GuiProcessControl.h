@@ -5,8 +5,14 @@ class QProcess;
 
 namespace GuiProcessControl {
 
+/// Configure a process to own a cancellable process group on platforms that
+/// support it. Call before QProcess::start().
+void prepareForLaunch(QProcess &process);
+
 /// Stop a child process gracefully, then force it to stop if needed.
-/// Returns false only if the child is still running after both waits.
+/// Also stops descendants created by the managed process.
+/// Returns false if the managed process is still running or if the platform
+/// process-tree stop could not be confirmed.
 bool terminateAndWait(QProcess &process, int gracefulTimeoutMs = 2000,
                       int forcedTimeoutMs = 1000);
 

@@ -16,6 +16,10 @@ inline int rotationSteps(double rotationDegrees) noexcept {
   return normalizedSteps;
 }
 
+inline int nextQuarterTurn(double rotationDegrees) noexcept {
+  return ((rotationSteps(rotationDegrees) + 1) % 4) * 90;
+}
+
 inline bool hasOddQuarterTurn(double rotationDegrees) noexcept {
   return rotationSteps(rotationDegrees) % 2 != 0;
 }
@@ -57,10 +61,14 @@ inline QPointF componentPortOffset(bool iecStyle, bool orientedAsset,
   }
   reach *= blockSizeScale * additionalScale;
   switch (side) {
-  case 0: return QPointF(-reach, 0.0);
-  case 1: return QPointF(reach, 0.0);
-  case 2: return QPointF(0.0, -reach);
-  default: return QPointF(0.0, reach);
+  case 0:
+    return QPointF(-reach, 0.0);
+  case 1:
+    return QPointF(reach, 0.0);
+  case 2:
+    return QPointF(0.0, -reach);
+  default:
+    return QPointF(0.0, reach);
   }
 }
 

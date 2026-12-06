@@ -2,6 +2,8 @@
 
 #include "SingleInstanceGuard.h"
 
+#include "GuiPaths.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
@@ -13,18 +15,22 @@
 
 namespace {
 QString runtimeDirectory() {
-  QString path =
-      QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-  if (path.isEmpty())
-    path =
-        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-  return path;
+  return GuiPaths::runtimeDirectoryFromLocations(
+      QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation),
+      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation),
+      QStandardPaths::writableLocation(QStandardPaths::HomeLocation),
+      QStandardPaths::writableLocation(QStandardPaths::TempLocation));
 }
 
 QString socketName(const QString &instanceId) {
-  const QString identity =
-      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-      QLatin1Char('/') + instanceId;
+  const QString identityRoot =
+      GuiPaths::singleInstanceIdentityRootFromLocations(
+          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+          QStandardPaths::writableLocation(
+              QStandardPaths::AppLocalDataLocation),
+          QStandardPaths::writableLocation(QStandardPaths::HomeLocation),
+          QStandardPaths::writableLocation(QStandardPaths::TempLocation));
+  const QString identity = QDir(identityRoot).filePath(instanceId);
   const QByteArray digest =
       QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256)
           .toHex()
@@ -34,10 +40,17 @@ QString socketName(const QString &instanceId) {
 } // namespace
 
 SingleInstanceGuard::SingleInstanceGuard(const QString &instanceId)
-    : m_serverName(socketName(instanceId)),
-      m_lock(QDir(runtimeDirectory()).filePath(m_serverName + ".lock")) {}
+    : m_serverName(socketName(instanceId)), m_lockDirectory(runtimeDirectory()),
+      m_lock(m_lockDirectory.isEmpty()
+                 ? QString{}
+                 : QDir(m_lockDirectory).filePath(m_serverName + ".lock")) {}
 
 SingleInstanceGuard::Outcome SingleInstanceGuard::acquire() {
+  if (m_lockDirectory.isEmpty()) {
+    m_error = QStringLiteral(
+        "No writable user directory is available for the instance lock.");
+    return Outcome::Error;
+  }
   const QString lockDirectory = QFileInfo(m_lock.fileName()).absolutePath();
   if (!QDir().mkpath(lockDirectory)) {
     m_error =

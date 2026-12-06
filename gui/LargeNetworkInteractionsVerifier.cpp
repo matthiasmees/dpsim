@@ -3,9 +3,11 @@
 #include "LargeNetworkInteractionsVerifier.h"
 
 #include "GuiController.h"
+#include "GuiQmlTestSupport.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMetaObject>
 #include <QMouseEvent>
@@ -15,6 +17,7 @@
 #include <QtTest/QTest>
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <thread>
 
@@ -29,6 +32,7 @@ QQuickItem *findVisualItem(QQuickItem *parent, const QString &objectName) {
       return match;
   return nullptr;
 }
+
 } // namespace
 
 int verifyLargeNetworkInteractions(GuiController &controller,
@@ -144,6 +148,10 @@ int verifyLargeNetworkInteractions(GuiController &controller,
                      addedBlock.value(QStringLiteral("y")).toDouble()) > 1e-5;
     }
   }
+  const bool builtinMiddleButtonPanWorked =
+      GuiQmlTestSupport::dragViewportByMiddleButton(
+          window, findVisualItem(window->contentItem(),
+                                 QStringLiteral("canvasViewport")));
   QObject *contextMenu =
       window->findChild<QObject *>(QStringLiteral("componentContextMenu"));
   QObject *removeAction = window->findChild<QObject *>(
@@ -208,12 +216,75 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   for (const QVariant &value : updatedBlocksValue.toList())
     if (value.toMap().value(QStringLiteral("id")).toString() == duplicateId)
       duplicateBlock = value.toMap();
+  QQuickItem *componentSearchField = findVisualItem(
+      window->contentItem(), QStringLiteral("componentSearchField"));
+  bool selectionMovesKeyboardFocus = false;
+  bool rotateShortcutIgnoredWhileEditing = false;
+  bool rotateShortcutWorksOnCanvas = false;
+  if (!duplicateBlock.isEmpty() && componentSearchField) {
+    componentSearchField->forceActiveFocus();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+  }
+  bool keyboardWindowFocused = true;
+  const auto activateWindowForKeyboard = [&]() {
+    window->requestActivate();
+    if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
+      return true;
+    const bool active = QTest::qWaitForWindowActive(window, 1000);
+    keyboardWindowFocused = keyboardWindowFocused && active;
+    return active;
+  };
   if (!duplicateBlock.isEmpty()) {
     QMetaObject::invokeMethod(window, "selectComponent",
                               Q_ARG(QVariant, QVariant(duplicateBlock)));
-    window->requestActivate();
-    QTest::keyClick(window, Qt::Key_Backspace);
-    QCoreApplication::processEvents();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    QVariant textEditorFocused;
+    const bool textEditorFocusRead =
+        QMetaObject::invokeMethod(window, "textEditorHasFocus",
+                                  Q_RETURN_ARG(QVariant, textEditorFocused));
+    selectionMovesKeyboardFocus = componentSearchField && textEditorFocusRead &&
+                                  !textEditorFocused.toBool();
+    if (activateWindowForKeyboard()) {
+      QQuickItem *componentNameInput = findVisualItem(
+          window->contentItem(), QStringLiteral("componentDisplayNameInput"));
+      const auto componentRotation = [&controller, &duplicateId]() {
+        const QVariantList components =
+            controller.configuration()
+                .value(QStringLiteral("emt3Components"))
+                .toList();
+        for (const QVariant &value : components) {
+          const QVariantMap component = value.toMap();
+          if (component.value(QStringLiteral("id")).toString() == duplicateId)
+            return component.value(QStringLiteral("rotationDeg")).toInt();
+        }
+        return -1;
+      };
+      if (componentNameInput) {
+        componentNameInput->forceActiveFocus();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+        const int beforeEditingRotation = componentRotation();
+        QTest::keyClick(window, Qt::Key_R);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+        rotateShortcutIgnoredWhileEditing =
+            beforeEditingRotation >= 0 &&
+            componentRotation() == beforeEditingRotation;
+        componentNameInput->setFocus(false);
+        QMetaObject::invokeMethod(window, "selectComponent",
+                                  Q_ARG(QVariant, QVariant(duplicateBlock)));
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+        const int beforeCanvasRotation = componentRotation();
+        if (beforeCanvasRotation >= 0 && activateWindowForKeyboard()) {
+          QTest::keyClick(window, Qt::Key_R);
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+          rotateShortcutWorksOnCanvas =
+              componentRotation() == (beforeCanvasRotation + 90) % 360;
+        }
+      }
+    }
+    if (activateWindowForKeyboard()) {
+      QTest::keyClick(window, Qt::Key_Backspace);
+      QCoreApplication::processEvents();
+    }
   }
   QVariant latestBlocksValue;
   QMetaObject::invokeMethod(window, "componentBlocks",
@@ -225,15 +296,17 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   if (!deleteKeyBlock.isEmpty()) {
     QMetaObject::invokeMethod(window, "selectComponent",
                               Q_ARG(QVariant, QVariant(deleteKeyBlock)));
-    window->requestActivate();
-    QTest::keyClick(window, Qt::Key_Delete);
-    QCoreApplication::processEvents();
+    if (activateWindowForKeyboard()) {
+      QTest::keyClick(window, Qt::Key_Delete);
+      QCoreApplication::processEvents();
+    }
   }
   const QVariantList remainingComponents =
       controller.configuration()
           .value(QStringLiteral("emt3Components"))
           .toList();
   const bool keyboardRemovalWorked =
+      keyboardWindowFocused && selectionMovesKeyboardFocus &&
       !duplicateId.isEmpty() && !deleteKeyId.isEmpty() &&
       std::none_of(remainingComponents.cbegin(), remainingComponents.cend(),
                    [&duplicateId, &deleteKeyId](const QVariant &value) {
@@ -357,6 +430,10 @@ int verifyLargeNetworkInteractions(GuiController &controller,
           .value(QStringLiteral("diagramRoutes"))
           .toMap()
           .isEmpty();
+  const bool cim118MiddleButtonPanWorked =
+      GuiQmlTestSupport::dragViewportByMiddleButton(
+          window, findVisualItem(window->contentItem(),
+                                 QStringLiteral("canvasViewport")));
   QQuickItem *searchField = findVisualItem(
       window->contentItem(), QStringLiteral("componentSearchField"));
 #if defined(Q_OS_MACOS)
@@ -389,14 +466,30 @@ int verifyLargeNetworkInteractions(GuiController &controller,
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
   }
   const double zoomBefore = canvas->property("scaleFactor").toDouble();
+  const auto zoomKeyMatchesStep =
+      [window, canvas](int key, Qt::KeyboardModifiers modifiers,
+                       double scaleFactor) {
+        const double before = canvas->property("scaleFactor").toDouble();
+        QKeyEvent keyPress(QEvent::KeyPress, key, modifiers);
+        QCoreApplication::sendEvent(window, &keyPress);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+        const double after = canvas->property("scaleFactor").toDouble();
+        return std::abs(after - before * scaleFactor) < 1e-6;
+      };
   window->requestActivate();
-  QKeyEvent zoomInKey(QEvent::KeyPress, Qt::Key_Plus, zoomShortcutModifier);
-  QCoreApplication::sendEvent(window, &zoomInKey);
-  QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+  const bool plusKeyWorked =
+      zoomKeyMatchesStep(Qt::Key_Plus, zoomShortcutModifier, 1.2);
+  const bool equalKeyWorked = zoomKeyMatchesStep(
+      Qt::Key_Equal, zoomShortcutModifier | Qt::ShiftModifier, 1.2);
+  const bool keypadAddWorked = zoomKeyMatchesStep(
+      Qt::Key_Plus, zoomShortcutModifier | Qt::KeypadModifier, 1.2);
   const double zoomAfterIn = canvas->property("scaleFactor").toDouble();
-  QKeyEvent zoomOutKey(QEvent::KeyPress, Qt::Key_Minus, zoomShortcutModifier);
-  QCoreApplication::sendEvent(window, &zoomOutKey);
-  QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+  const bool minusKeyWorked =
+      zoomKeyMatchesStep(Qt::Key_Minus, zoomShortcutModifier, 1.0 / 1.2);
+  const bool underscoreKeyWorked = zoomKeyMatchesStep(
+      Qt::Key_Underscore, zoomShortcutModifier | Qt::ShiftModifier, 1.0 / 1.2);
+  const bool keypadSubtractWorked = zoomKeyMatchesStep(
+      Qt::Key_Minus, zoomShortcutModifier | Qt::KeypadModifier, 1.0 / 1.2);
   const double zoomAfterOut = canvas->property("scaleFactor").toDouble();
   QObject *zoomInShortcut =
       window->findChild<QObject *>(QStringLiteral("canvasZoomInShortcut"));
@@ -404,31 +497,49 @@ int verifyLargeNetworkInteractions(GuiController &controller,
       window->findChild<QObject *>(QStringLiteral("canvasZoomOutShortcut"));
   const bool canvasZoomActionWorked =
       zoomInShortcut && zoomOutShortcut && zoomAfterIn > zoomBefore + 1e-5 &&
-      zoomAfterOut < zoomAfterIn - 1e-5 && zoomShortcutIgnoredWhileEditing;
+      zoomAfterOut < zoomAfterIn - 1e-5 && plusKeyWorked && equalKeyWorked &&
+      keypadAddWorked && minusKeyWorked && underscoreKeyWorked &&
+      keypadSubtractWorked && zoomShortcutIgnoredWhileEditing;
   const bool passed =
       componentCreated && contextMenuOpened &&
       selectedId == addedBlock.value(QStringLiteral("id")).toString() &&
       removeActionAvailable && menuRemovalWorked && keyboardRemovalWorked &&
       canvasMenuRemainsDistinct && largeComponentDragWorked &&
-      cim118DragWorked && largeParameterTabsWorked && canvasZoomActionWorked;
+      builtinMiddleButtonPanWorked && cim118DragWorked &&
+      cim118MiddleButtonPanWorked && largeParameterTabsWorked &&
+      canvasZoomActionWorked && rotateShortcutIgnoredWhileEditing &&
+      rotateShortcutWorksOnCanvas;
   QTextStream(stdout)
       << "IEEE 39 large-grid movement and canvas zoom: "
       << (passed ? "passed" : "failed") << " (component setup "
       << (componentCreated ? "passed" : "failed") << ", context menu "
       << (contextMenuOpened ? "passed" : "failed") << ", remove menu "
       << (menuRemovalWorked ? "passed" : "failed") << ", Backspace "
-      << (keyboardRemovalWorked ? "passed" : "failed") << ", empty-canvas menu "
+      << (keyboardRemovalWorked ? "passed" : "failed")
+      << " (selection moved focus=" << selectionMovesKeyboardFocus << ", "
+      << "native window focus=" << keyboardWindowFocused
+      << "), empty-canvas menu "
       << (canvasMenuRemainsDistinct ? "passed" : "failed")
       << ", component drag " << (largeComponentDragWorked ? "passed" : "failed")
+      << ", IEEE39 middle-button pan "
+      << (builtinMiddleButtonPanWorked ? "passed" : "failed")
       << ", IEEE118 component drag " << (cim118DragWorked ? "passed" : "failed")
+      << ", IEEE118 middle-button pan "
+      << (cim118MiddleButtonPanWorked ? "passed" : "failed")
       << ", IEEE118 parameter tabs "
       << (largeParameterTabsWorked ? "passed" : "failed") << " ["
       << parameterCategoryResults.join(", ") << "]"
       << ", zoom action and shortcuts registered "
       << (canvasZoomActionWorked ? "passed" : "failed")
+      << " (plus/equal/keypad add and minus/underscore/keypad subtract="
+      << plusKeyWorked << "/" << equalKeyWorked << "/" << keypadAddWorked << "/"
+      << minusKeyWorked << "/" << underscoreKeyWorked << "/"
+      << keypadSubtractWorked << ")"
       << ", zoom preserved editor typing focus "
-      << (zoomShortcutIgnoredWhileEditing ? "passed" : "failed") << ", item "
-      << addedBlock.value(QStringLiteral("id")).toString() << ", selected "
+      << (zoomShortcutIgnoredWhileEditing ? "passed" : "failed")
+      << ", rotate while typing/canvas "
+      << (rotateShortcutIgnoredWhileEditing ? "ignored" : "failed") << "/"
+      << (rotateShortcutWorksOnCanvas ? "passed" : "failed") << ", selected "
       << selectedId << ", menu visible " << contextMenuVisible << ")\n";
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

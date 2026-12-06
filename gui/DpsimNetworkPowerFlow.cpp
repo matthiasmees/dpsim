@@ -50,14 +50,21 @@ Model buildModel(
   };
   for (const auto &bus : spec.buses)
     nodes.push_back(SP::SimNode::make(bus.id.toStdString(), PhaseType::Single));
-  requirePfModel(spec.sourceKind, QStringLiteral("SP::Ph1::NetworkInjection"),
-                 spec.sourceId);
-  auto source = SP::Ph1::NetworkInjection::make("Slack", Logger::Level::off);
-  source->setParameters(spec.voltage);
-  source->setBaseVoltage(nominalVoltageForBus(spec, spec.sourceBus));
-  source->modifyPowerFlowBusType(PowerflowBusType::VD);
-  source->connect({nodes[busIndex(spec, spec.sourceBus)]});
-  SystemComponentList components{source};
+  SystemComponentList components;
+  const QString pfSourceModel =
+      componentModelForDomain(spec.sourceKind, QStringLiteral("PF"));
+  if (pfSourceModel == QStringLiteral("SP::Ph1::NetworkInjection")) {
+    auto source = SP::Ph1::NetworkInjection::make(spec.sourceId.toStdString(),
+                                                  Logger::Level::off);
+    source->setParameters(spec.voltage);
+    source->setBaseVoltage(nominalVoltageForBus(spec, spec.sourceBus));
+    source->modifyPowerFlowBusType(PowerflowBusType::VD);
+    source->connect({nodes[busIndex(spec, spec.sourceBus)]});
+    components.push_back(source);
+  } else if (pfSourceModel != QStringLiteral("SP::Ph1::SynchronGenerator")) {
+    requirePfModel(spec.sourceKind, QStringLiteral("SP::Ph1::NetworkInjection"),
+                   spec.sourceId);
+  }
   for (const auto &lineSpec : spec.lines) {
     requirePfModel(lineSpec.modelKind, QStringLiteral("SP::Ph1::PiLine"),
                    lineSpec.id);
@@ -78,7 +85,7 @@ Model buildModel(
       shuntCapacitance = 0.0;
     }
     line->setParameters(lineSpec.resistance, seriesInductance, shuntCapacitance,
-                        1e-6);
+                        lineSpec.conductance);
     line->setBaseVoltage(nominalVoltageForBus(spec, lineSpec.from));
     line->connect({nodes[busIndex(spec, lineSpec.from)],
                    nodes[busIndex(spec, lineSpec.to)]});
@@ -169,6 +176,16 @@ Model buildModel(
       continue;
     requirePfModel(QStringLiteral("switch"), QStringLiteral("SP::Ph1::PiLine"),
                    sw.id);
+    if (sw.from.isEmpty() || sw.to.isEmpty()) {
+      const QString bus = sw.from.isEmpty() ? sw.to : sw.from;
+      auto shunt =
+          SP::Ph1::Shunt::make(sw.id.toStdString(), Logger::Level::off);
+      shunt->setParameters(1.0 / sw.closedResistance, 0.0);
+      shunt->setBaseVoltage(nominalVoltageForBus(spec, bus));
+      shunt->connect({nodes[busIndex(spec, bus)]});
+      components.push_back(shunt);
+      continue;
+    }
     auto branch =
         SP::Ph1::PiLine::make(sw.id.toStdString(), Logger::Level::off);
     // A milliohm switch equivalent can make the Newton power-flow Jacobian
@@ -192,11 +209,20 @@ Model buildModel(
           "unit of its bus base.");
     auto component = SP::Ph1::SynchronGenerator::make(
         generator.id.toStdString(), Logger::Level::off);
+    const QString configuredRole =
+        generator.modelParameters
+            .value(QStringLiteral("powerFlowRole"), QStringLiteral("PV"))
+            .toString();
+    const PowerflowBusType generatorBusType =
+        generator.id == spec.sourceId && generator.modelKind == spec.sourceKind
+            ? PowerflowBusType::VD
+            : (configuredRole == QStringLiteral("PQ") ? PowerflowBusType::PQ
+                                                      : PowerflowBusType::PV);
     component->setParameters(generator.ratedPower, baseVoltage,
                              generator.activePower, generator.voltage,
-                             PowerflowBusType::PV, generator.reactivePower);
+                             generatorBusType, generator.reactivePower);
     component->setBaseVoltage(baseVoltage);
-    component->modifyPowerFlowBusType(PowerflowBusType::PV);
+    component->modifyPowerFlowBusType(generatorBusType);
     component->connect({nodes[busIndex(spec, generator.bus)]});
     components.push_back(component);
     generatorModels.insert_or_assign(generator.id.toStdString(), component);
@@ -328,7 +354,6 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
           {"powerFlowMismatchTolerancePu", powerMismatchTolerancePu},
           {"converged", hasPowerFlowSolver && powerFlowConverged}};
 }
-
 
 } // namespace
 

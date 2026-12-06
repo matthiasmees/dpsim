@@ -92,6 +92,8 @@ public:
                      Real kpPLL, Real kiPLL, Real omegaCutoff, Real pRef,
                      Real qRef, Real kpPowerCtrl, Real kiPowerCtrl,
                      Real kpCurrCtrl, Real kiCurrCtrl);
+  void setActivePowerReference(Real reference);
+  void setReactivePowerReference(Real reference);
 
   void initializeFromNodesAndTerminals(Real frequency) override final;
 };

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 using namespace CPS;
 namespace {
@@ -46,7 +47,9 @@ DP::Ph3::SSN::GridFormingInverter::GridFormingInverter(String uid, String name,
        {"p_filtered_W", "q_filtered_var", "omega_rad_per_s", "theta_rad",
         "voltage_magnitude_V", "voltage_integrator_d_Vs",
         "voltage_integrator_q_Vs", "current_integrator_d_As",
-        "current_integrator_q_As", "delay_voltage_d_V", "delay_voltage_q_V"})
+        "current_integrator_q_As", "delay_voltage_d_V", "delay_voltage_q_V",
+        "capacitor_voltage_d_V", "capacitor_voltage_q_V", "grid_current_d_A",
+        "grid_current_q_A", "filter_current_d_A", "filter_current_q_A"})
     mControllerStateAttributes.push_back(
         mAttributes->create<Real>("state_" + stateName));
   **mX = Matrix::Zero(StateCount, 1);
@@ -184,12 +187,18 @@ void DP::Ph3::SSN::GridFormingInverter::evaluate(const Matrix &x,
   const Complex filterCurrentDq = filterCurrent * dqRotation;
   const Real vcD = vcDqPhasor.real();
   const Real vcQ = vcDqPhasor.imag();
+  const Complex terminalVoltageDq = terminalVoltage * dqRotation;
+  const Real terminalD = terminalVoltageDq.real();
+  const Real terminalQ = terminalVoltageDq.imag();
   const Real igD = gridCurrentDq.real();
   const Real igQ = gridCurrentDq.imag();
   const Real ifD = filterCurrentDq.real();
   const Real ifQ = filterCurrentDq.imag();
-  const Real p = kThreeHalves * (vcD * igD + vcQ * igQ);
-  const Real q = kThreeHalves * (vcQ * igD - vcD * igQ);
+  // The GFM setpoints describe power delivered at its network terminals.
+  // Use terminal voltage here, matching the power exposed by updateLogAttributes,
+  // rather than the internal capacitor voltage.
+  const Real p = kThreeHalves * (terminalD * igD + terminalQ * igQ);
+  const Real q = kThreeHalves * (terminalQ * igD - terminalD * igQ);
   const Real omega = x(Omega, 0);
   const Real voltageMagnitude = x(VoltageMagnitude, 0);
   const Real voltageErrorD =
@@ -326,6 +335,27 @@ void DP::Ph3::SSN::GridFormingInverter::updateLogAttributes(
   for (Int state = 0; state < RealStateCount; ++state)
     **mControllerStateAttributes[static_cast<std::size_t>(state)] =
         (**mX)(state, 0);
+
+  const Real delta = (**mX)(Delta, 0);
+  const Complex dqRotation = std::polar(1.0, -delta);
+  const Complex capacitorVoltage((**mX)(CapacitorVoltage, 0),
+                                 (**mX)(CapacitorVoltage + 1, 0));
+  const Complex filterCurrent((**mX)(FilterCurrent, 0),
+                              (**mX)(FilterCurrent + 1, 0));
+  const Complex terminalVoltage = positiveSequence(voltage);
+  const Complex gridCurrent = (capacitorVoltage - terminalVoltage) / mRc;
+  const Complex capacitorVoltageDq = capacitorVoltage * dqRotation;
+  const Complex gridCurrentDq = gridCurrent * dqRotation;
+  const Complex filterCurrentDq = filterCurrent * dqRotation;
+  for (const auto &[index, value] :
+       {std::pair<Int, Real>{0, capacitorVoltageDq.real()},
+        {1, capacitorVoltageDq.imag()},
+        {2, gridCurrentDq.real()},
+        {3, gridCurrentDq.imag()},
+        {4, filterCurrentDq.real()},
+        {5, filterCurrentDq.imag()}})
+    **mControllerStateAttributes[static_cast<std::size_t>(RealStateCount +
+                                                          index)] = value;
 }
 
 void DP::Ph3::SSN::GridFormingInverter::initializeFromNodesAndTerminals(
@@ -334,21 +364,15 @@ void DP::Ph3::SSN::GridFormingInverter::initializeFromNodesAndTerminals(
     throw std::logic_error("Configure the DP SSN GFM before initialization.");
   const MatrixComp phaseInput = buildInitialInputFromNodes(frequency);
   const Complex terminalVoltage = positiveSequence(phaseInput);
-  Complex capacitorVoltage = terminalVoltage;
-  Complex gridCurrent = 0.0;
+  if (std::abs(terminalVoltage) < mInitializationTolerance)
+    throw std::runtime_error("DP SSN GFM cannot initialize at zero voltage.");
   const Complex power(mPReference, mQReference);
-  for (Int iteration = 0; iteration < mInitializationMaxIterations;
-       ++iteration) {
-    if (std::abs(capacitorVoltage) < mInitializationTolerance)
-      throw std::runtime_error("DP SSN GFM cannot initialize at zero voltage.");
-    gridCurrent = std::conj(power / (kThreeHalves * capacitorVoltage));
-    const Complex nextVoltage = terminalVoltage + mRc * gridCurrent;
-    if (std::abs(nextVoltage - capacitorVoltage) < mInitializationTolerance) {
-      capacitorVoltage = nextVoltage;
-      break;
-    }
-    capacitorVoltage = nextVoltage;
-  }
+  // The P/Q controller measures power at the network terminals, so derive the
+  // initial current from terminal voltage. The capacitor voltage then follows
+  // from the coupling resistor instead of shifting the initialized power.
+  const Complex gridCurrent =
+      std::conj(power / (kThreeHalves * terminalVoltage));
+  const Complex capacitorVoltage = terminalVoltage + mRc * gridCurrent;
   const Complex filterCurrent =
       gridCurrent + Complex(0.0, mOmegaNominal * mCf) * capacitorVoltage;
   const Complex converterVoltage =
@@ -364,8 +388,11 @@ void DP::Ph3::SSN::GridFormingInverter::initializeFromNodesAndTerminals(
   const Real vcD = vcDq.real(), vcQ = vcDq.imag();
   const Real ifD = ifDq.real(), ifQ = ifDq.imag();
   const Real igD = igDq.real(), igQ = igDq.imag();
-  const Real p = kThreeHalves * (vcD * igD + vcQ * igQ);
-  const Real q = kThreeHalves * (vcQ * igD - vcD * igQ);
+  const Complex terminalVoltageDq = terminalVoltage * toDq;
+  const Real terminalD = terminalVoltageDq.real();
+  const Real terminalQ = terminalVoltageDq.imag();
+  const Real p = kThreeHalves * (terminalD * igD + terminalQ * igQ);
+  const Real q = kThreeHalves * (terminalQ * igD - terminalD * igQ);
   const Real iCapD = ifD - igD, iCapQ = ifQ - igQ;
   const Real eMagnitude = std::abs(emf);
   // Center the proportional Q/V droop on the PF operating point, matching the

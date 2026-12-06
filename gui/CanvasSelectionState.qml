@@ -2,29 +2,116 @@ import QtQuick
 import QtQuick.Controls
 
 QtObject {
-	property var hostWindow
 	property var controller
+	property var networkCanvas
+	property var canvasViewport
+	property var canvasScene
+	property var viewportState
+	property var networkConfiguration
+	property var componentBlocksSnapshot: []
+	property var diagramBusesSnapshot: []
+	property var activeFocusItem
+	property bool genericCxxExample: false
+	property var contextComponent: null
+	property string contextBusId: ""
+	property string selectedName: ""
+	property string selectedType: ""
+	property string selectedBusId: ""
+	property string selectedComponentId: ""
+	property string selectedComponentKind: ""
+	property string copiedComponentId: ""
+	property var largeNetworkSpatialIndex: null
+	readonly property int spatialCellSize: 128
+
+	function spatialBuckets(items, sceneWidth, sceneHeight) {
+		var buckets = Object.create(null), cellSize = spatialCellSize
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i]
+			var x = Number(item.x) * sceneWidth, y = Number(item.y) * sceneHeight
+			var column = Math.floor(x / cellSize), row = Math.floor(y / cellSize)
+			var key = column + "," + row
+			if (!buckets[key]) buckets[key] = []
+			buckets[key].push({item:item, index:i, x:x, y:y})
+		}
+		return buckets
+	}
+
+	function currentLargeNetworkSpatialIndex() {
+		var canvas = networkCanvas
+		var configuration = networkConfiguration
+		var buses = diagramBusesSnapshot
+		var blocks = componentBlocksSnapshot
+		var cached = largeNetworkSpatialIndex
+		if (cached && cached.configuration === configuration &&
+			cached.blocks === blocks &&
+			cached.width === canvas.sceneWidth && cached.height === canvas.sceneHeight)
+			return cached
+		cached = {configuration:configuration, blocks:blocks,
+			width:canvas.sceneWidth,
+			height:canvas.sceneHeight,
+			busBuckets:spatialBuckets(buses, canvas.sceneWidth, canvas.sceneHeight),
+			blockBuckets:spatialBuckets(blocks, canvas.sceneWidth, canvas.sceneHeight)}
+		largeNetworkSpatialIndex = cached
+		return cached
+	}
+
+	function nearestSpatialItem(buckets, x, y, radius) {
+		var cellSize = spatialCellSize
+		var minColumn = Math.floor((x - radius) / cellSize)
+		var maxColumn = Math.floor((x + radius) / cellSize)
+		var minRow = Math.floor((y - radius) / cellSize)
+		var maxRow = Math.floor((y + radius) / cellSize)
+		var best = null, bestDistance = radius * radius, bestIndex = Infinity
+		for (var column = minColumn; column <= maxColumn; column++) {
+			for (var row = minRow; row <= maxRow; row++) {
+				var entries = buckets[column + "," + row] || []
+				for (var i = 0; i < entries.length; i++) {
+					var entry = entries[i]
+					var dx = entry.x - x, dy = entry.y - y
+					var distance = dx * dx + dy * dy
+					if (distance < bestDistance ||
+						(distance === bestDistance && entry.index < bestIndex)) {
+						best = entry.item
+						bestDistance = distance
+						bestIndex = entry.index
+					}
+				}
+			}
+		}
+		return best
+	}
+
+	function nearestLargeComponentAtScenePoint(x, y, radius) {
+		var index = currentLargeNetworkSpatialIndex()
+		return nearestSpatialItem(index.blockBuckets, x, y, radius)
+	}
+
+	function nearestLargeBusAtScenePoint(x, y, radius) {
+		var index = currentLargeNetworkSpatialIndex()
+		return nearestSpatialItem(index.busBuckets, x, y, radius)
+	}
 
 	function clearSelection() {
-		hostWindow.selectedBusId = ""
-		hostWindow.selectedComponentId = ""
-		hostWindow.selectedComponentKind = ""
-		hostWindow.selectedName = ""
-		hostWindow.selectedType = ""
-		hostWindow.networkCanvas.requestPaint()
+		selectedBusId = ""
+		selectedComponentId = ""
+		selectedComponentKind = ""
+		selectedName = ""
+		selectedType = ""
+		networkCanvas.requestPaint()
 	}
 
 	function selectNode(busId, name) {
-		hostWindow.selectedComponentId = ""
-		hostWindow.selectedComponentKind = ""
-		hostWindow.selectedBusId = busId
-		hostWindow.selectedName = name
-		hostWindow.selectedType = "Bus"
-		hostWindow.networkCanvas.requestPaint()
+		networkCanvas.forceActiveFocus()
+		selectedComponentId = ""
+		selectedComponentKind = ""
+		selectedBusId = busId
+		selectedName = name
+		selectedType = "Bus"
+		networkCanvas.requestPaint()
 	}
 
 	function lineChoices() {
-		var blocks = hostWindow.componentBlocks(), choices = []
+		var blocks = componentBlocksSnapshot, choices = []
 		for (var i = 0; i < blocks.length; i++)
 			if (blocks[i].kind === "line")
 				choices.push({id: blocks[i].id, label: blocks[i].title + " · " + blocks[i].id})
@@ -32,67 +119,68 @@ QtObject {
 	}
 
 	function selectComponent(block) {
-		hostWindow.selectedComponentId = block.id
-		hostWindow.selectedComponentKind = block.kind
-		hostWindow.selectedBusId = ""
-		hostWindow.selectedName = block.title + " · " + block.id
-		hostWindow.selectedType = block.kind
+		networkCanvas.forceActiveFocus()
+		selectedComponentId = block.id
+		selectedComponentKind = block.kind
+		selectedBusId = ""
+		selectedName = block.title + " · " + block.id
+		selectedType = block.kind
 	}
 
 	function clearMissingSelection() {
 		var changed = false
-		if (hostWindow.selectedBusId) {
-			var buses = hostWindow.diagramBuses(), busFound = false
+		if (selectedBusId) {
+			var buses = diagramBusesSnapshot, busFound = false
 			for (var i = 0; i < buses.length; i++) {
-				if (buses[i].id === hostWindow.selectedBusId) { busFound = true; break }
+				if (buses[i].id === selectedBusId) { busFound = true; break }
 			}
 			if (!busFound) {
-				hostWindow.selectedBusId = ""
-				hostWindow.selectedName = ""
-				hostWindow.selectedType = ""
+				selectedBusId = ""
+				selectedName = ""
+				selectedType = ""
 				changed = true
 			}
 		}
-		if (hostWindow.selectedComponentId) {
-			var blocks = hostWindow.componentBlocks(), componentFound = false
+		if (selectedComponentId) {
+			var blocks = componentBlocksSnapshot, componentFound = false
 			for (var j = 0; j < blocks.length; j++) {
-				if (blocks[j].id === hostWindow.selectedComponentId) { componentFound = true; break }
+				if (blocks[j].id === selectedComponentId) { componentFound = true; break }
 			}
 			if (!componentFound) {
-				hostWindow.selectedComponentId = ""
-				hostWindow.selectedComponentKind = ""
-				hostWindow.selectedName = ""
-				hostWindow.selectedType = ""
+				selectedComponentId = ""
+				selectedComponentKind = ""
+				selectedName = ""
+				selectedType = ""
 				changed = true
 			}
 		}
-		if (changed) hostWindow.networkCanvas.requestPaint()
+		if (changed) networkCanvas.requestPaint()
 		return changed
 	}
 
 	function findCanvasComponent(query) {
 		var needle = String(query || "").trim().toLowerCase()
 		if (!needle) return false
-		var buses = hostWindow.diagramBuses()
+		var buses = diagramBusesSnapshot
 		for (var i = 0; i < buses.length; i++) {
 			var bus = buses[i]
 			if (String(bus.id || "").toLowerCase().indexOf(needle) >= 0 ||
 				String(bus.name || "").toLowerCase().indexOf(needle) >= 0) {
 				selectNode(bus.id, bus.name || bus.id)
-				hostWindow.centerCanvasPoint(Number(bus.x), Number(bus.y))
-				hostWindow.networkCanvas.requestPaint()
+				viewportState.centerCanvasPoint(Number(bus.x), Number(bus.y))
+				networkCanvas.requestPaint()
 				return true
 			}
 		}
-		var blocks = hostWindow.componentBlocks()
+		var blocks = componentBlocksSnapshot
 		for (var j = 0; j < blocks.length; j++) {
 			var block = blocks[j]
 			if (String(block.id || "").toLowerCase().indexOf(needle) >= 0 ||
 				String(block.title || "").toLowerCase().indexOf(needle) >= 0 ||
 				String(block.kind || "").toLowerCase().indexOf(needle) >= 0) {
 				selectComponent(block)
-				hostWindow.centerCanvasPoint(Number(block.x), Number(block.y))
-				hostWindow.networkCanvas.requestPaint()
+				viewportState.centerCanvasPoint(Number(block.x), Number(block.y))
+				networkCanvas.requestPaint()
 				return true
 			}
 		}
@@ -101,11 +189,11 @@ QtObject {
 	}
 
 	function selectNearestLargeBus(x, y) {
-		var canvas = hostWindow.networkCanvas
+		var canvas = networkCanvas
 		var scale = Math.max(0.01, canvas.scaleFactor)
 		x = canvas.viewOriginX + x / scale
 		y = canvas.viewOriginY + y / scale
-		var blocks = hostWindow.componentBlocks(), nearestBlock = null, nearestBlockDistance = Infinity
+		var blocks = componentBlocksSnapshot, nearestBlock = null, nearestBlockDistance = Infinity
 		for (var ci = 0; ci < blocks.length; ci++) {
 			var block = blocks[ci]
 			var cdx = block.x * canvas.sceneWidth - x
@@ -119,7 +207,7 @@ QtObject {
 			selectComponent(nearestBlock)
 			return
 		}
-		var buses = hostWindow.networkConfiguration.buses || [], best = null, bestDistance = Infinity
+		var buses = networkConfiguration.buses || [], best = null, bestDistance = Infinity
 		for (var i = 0; i < buses.length; i++) {
 			var bus = buses[i]
 			var dx = bus.x * canvas.sceneWidth - x
@@ -131,23 +219,15 @@ QtObject {
 	}
 
 	function nearestLargeComponent(x, y) {
-		var canvas = hostWindow.networkCanvas
+		var canvas = networkCanvas
 		var scale = Math.max(0.01, canvas.scaleFactor)
 		x = canvas.viewOriginX + x / scale
 		y = canvas.viewOriginY + y / scale
-		var blocks = hostWindow.componentBlocks(), nearest = null, nearestDistance = Infinity
-		for (var i = 0; i < blocks.length; i++) {
-			var block = blocks[i]
-			var dx = block.x * canvas.sceneWidth - x
-			var dy = block.y * canvas.sceneHeight - y
-			var distance = dx * dx + dy * dy
-			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
-		}
-		return nearest && nearestDistance <= 48 * 48 ? nearest : null
+		return nearestLargeComponentAtScenePoint(x, y, 48)
 	}
 
 	function textEditorHasFocus() {
-		var focused = hostWindow.activeFocusItem
+		var focused = activeFocusItem
 		while (focused) {
 			if (focused instanceof TextField || focused instanceof TextArea ||
 				focused instanceof TextEdit || focused instanceof TextInput ||
@@ -160,10 +240,10 @@ QtObject {
 	}
 
 	function selectedComponentBlock() {
-		if (!hostWindow.selectedComponentId) return null
-		var blocks = hostWindow.componentBlocks()
+		if (!selectedComponentId) return null
+		var blocks = componentBlocksSnapshot
 		for (var i = 0; i < blocks.length; ++i)
-			if (blocks[i].id === hostWindow.selectedComponentId) return blocks[i]
+			if (blocks[i].id === selectedComponentId) return blocks[i]
 		return null
 	}
 
@@ -174,7 +254,7 @@ QtObject {
 
 	function copySelectedComponent() {
 		if (!canCopySelectedComponent()) return false
-		hostWindow.copiedComponentId = hostWindow.selectedComponentId
+		copiedComponentId = selectedComponentId
 		return true
 	}
 
@@ -184,7 +264,7 @@ QtObject {
 		var copyId = controller.duplicateComponent(block.id,
 			block.x + 0.045, block.y + 0.045)
 		if (!copyId) return ""
-		var blocks = hostWindow.componentBlocks()
+		var blocks = componentBlocksSnapshot
 		for (var i = 0; i < blocks.length; ++i)
 			if (blocks[i].id === copyId) { selectComponent(blocks[i]); break }
 		return copyId
@@ -197,28 +277,27 @@ QtObject {
 
 	function rotateSelectedComponent() {
 		if (!canRotateSelectedComponent()) return false
-		controller.rotateComponent(hostWindow.selectedComponentId)
+		controller.rotateComponent(selectedComponentId)
 		return true
 	}
 
 	function pasteCopiedComponentAtViewCenter() {
-		if (textEditorHasFocus() || !hostWindow.copiedComponentId) return ""
-		var center = hostWindow.canvasScene.mapFromItem(hostWindow.canvasViewport,
-			hostWindow.canvasViewport.width / 2, hostWindow.canvasViewport.height / 2)
-		return hostWindow.pasteCopiedComponentAt(
-			center.x / Math.max(1, hostWindow.networkCanvas.sceneWidth),
-			center.y / Math.max(1, hostWindow.networkCanvas.sceneHeight))
+		if (textEditorHasFocus() || !copiedComponentId) return ""
+		var center = canvasScene.mapFromItem(canvasViewport,
+			canvasViewport.width / 2, canvasViewport.height / 2)
+		return pasteCopiedComponentAt(
+			center.x / Math.max(1, networkCanvas.sceneWidth),
+			center.y / Math.max(1, networkCanvas.sceneHeight))
 	}
 
 	function pasteCopiedComponentAt(x, y) {
-		var h = hostWindow
-		if (!h.copiedComponentId) return ""
-		var newId = controller.duplicateComponent(h.copiedComponentId, x, y)
+		if (!copiedComponentId) return ""
+		var newId = controller.duplicateComponent(copiedComponentId, x, y)
 		if (!newId) {
 			controller.appendLog("Could not paste the copied component here.")
 			return ""
 		}
-		var blocks = h.componentBlocks()
+		var blocks = componentBlocksSnapshot
 		for (var i = 0; i < blocks.length; ++i) {
 			if (blocks[i].id === newId) {
 				selectComponent(blocks[i])
@@ -229,25 +308,24 @@ QtObject {
 	}
 
 	function removeContextComponent() {
-		var h = hostWindow
-		if (!h.contextComponent || !h.contextComponent.removable) return false
-		var id = h.contextComponent.id
-		controller.deleteComponent(h.contextComponent.kind, id)
-		if (h.selectedComponentId === id) {
-			h.selectedComponentId = ""
-			h.selectedComponentKind = ""
-			h.selectedName = ""
-			h.selectedType = ""
+		if (!contextComponent || !contextComponent.removable) return false
+		var id = contextComponent.id
+		controller.deleteComponent(contextComponent.kind, id)
+		if (selectedComponentId === id) {
+			selectedComponentId = ""
+			selectedComponentKind = ""
+			selectedName = ""
+			selectedType = ""
 		}
-		h.contextComponent = null
+		contextComponent = null
 		return true
 	}
 
 	function canDeleteSelectedComponent() {
-		if (!hostWindow.selectedComponentId) return false
-		var blocks = hostWindow.componentBlocks(), removable = false
+		if (!selectedComponentId) return false
+		var blocks = componentBlocksSnapshot, removable = false
 		for (var i = 0; i < blocks.length; ++i) {
-			if (blocks[i].id === hostWindow.selectedComponentId) {
+			if (blocks[i].id === selectedComponentId) {
 				removable = !!blocks[i].removable
 				break
 			}
@@ -258,28 +336,28 @@ QtObject {
 
 	function deleteSelectedComponent() {
 		if (!canDeleteSelectedComponent()) return false
-		controller.deleteComponent(hostWindow.selectedComponentKind, hostWindow.selectedComponentId)
-		hostWindow.selectedComponentId = ""
-		hostWindow.selectedComponentKind = ""
-		hostWindow.selectedName = ""
-		hostWindow.selectedType = ""
-		hostWindow.contextComponent = null
+		controller.deleteComponent(selectedComponentKind, selectedComponentId)
+		selectedComponentId = ""
+		selectedComponentKind = ""
+		selectedName = ""
+		selectedType = ""
+		contextComponent = null
 		return true
 	}
 
 	function canDeleteSelectedBus() {
-		if (!hostWindow.selectedBusId || hostWindow.isGenericCxxExample()) return false
-		var config = hostWindow.networkConfiguration
+		if (!selectedBusId || genericCxxExample) return false
+		var config = networkConfiguration
 		var buses = controller.templateId === "ieee9-pf" ? (config.extraBuses || []) : (config.buses || [])
 		var removable = false
 		for (var i = 0; i < buses.length; i++) {
-			if (buses[i].id !== hostWindow.selectedBusId) continue
+			if (buses[i].id !== selectedBusId) continue
 			if (controller.templateId === "ieee9-pf")
 				removable = i === buses.length - 1
 			else
 				removable = controller.templateId === "emt3-canvas"
 					? buses.length > 2
-					: buses.length > 2 && hostWindow.selectedBusId !== config.sourceBus
+					: buses.length > 2 && selectedBusId !== config.sourceBus
 			break
 		}
 		if (!removable) return false
@@ -288,10 +366,10 @@ QtObject {
 
 	function deleteSelectedBus() {
 		if (!canDeleteSelectedBus()) return false
-		controller.deleteComponent("bus", hostWindow.selectedBusId)
-		hostWindow.selectedBusId = ""
-		hostWindow.selectedName = ""
-		hostWindow.selectedType = ""
+		controller.deleteComponent("bus", selectedBusId)
+		selectedBusId = ""
+		selectedName = ""
+		selectedType = ""
 		return true
 	}
 

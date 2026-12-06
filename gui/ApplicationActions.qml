@@ -6,8 +6,17 @@ Item {
 	visible: false
 	width: 0
 	height: 0
-	property var hostWindow
 	property var controller
+	property var selectionState
+	property var editingState
+	property var documentActionState
+	property var projectDialogView
+	property var componentSearchField
+	property var connectionState
+	property var viewportState
+	property bool emtCanvas: false
+	property bool genericCxxExample: false
+	property string primaryShortcutModifier: "Ctrl+"
 
 	property alias saveProjectAction: saveAction
 	property alias openProjectAction: openAction
@@ -46,119 +55,118 @@ Item {
 		id: saveAction
 		text: "Save"
 		shortcut: StandardKey.Save
-		onTriggered: actionSet.hostWindow.saveAndContinue()
+		onTriggered: actionSet.documentActionState.saveAndContinue()
 	}
 	Action {
 		id: openAction
 		text: "Open…"
 		shortcut: StandardKey.Open
-		onTriggered: actionSet.hostWindow.projectDialogView.openCaseDialog.open()
+		onTriggered: actionSet.projectDialogView.openCaseDialog.open()
 	}
 	Action {
 		id: undoActionItem
 		text: "Undo"
 		shortcut: StandardKey.Undo
-		enabled: actionSet.controller.canUndo && !actionSet.hostWindow.textEditorHasFocus()
+		enabled: actionSet.controller.canUndo && !actionSet.selectionState.textEditorHasFocus()
 		onTriggered: actionSet.controller.undo()
 	}
 	Action {
 		id: redoActionItem
 		text: "Redo"
 		shortcut: StandardKey.Redo
-		enabled: actionSet.controller.canRedo && !actionSet.hostWindow.textEditorHasFocus()
+		enabled: actionSet.controller.canRedo && !actionSet.selectionState.textEditorHasFocus()
 		onTriggered: actionSet.controller.redo()
 	}
 	Action {
 		id: findAction
 		shortcut: StandardKey.Find
 		onTriggered: {
-			actionSet.hostWindow.componentSearchField.forceActiveFocus()
-			actionSet.hostWindow.componentSearchField.selectAll()
+			actionSet.componentSearchField.forceActiveFocus()
+			actionSet.componentSearchField.selectAll()
 		}
 	}
 	Action {
 		id: copyAction
 		text: "Copy component"
 		shortcut: StandardKey.Copy
-		enabled: actionSet.hostWindow.canCopySelectedComponent()
-		onTriggered: actionSet.hostWindow.copySelectedComponent()
+		enabled: actionSet.selectionState.canCopySelectedComponent()
+		onTriggered: actionSet.selectionState.copySelectedComponent()
 	}
 	Action {
 		id: pasteAction
 		text: "Paste component"
 		shortcut: StandardKey.Paste
-		enabled: actionSet.hostWindow.copiedComponentId !== "" &&
-			!actionSet.hostWindow.textEditorHasFocus()
-		onTriggered: actionSet.hostWindow.pasteCopiedComponentAtViewCenter()
+		enabled: actionSet.selectionState.copiedComponentId !== "" &&
+			!actionSet.selectionState.textEditorHasFocus()
+		onTriggered: actionSet.selectionState.pasteCopiedComponentAtViewCenter()
 	}
 	Action {
 		id: duplicateAction
 		text: "Duplicate component"
-		shortcut: actionSet.hostWindow.primaryShortcutModifier + "D"
-		enabled: !!actionSet.hostWindow.selectedComponentBlock() &&
-			actionSet.hostWindow.selectedComponentBlock().emt3 &&
-			!actionSet.hostWindow.textEditorHasFocus()
-		onTriggered: actionSet.hostWindow.duplicateSelectedComponent()
+		shortcut: actionSet.primaryShortcutModifier + "D"
+		enabled: !!actionSet.selectionState.selectedComponentBlock() &&
+			actionSet.selectionState.selectedComponentBlock().emt3 &&
+			!actionSet.selectionState.textEditorHasFocus()
+		onTriggered: actionSet.selectionState.duplicateSelectedComponent()
 	}
 	Action {
 		id: rotateAction
 		text: "Rotate 90°"
 		shortcut: "R"
-		enabled: actionSet.hostWindow.canRotateSelectedComponent()
-		onTriggered: actionSet.hostWindow.rotateSelectedComponent()
+		enabled: actionSet.selectionState.canRotateSelectedComponent()
+		onTriggered: actionSet.selectionState.rotateSelectedComponent()
 	}
 	Action {
 		id: deleteComponentAction
+		objectName: "deleteSelectedComponentAction"
 		text: "Remove component"
-		shortcut: "Delete"
-		enabled: actionSet.hostWindow.canDeleteSelectedComponent()
-		onTriggered: actionSet.hostWindow.deleteSelectedComponent()
+		shortcut: StandardKey.Delete
+		enabled: actionSet.selectionState.canDeleteSelectedComponent()
+		onTriggered: actionSet.selectionState.deleteSelectedComponent()
 	}
 	Action {
 		id: deleteBusAction
 		text: "Remove bus"
-		shortcut: "Delete"
-		enabled: actionSet.hostWindow.canDeleteSelectedBus()
-		onTriggered: actionSet.hostWindow.deleteSelectedBus()
+		shortcut: StandardKey.Delete
+		enabled: actionSet.selectionState.canDeleteSelectedBus()
+		onTriggered: actionSet.selectionState.deleteSelectedBus()
 	}
 	Action {
 		id: autoLayoutActionItem
 		text: "Auto layout"
-		enabled: !actionSet.controller.layouting && !actionSet.hostWindow.isEmtCanvas() &&
-			(!actionSet.controller.running || !actionSet.hostWindow.isGenericCxxExample())
-		onTriggered: actionSet.hostWindow.performAutoLayout()
+		enabled: !actionSet.controller.layouting && !actionSet.emtCanvas &&
+			(!actionSet.controller.running || !actionSet.genericCxxExample)
+		onTriggered: actionSet.editingState.performAutoLayout()
 	}
 	Action {
 		id: fitCanvasActionItem
 		text: "Fit to view"
 		shortcut: "F"
-		enabled: !actionSet.hostWindow.textEditorHasFocus()
-		onTriggered: actionSet.hostWindow.fitCanvasView()
+		enabled: !actionSet.selectionState.textEditorHasFocus()
+		onTriggered: actionSet.viewportState.fitCanvasView()
 	}
 	Action {
 		id: resetZoomAction
 		text: "Reset zoom"
-		shortcut: actionSet.hostWindow.primaryShortcutModifier + "0"
-		enabled: !actionSet.hostWindow.textEditorHasFocus()
+		shortcut: actionSet.primaryShortcutModifier + "0"
+		enabled: !actionSet.selectionState.textEditorHasFocus()
 		onTriggered: {
-			actionSet.hostWindow.networkCanvas.scaleFactor = 1.0
-			actionSet.hostWindow.canvasViewport.contentX = 0
-			actionSet.hostWindow.canvasViewport.contentY = 0
+			actionSet.viewportState.resetCanvasZoom()
 		}
 	}
 	Action {
 		id: zoomInAction
 		text: "Zoom in"
 		shortcut: StandardKey.ZoomIn
-		enabled: !actionSet.hostWindow.textEditorHasFocus()
-		onTriggered: actionSet.hostWindow.zoomCanvas(1.2)
+		enabled: !actionSet.selectionState.textEditorHasFocus()
+		onTriggered: actionSet.viewportState.zoomCanvas(1.2)
 	}
 	Action {
 		id: zoomOutAction
 		text: "Zoom out"
 		shortcut: StandardKey.ZoomOut
-		enabled: !actionSet.hostWindow.textEditorHasFocus()
-		onTriggered: actionSet.hostWindow.zoomCanvas(1 / 1.2)
+		enabled: !actionSet.selectionState.textEditorHasFocus()
+		onTriggered: actionSet.viewportState.zoomCanvas(1 / 1.2)
 	}
 
 	Shortcut { id: saveShortcutHintItem; sequences: [saveAction.shortcut]; enabled: false }
@@ -170,7 +178,12 @@ Item {
 	Shortcut { id: pasteShortcutHintItem; sequences: [pasteAction.shortcut]; enabled: false }
 	Shortcut { id: duplicateShortcutHintItem; sequences: [duplicateAction.shortcut]; enabled: false }
 	Shortcut { id: rotateShortcutHintItem; sequences: [rotateAction.shortcut]; enabled: false }
-	Shortcut { id: deleteComponentShortcutHintItem; sequences: [deleteComponentAction.shortcut]; enabled: false }
+	Shortcut {
+		id: deleteComponentShortcutHintItem
+		objectName: "deleteComponentShortcutHint"
+		sequences: [deleteComponentAction.shortcut]
+		enabled: false
+	}
 	Shortcut { id: deleteBusShortcutHintItem; sequences: [deleteBusAction.shortcut]; enabled: false }
 	Shortcut { id: fitCanvasShortcutHintItem; sequences: [fitCanvasActionItem.shortcut]; enabled: false }
 	Shortcut { id: resetCanvasZoomShortcutHintItem; sequences: [resetZoomAction.shortcut]; enabled: false }
@@ -180,22 +193,22 @@ Item {
 	Shortcut {
 		sequence: "Escape"
 		context: Qt.ApplicationShortcut
-		enabled: actionSet.hostWindow.pendingWire !== null
+		enabled: actionSet.connectionState.pendingWire !== null
 		onActivated: {
-			actionSet.hostWindow.pendingWire = null
+			actionSet.connectionState.pendingWire = null
 			actionSet.controller.appendLog("Canceled the pending connection.")
 		}
 	}
 	Shortcut {
 		objectName: "canvasZoomInShortcut"
 		sequences: [
-			actionSet.hostWindow.primaryShortcutModifier + "+",
-			actionSet.hostWindow.primaryShortcutModifier + "=",
-			actionSet.hostWindow.primaryShortcutModifier + "Shift+=",
-			actionSet.hostWindow.primaryShortcutModifier + "Shift+Plus",
-			actionSet.hostWindow.primaryShortcutModifier + "Shift+Equal",
-			actionSet.hostWindow.primaryShortcutModifier + "Plus",
-			actionSet.hostWindow.primaryShortcutModifier + "KP_Add"]
+			actionSet.primaryShortcutModifier + "+",
+			actionSet.primaryShortcutModifier + "=",
+			actionSet.primaryShortcutModifier + "Shift+=",
+			actionSet.primaryShortcutModifier + "Shift+Plus",
+			actionSet.primaryShortcutModifier + "Shift+Equal",
+			actionSet.primaryShortcutModifier + "Plus",
+			actionSet.primaryShortcutModifier + "KP_Add"]
 		context: Qt.ApplicationShortcut
 		enabled: actionSet.zoomCanvasInAction.enabled
 		onActivated: actionSet.zoomCanvasInAction.trigger()
@@ -203,9 +216,9 @@ Item {
 	Shortcut {
 		objectName: "canvasZoomOutShortcut"
 		sequences: [
-			actionSet.hostWindow.primaryShortcutModifier + "-",
-			actionSet.hostWindow.primaryShortcutModifier + "Minus",
-			actionSet.hostWindow.primaryShortcutModifier + "KP_Subtract"]
+			actionSet.primaryShortcutModifier + "-",
+			actionSet.primaryShortcutModifier + "Minus",
+			actionSet.primaryShortcutModifier + "KP_Subtract"]
 		context: Qt.ApplicationShortcut
 		enabled: actionSet.zoomCanvasOutAction.enabled
 		onActivated: actionSet.zoomCanvasOutAction.trigger()

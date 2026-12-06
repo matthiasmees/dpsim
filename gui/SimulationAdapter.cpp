@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "SimulationAdapter.h"
+#include "DpsimCanvasInProcessEmtAdapter.h"
+#include "DpsimCanvasNetworkAdapter.h"
+#include "DpsimCppExampleRunner.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimExternalSimulationRunner.h"
 #include "GuiTimeSeriesCsvReader.h"
@@ -55,6 +58,12 @@ QVariantList DpsimSimulationAdapter::templates() const {
     QVariantMap ieee39 = readNetworkTemplate(QStringLiteral("ieee39.json"));
     QVariantMap ieee118 = readNetworkTemplate(QStringLiteral("ieee118.json"));
     QVariantList result{
+        QVariantMap{{"id", "cpp-readonly"},
+                    {"name", "Read-only C++ source"},
+                    {"source", "Source text embedded in the project"},
+                    {"modes", QStringList{"As authored"}},
+                    {"pickerVisible", false},
+                    {"executionKind", "read-only-cxx"}},
         QVariantMap{{"id", "emt3-canvas"},
                     {"name", "New 3-phase EMT case"},
                     {"source", "Generated C++ from the blank EMT canvas"},
@@ -122,39 +131,16 @@ QVariantList DpsimSimulationAdapter::templates() const {
     }
     return result;
   }();
-  QVariantList result = cached;
-  for (const QVariant &dynamicValue : m_registeredCppExamples) {
-    const QVariantMap dynamic = dynamicValue.toMap();
-    const QString id = dynamic.value(QStringLiteral("id")).toString();
-    bool replaced = false;
-    for (QVariant &value : result) {
-      if (value.toMap().value(QStringLiteral("id")).toString() != id)
-        continue;
-      value = dynamic;
-      replaced = true;
-      break;
-    }
-    if (!replaced)
-      result.push_back(dynamic);
-  }
-  return result;
+  return m_cppExamples.mergeInto(cached);
 }
 
 void DpsimSimulationAdapter::registerCppExample(const QVariantMap &entry) {
-  const QString id = entry.value(QStringLiteral("id")).toString();
-  if (id.isEmpty())
-    return;
-  for (QVariant &value : m_registeredCppExamples) {
-    if (value.toMap().value(QStringLiteral("id")).toString() != id)
-      continue;
-    value = entry;
-    return;
-  }
-  m_registeredCppExamples.push_back(entry);
+  m_cppExamples.registerSessionExample(entry);
 }
 
-void DpsimSimulationAdapter::clearRegisteredCppExamples() {
-  m_registeredCppExamples.clear();
+void DpsimSimulationAdapter::setIntegratedCppExamples(
+    const QVariantList &entries) {
+  m_cppExamples.setIntegratedExamples(entries);
 }
 
 QVariantMap DpsimSimulationAdapter::run(
@@ -186,7 +172,7 @@ QVariantMap DpsimSimulationAdapter::run(
     QVariantMap inProcessTranslation;
     if (inProcessNetwork.isEmpty()) {
       inProcessTranslation =
-          DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(configuration);
+          DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(configuration);
       inProcessNetwork =
           inProcessTranslation.value(QStringLiteral("configuration")).toMap();
     }
@@ -228,8 +214,8 @@ QVariantMap DpsimSimulationAdapter::run(
         source, configuration, stopRequested, progress);
   }
   if (templateId.startsWith(QStringLiteral("cpp-")))
-    return DpsimExternalSimulationRunner::runCppExample(
-        templates(), templateId, configuration, stopRequested);
+    return DpsimCppExampleRunner::run(templates(), templateId, configuration,
+                                      stopRequested);
   if (templateId == QStringLiteral("ieee9-pf")) {
     const QVariantMap canvasNetwork = withLoggingOptions(
         configuration.value(QStringLiteral("_canvasNetworkConfiguration"))

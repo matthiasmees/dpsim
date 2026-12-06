@@ -3,26 +3,32 @@ import QtQuick
 // Port picking and pending connection workflow shared by the standard and
 // large-network canvas views.
 QtObject {
-	property var hostWindow
 	property var controller
+	property var networkCanvas
+	property var geometryState
+	property var selectionState
+	property var componentBlocksSnapshot: []
+	property var diagramBusesSnapshot: []
+	property real glyphScale: 1
+	property var pendingWire: null
 
 	function startBusWire(busId, busPort) {
-		hostWindow.pendingWire = {kind:"bus", id:busId, busPort:busPort}
+		pendingWire = {kind:"bus", id:busId, busPort:busPort}
 	}
 
 	function startWire(block, port) {
-		hostWindow.pendingWire = {kind: block.kind, id:block.id, port:port}
+		pendingWire = {kind: block.kind, id:block.id, port:port}
 	}
 
-	function hasPendingWire() { return hostWindow.pendingWire !== null }
-	function pendingWireComponentId() { return hostWindow.pendingWire ? hostWindow.pendingWire.id : "" }
+	function hasPendingWire() { return pendingWire !== null }
+	function pendingWireComponentId() { return pendingWire ? pendingWire.id : "" }
 
 	function connectPending(busId, busPort) {
-		var h = hostWindow, pending = h.pendingWire
+		var pending = pendingWire
 		if (!pending || pending.kind === "bus") return
 		controller.connectComponent(pending.kind, pending.id, busId, pending.port, busPort)
 		if (connectionWasApplied(pending.kind, pending.id, busId, pending.port))
-			h.pendingWire = null
+			pendingWire = null
 	}
 
 	function connectionWasApplied(kind, componentId, busId, port) {
@@ -35,39 +41,38 @@ QtObject {
 			return port >= 0 && port < connections.length && connections[port] === busId
 		}
 		var candidates = kind === "load" ? (config.extraLoads || [])
-			: (kind === "line" ? (config.extraLines || []) : (config.extraTransformers || []))
+			: (kind === "shunt" ? (config.shunts || [])
+			: (kind === "line" ? (config.extraLines || []) : (config.extraTransformers || [])))
 		for (var j = 0; j < candidates.length; j++) {
 			var item = candidates[j]
 			if (item.id !== componentId) continue
-			return kind === "load" ? item.bus === busId : (port === 0 ? item.from === busId : item.to === busId)
+			return kind === "load" || kind === "shunt" ? item.bus === busId : (port === 0 ? item.from === busId : item.to === busId)
 		}
 		return false
 	}
 
 	function handleComponentPort(block, port) {
-		var h = hostWindow
 		if (block.generic) {
-			h.selectComponent(block)
+			selectionState.selectComponent(block)
 			return
 		}
-		if (h.pendingWire && h.pendingWire.kind === "bus") {
-			controller.connectComponent(block.kind, block.id, h.pendingWire.id, port, h.pendingWire.busPort)
-			if (connectionWasApplied(block.kind, block.id, h.pendingWire.id, port))
-				h.pendingWire = null
+		if (pendingWire && pendingWire.kind === "bus") {
+			controller.connectComponent(block.kind, block.id, pendingWire.id, port, pendingWire.busPort)
+			if (connectionWasApplied(block.kind, block.id, pendingWire.id, port))
+				pendingWire = null
 		} else {
-			h.selectComponent(block)
-			h.startWire(block, port)
+			selectionState.selectComponent(block)
+			startWire(block, port)
 		}
 	}
 
 	function nearestComponentPort(block, x, y) {
-		var h = hostWindow
-		var count = h.isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
+		var count = geometryState.isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
 		var nearest = -1, nearestDistance = Infinity
 		for (var port = 0; port < count; port++) {
-			var offset = h.componentPortOffset(block, port, 1)
-			var dx = x - h.componentGlyphWidth(block) / 2 - offset.x
-			var dy = y - h.componentGlyphHeight(block) / 2 - offset.y
+			var offset = geometryState.componentPortOffset(block, port, 1)
+			var dx = x - geometryState.componentGlyphWidth(block) / 2 - offset.x
+			var dy = y - geometryState.componentGlyphHeight(block) / 2 - offset.y
 			var distance = dx * dx + dy * dy
 			if (distance < nearestDistance) { nearest = port; nearestDistance = distance }
 		}
@@ -75,12 +80,11 @@ QtObject {
 	}
 
 	function nearestBusPort(bus, x, y, width, height) {
-		var h = hostWindow
-		var ports = h.busPortIndices(bus), nearest = -1, nearestDistance = Infinity
+		var ports = geometryState.busPortIndices(bus), nearest = -1, nearestDistance = Infinity
 		for (var i = 0; i < ports.length; i++) {
 			var side = ports[i]
-			var dx = x - h.busPortMarkerX(bus, side, width)
-			var dy = y - h.busPortMarkerY(bus, side, height)
+			var dx = x - geometryState.busPortMarkerX(bus, side, width)
+			var dy = y - geometryState.busPortMarkerY(bus, side, height)
 			var distance = dx * dx + dy * dy
 			if (distance < nearestDistance) { nearest = side; nearestDistance = distance }
 		}
@@ -88,21 +92,20 @@ QtObject {
 	}
 
 	function handleLargeNetworkClick(x, y) {
-		var h = hostWindow
-		var scale = Math.max(0.01, h.networkCanvas.scaleFactor)
-		var sceneX = h.networkCanvas.viewOriginX + x / scale
-		var sceneY = h.networkCanvas.viewOriginY + y / scale
-		var blocks = h.componentBlocks()
+		var scale = Math.max(0.01, networkCanvas.scaleFactor)
+		var sceneX = networkCanvas.viewOriginX + x / scale
+		var sceneY = networkCanvas.viewOriginY + y / scale
+		var blocks = componentBlocksSnapshot
 		var radiusSquared = Math.pow(18 / scale, 2)
 		function hitComponentPort() {
 			var nearestBlock = null, nearestPort = -1, nearestDistance = radiusSquared
 			for (var i = 0; i < blocks.length; i++) {
 				var block = blocks[i]
-				var count = h.isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
+				var count = geometryState.isOneTerminalBlock(block) ? 1 : Math.max(2, Number(block.terminalCount || 0))
 				for (var port = 0; port < count; port++) {
-					var offset = h.componentPortOffset(block, port, h.canvasGlyphScale())
-					var dx = sceneX - (block.x * h.networkCanvas.sceneWidth + offset.x)
-					var dy = sceneY - (block.y * h.networkCanvas.sceneHeight + offset.y)
+					var offset = geometryState.componentPortOffset(block, port, glyphScale)
+					var dx = sceneX - (block.x * networkCanvas.sceneWidth + offset.x)
+					var dy = sceneY - (block.y * networkCanvas.sceneHeight + offset.y)
 					var distance = dx * dx + dy * dy
 					if (distance <= nearestDistance) {
 						nearestBlock = block
@@ -112,20 +115,20 @@ QtObject {
 				}
 			}
 			if (!nearestBlock) return false
-			h.handleComponentPort(nearestBlock, nearestPort)
+			handleComponentPort(nearestBlock, nearestPort)
 			return true
 		}
 		function hitBusPort() {
-			var buses = h.diagramBuses(), nearestBus = null, nearestPort = -1
+			var buses = diagramBusesSnapshot, nearestBus = null, nearestPort = -1
 			var nearestDistance = radiusSquared
 			for (var i = 0; i < buses.length; i++) {
 				var bus = buses[i]
-				var ports = h.busPortIndices(bus)
+				var ports = geometryState.busPortIndices(bus)
 				for (var pi = 0; pi < ports.length; pi++) {
 					var side = ports[pi]
-					var offset = h.busPortOffset(bus, side, h.canvasGlyphScale())
-					var dx = sceneX - (bus.x * h.networkCanvas.sceneWidth + offset.x)
-					var dy = sceneY - (bus.y * h.networkCanvas.sceneHeight + offset.y)
+					var offset = geometryState.busPortOffset(bus, side, glyphScale)
+					var dx = sceneX - (bus.x * networkCanvas.sceneWidth + offset.x)
+					var dy = sceneY - (bus.y * networkCanvas.sceneHeight + offset.y)
 					var distance = dx * dx + dy * dy
 					if (distance <= nearestDistance) {
 						nearestBus = bus
@@ -135,14 +138,14 @@ QtObject {
 				}
 			}
 			if (!nearestBus) return false
-			if (h.pendingWire && h.pendingWire.kind !== "bus") connectPending(nearestBus.id, nearestPort)
-			else h.startBusWire(nearestBus.id, nearestPort)
+			if (pendingWire && pendingWire.kind !== "bus") connectPending(nearestBus.id, nearestPort)
+			else startBusWire(nearestBus.id, nearestPort)
 			return true
 		}
 		// At overview zoom the hit layer covers the symbol delegates. Prefer the
 		// opposite endpoint type while a connection is pending.
-		if (h.pendingWire && h.pendingWire.kind === "bus") return hitComponentPort()
-		if (h.pendingWire) return hitBusPort()
+		if (pendingWire && pendingWire.kind === "bus") return hitComponentPort()
+		if (pendingWire) return hitBusPort()
 		return hitComponentPort() || hitBusPort()
 	}
 }

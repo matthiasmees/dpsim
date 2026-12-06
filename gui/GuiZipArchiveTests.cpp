@@ -2,8 +2,8 @@
 
 #include "GuiZipArchive.h"
 
-#include <QFile>
 #include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -36,10 +36,10 @@ QByteArray rawDeflate(const QByteArray &input) {
                    Z_DEFAULT_STRATEGY) != Z_OK)
     qFatal("deflateInit2 failed");
   QByteArray output(static_cast<qsizetype>(deflateBound(
-                         &stream, static_cast<uLong>(input.size()))),
+                        &stream, static_cast<uLong>(input.size()))),
                     Qt::Uninitialized);
-  stream.next_in = reinterpret_cast<Bytef *>(
-      const_cast<char *>(input.constData()));
+  stream.next_in =
+      reinterpret_cast<Bytef *>(const_cast<char *>(input.constData()));
   stream.avail_in = static_cast<uInt>(input.size());
   stream.next_out = reinterpret_cast<Bytef *>(output.data());
   stream.avail_out = static_cast<uInt>(output.size());
@@ -64,11 +64,11 @@ QByteArray makeZip(const QList<TestEntry> &entries) {
   for (const TestEntry &entry : entries) {
     CentralRecord record;
     record.entry = entry;
-    record.compressed = entry.method == 8 ? rawDeflate(entry.contents)
-                                          : entry.contents;
-    record.crc = static_cast<quint32>(crc32(
-        0L, reinterpret_cast<const Bytef *>(entry.contents.constData()),
-        static_cast<uInt>(entry.contents.size())));
+    record.compressed =
+        entry.method == 8 ? rawDeflate(entry.contents) : entry.contents;
+    record.crc = static_cast<quint32>(
+        crc32(0L, reinterpret_cast<const Bytef *>(entry.contents.constData()),
+              static_cast<uInt>(entry.contents.size())));
     if (entry.corruptCrc)
       record.crc ^= 0x01010101u;
     record.localOffset = static_cast<quint32>(archive.size());
@@ -110,7 +110,8 @@ QByteArray makeZip(const QList<TestEntry> &entries) {
     appendU32(archive, record.localOffset);
     archive.append(record.entry.name);
   }
-  const quint32 centralSize = static_cast<quint32>(archive.size()) - centralOffset;
+  const quint32 centralSize =
+      static_cast<quint32>(archive.size()) - centralOffset;
   appendU32(archive, 0x06054b50);
   appendU16(archive, 0);
   appendU16(archive, 0);
@@ -141,16 +142,16 @@ private slots:
     QVERIFY(temporary.isValid());
     const QByteArray profile("<rdf:RDF>stored profile</rdf:RDF>");
     const QString archivePath = writeArchive(
-        temporary,
-        makeZip({{"README.txt", "unrelated", 0},
-                 {"network/Equipment.XML", profile, 0}}));
+        temporary, makeZip({{"README.txt", "unrelated", 0},
+                            {"network\\Equipment.XML", profile, 0}}));
     QVERIFY(!archivePath.isEmpty());
     const QString destination = temporary.filePath(QStringLiteral("out"));
     const QStringList paths =
         GuiZipArchive::extractCimProfiles(archivePath, destination);
     QCOMPARE(paths.size(), 1);
-    QCOMPARE(paths.first(),
-             QDir(destination).filePath(QStringLiteral("network/Equipment.XML")));
+    QCOMPARE(
+        paths.first(),
+        QDir(destination).filePath(QStringLiteral("network/Equipment.XML")));
     QFile extracted(paths.first());
     QVERIFY(extracted.open(QIODevice::ReadOnly));
     QCOMPARE(extracted.readAll(), profile);
@@ -159,7 +160,8 @@ private slots:
   void extractsDeflatedProfiles() {
     QTemporaryDir temporary;
     QVERIFY(temporary.isValid());
-    const QByteArray profile("<rdf:RDF>deflated profile with repeated data</rdf:RDF>");
+    const QByteArray profile(
+        "<rdf:RDF>deflated profile with repeated data</rdf:RDF>");
     const QString archivePath = writeArchive(
         temporary, makeZip({{"profiles/StateVariables.rdf", profile, 8}}));
     QVERIFY(!archivePath.isEmpty());
@@ -174,15 +176,15 @@ private slots:
   void rejectsTraversalAndCorruptProfiles() {
     QTemporaryDir temporary;
     QVERIFY(temporary.isValid());
-    const QString traversalPath = writeArchive(
-        temporary, makeZip({{"../outside.xml", "unsafe", 0}}));
+    const QString traversalPath =
+        writeArchive(temporary, makeZip({{"../outside.xml", "unsafe", 0}}));
     QVERIFY_EXCEPTION_THROWN(
         GuiZipArchive::extractCimProfiles(
             traversalPath, temporary.filePath(QStringLiteral("out-traversal"))),
         std::runtime_error);
 
-    const QString corruptPath = writeArchive(
-        temporary, makeZip({{"profile.xml", "bad crc", 0, true}}));
+    const QString corruptPath =
+        writeArchive(temporary, makeZip({{"profile.xml", "bad crc", 0, true}}));
     QVERIFY_EXCEPTION_THROWN(
         GuiZipArchive::extractCimProfiles(
             corruptPath, temporary.filePath(QStringLiteral("out-corrupt"))),

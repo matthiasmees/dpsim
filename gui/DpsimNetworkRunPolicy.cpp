@@ -5,11 +5,111 @@
 #include "ComponentModelRegistry.h"
 #include "SimulationEventSupport.h"
 
+#include <QSet>
+#include <QStringList>
 #include <algorithm>
 #include <stdexcept>
 
 namespace GuiNetworkRunPolicy {
 using namespace GuiNetworkCase;
+
+bool isRunnableTopology(const QString &templateId,
+                        const QVariantMap &configuration,
+                        bool genericCxxExample) {
+  if (templateId == QStringLiteral("cpp-readonly"))
+    return false;
+  if (genericCxxExample)
+    return true;
+  if (templateId == QStringLiteral("emt3-canvas"))
+    return !configuration.value(QStringLiteral("buses")).toList().isEmpty() &&
+           !configuration.value(QStringLiteral("emt3Components"))
+                .toList()
+                .isEmpty();
+  if (templateId == QStringLiteral("ieee39") ||
+      templateId == QStringLiteral("ieee118") ||
+      templateId == QStringLiteral("cim-import"))
+    return true;
+
+  const bool ieee9 = templateId == QStringLiteral("ieee9-pf");
+  const QVariantList loads =
+      configuration
+          .value(ieee9 ? QStringLiteral("extraLoads") : QStringLiteral("loads"))
+          .toList();
+  const QVariantList lines =
+      configuration
+          .value(ieee9 ? QStringLiteral("extraLines") : QStringLiteral("lines"))
+          .toList();
+  const QVariantList transformers =
+      ieee9 ? configuration.value(QStringLiteral("extraTransformers")).toList()
+            : QVariantList{};
+  for (const QVariant &entry : loads)
+    if (entry.toMap().value(QStringLiteral("bus")).toString().isEmpty())
+      return false;
+  for (const QVariant &entry : lines) {
+    const QVariantMap line = entry.toMap();
+    if (line.value(QStringLiteral("from")).toString().isEmpty() ||
+        line.value(QStringLiteral("to")).toString().isEmpty())
+      return false;
+  }
+  for (const QVariant &entry : transformers) {
+    const QVariantMap transformer = entry.toMap();
+    if (transformer.value(QStringLiteral("from")).toString().isEmpty() ||
+        transformer.value(QStringLiteral("to")).toString().isEmpty())
+      return false;
+  }
+
+  QStringList buses;
+  QStringList edgeFrom;
+  QStringList edgeTo;
+  if (ieee9) {
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("layoutBuses")).toList())
+      buses.push_back(entry.toMap().value(QStringLiteral("id")).toString());
+    edgeFrom = {
+        QStringLiteral("BUS5"), QStringLiteral("BUS6"), QStringLiteral("BUS7"),
+        QStringLiteral("BUS9"), QStringLiteral("BUS7"), QStringLiteral("BUS8"),
+        QStringLiteral("BUS1"), QStringLiteral("BUS2"), QStringLiteral("BUS3")};
+    edgeTo = {
+        QStringLiteral("BUS4"), QStringLiteral("BUS4"), QStringLiteral("BUS5"),
+        QStringLiteral("BUS6"), QStringLiteral("BUS8"), QStringLiteral("BUS9"),
+        QStringLiteral("BUS4"), QStringLiteral("BUS7"), QStringLiteral("BUS9")};
+    for (const QVariant &entry : lines + transformers) {
+      const QVariantMap branch = entry.toMap();
+      edgeFrom.push_back(branch.value(QStringLiteral("from")).toString());
+      edgeTo.push_back(branch.value(QStringLiteral("to")).toString());
+    }
+  } else {
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("buses")).toList())
+      buses.push_back(entry.toMap().value(QStringLiteral("id")).toString());
+    for (const QVariant &entry : lines) {
+      const QVariantMap branch = entry.toMap();
+      edgeFrom.push_back(branch.value(QStringLiteral("from")).toString());
+      edgeTo.push_back(branch.value(QStringLiteral("to")).toString());
+    }
+  }
+
+  QSet<QString> connected;
+  QStringList pending{
+      ieee9 ? QStringLiteral("BUS1")
+            : configuration.value(QStringLiteral("sourceBus")).toString()};
+  while (!pending.isEmpty()) {
+    const QString current = pending.takeLast();
+    if (connected.contains(current))
+      continue;
+    connected.insert(current);
+    for (qsizetype i = 0; i < edgeFrom.size(); ++i) {
+      if (edgeFrom.at(i) == current && !connected.contains(edgeTo.at(i)))
+        pending.push_back(edgeTo.at(i));
+      if (edgeTo.at(i) == current && !connected.contains(edgeFrom.at(i)))
+        pending.push_back(edgeFrom.at(i));
+    }
+  }
+  for (const QString &bus : buses)
+    if (!connected.contains(bus))
+      return false;
+  return true;
+}
 
 void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
   const auto require = [&domain](const QString &kind,
@@ -47,13 +147,24 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
             currentSource.id);
   for (const auto &shunt : spec.shunts)
     require(QStringLiteral("shunt"), "shunt", shunt.id);
-  require(QStringLiteral("network-injection"), "grid source", spec.sourceId);
-  if (spec.sourceKind != QStringLiteral("network-injection"))
-    throw std::invalid_argument(
-        ("The selected " + domain.toStdString() +
-         " source is not an SSN model. Dynamic runs use SSN components only; "
-         "select the registered SSN grid-source model.")
-            .c_str());
+  if (spec.sourceKind == QStringLiteral("network-injection")) {
+    require(spec.sourceKind, "grid source", spec.sourceId);
+  } else {
+    const auto referenceGenerator =
+        std::find_if(spec.generators.cbegin(), spec.generators.cend(),
+                     [&spec](const GeneratorSpec &generator) {
+                       return generator.id == spec.sourceId &&
+                              generator.bus == spec.sourceBus &&
+                              generator.modelKind == spec.sourceKind;
+                     });
+    if (referenceGenerator == spec.generators.cend() ||
+        !componentModelSupportsThreePhaseSsn(spec.sourceKind, domain))
+      throw std::invalid_argument(
+          ("The selected " + domain.toStdString() +
+           " source is not a registered SSN grid source or voltage-forming "
+           "generator. Dynamic runs use SSN components only.")
+              .c_str());
+  }
   if (domain == QStringLiteral("EMT")) {
     for (const auto &event : spec.events) {
       if (event.type == QStringLiteral("switch")) {
@@ -82,8 +193,8 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
           spec.generators.cbegin(), spec.generators.cend(),
           [&event](const GeneratorSpec &item) {
             return item.id == event.target &&
-                   (item.modelKind == QStringLiteral("ssn-gfm") ||
-                    item.modelKind.startsWith(QStringLiteral("ssn-gfl")));
+                   SimulationEventSupport::supportsConverterPowerSetpoint(
+                       item.modelKind, QStringLiteral("EMT"));
           });
       if (event.type == QStringLiteral("setpoint") &&
           generator != spec.generators.cend() &&
@@ -104,7 +215,7 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
       throw std::invalid_argument(
           "This EMT event is not supported by the registered SSN models. "
           "Use a switch event or an active/reactive power setpoint event on "
-          "an SSN converter, or a mechanical-power setpoint on an SSN "
+          "a supported converter, or a mechanical-power setpoint on an SSN "
           "synchronous generator.");
     }
   }

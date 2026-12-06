@@ -12,9 +12,9 @@ void GuiController::setCanvasFontScale(double value) {
   if (!std::isfinite(value))
     return;
   const double scale = std::clamp(value, 0.75, 1.5);
-  if (std::abs(m_canvasFontScale - scale) < 1e-9)
+  if (std::abs(m_uiPreferences.canvasFontScale - scale) < 1e-9)
     return;
-  m_canvasFontScale = scale;
+  m_uiPreferences.canvasFontScale = scale;
   GuiSettingsStore::saveCanvasFontScale(scale);
   emit canvasAppearanceChanged();
 }
@@ -23,9 +23,9 @@ void GuiController::setBlockSizeScale(double value) {
   if (!std::isfinite(value))
     return;
   const double scale = std::clamp(value, 0.75, 1.5);
-  if (std::abs(m_blockSizeScale - scale) < 1e-9)
+  if (std::abs(m_uiPreferences.blockSizeScale - scale) < 1e-9)
     return;
-  m_blockSizeScale = scale;
+  m_uiPreferences.blockSizeScale = scale;
   GuiSettingsStore::saveBlockSizeScale(scale);
   emit canvasAppearanceChanged();
 }
@@ -48,14 +48,14 @@ QPointF GuiController::componentPortOffset(bool iecStyle, bool orientedAsset,
                                            double rotationDegrees, int side,
                                            double additionalScale) const {
   return ComponentGeometry::componentPortOffset(
-      iecStyle, orientedAsset, rotationDegrees, side, m_blockSizeScale,
-      additionalScale);
+      iecStyle, orientedAsset, rotationDegrees, side,
+      m_uiPreferences.blockSizeScale, additionalScale);
 }
 
 QPointF GuiController::busbarPortOffset(int side, double rotationDegrees,
                                         double additionalScale) const {
-  return ComponentGeometry::busbarPortOffset(side, rotationDegrees,
-                                             m_blockSizeScale, additionalScale);
+  return ComponentGeometry::busbarPortOffset(
+      side, rotationDegrees, m_uiPreferences.blockSizeScale, additionalScale);
 }
 
 void GuiController::setSymbolStyle(const QString &style) {
@@ -64,27 +64,32 @@ void GuiController::setSymbolStyle(const QString &style) {
   if (normalizedStyle != QStringLiteral("Rectangle") &&
       normalizedStyle != QStringLiteral("IEC"))
     return;
-  if (m_symbolStyle == normalizedStyle)
+  if (m_uiPreferences.symbolStyle == normalizedStyle)
     return;
-  m_symbolStyle = normalizedStyle;
+  m_uiPreferences.symbolStyle = normalizedStyle;
   GuiSettingsStore::saveSymbolStyle(normalizedStyle);
   emit canvasAppearanceChanged();
   updateProjectModified();
 }
 
 bool GuiController::loggingOptionEnabled(const QString &key) const {
-  return m_loggingOptions.value(key, true).toBool();
+  return m_uiPreferences.loggingOptions.value(key, true).toBool();
 }
 
 void GuiController::setLoggingOption(const QString &key, bool enabled) {
-  if (!GuiSettingsStore::setLoggingOption(m_loggingOptions, key, enabled))
+  if (!GuiSettingsStore::setLoggingOption(m_uiPreferences.loggingOptions, key,
+                                          enabled))
     return;
   emit loggingOptionsChanged();
 }
 
 void GuiController::setTheme(const QString &theme) {
-  if (m_theme == theme)
+  if (theme != QStringLiteral("System") && theme != QStringLiteral("Light") &&
+      theme != QStringLiteral("Dark"))
     return;
-  m_theme = theme;
+  if (m_uiPreferences.theme == theme)
+    return;
+  m_uiPreferences.theme = theme;
+  GuiSettingsStore::saveTheme(theme);
   emit themeChanged();
 }

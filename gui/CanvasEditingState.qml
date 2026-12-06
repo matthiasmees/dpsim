@@ -3,8 +3,18 @@ import QtQuick
 // Canvas layout requests and palette placement commands shared by the canvas
 // toolbar, palette, and context menus.
 QtObject {
-	property var hostWindow
 	property var controller
+	property var networkCanvas
+	property var canvasScene
+	property var largeNetworkHitArea
+	property var selectionState
+	property var viewportState
+	property var projectWorkspaceState
+	property var dragLayer
+	property real paletteDragX: 0
+	property real paletteDragY: 0
+	property point contextCanvasPosition: Qt.point(0.5, 0.5)
+	property var diagramBusesSnapshot: []
 	property bool awaitingPaletteComponent: false
 	property var dragPreview: null
 	property bool dragCommitInProgress: false
@@ -35,52 +45,34 @@ QtObject {
 	function previewDraggedBlock(kind, id, x, y) {
 		if (dragCommitInProgress) return
 		dragPreview = {kind: kind, id: id, x: x, y: y}
-		hostWindow.networkCanvas.requestPaint()
+		networkCanvas.requestPaint()
 	}
 
 	function largeNetworkScenePoint(x, y) {
-		var h = hostWindow
-		var point = h.largeNetworkHitArea.mapToItem(h.canvasScene, x, y)
+		var point = largeNetworkHitArea.mapToItem(canvasScene, x, y)
 		return {x: point.x, y: point.y}
 	}
 
 	function largeNetworkMovableAt(x, y) {
-		var h = hostWindow
 		var point = largeNetworkScenePoint(x, y)
-		var blocks = h.componentBlocks(), nearest = null, nearestDistance = Infinity
-		for (var i = 0; i < blocks.length; i++) {
-			var block = blocks[i]
-			var dx = block.x * h.networkCanvas.sceneWidth - point.x
-			var dy = block.y * h.networkCanvas.sceneHeight - point.y
-			var distance = dx * dx + dy * dy
-			if (distance < nearestDistance) { nearest = block; nearestDistance = distance }
-		}
-		if (nearest && nearestDistance <= 64 * 64)
+		var nearest = selectionState.nearestLargeComponentAtScenePoint(point.x, point.y, 64)
+		if (nearest)
 			return {kind: "component", componentKind: nearest.kind, id: nearest.id, x: nearest.x, y: nearest.y}
-		var buses = h.diagramBuses()
-		nearest = null; nearestDistance = Infinity
-		for (var j = 0; j < buses.length; j++) {
-			var bus = buses[j]
-			var bx = bus.x * h.networkCanvas.sceneWidth - point.x
-			var by = bus.y * h.networkCanvas.sceneHeight - point.y
-			var busDistance = bx * bx + by * by
-			if (busDistance < nearestDistance) { nearest = bus; nearestDistance = busDistance }
-		}
-		return nearest && nearestDistance <= 76 * 76
+		nearest = selectionState.nearestLargeBusAtScenePoint(point.x, point.y, 76)
+		return nearest
 			? {kind: "bus", componentKind: "", id: nearest.id, x: nearest.x, y: nearest.y} : null
 	}
 
 	function normalizedCanvasCenter(item) {
-		var h = hostWindow
-		var center = h.canvasScene.mapFromItem(item, item.width / 2, item.height / 2)
-		return {x: center.x / Math.max(1, h.networkCanvas.sceneWidth),
-			y: center.y / Math.max(1, h.networkCanvas.sceneHeight)}
+		var center = canvasScene.mapFromItem(item, item.width / 2, item.height / 2)
+		return {x: center.x / Math.max(1, networkCanvas.sceneWidth),
+			y: center.y / Math.max(1, networkCanvas.sceneHeight)}
 	}
 
 	function finishDraggedBlock() {
 		dragPreview = null
 		dragCommitInProgress = true
-		hostWindow.networkCanvas.requestPaint()
+		networkCanvas.requestPaint()
 	}
 
 	function performAutoLayout() {
@@ -88,46 +80,43 @@ QtObject {
 	}
 
 	function requestTopologyLayout() {
-		var h = hostWindow
-		h.fitCanvasAfterLayout = h.diagramBuses().length > 0
-		controller.autoLayoutAsync("", h.networkCanvas.sceneWidth,
-			h.networkCanvas.sceneHeight)
+		viewportState.fitCanvasAfterLayout = diagramBusesSnapshot.length > 0
+		controller.autoLayoutAsync("", networkCanvas.sceneWidth,
+			networkCanvas.sceneHeight)
 		// Very large editable networks use a synchronous grid fallback.
-		if (h.fitCanvasAfterLayout && !controller.layouting) {
-			h.fitCanvasAfterLayout = false
-			var fitGeneration = h.canvasViewInteractionGeneration
+		if (viewportState.fitCanvasAfterLayout && !controller.layouting) {
+			viewportState.fitCanvasAfterLayout = false
+			var fitGeneration = viewportState.interactionGeneration
 			Qt.callLater(function() {
-				if (h.canvasViewInteractionGeneration === fitGeneration)
-					h.fitCanvasView()
+				if (viewportState.interactionGeneration === fitGeneration)
+					viewportState.fitCanvasView()
 			})
 		}
 	}
 
 	function finishPaletteDrop(kind) {
-		var h = hostWindow
-		var point = h.networkCanvas.mapFromItem(h.dragLayer, h.paletteDragX,
-			h.paletteDragY)
-		point.x += h.networkCanvas.viewOriginX
-		point.y += h.networkCanvas.viewOriginY
-		if (point.x < 0 || point.y < 0 || point.x > h.networkCanvas.sceneWidth ||
-			point.y > h.networkCanvas.sceneHeight)
+		var point = networkCanvas.mapFromItem(dragLayer, paletteDragX,
+			paletteDragY)
+		point.x += networkCanvas.viewOriginX
+		point.y += networkCanvas.viewOriginY
+		if (point.x < 0 || point.y < 0 || point.x > networkCanvas.sceneWidth ||
+			point.y > networkCanvas.sceneHeight)
 			return
 		var newId = controller.createComponent(kind,
-			point.x / h.networkCanvas.sceneWidth,
-			point.y / h.networkCanvas.sceneHeight)
+			point.x / networkCanvas.sceneWidth,
+			point.y / networkCanvas.sceneHeight)
 		selectCreatedComponent(kind, newId)
 		if (!newId) controller.appendLog("Could not add the dropped " + kind + " block here.")
 	}
 
 	function beginPalettePlacementAtContext() {
 		awaitingPaletteComponent = true
-		hostWindow.leftPanelExpanded = true
+		projectWorkspaceState.leftPanelExpanded = true
 		controller.appendLog("Choose a component in the library to place it at the selected canvas position.")
 	}
 
 	function finishPalettePlacementAtContext(kind) {
-		var h = hostWindow
-		var position = h.contextCanvasPosition
+		var position = contextCanvasPosition
 		awaitingPaletteComponent = false
 		var newId = controller.createComponent(kind, position.x, position.y)
 		selectCreatedComponent(kind, newId)
@@ -137,10 +126,10 @@ QtObject {
 
 	function selectCreatedComponent(kind, newId) {
 		if (newId && kind !== "bus") {
-			hostWindow.selectedComponentId = newId
-			hostWindow.selectedComponentKind = kind
-			hostWindow.selectedBusId = ""
-			hostWindow.selectedName = kind + " · " + newId
+			selectionState.selectedComponentId = newId
+			selectionState.selectedComponentKind = kind
+			selectionState.selectedBusId = ""
+			selectionState.selectedName = kind + " · " + newId
 		}
 	}
 }

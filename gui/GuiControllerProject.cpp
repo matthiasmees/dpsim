@@ -41,20 +41,22 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     return false;
   }
   GuiProjectStore::Error error;
-  if (!GuiProjectStore::save(path, m_templateId, m_mode, m_configuration,
-                             m_workspaceState, m_symbolStyle, &error)) {
+  if (!GuiProjectStore::save(path, m_model.templateId, m_model.mode,
+                             m_model.configuration, m_plotWorkspace.value,
+                             m_uiPreferences.symbolStyle, &error)) {
     reportError(error.title, error.message, error.guidance);
     return false;
   }
-  if (m_writingRecoverySnapshot) {
-    if (!m_recoveryAvailable) {
-      m_recoveryAvailable = true;
+  if (m_documentSession.writingRecoverySnapshot) {
+    if (!m_documentSession.recoveryAvailable) {
+      m_documentSession.recoveryAvailable = true;
       emit recoveryChanged();
     }
     appendLog(QStringLiteral("Autosaved an unsaved recovery copy."));
   } else {
     setProjectSaved(path);
-    NetworkLibraryStore::rememberProject(path, m_templateId, m_configuration);
+    NetworkLibraryStore::rememberProject(path, m_model.templateId,
+                                         m_model.configuration);
     discardRecoverySnapshot();
     appendLog(QStringLiteral("Saved case to %1").arg(path));
   }
@@ -62,9 +64,9 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
 }
 
 bool GuiController::saveCurrentProject() {
-  if (m_projectPath.isEmpty())
+  if (m_documentSession.path.isEmpty())
     return false;
-  return saveCase(QUrl::fromLocalFile(m_projectPath));
+  return saveCase(QUrl::fromLocalFile(m_documentSession.path));
 }
 
 bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
@@ -73,30 +75,30 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
     return false;
   }
-  if (m_projectSaveInProgress || m_projectLoadInProgress) {
+  if (m_documentSession.saving || m_documentSession.loading) {
     appendLog(QStringLiteral("A project operation is already in progress."));
     return false;
   }
 
   GuiProjectSaveResult snapshot;
   snapshot.path = path;
-  snapshot.templateId = m_templateId;
-  snapshot.configuration = m_configuration;
+  snapshot.templateId = m_model.templateId;
+  snapshot.configuration = m_model.configuration;
   snapshot.fingerprint = projectFingerprint();
-  const QString mode = m_mode;
-  const QVariantMap workspace = m_workspaceState;
-  const QString symbolStyle = m_symbolStyle;
+  const QString mode = m_model.mode;
+  const QVariantMap workspace = m_plotWorkspace.value;
+  const QString symbolStyle = m_uiPreferences.symbolStyle;
 
-  m_projectSaveInProgress = true;
+  m_documentSession.saving = true;
   emit projectSavingChanged();
-  m_status = QStringLiteral("Saving project…");
+  m_feedback.status = QStringLiteral("Saving project…");
   emit statusChanged();
   appendLog(QStringLiteral("Saving project to %1").arg(path));
 
   auto *watcher = new QFutureWatcher<GuiProjectSaveResult>(this);
   connect(watcher, &QFutureWatcher<GuiProjectSaveResult>::finished, this,
           [this, watcher]() {
-            m_projectSaveInProgress = false;
+            m_documentSession.saving = false;
             emit projectSavingChanged();
             bool success = false;
             try {
@@ -110,7 +112,7 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
                     result.path, result.templateId, result.configuration);
                 discardRecoverySnapshot();
                 appendLog(QStringLiteral("Saved case to %1").arg(result.path));
-                m_status = QStringLiteral("Project saved");
+                m_feedback.status = QStringLiteral("Project saved");
                 emit statusChanged();
                 success = true;
               }
@@ -134,52 +136,59 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
 }
 
 bool GuiController::saveCurrentProjectAsync() {
-  if (m_projectPath.isEmpty())
+  if (m_documentSession.path.isEmpty())
     return false;
-  return saveCaseAsync(QUrl::fromLocalFile(m_projectPath));
+  return saveCaseAsync(QUrl::fromLocalFile(m_documentSession.path));
 }
 
 bool GuiController::autosaveRecoverySnapshot() {
   // Never replace a previous session's draft until the user has chosen to
   // restore or discard it from the startup dialog.
-  if ((m_recoveryAvailable && !m_recoveryDecisionMade) || !m_modified)
+  if ((m_documentSession.recoveryAvailable &&
+       !m_documentSession.recoveryDecisionMade) ||
+      !m_documentSession.modified)
     return false;
-  if (m_running || m_previewing || m_layouting || m_projectSaveInProgress ||
-      m_projectLoadInProgress)
+  if (m_simulationRun.running || m_longOperations.topologyPreviewing ||
+      m_topologyLayout.layouting || m_documentSession.saving ||
+      m_documentSession.loading)
     return false;
-  if (!QDir().mkpath(QFileInfo(m_recoverySnapshotPath).absolutePath())) {
+  if (!QDir().mkpath(
+          QFileInfo(m_documentSession.recoverySnapshotPath).absolutePath())) {
     appendActivityLog(QStringLiteral("Could not create the recovery folder."),
                       QStringLiteral("error"));
     return false;
   }
-  m_writingRecoverySnapshot = true;
-  const bool saved = saveCase(QUrl::fromLocalFile(m_recoverySnapshotPath));
-  m_writingRecoverySnapshot = false;
+  m_documentSession.writingRecoverySnapshot = true;
+  const bool saved =
+      saveCase(QUrl::fromLocalFile(m_documentSession.recoverySnapshotPath));
+  m_documentSession.writingRecoverySnapshot = false;
   if (saved)
-    m_recoveryDecisionMade = true;
+    m_documentSession.recoveryDecisionMade = true;
   return saved;
 }
 
 bool GuiController::restoreRecoverySnapshot() {
-  if (!m_recoveryAvailable || !QFileInfo::exists(m_recoverySnapshotPath)) {
+  if (!m_documentSession.recoveryAvailable ||
+      !QFileInfo::exists(m_documentSession.recoverySnapshotPath)) {
     reportError(QStringLiteral("No recovery copy found"),
                 QStringLiteral("The autosaved draft is no longer available."),
                 QStringLiteral("Continue with the current project."));
     return false;
   }
-  m_restoringRecoverySnapshot = true;
-  const bool loaded = loadCase(QUrl::fromLocalFile(m_recoverySnapshotPath));
-  m_restoringRecoverySnapshot = false;
+  m_documentSession.restoringRecoverySnapshot = true;
+  const bool loaded =
+      loadCase(QUrl::fromLocalFile(m_documentSession.recoverySnapshotPath));
+  m_documentSession.restoringRecoverySnapshot = false;
   if (!loaded)
     return false;
-  if (!m_projectPath.isEmpty()) {
-    m_projectPath.clear();
+  if (!m_documentSession.path.isEmpty()) {
+    m_documentSession.path.clear();
     emit projectPathChanged();
   }
-  m_savedProjectFingerprint.clear();
-  m_recoveryDecisionMade = true;
-  if (!m_modified) {
-    m_modified = true;
+  m_documentSession.savedFingerprint.clear();
+  m_documentSession.recoveryDecisionMade = true;
+  if (!m_documentSession.modified) {
+    m_documentSession.modified = true;
     emit modifiedChanged();
   }
   appendLog(QStringLiteral("Restored the autosaved draft as an unsaved "
@@ -188,22 +197,23 @@ bool GuiController::restoreRecoverySnapshot() {
 }
 
 void GuiController::discardRecoverySnapshot() {
-  if (!m_recoverySnapshotPath.isEmpty() &&
-      QFileInfo::exists(m_recoverySnapshotPath) &&
-      !QFile::remove(m_recoverySnapshotPath)) {
+  if (!m_documentSession.recoverySnapshotPath.isEmpty() &&
+      QFileInfo::exists(m_documentSession.recoverySnapshotPath) &&
+      !QFile::remove(m_documentSession.recoverySnapshotPath)) {
     appendActivityLog(QStringLiteral("Could not remove the recovery copy."),
                       QStringLiteral("error"));
     return;
   }
-  if (m_recoveryAvailable) {
-    m_recoveryAvailable = false;
+  if (m_documentSession.recoveryAvailable) {
+    m_documentSession.recoveryAvailable = false;
     emit recoveryChanged();
   }
-  m_recoveryDecisionMade = true;
+  m_documentSession.recoveryDecisionMade = true;
 }
 
 bool GuiController::loadCase(const QUrl &fileUrl) {
-  if (m_running || m_previewing || m_layouting) {
+  if (m_simulationRun.running || m_longOperations.topologyPreviewing ||
+      m_topologyLayout.layouting) {
     reportError(QStringLiteral("Could not open model"),
                 QStringLiteral("A simulation, preview, or layout is active."),
                 QStringLiteral("Wait for the current activity to finish, then "
@@ -216,7 +226,7 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
     return false;
   }
   QStringList availableTemplateIds;
-  for (const QVariant &value : m_adapter.templates())
+  for (const QVariant &value : m_sourceCatalog.adapter.templates())
     availableTemplateIds.push_back(
         value.toMap().value(QStringLiteral("id")).toString());
   GuiProjectStore::LoadedProject project;
@@ -235,7 +245,8 @@ bool GuiController::loadCase(const QUrl &fileUrl) {
 
 bool GuiController::applyLoadedProject(
     const QString &path, const GuiProjectStore::LoadedProject &project) {
-  if (m_running || m_previewing || m_layouting) {
+  if (m_simulationRun.running || m_longOperations.topologyPreviewing ||
+      m_topologyLayout.layouting) {
     reportError(QStringLiteral("Could not finish opening project"),
                 QStringLiteral("A simulation, preview, or layout became "
                                "active while the project was loading."),
@@ -251,35 +262,39 @@ bool GuiController::applyLoadedProject(
   const QString &mode = project.mode;
   const QVariantMap &workspaceToLoad = project.workspace;
   const QString &savedSymbolStyle = project.symbolStyle;
-  const bool previewWillComplete = m_previewing || m_templateId != templateId;
+  const bool previewWillComplete =
+      m_longOperations.topologyPreviewing || m_model.templateId != templateId;
   setTemplateId(templateId);
   setMode(mode);
-  m_configuration = project.configuration.toVariantMap();
-  m_workspaceState = workspaceToLoad;
+  m_model.configuration = project.configuration.toVariantMap();
+  m_plotWorkspace.replace(workspaceToLoad);
   if (savedSymbolStyle == QStringLiteral("Rectangle") ||
       savedSymbolStyle == QStringLiteral("IEC") ||
       savedSymbolStyle == QStringLiteral("IEEE"))
     setSymbolStyle(savedSymbolStyle);
   emit workspaceStateChanged();
   if (templateId.startsWith(QStringLiteral("cpp-")) &&
-      !m_genericTopologyLayouts.contains(templateId) && previewWillComplete) {
-    m_topologyToRestoreTemplateId = templateId;
-    m_topologyToRestore =
-        m_configuration.value(QStringLiteral("genericTopology")).toMap();
+      templateId != QStringLiteral("cpp-readonly") &&
+      !m_topologyLayout.genericLayouts.contains(templateId) &&
+      previewWillComplete) {
+    m_topologyLayout.topologyToRestoreTemplateId = templateId;
+    m_topologyLayout.topologyToRestore =
+        m_model.configuration.value(QStringLiteral("genericTopology")).toMap();
   }
   emit configurationChanged();
   setProjectSaved(path);
-  NetworkLibraryStore::rememberProject(path, templateId, m_configuration);
-  if (!m_restoringRecoverySnapshot)
+  NetworkLibraryStore::rememberProject(path, templateId, m_model.configuration);
+  if (!m_documentSession.restoringRecoverySnapshot)
     discardRecoverySnapshot();
-  m_undoStack.clear();
-  m_lastUndoSnapshot = editorSnapshot();
+  m_editHistory.stack.clear();
+  m_editHistory.lastSnapshot = editorSnapshot();
   appendLog(QStringLiteral("Loaded case from %1").arg(path));
   return true;
 }
 
 bool GuiController::loadCaseAsync(const QUrl &fileUrl) {
-  if (m_running || m_previewing || m_layouting) {
+  if (m_simulationRun.running || m_longOperations.topologyPreviewing ||
+      m_topologyLayout.layouting) {
     reportError(QStringLiteral("Could not open model"),
                 QStringLiteral("A simulation, preview, or layout is active."),
                 QStringLiteral("Wait for the current activity to finish, then "
@@ -291,31 +306,31 @@ bool GuiController::loadCaseAsync(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Open cancelled: choose a local case file."));
     return false;
   }
-  if (m_projectLoadInProgress || m_projectSaveInProgress) {
+  if (m_documentSession.loading || m_documentSession.saving) {
     appendLog(QStringLiteral("A project operation is already in progress."));
     return false;
   }
 
   QStringList availableTemplateIds;
-  for (const QVariant &value : m_adapter.templates())
+  for (const QVariant &value : m_sourceCatalog.adapter.templates())
     availableTemplateIds.push_back(
         value.toMap().value(QStringLiteral("id")).toString());
   const QString dataDirectory = GuiPaths::appDataDirectory();
   GuiProjectLoadResult snapshot;
   snapshot.path = path;
   snapshot.startingFingerprint = projectFingerprint();
-  snapshot.startingProjectPath = m_projectPath;
+  snapshot.startingProjectPath = m_documentSession.path;
 
-  m_projectLoadInProgress = true;
+  m_documentSession.loading = true;
   emit projectLoadingChanged();
-  m_status = QStringLiteral("Opening project…");
+  m_feedback.status = QStringLiteral("Opening project…");
   emit statusChanged();
   appendLog(QStringLiteral("Opening project from %1").arg(path));
 
   auto *watcher = new QFutureWatcher<GuiProjectLoadResult>(this);
   connect(watcher, &QFutureWatcher<GuiProjectLoadResult>::finished, this,
           [this, watcher]() {
-            m_projectLoadInProgress = false;
+            m_documentSession.loading = false;
             emit projectLoadingChanged();
             bool success = false;
             try {
@@ -324,7 +339,7 @@ bool GuiController::loadCaseAsync(const QUrl &fileUrl) {
                 reportError(result.error.title, result.error.message,
                             result.error.guidance);
               } else if (projectFingerprint() != result.startingFingerprint ||
-                         m_projectPath != result.startingProjectPath) {
+                         m_documentSession.path != result.startingProjectPath) {
                 reportError(
                     QStringLiteral("Could not finish opening project"),
                     QStringLiteral(
@@ -336,7 +351,7 @@ bool GuiController::loadCaseAsync(const QUrl &fileUrl) {
               } else {
                 success = applyLoadedProject(result.path, result.project);
                 if (success) {
-                  m_status = QStringLiteral("Project opened");
+                  m_feedback.status = QStringLiteral("Project opened");
                   emit statusChanged();
                 }
               }

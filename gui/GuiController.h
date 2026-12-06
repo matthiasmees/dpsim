@@ -1,18 +1,26 @@
 #pragma once
 
-#include "DpsimTopologyLayout.h"
-#include "Emt3ComponentCatalog.h"
 #include "GuiCimImportJob.h"
+#include "GuiControllerFeedbackState.h"
+#include "GuiControllerLongOperationState.h"
 #include "GuiCppExampleExport.h"
 #include "GuiCppExampleImport.h"
-#include "SimulationAdapter.h"
+#include "GuiEditHistoryState.h"
+#include "GuiModelSessionState.h"
+#include "GuiPlotWorkspaceState.h"
+#include "GuiProjectSessionState.h"
+#include "GuiSimulationPreflight.h"
+#include "GuiSimulationResultState.h"
+#include "GuiSimulationRunState.h"
+#include "GuiSourceCatalogState.h"
+#include "GuiTopologyLayoutState.h"
+#include "GuiUiPreferencesState.h"
 
 #include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QPointF>
 #include <QStringList>
-#include <QUndoStack>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -21,6 +29,8 @@
 #include <atomic>
 #include <memory>
 
+template <typename T> class QFutureWatcher;
+class QTimer;
 class SnapshotUndoCommand;
 namespace GuiProjectStore {
 struct LoadedProject;
@@ -47,6 +57,8 @@ class GuiController final : public QObject {
   Q_PROPERTY(
       QString symbolStyle READ symbolStyle NOTIFY canvasAppearanceChanged)
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+  Q_PROPERTY(bool simulationPreflighting READ simulationPreflighting NOTIFY
+                 simulationPreflightingChanged)
   Q_PROPERTY(bool previewing READ previewing NOTIFY previewingChanged)
   Q_PROPERTY(bool layouting READ layouting NOTIFY layoutingChanged)
   Q_PROPERTY(bool cimImporting READ cimImporting NOTIFY cimImportingChanged)
@@ -89,48 +101,49 @@ public:
   explicit GuiController(QObject *parent = nullptr);
   ~GuiController() override;
 
-  QString mode() const { return m_mode; }
+  QString mode() const { return m_model.mode; }
   void setMode(const QString &mode);
-  QString templateId() const { return m_templateId; }
+  QString templateId() const { return m_model.templateId; }
   void setTemplateId(const QString &templateId);
-  QVariantList templates() const { return m_adapter.templates(); }
+  QVariantList templates() const { return m_sourceCatalog.adapter.templates(); }
   Q_INVOKABLE QVariantList networkLibraryEntries() const;
   Q_INVOKABLE QString componentModelDisplayLabel(const QString &kind) const;
-  QVariantList emt3Components() const { return emt3ComponentCatalog(); }
-  QVariantMap configuration() const { return m_configuration; }
-  QVariantMap loggingOptions() const { return m_loggingOptions; }
-  QVariantMap workspaceState() const { return m_workspaceState; }
-  QString theme() const { return m_theme; }
+  QVariantList emt3Components() const;
+  QVariantMap configuration() const { return m_model.configuration; }
+  QVariantMap loggingOptions() const { return m_uiPreferences.loggingOptions; }
+  QVariantMap workspaceState() const { return m_plotWorkspace.value; }
+  QString theme() const { return m_uiPreferences.theme; }
   void setTheme(const QString &theme);
-  double canvasFontScale() const { return m_canvasFontScale; }
-  double blockSizeScale() const { return m_blockSizeScale; }
-  QString symbolStyle() const { return m_symbolStyle; }
-  QString dpsimSourceRoot() const { return m_dpsimSourceRoot; }
+  double canvasFontScale() const { return m_uiPreferences.canvasFontScale; }
+  double blockSizeScale() const { return m_uiPreferences.blockSizeScale; }
+  QString symbolStyle() const { return m_uiPreferences.symbolStyle; }
+  QString dpsimSourceRoot() const { return m_sourceCatalog.dpsimSourceRoot; }
   void setDpsimSourceRoot(const QString &path);
-  bool running() const { return m_running; }
-  bool previewing() const { return m_previewing; }
-  bool layouting() const { return m_layouting; }
-  bool cimImporting() const { return m_cimImportInProgress; }
-  bool cppImporting() const { return m_cppImportInProgress; }
-  bool cppExporting() const { return m_cppExportInProgress; }
-  bool resultsExporting() const { return m_resultsExportInProgress; }
+  bool running() const { return m_simulationRun.running; }
+  bool simulationPreflighting() const { return m_simulationRun.preflighting; }
+  bool previewing() const { return m_longOperations.topologyPreviewing; }
+  bool layouting() const { return m_topologyLayout.layouting; }
+  bool cimImporting() const { return m_longOperations.cimImporting; }
+  bool cppImporting() const { return m_longOperations.cppImporting; }
+  bool cppExporting() const { return m_longOperations.cppExporting; }
+  bool resultsExporting() const { return m_longOperations.resultsExporting; }
   bool plotWorkspaceCsvExporting() const {
-    return m_plotWorkspaceCsvExportInProgress;
+    return m_longOperations.plotWorkspaceCsvExporting;
   }
   bool plotWorkspaceImageExporting() const {
-    return m_plotWorkspaceImageExportInProgress;
+    return m_longOperations.plotWorkspaceImageExporting;
   }
-  bool cimExporting() const { return m_cimExportInProgress; }
-  bool projectSaving() const { return m_projectSaveInProgress; }
-  bool projectLoading() const { return m_projectLoadInProgress; }
+  bool cimExporting() const { return m_longOperations.cimExporting; }
+  bool projectSaving() const { return m_documentSession.saving; }
+  bool projectLoading() const { return m_documentSession.loading; }
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
   int maxConcurrentLayoutWorkersForTesting() const {
-    return m_maxConcurrentLayoutWorkers->load();
+    return m_topologyLayout.maxConcurrentWorkers->load();
   }
 #endif
-  QStringList logs() const { return m_logs; }
-  QVariantList logEntries() const { return m_logEntries; }
-  QString status() const { return m_status; }
+  QStringList logs() const;
+  QVariantList logEntries() const { return m_feedback.logEntries; }
+  QString status() const { return m_feedback.status; }
   QString buildLabel() const {
     return QStringLiteral("GUI %1 · %2%3")
         .arg(QStringLiteral(DPSIM_GUI_VERSION),
@@ -149,22 +162,25 @@ public:
              QStringLiteral(DPSIM_BUILD_DATE),
              QStringLiteral(DPSIM_GUI_SOURCE_STATE));
   }
-  QString errorTitle() const { return m_errorTitle; }
-  QString errorDetails() const { return m_errorDetails; }
-  QString errorGuidance() const { return m_errorGuidance; }
-  QVariantMap results() const { return m_results; }
-  bool modified() const { return m_modified; }
-  QString projectPath() const { return m_projectPath; }
-  bool recoveryAvailable() const { return m_recoveryAvailable; }
+  QString errorTitle() const { return m_feedback.errorTitle; }
+  QString errorDetails() const { return m_feedback.errorDetails; }
+  QString errorGuidance() const { return m_feedback.errorGuidance; }
+  QVariantMap results() const { return m_simulationResult.values; }
+  bool modified() const { return m_documentSession.modified; }
+  QString projectPath() const { return m_documentSession.path; }
+  bool recoveryAvailable() const { return m_documentSession.recoveryAvailable; }
   QStringList validationComponentIds() const {
-    return m_validationComponentIds;
+    return m_simulationResult.validationComponentIds;
   }
-  double progress() const { return m_progress; }
-  bool progressIndeterminate() const { return m_progressIndeterminate; }
-  bool canUndo() const { return m_undoStack.canUndo(); }
-  bool canRedo() const { return m_undoStack.canRedo(); }
+  double progress() const { return m_simulationRun.progress; }
+  bool progressIndeterminate() const {
+    return m_simulationRun.progressIndeterminate;
+  }
+  bool canUndo() const { return m_editHistory.stack.canUndo(); }
+  bool canRedo() const { return m_editHistory.stack.canRedo(); }
 
   Q_INVOKABLE void runSimulation();
+  Q_INVOKABLE bool canRunNetworkCase(bool genericCxxExample) const;
   Q_INVOKABLE void undo();
   Q_INVOKABLE void redo();
   Q_INVOKABLE void createNewModel();
@@ -238,7 +254,6 @@ public:
   Q_INVOKABLE bool autosaveRecoverySnapshot();
   Q_INVOKABLE bool restoreRecoverySnapshot();
   Q_INVOKABLE void discardRecoverySnapshot();
-  void loadIntegratedCppExamples();
   Q_INVOKABLE void setWorkspaceState(const QVariantMap &state);
   Q_INVOKABLE QString archivePlotRunSnapshot(const QString &runId,
                                              const QVariantMap &result);
@@ -282,10 +297,11 @@ public:
                                const QString &guidance);
   Q_INVOKABLE void clearError();
   Q_INVOKABLE int addCanvasEvent(const QString &type);
+  Q_INVOKABLE bool canvasEventsSupported() const;
   Q_INVOKABLE void updateCanvasEvent(int index, const QString &key,
                                      const QVariant &value);
   Q_INVOKABLE void removeCanvasEvent(int index);
-  Q_INVOKABLE bool supportsMechanicalPowerEvent(const QString &kind) const;
+  Q_INVOKABLE QVariantList canvasEventTargets(const QString &type) const;
 
 signals:
   void templatesChanged();
@@ -297,6 +313,7 @@ signals:
   void canvasAppearanceChanged();
   void loggingOptionsChanged();
   void runningChanged();
+  void simulationPreflightingChanged();
   void previewingChanged();
   void layoutingChanged();
   void cimImportingChanged();
@@ -326,6 +343,13 @@ signals:
                              const QString &error);
 
 private:
+  void startPreparedSimulation(const GuiSimulationPreflight::Result &preflight);
+  void
+  finishSimulation(QFutureWatcher<QVariantMap> *watcher, const QString &mode,
+                   const QString &templateId, quint64 caseRevision,
+                   const QString &runId, quint64 runSequence,
+                   const QVariantMap &configuration, QTimer *progressTimer,
+                   const std::shared_ptr<std::atomic<double>> &pendingProgress);
   void invalidateResults();
   void applyCimImportResult(const GuiCimImportJob::Result &result);
   void applyCppExampleImportResult(const GuiCppExampleImport::Result &imported);
@@ -339,94 +363,21 @@ private:
   void setProjectSaved(const QString &path);
   void setProjectSaved(const QString &path, const QByteArray &savedFingerprint);
   void setProgress(double progress);
+  void storeEditedCppTopology(const QVariantMap &topology);
   void appendActivityLog(const QString &message, const QString &severity);
   QVariantMap editorSnapshot() const;
   void recordUndoSnapshot();
   void restoreUndoSnapshot(const QVariantMap &snapshot);
   friend class SnapshotUndoCommand;
-  DpsimSimulationAdapter m_adapter;
-  DpsimTopologyLayout m_topologyLayout;
-  QVariantMap m_ieee9BaseConfiguration;
-  QString m_mode = QStringLiteral("EMT");
-  // Set by the constructor after the built-in template has been loaded. An
-  // empty initial id prevents the startup selection from being mistaken for
-  // an already active template and skipped by setTemplateId().
-  QString m_templateId;
-  QString m_theme = QStringLiteral("System");
-  QString m_dpsimSourceRoot;
-  double m_canvasFontScale = 1.0;
-  double m_blockSizeScale = 1.0;
-  QString m_symbolStyle = QStringLiteral("IEC");
-  QVariantMap m_loggingOptions;
-  QString m_status = QStringLiteral("Ready · EMT simulation");
-  QString m_errorTitle;
-  QString m_errorDetails;
-  QString m_errorGuidance;
-  QStringList m_logs{
-      QStringLiteral("Choose a C++ case template and run PF, DP, or EMT.")};
-  QVariantList m_logEntries{QVariantMap{
-      {QStringLiteral("message"),
-       QStringLiteral("Choose a C++ case template and run PF, DP, or EMT.")},
-      {QStringLiteral("severity"), QStringLiteral("activity")}}};
-  QString m_topologyLayoutName = QStringLiteral("Quadratic");
-  QString m_lastAutoLayoutTemplateId;
-  QVariantMap m_lastAutoLayoutConfiguration;
-  QString m_pendingLayoutName;
-  QString m_pendingLayoutTemplateId;
-  QVariantMap m_pendingLayoutConfiguration;
-  QString m_deferredLayoutTemplateId;
-  QVariantMap m_deferredLayoutConfiguration;
-  double m_deferredLayoutCanvasWidth = 0.0;
-  double m_deferredLayoutCanvasHeight = 0.0;
-  std::shared_ptr<std::atomic<int>> m_activeLayoutWorkers =
-      std::make_shared<std::atomic<int>>(0);
-  std::shared_ptr<std::atomic<int>> m_maxConcurrentLayoutWorkers =
-      std::make_shared<std::atomic<int>>(0);
-  QHash<QString, QVariantMap> m_genericTopologyLayouts;
-  QString m_topologyToRestoreTemplateId;
-  QVariantMap m_topologyToRestore;
-  QVariantMap m_results;
-  QString m_activeRunId;
-  quint64 m_runSequence = 0;
-  QString m_projectPath;
-  QString m_recoverySnapshotPath;
-  QByteArray m_savedProjectFingerprint;
-  bool m_modified = false;
-  bool m_recoveryAvailable = false;
-  bool m_recoveryDecisionMade = true;
-  bool m_writingRecoverySnapshot = false;
-  bool m_restoringRecoverySnapshot = false;
-  QStringList m_validationComponentIds;
-  double m_progress = 0.0;
-  bool m_progressIndeterminate = false;
-  QUndoStack m_undoStack;
-  quint64 m_undoEpoch = 0;
-  QVariantMap m_lastUndoSnapshot;
-  bool m_restoringEdit = false;
-  bool m_batchEditing = false;
-  std::shared_ptr<std::atomic_bool> m_stopRequested;
-  std::shared_ptr<std::atomic_bool> m_stopPreviewRequested;
-  quint64 m_caseRevision = 0;
-  QVariantMap m_configuration{
-      {"sourceVoltageKv", 20.0},  {"loadActiveKw", 100.0},
-      {"loadReactiveKvar", 50.0}, {"lineResistance", 0.05},
-      {"sourceBus", "bus1"},      {"plotBus", "BUS5"}};
-  QVariantMap m_workspaceState;
-  bool m_running = false;
-  bool m_previewing = false;
-  bool m_cimImportInProgress = false;
-  bool m_cppImportInProgress = false;
-  bool m_cppExportInProgress = false;
-  bool m_resultsExportInProgress = false;
-  bool m_plotWorkspaceCsvExportInProgress = false;
-  bool m_plotWorkspaceImageExportInProgress = false;
-  bool m_cimExportInProgress = false;
-  bool m_projectSaveInProgress = false;
-  bool m_projectLoadInProgress = false;
-  bool m_layouting = false;
-  bool m_layoutWorkerActive = false;
-  bool m_hasDeferredLayout = false;
-  bool m_skipRendererForNextLayout = false;
-  quint64 m_layoutRequestId = 0;
-  bool m_initializing = true;
+  GuiSourceCatalogState m_sourceCatalog;
+  GuiModelSessionState m_model;
+  GuiUiPreferencesState m_uiPreferences;
+  GuiControllerFeedbackState m_feedback;
+  GuiTopologyLayoutState m_topologyLayout;
+  GuiSimulationResultState m_simulationResult;
+  GuiSimulationRunState m_simulationRun;
+  GuiProjectSessionState m_documentSession;
+  GuiControllerLongOperationState m_longOperations;
+  GuiEditHistoryState m_editHistory;
+  GuiPlotWorkspaceState m_plotWorkspace;
 };

@@ -8,15 +8,19 @@
 #include <algorithm>
 #include <cmath>
 
-CanvasEventCreation
-CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
-                                 const QVariantMap &configuration,
-                                 const QString &type) {
-  const QSet<QString> supportedTemplates{
+bool CanvasEventEditor::supportsTemplate(const QString &templateId) {
+  static const QSet<QString> supportedTemplates{
       QStringLiteral("emt3-canvas"), QStringLiteral("ieee9-pf"),
       QStringLiteral("ieee39"),      QStringLiteral("ieee118"),
       QStringLiteral("cim-import"),  QStringLiteral("slack-piline-load")};
-  if (!supportedTemplates.contains(templateId))
+  return supportedTemplates.contains(templateId);
+}
+
+QVariantList CanvasEventEditor::targets(const QString &templateId,
+                                        const QString &mode,
+                                        const QVariantMap &configuration,
+                                        const QString &type) {
+  if (!supportsTemplate(templateId))
     return {};
   const bool switchEvent = type == QStringLiteral("switch");
   if (!switchEvent && type != QStringLiteral("load-step") &&
@@ -33,19 +37,24 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
   for (const QVariant &value :
        configuration.value(QStringLiteral("buses")).toList())
     buses.insert(value.toMap().value(QStringLiteral("id")).toString());
+  const auto componentName = [](const QVariantMap &component) {
+    QString name = component.value(QStringLiteral("name")).toString();
+    if (name.isEmpty())
+      name = component.value(QStringLiteral("title")).toString();
+    return name;
+  };
   auto appendTarget = [&targets, &seen, &buses, type, generatorEventWorkflow,
-                       templateId, mode](const QString &id, const QString &kind,
-                                         const QString &bus,
-                                         double activePowerW,
-                                         double ratedPowerVA = 0.0) {
+                       templateId, mode](
+                          const QString &id, const QString &kind,
+                          const QString &bus, double activePowerW,
+                          double ratedPowerVA = 0.0, QString displayName = {}) {
     const bool isSwitch = kind == QStringLiteral("switch") ||
                           kind == QStringLiteral("series-switch");
     const bool isLoad = kind == QStringLiteral("load") ||
                         kind == QStringLiteral("pq-load") ||
                         kind == QStringLiteral("rx-load");
-    const bool isSetpointInverter = mode == QStringLiteral("EMT") &&
-                                    (kind == QStringLiteral("vsi-average-dq") ||
-                                     kind == QStringLiteral("ssn-gfm"));
+    const bool isSetpointInverter =
+        SimulationEventSupport::supportsConverterPowerSetpoint(kind, mode);
     const bool isSetpointGenerator =
         (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT")) &&
         SimulationEventSupport::supportsMechanicalPowerSetpoint(kind, mode);
@@ -61,6 +70,11 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
         (!buses.isEmpty() && !bus.isEmpty() && !buses.contains(bus)))
       return;
     seen.insert(id);
+    displayName = displayName.trimmed();
+    if (displayName.isEmpty())
+      displayName = id;
+    if (!bus.isEmpty())
+      displayName += QStringLiteral(" · ") + bus;
     targets.push_back(QVariantMap{
         {QStringLiteral("id"), id},
         {QStringLiteral("kind"),
@@ -70,7 +84,9 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
                          : (isSetpointInverter ? QStringLiteral("inverter")
                                                : QStringLiteral("load")))},
         {QStringLiteral("activePowerW"), std::max(0.0, activePowerW)},
-        {QStringLiteral("ratedPowerVA"), ratedPowerVA}});
+        {QStringLiteral("ratedPowerVA"), ratedPowerVA},
+        {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+        {QStringLiteral("name"), displayName}});
   };
   for (const QVariant &value :
        configuration.value(QStringLiteral("baseComponents")).toList()) {
@@ -79,7 +95,8 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
                  component.value(QStringLiteral("kind")).toString(),
                  component.value(QStringLiteral("bus")).toString(),
                  component.value(QStringLiteral("activePowerMw")).toDouble() *
-                     1e6);
+                     1e6,
+                 0.0, componentName(component));
   }
   QStringList loadKeys{QStringLiteral("loads")};
   if (templateId == QStringLiteral("ieee9-pf"))
@@ -99,15 +116,19 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
       appendTarget(component.value(QStringLiteral("id")).toString(),
                    QStringLiteral("load"),
                    component.value(QStringLiteral("bus")).toString(),
-                   activePowerW);
+                   activePowerW, 0.0, componentName(component));
     }
   }
   for (const QVariant &value :
        configuration.value(QStringLiteral("switches")).toList()) {
     const QVariantMap component = value.toMap();
+    const QString from = component.value(QStringLiteral("from")).toString();
+    const QString to = component.value(QStringLiteral("to")).toString();
+    if (!buses.isEmpty() && (to.isEmpty() || !buses.contains(to)))
+      continue;
     appendTarget(component.value(QStringLiteral("id")).toString(),
-                 QStringLiteral("switch"),
-                 component.value(QStringLiteral("from")).toString(), 0.0);
+                 QStringLiteral("switch"), from, 0.0, 0.0,
+                 componentName(component));
   }
   if (type == QStringLiteral("setpoint") &&
       (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT")) &&
@@ -118,11 +139,8 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
       QString kind = component.value(QStringLiteral("modelKind")).toString();
       if (kind.isEmpty())
         kind = QStringLiteral("synchronous-generator-ideal");
-      const bool isGridFormingInverter = kind == QStringLiteral("ssn-gfm");
-      if ((isGridFormingInverter && mode != QStringLiteral("EMT")) ||
-          (!isGridFormingInverter &&
-           !SimulationEventSupport::supportsMechanicalPowerSetpoint(kind,
-                                                                    mode)))
+      if (!SimulationEventSupport::supportsConverterPowerSetpoint(kind, mode) &&
+          !SimulationEventSupport::supportsMechanicalPowerSetpoint(kind, mode))
         continue;
       const double activePowerW =
           component
@@ -140,7 +158,7 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
               .toDouble();
       appendTarget(component.value(QStringLiteral("id")).toString(), kind,
                    component.value(QStringLiteral("bus")).toString(),
-                   activePowerW, ratedPowerVA);
+                   activePowerW, ratedPowerVA, componentName(component));
     }
   }
   for (const QVariant &value :
@@ -162,8 +180,19 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
         component.value(QStringLiteral("kind")).toString(), bus,
         parameters.value(QStringLiteral("activePowerW"), 0.0).toDouble(),
         parameters.value(QStringLiteral("ratedApparentPowerVA"), 0.0)
-            .toDouble());
+            .toDouble(),
+        componentName(component));
   }
+  return targets;
+}
+
+CanvasEventCreation
+CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
+                                 const QVariantMap &configuration,
+                                 const QString &type) {
+  const bool switchEvent = type == QStringLiteral("switch");
+  const QVariantList targets =
+      CanvasEventEditor::targets(templateId, mode, configuration, type);
   if (targets.isEmpty()) {
     const QString message =
         switchEvent
@@ -173,8 +202,9 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
             : (type == QStringLiteral("setpoint")
                    ? QStringLiteral(
                          "Connect a load or supported inverter; DP and EMT "
-                         "also support mechanical-power steps on three-phase "
-                         "SSN synchronous generators.")
+                         "also support converter power setpoints and "
+                         "mechanical-power steps on three-phase SSN "
+                         "synchronous generators.")
                    : QStringLiteral("Add a load with an existing bus "
                                     "connection before scheduling a load "
                                     "step."));

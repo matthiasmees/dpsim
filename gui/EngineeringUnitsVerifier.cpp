@@ -1,9 +1,14 @@
 #include "EngineeringUnitsVerifier.h"
 
+#include "ComponentParameterEditor.h"
+#include "Emt3ComponentCatalog.h"
 #include "GuiController.h"
 
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QMetaObject>
+#include <QMetaType>
+#include <QStringList>
 #include <QTextStream>
 #include <QVariant>
 
@@ -54,7 +59,38 @@ int verifyEngineeringUnits(QObject *root, GuiController &controller) {
   const QVariantMap overlayScale = plotScale(
       {1.0}, QStringLiteral("A"),
       {QVariantMap{{QStringLiteral("values"), QVariantList{2500.0}}}});
+  int catalogParameterCount = 0;
+  QStringList hiddenCatalogParameters;
+  for (const QVariant &entry : emt3ComponentCatalog()) {
+    const QVariantMap descriptor = entry.toMap();
+    const QString kind = descriptor.value(QStringLiteral("kind")).toString();
+    const QVariantMap parameters =
+        emt3ComponentDefaultParameters(kind, 110000.0);
+    const QString componentId = QStringLiteral("catalog_") + kind;
+    const QVariantMap component{{QStringLiteral("id"), componentId},
+                                {QStringLiteral("kind"), kind},
+                                {QStringLiteral("parameters"), parameters}};
+    const QVariantMap configuration{
+        {QStringLiteral("emt3Components"), QVariantList{component}}};
+    for (auto parameter = parameters.cbegin(); parameter != parameters.cend();
+         ++parameter) {
+      const QVariant value = parameter.value();
+      if (!value.isValid() || value.metaType().id() == QMetaType::Bool ||
+          !value.canConvert<double>())
+        continue;
+      ++catalogParameterCount;
+      if (!ComponentParameterEditor::isDisplayable(
+              configuration, componentId, parameter.key(), kind,
+              QStringLiteral("emt3Components")))
+        hiddenCatalogParameters.push_back(kind + QLatin1Char('.') +
+                                          parameter.key());
+    }
+  }
+  const bool catalogParametersVisible =
+      catalogParameterCount > 0 && hiddenCatalogParameters.isEmpty();
   const QString originalTemplate = controller.templateId();
+  QObject *editableComponentEditor =
+      root->findChild<QObject *>(QStringLiteral("editableComponentProperties"));
   const auto benchmarkParameterRow = [root](const QVariantMap &component,
                                             const QString &kind,
                                             const QString &key) {
@@ -82,6 +118,7 @@ int verifyEngineeringUnits(QObject *root, GuiController &controller) {
   bool benchmarkLoadFieldsEditable = true;
   bool benchmarkLineFieldsEditable = true;
   bool benchmarkSiDisplayScaled = false;
+  bool duplicateBenchmarkEditorHidden = editableComponentEditor != nullptr;
   QString benchmarkScaleDetails;
   for (const QString &templateId :
        {QStringLiteral("ieee9-pf"), QStringLiteral("ieee39"),
@@ -132,6 +169,10 @@ int verifyEngineeringUnits(QObject *root, GuiController &controller) {
     benchmarkLineFieldsEditable =
         benchmarkLineFieldsEditable && !line.isEmpty() && !lineKey.isEmpty() &&
         benchmarkParameterEditable(line, QStringLiteral("line"), lineKey);
+    QCoreApplication::processEvents();
+    duplicateBenchmarkEditorHidden =
+        duplicateBenchmarkEditorHidden &&
+        !editableComponentEditor->property("visible").toBool();
     if (templateId == QStringLiteral("ieee9-pf")) {
       const QVariantMap transformer =
           firstComponent(QStringLiteral("transformer"));
@@ -200,8 +241,9 @@ int verifyEngineeringUnits(QObject *root, GuiController &controller) {
           QStringLiteral("kA") &&
       std::abs(overlayScale.value(QStringLiteral("factor")).toDouble() - 1e-3) <
           1e-15 &&
-      benchmarkLoadFieldsEditable && benchmarkLineFieldsEditable &&
-      benchmarkSiDisplayScaled;
+      catalogParametersVisible && benchmarkLoadFieldsEditable &&
+      benchmarkLineFieldsEditable && benchmarkSiDisplayScaled &&
+      duplicateBenchmarkEditorHidden;
   QTextStream(stdout)
       << "Engineering unit display and SI writeback: "
       << (passed ? "passed" : "failed") << "; benchmark load/line fields "
@@ -212,6 +254,13 @@ int verifyEngineeringUnits(QObject *root, GuiController &controller) {
       << (benchmarkSiDisplayScaled
               ? QStringLiteral("scaled for display")
               : QStringLiteral("not scaled: ") + benchmarkScaleDetails)
+      << "; generic editor hidden for built-in cases "
+      << (duplicateBenchmarkEditorHidden ? "yes" : "no")
+      << "; EMT catalog numeric parameters visible "
+      << (catalogParametersVisible
+              ? QString::number(catalogParameterCount) + QStringLiteral("/all")
+              : QStringLiteral("failed: ") +
+                    hiddenCatalogParameters.join(QStringLiteral(", ")))
       << (passed
               ? QString()
               : QStringLiteral(" (power: %1; inductance: %2; SI writeback: %3)")

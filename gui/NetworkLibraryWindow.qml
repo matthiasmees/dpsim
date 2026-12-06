@@ -12,11 +12,11 @@ Window {
 	height: Math.min(760, Screen.height)
 	minimumWidth: Math.min(780, Screen.width)
 	minimumHeight: Math.min(520, Screen.height)
-	transientParent: hostWindow
+	transientParent: applicationWindow
 	modality: Qt.NonModal
 	color: windowColor
 
-	property var hostWindow
+	required property var applicationWindow
 	property var controller
 	property color windowColor
 	property color textColor

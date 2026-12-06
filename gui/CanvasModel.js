@@ -62,10 +62,21 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 	function busById(id) {
 		return busesById[id] || null
 	}
-	function append(items, kind, key, lockedOverride) {
+	function append(items, kind, key, lockedOverride, defaultTitle) {
 		for (var j = 0; j < items.length; j++) {
 			var item = items[j]
 			var itemKind = item.kind || kind
+			var generatedTitle = defaultTitle
+			if (!generatedTitle) {
+				if (itemKind === "line") generatedTitle = "PiLine"
+				else if (itemKind === "transformer") generatedTitle = "Transformer"
+				else if (itemKind === "source") generatedTitle = "Generator"
+				else if (itemKind === "load") generatedTitle = "PQ Load"
+				else {
+					var titleKind = item.kind || itemKind
+					generatedTitle = titleKind.charAt(0).toUpperCase() + titleKind.slice(1)
+				}
+			}
 			var a = busById(item.from || item.bus)
 			var b = busById(item.to)
 			var defaultX = a && b ? (a.x + b.x) / 2 : (a ? Math.max(0.07, Math.min(0.93, a.x + (a.x > 0.5 ? 0.11 : -0.11))) : 0.5)
@@ -77,7 +88,7 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 				toBusPort: item.toBusPort === undefined ? -1 : item.toBusPort,
 				busPort: item.busPort === undefined ? -1 : item.busPort,
 				symbolKind: item.symbolKind || key || (itemKind === "source" ? "generator" : itemKind),
-				title: item.name || (itemKind === "line" ? "PiLine" : (itemKind === "transformer" ? "Transformer" : (itemKind === "source" ? "Generator" : "PQ Load"))),
+				title: item.name || generatedTitle,
 				locked: lockedOverride === true || itemKind === "source",
 				removable: lockedOverride !== true && itemKind !== "source",
 				rotationSupported:true,
@@ -94,8 +105,13 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 		append(config.lines || [], "line")
 		append(config.transformers || [], "transformer")
 		append(config.generators || [], "source", "generator")
+		append(config.shunts || [], "shunt")
 	}
 	append(isIeee9 ? (config.extraLoads || []) : (config.loads || []), "load")
+	append(config.resistors || [], "resistor", "resistor", true)
+	append(config.passives || [], "component", "", true)
+	append(config.currentSources || [], "source", "source", true, "Current source")
+	append(config.switches || [], "switch", "switch", true, "Switch")
 	var addedComponents = config.emt3Components || []
 	for (var ai = 0; ai < addedComponents.length; ai++) {
 		var added = addedComponents[ai], addedEnds = added.connections || []

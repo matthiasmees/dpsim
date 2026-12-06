@@ -8,6 +8,24 @@
 
 namespace SimulationEventSupport {
 
+bool supportsConverterPowerSetpoint(const QString &kind,
+                                    const QString &domain) {
+  if (domain != QStringLiteral("DP") && domain != QStringLiteral("EMT"))
+    return false;
+  if (kind == QStringLiteral("vsi-average-dq"))
+    return domain == QStringLiteral("EMT");
+  const QString model = componentModelForDomain(kind, domain);
+  if (model == QStringLiteral("DP::Ph3::SSN::GridFormingInverter") ||
+      model == QStringLiteral("DP::Ph3::SSN::GridFollowingInverter") ||
+      model == QStringLiteral("DP::Ph3::AvVoltSourceInverterStateSpace") ||
+      model == QStringLiteral("EMT::Ph3::SSN_GFM") ||
+      model == QStringLiteral("EMT::Ph3::SSN_GFL") ||
+      model == QStringLiteral("EMT::Ph3::SSN_GFL_Split") ||
+      model == QStringLiteral("EMT::Ph3::AvVoltSourceInverterStateSpace"))
+    return true;
+  return false;
+}
+
 bool supportsMechanicalPowerSetpoint(const QString &kind,
                                      const QString &domain) {
   if (domain != QStringLiteral("DP") && domain != QStringLiteral("EMT"))

@@ -3,24 +3,28 @@ import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 
 Popup {
-		property var hostWindow
+		property var applicationWindow
 		property var controller
+		property color panelColor
+		property color lineColor
+		property color textColor
+		property color mutedColor
 		id: loggingPopup
 		objectName: "loggingPopup"
-		parent: hostWindow.contentItem
-		x: Math.max(12, hostWindow.width - width - 16)
+		parent: applicationWindow.contentItem
+		x: Math.max(12, applicationWindow.width - width - 16)
 		y: 68
-		width: Math.min(360, hostWindow.width - 24)
-		height: Math.min(460, hostWindow.height - 100)
+		width: Math.min(360, applicationWindow.width - 24)
+		height: Math.min(460, applicationWindow.height - 100)
 		padding: 16
 		modal: false
 		focus: true
 		closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-		background: Rectangle { color: hostWindow.colorPanel; border.color: hostWindow.colorLine; radius: 8 }
+		background: Rectangle { color: loggingPopup.panelColor; border.color: loggingPopup.lineColor; radius: 8 }
 		ColumnLayout {
 			anchors.fill: parent; spacing: 8
-			RowLayout { Label { text: "Simulation logging"; color: hostWindow.colorText; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: loggingPopup.close() } }
-			Label { Layout.fillWidth: true; text: "Choose which time-series signals to record on the next DP or EMT run. Power-flow initialization results are always saved. In EMT, choose RMS magnitudes, individual phases, or both."; color: hostWindow.colorMuted; wrapMode: Text.WordWrap }
+			RowLayout { Label { text: "Simulation logging"; color: loggingPopup.textColor; font.pixelSize: 18; font.weight: Font.DemiBold } Item { Layout.fillWidth: true } Button { text: "Close"; onClicked: loggingPopup.close() } }
+			Label { Layout.fillWidth: true; text: "Choose which time-series signals to record on the next DP or EMT run. Power-flow initialization results are always saved. In EMT, choose RMS magnitudes, individual phases, or both."; color: loggingPopup.mutedColor; wrapMode: Text.WordWrap }
 			CheckBox {
 				objectName: "logBusVoltagesCheckBox"
 				text: "Bus voltages"

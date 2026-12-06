@@ -1,8 +1,16 @@
 import QtQuick
 
 QtObject {
-	property var hostWindow
 	property var controller
+	property var networkCanvas
+	property var networkConfiguration
+	property var busLookupById
+	property var dragPreview
+	property bool genericCxxExample: false
+	property real blockSizeScale: 1
+	property bool iecSymbolStyle: false
+	property color colorBlue: "#3b82f6"
+	property color colorAccent: "#64748b"
 	property var routeGeometryCache: Object.create(null)
 	// Keep this cache as plain JavaScript state: updating a QML property from
 	// componentArtworkName during binding evaluation can invalidate that same
@@ -14,7 +22,7 @@ QtObject {
 	}
 
 	function routeForPaint(block, busId, routes) {
-		var preview = hostWindow.dragPreview
+		var preview = dragPreview
 		if (preview &&
 			((preview.kind === "component" && preview.id === block.id) ||
 			 (preview.kind === "bus" && preview.id === busId)))
@@ -23,8 +31,8 @@ QtObject {
 		// Graphviz routing. Those paths do not terminate at the IEC ports used by
 		// this canvas, and may be curved. Use the orthogonal native routes only
 		// after our IEC-aware auto-layout has generated them.
-		var configuration = hostWindow.networkConfiguration
-		if (hostWindow.isGenericCxxExample() &&
+		var configuration = networkConfiguration
+		if (genericCxxExample &&
 			!(configuration.genericTopology || {}).routesUseIecPorts)
 			return null
 		return routes[block.id + "|" + busId]
@@ -51,20 +59,24 @@ QtObject {
 		return geometry
 	}
 
+	function findBus(busId) {
+		return busLookupById ? busLookupById[busId] || null : null
+	}
+
 	function busRotationSteps(bus) {
 		return controller.rotationSteps(Number(bus && bus.rotationDeg || 0))
 	}
 
 	function busGlyphWidth(bus) {
-		if (!hostWindow.isIecSymbolStyle()) return 76 * hostWindow.blockSizeScale
+		if (!iecSymbolStyle) return 76 * blockSizeScale
 		var longSide = Math.max(100, Number(bus.busbarLength || 100))
-		return (busRotationSteps(bus) % 2 ? 100 : longSide) * hostWindow.blockSizeScale
+		return (busRotationSteps(bus) % 2 ? 100 : longSide) * blockSizeScale
 	}
 
 	function busGlyphHeight(bus) {
-		if (!hostWindow.isIecSymbolStyle()) return 46 * hostWindow.blockSizeScale
+		if (!iecSymbolStyle) return 46 * blockSizeScale
 		var longSide = Math.max(100, Number(bus.busbarLength || 100))
-		return (busRotationSteps(bus) % 2 ? longSide : 100) * hostWindow.blockSizeScale
+		return (busRotationSteps(bus) % 2 ? longSide : 100) * blockSizeScale
 	}
 
 	function busSymbolUrl(bus) {
@@ -93,14 +105,14 @@ QtObject {
 	function busConnectionBend(bus, busPoint, nextPoint) {
 		// Start perpendicular to the busbar, at the midpoint of its long side.
 		// Horizontal bars approach vertically; vertical bars approach horizontally.
-		if (!hostWindow.isIecSymbolStyle()) return Qt.point(nextPoint.x, busPoint.y)
+		if (!iecSymbolStyle) return Qt.point(nextPoint.x, busPoint.y)
 		return busRotationSteps(bus) % 2
 			? Qt.point(nextPoint.x, busPoint.y)
 			: Qt.point(busPoint.x, nextPoint.y)
 	}
 
 	function busPortIndices(bus) {
-		if (!hostWindow.isIecSymbolStyle()) return [0, 1, 2, 3]
+		if (!iecSymbolStyle) return [0, 1, 2, 3]
 		// Connections attach at the midpoint of the long edge: a vertical bar
 		// exposes left/right ports, and a horizontal bar exposes top/bottom.
 		return busRotationSteps(bus) % 2 ? [0, 1] : [2, 3]
@@ -108,9 +120,9 @@ QtObject {
 
 	function busPortSide(bus, nearX, nearY) {
 		if (!bus) return 2
-		var dx = (nearX - bus.x) * hostWindow.networkCanvas.sceneWidth
-		var dy = (nearY - bus.y) * hostWindow.networkCanvas.sceneHeight
-		if (hostWindow.isIecSymbolStyle())
+		var dx = (nearX - bus.x) * networkCanvas.sceneWidth
+		var dy = (nearY - bus.y) * networkCanvas.sceneHeight
+		if (iecSymbolStyle)
 			return busRotationSteps(bus) % 2 ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
 		return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
 	}
@@ -206,11 +218,24 @@ QtObject {
 
 	function componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) {
 		var artwork = componentArtworkName(kind, title, symbolKind)
-		if (!hostWindow.isIecSymbolStyle()) return artwork
+		if (!iecSymbolStyle) return artwork
 		if (artwork === "bus") return "iec_busbar_vertical"
 		var stem = componentAssetStem(kind, title, symbolKind)
 		if (stem) return "iec_" + stem + "_" + componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block)
 		return artwork
+	}
+
+	function componentSymbolRotation(kind, title, symbolKind, rotationDeg) {
+		var artwork = componentArtworkName(kind, title, symbolKind)
+		if (!iecSymbolStyle || !usesOrientedSymbolAsset(kind, title, symbolKind))
+			return Number(rotationDeg || 0)
+		// The horizontal/vertical SVG pair already accounts for quarter turns.
+		// Directional symbols still need a half-turn for 180°/270° so their
+		// semantic terminals (transformer primary/secondary, converter AC/DC)
+		// stay aligned with the rotated connection ports.
+		if (artwork === "transformer" || artwork === "converter")
+			return controller.rotationSteps(Number(rotationDeg || 0)) >= 2 ? 180 : 0
+		return 0
 	}
 
 	function componentSymbolImageWidth(block) {
@@ -232,37 +257,42 @@ QtObject {
 		var label = String(title || "").toLowerCase()
 		var artwork = componentArtworkName(kind, title, symbolKind)
 		if (key === "bus" || artwork === "generator" || key.indexOf("source") >= 0 || key.indexOf("injection") >= 0 || key.indexOf("motor") >= 0 || label.indexOf("generator") >= 0 || key.indexOf("transformer") >= 0)
-			return hostWindow.colorBlue
-		return hostWindow.colorAccent
+			return colorBlue
+		return colorAccent
 	}
 
 
 	function isOneTerminalBlock(block) {
 		if (block.terminalCount !== undefined && block.terminalCount !== null)
 			return Number(block.terminalCount) === 1
-		return block.kind === "load" || block.kind === "source"
+		return block.kind === "load" || block.kind === "source" || block.kind === "shunt"
 	}
 
 	function onePortSide(block) {
-		var bus = hostWindow.findBus(block.bus)
-		if (!hostWindow.isIecSymbolStyle()) {
+		var bus = findBus(block.bus)
+		if (!iecSymbolStyle) {
 			if (!bus) return 0
-			var dx = (bus.x - block.x) * hostWindow.networkCanvas.sceneWidth
-			var dy = (bus.y - block.y) * hostWindow.networkCanvas.sceneHeight
+			var dx = (bus.x - block.x) * networkCanvas.sceneWidth
+			var dy = (bus.y - block.y) * networkCanvas.sceneHeight
 			var side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
 			return rotatePortSide(side, block.rotationDeg || 0)
 		}
-		var busDx = bus ? (bus.x - block.x) * hostWindow.networkCanvas.sceneWidth : -1
-		var busDy = bus ? (bus.y - block.y) * hostWindow.networkCanvas.sceneHeight : 1
+		var busDx = bus ? (bus.x - block.x) * networkCanvas.sceneWidth : -1
+		var busDy = bus ? (bus.y - block.y) * networkCanvas.sceneHeight : 1
 		// Orient the one-terminal artwork toward its bus. Forcing generators and
 		// sources to a vertical terminal makes a horizontal cable cross the glyph
 		// whenever its bus sits to the left or right of the symbol.
-		if (Math.abs(busDx) >= Math.abs(busDy)) return busDx <= 0 ? 0 : 1
-		return busDy <= 0 ? 2 : 3
+		var side = Math.abs(busDx) >= Math.abs(busDy)
+			? (busDx <= 0 ? 0 : 1)
+			: (busDy <= 0 ? 2 : 3)
+		// A one-terminal component starts with its port facing the connected
+		// bus, then the explicit quarter-turn rotates the symbol and port as one
+		// unit in both symbol styles.
+		return rotatePortSide(side, block.rotationDeg || 0)
 	}
 
 	function componentSymbolPortAxis(block) {
-		var artwork = hostWindow.componentArtworkName(block.kind, block.title, block.symbolKind)
+		var artwork = componentArtworkName(block.kind, block.title, block.symbolKind)
 		return artwork === "source" || artwork === "generator" ? "vertical" : "horizontal"
 	}
 
@@ -271,43 +301,43 @@ QtObject {
 			? componentPortSide(block, port)
 			: forcedSide
 		return controller.componentPortOffset(
-			hostWindow.isIecSymbolStyle(),
-			hostWindow.isIecSymbolStyle() && hostWindow.usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind),
+			iecSymbolStyle,
+			iecSymbolStyle && usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind),
 			Number(block.rotationDeg || 0), side,
 			additionalScale === undefined ? 1 : additionalScale)
 	}
 
 	function componentPortPosition(block, port, additionalScale) {
 		var offset = componentPortOffset(block, port, additionalScale)
-		return Qt.point(block.x * hostWindow.networkCanvas.sceneWidth + offset.x,
-			block.y * hostWindow.networkCanvas.sceneHeight + offset.y)
+		return Qt.point(block.x * networkCanvas.sceneWidth + offset.x,
+			block.y * networkCanvas.sceneHeight + offset.y)
 	}
 
 	function componentGlyphWidth(block) {
-		if (!hostWindow.isIecSymbolStyle()) return 88 * hostWindow.blockSizeScale
-		if (hostWindow.usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return hostWindow.componentSymbolImageWidth(block) * hostWindow.blockSizeScale
+		if (!iecSymbolStyle) return 88 * blockSizeScale
+		if (usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return componentSymbolImageWidth(block) * blockSizeScale
 		var steps = controller.rotationSteps(Number(block.rotationDeg || 0))
-		return (steps % 2 ? 60 : 88) * hostWindow.blockSizeScale
+		return (steps % 2 ? 60 : 88) * blockSizeScale
 	}
 
 	function componentGlyphHeight(block) {
-		if (!hostWindow.isIecSymbolStyle()) return 50 * hostWindow.blockSizeScale
-		if (hostWindow.usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return hostWindow.componentSymbolImageHeight(block) * hostWindow.blockSizeScale
+		if (!iecSymbolStyle) return 50 * blockSizeScale
+		if (usesOrientedSymbolAsset(block.kind, block.title, block.symbolKind)) return componentSymbolImageHeight(block) * blockSizeScale
 		var steps = controller.rotationSteps(Number(block.rotationDeg || 0))
-		return (steps % 2 ? 88 : 60) * hostWindow.blockSizeScale
+		return (steps % 2 ? 88 : 60) * blockSizeScale
 	}
 
 	function componentLabelWidth(block) {
 		var label = String(block.title || block.id || "")
-		var readableWidth = Math.max(60, Math.min(180, label.length * 6)) * hostWindow.blockSizeScale
+		var readableWidth = Math.max(60, Math.min(180, label.length * 6)) * blockSizeScale
 		return Math.max(componentGlyphWidth(block), readableWidth)
 	}
 
 	function rotatePortSide(side, rotationDeg) { return controller.rotatePortSide(side, rotationDeg) }
 
 	function onePortBusSide(block) {
-		var bus = hostWindow.findBus(block.bus)
-		return hostWindow.busPortSide(bus, block.x, block.y)
+		var bus = findBus(block.bus)
+		return busPortSide(bus, block.x, block.y)
 	}
 
 	function componentPortSide(block, port) {
@@ -323,12 +353,12 @@ QtObject {
 		// through the generator/source glyph after a move or in the overview.
 		if (isOneTerminalBlock(block)) return onePortSide(block)
 		if (block.terminalCount > 2) return rotatePortSide(port % 4, block.rotationDeg || 0)
-		if (hostWindow.isIecSymbolStyle()) {
+		if (iecSymbolStyle) {
 			var endpointBusId = port === 0 ? block.from : block.to
-			var endpointBus = hostWindow.findBus(endpointBusId)
+			var endpointBus = findBus(endpointBusId)
 			if (endpointBus) {
-				var dx = (endpointBus.x - block.x) * hostWindow.networkCanvas.sceneWidth
-				var dy = (endpointBus.y - block.y) * hostWindow.networkCanvas.sceneHeight
+				var dx = (endpointBus.x - block.x) * networkCanvas.sceneWidth
+				var dy = (endpointBus.y - block.y) * networkCanvas.sceneHeight
 				var baseAxis = componentSymbolPortAxis(block)
 				var verticalAxis = controller.componentPortsAreVertical(
 					baseAxis === "vertical", Number(block.rotationDeg || 0))
@@ -340,11 +370,11 @@ QtObject {
 			return rotatePortSide(side, block.rotationDeg || 0)
 		}
 		var busId = isOneTerminalBlock(block) ? block.bus : (block.connections ? block.connections[0] : block.from)
-		var bus = hostWindow.findBus(busId)
+		var bus = findBus(busId)
 		var firstSide = 0
 		if (bus) {
-			var dx = (bus.x - block.x) * hostWindow.networkCanvas.sceneWidth
-			var dy = (bus.y - block.y) * hostWindow.networkCanvas.sceneHeight
+			var dx = (bus.x - block.x) * networkCanvas.sceneWidth
+			var dy = (bus.y - block.y) * networkCanvas.sceneHeight
 			firstSide = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3)
 		}
 		// Two-terminal symbols have one stable pair of opposing terminals.

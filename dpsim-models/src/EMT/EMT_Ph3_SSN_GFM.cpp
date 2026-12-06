@@ -18,8 +18,7 @@ bool finiteParameter(Real value) {
   static_assert(std::numeric_limits<Real>::is_iec559);
   std::uint64_t bits = 0;
   std::memcpy(&bits, &value, sizeof(bits));
-  return (bits & UINT64_C(0x7ff0000000000000)) !=
-         UINT64_C(0x7ff0000000000000);
+  return (bits & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
 }
 } // namespace
 
@@ -53,25 +52,35 @@ EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
       mConfigRf(mAttributes->create<Real>("filter_resistance_Ohm")),
       mConfigRc(mAttributes->create<Real>("coupling_resistance_Ohm")),
       mConfigNominalVoltage(mAttributes->create<Real>("nominal_voltage_V")),
-      mConfigOmegaN(mAttributes->create<Real>("nominal_angular_frequency_rad_per_s")),
+      mConfigOmegaN(
+          mAttributes->create<Real>("nominal_angular_frequency_rad_per_s")),
       mConfigPRef(mAttributes->create<Real>("P_ref")),
       mConfigQRef(mAttributes->create<Real>("Q_ref")),
       mConfigVirtualInertia(mAttributes->create<Real>("virtual_inertia_s")),
-      mConfigDampingCoefficient(mAttributes->create<Real>("damping_coefficient")),
+      mConfigDampingCoefficient(
+          mAttributes->create<Real>("damping_coefficient")),
       mConfigVoltageDroopGain(mAttributes->create<Real>("voltage_droop_gain")),
-      mConfigReactiveIntegralGain(mAttributes->create<Real>("reactive_integral_gain")),
+      mConfigReactiveIntegralGain(
+          mAttributes->create<Real>("reactive_integral_gain")),
       mConfigKpVoltage(mAttributes->create<Real>("voltage_controller_Kp")),
       mConfigKiVoltage(mAttributes->create<Real>("voltage_controller_Ki")),
       mConfigKpCurrent(mAttributes->create<Real>("current_controller_Kp")),
       mConfigKiCurrent(mAttributes->create<Real>("current_controller_Ki")),
-      mConfigActiveDampingGain(mAttributes->create<Real>("active_damping_gain")),
-      mConfigPowerFilterCutoff(mAttributes->create<Real>("power_filter_cutoff_Hz")),
+      mConfigActiveDampingGain(
+          mAttributes->create<Real>("active_damping_gain")),
+      mConfigPowerFilterCutoff(
+          mAttributes->create<Real>("power_filter_cutoff_Hz")),
       mConfigDelayBandwidth(mAttributes->create<Real>("delay_bandwidth_Hz")),
-      mConfigVirtualResistance(mAttributes->create<Real>("virtual_resistance_Ohm")),
-      mConfigVirtualReactance(mAttributes->create<Real>("virtual_reactance_Ohm")),
-      mConfigGridCurrentFeedforward(mAttributes->create<Real>("grid_current_feedforward")),
-      mConfigReactivePowerDroop(mAttributes->create<Real>("reactive_power_droop_gain")),
-      mConfigReactiveDroopCutoff(mAttributes->create<Real>("reactive_droop_cutoff_rad_per_s")) {
+      mConfigVirtualResistance(
+          mAttributes->create<Real>("virtual_resistance_Ohm")),
+      mConfigVirtualReactance(
+          mAttributes->create<Real>("virtual_reactance_Ohm")),
+      mConfigGridCurrentFeedforward(
+          mAttributes->create<Real>("grid_current_feedforward")),
+      mConfigReactivePowerDroop(
+          mAttributes->create<Real>("reactive_power_droop_gain")),
+      mConfigReactiveDroopCutoff(
+          mAttributes->create<Real>("reactive_droop_cutoff_rad_per_s")) {
 
   **mIntfVoltage = Matrix::Zero(3, 1);
   **mIntfCurrent = Matrix::Zero(3, 1);
@@ -209,9 +218,10 @@ void EMT::Ph3::SSN_GFM::setParameters(
   if (dampingCoefficient < 0.0)
     throw std::invalid_argument("Damping coefficient must be non-negative.");
 
-  if (voltageDroopGain < 0.0 || reactiveIntegralGain < 0.0 ||
-      kpVoltage < 0.0 || kpCurrent < 0.0 || activeDampingGain < 0.0)
-    throw std::invalid_argument("SSN_GFM controller gains must be non-negative.");
+  if (voltageDroopGain < 0.0 || reactiveIntegralGain < 0.0 || kpVoltage < 0.0 ||
+      kpCurrent < 0.0 || activeDampingGain < 0.0)
+    throw std::invalid_argument(
+        "SSN_GFM controller gains must be non-negative.");
 
   if (kiVoltage <= 0.0)
     throw std::invalid_argument(
@@ -336,6 +346,21 @@ void EMT::Ph3::SSN_GFM::setReactivePowerDroop(Real droopGain, Real cutoff) {
   **mConfigReactiveDroopCutoff = cutoff;
 }
 
+void EMT::Ph3::SSN_GFM::setActivePowerReference(Real reference) {
+  if (!finiteParameter(reference))
+    throw std::invalid_argument("Invalid EMT SSN GFM active-power reference.");
+  mPRef = reference;
+  **mConfigPRef = reference;
+}
+
+void EMT::Ph3::SSN_GFM::setReactivePowerReference(Real reference) {
+  if (!finiteParameter(reference))
+    throw std::invalid_argument(
+        "Invalid EMT SSN GFM reactive-power reference.");
+  mQRef = reference;
+  **mConfigQRef = reference;
+}
+
 MatrixFixedSize<2, 3>
 EMT::Ph3::SSN_GFM::getParkTransformMatrix(Real theta) const {
 
@@ -431,15 +456,19 @@ void EMT::Ph3::SSN_GFM::evaluateStateDerivative(const Matrix &x,
   const Real iGridD = iGridDq(0, 0);
   const Real iGridQ = iGridDq(1, 0);
 
+  const MatrixFixedSize<2, 1> terminalVoltageDq = parkTransform * u;
+  const Real terminalD = terminalVoltageDq(0, 0);
+  const Real terminalQ = terminalVoltageDq(1, 0);
+
   // Capacitor current.
   const Real iCapD = ifD - iGridD;
   const Real iCapQ = ifQ - iGridQ;
 
   // The Park transformation is amplitude invariant (2/3 scaling).
   // Therefore three-phase instantaneous power requires the factor 3/2.
-  const Real pInstantaneous = 1.5 * (vcD * iGridD + vcQ * iGridQ);
+  const Real pInstantaneous = 1.5 * (terminalD * iGridD + terminalQ * iGridQ);
 
-  const Real qInstantaneous = 1.5 * (vcQ * iGridD - vcD * iGridQ);
+  const Real qInstantaneous = 1.5 * (terminalQ * iGridD - terminalD * iGridQ);
 
   const Real pccVoltageMagnitude = std::sqrt(vcD * vcD + vcQ * vcQ);
 
@@ -642,6 +671,8 @@ void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobians(const Matrix &x,
   const Real ifQ = (tQ * ifAbc)(0, 0);
   const Real iGridD = (tD * iGridAbc)(0, 0);
   const Real iGridQ = (tQ * iGridAbc)(0, 0);
+  const Real terminalD = (tD * u)(0, 0);
+  const Real terminalQ = (tQ * u)(0, 0);
 
   using StateRow = Eigen::Matrix<Real, 1, mStateSize, Eigen::RowMajor>;
   using InputRow = Eigen::Matrix<Real, 1, mInputSize, Eigen::RowMajor>;
@@ -651,6 +682,8 @@ void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobians(const Matrix &x,
   StateRow dIfQByX = StateRow::Zero();
   StateRow dIGridDByX = StateRow::Zero();
   StateRow dIGridQByX = StateRow::Zero();
+  StateRow dTerminalDByX = StateRow::Zero();
+  StateRow dTerminalQByX = StateRow::Zero();
 
   dVcDByX(0, Theta) = vcQ;
   dVcDByX.block(0, VcA, 1, 3) = tD;
@@ -666,17 +699,25 @@ void EMT::Ph3::SSN_GFM::calculateAnalyticalJacobians(const Matrix &x,
   dIGridDByX.block(0, VcA, 1, 3) = tD / mRc;
   dIGridQByX(0, Theta) = -iGridD;
   dIGridQByX.block(0, VcA, 1, 3) = tQ / mRc;
+  dTerminalDByX(0, Theta) = terminalQ;
+  dTerminalQByX(0, Theta) = -terminalD;
 
   const InputRow dIGridDByU = -tD / mRc;
   const InputRow dIGridQByU = -tQ / mRc;
+  const InputRow dTerminalDByU = tD;
+  const InputRow dTerminalQByU = tQ;
 
-  StateRow dPByX = 1.5 * (iGridD * dVcDByX + vcD * dIGridDByX +
-                          iGridQ * dVcQByX + vcQ * dIGridQByX);
-  const InputRow dPByU = 1.5 * (vcD * dIGridDByU + vcQ * dIGridQByU);
+  StateRow dPByX = 1.5 * (iGridD * dTerminalDByX + terminalD * dIGridDByX +
+                          iGridQ * dTerminalQByX + terminalQ * dIGridQByX);
+  const InputRow dPByU =
+      1.5 * (iGridD * dTerminalDByU + terminalD * dIGridDByU +
+             iGridQ * dTerminalQByU + terminalQ * dIGridQByU);
 
-  StateRow dQByX = 1.5 * (iGridD * dVcQByX + vcQ * dIGridDByX -
-                          iGridQ * dVcDByX - vcD * dIGridQByX);
-  const InputRow dQByU = 1.5 * (vcQ * dIGridDByU - vcD * dIGridQByU);
+  StateRow dQByX = 1.5 * (iGridD * dTerminalQByX + terminalQ * dIGridDByX -
+                          iGridQ * dTerminalDByX - terminalD * dIGridQByX);
+  const InputRow dQByU =
+      1.5 * (iGridD * dTerminalQByU + terminalQ * dIGridDByU -
+             iGridQ * dTerminalDByU - terminalD * dIGridQByU);
 
   dPByX(0, Theta) = 0.0;
   dQByX(0, Theta) = 0.0;
@@ -953,6 +994,8 @@ void EMT::Ph3::SSN_GFM::updateLogAttributes(const Matrix &u) const {
   const Real ifD = ifDq(0, 0);
   const Real ifQ = ifDq(1, 0);
 
+  const MatrixFixedSize<2, 1> terminalDq = parkTransform * u;
+
   **mVcD = vcD;
   **mVcQ = vcQ;
 
@@ -962,8 +1005,8 @@ void EMT::Ph3::SSN_GFM::updateLogAttributes(const Matrix &u) const {
   **mIfD = ifD;
   **mIfQ = ifQ;
 
-  **mPInst = 1.5 * (vcD * iGridD + vcQ * iGridQ);
-  **mQInst = 1.5 * (vcQ * iGridD - vcD * iGridQ);
+  **mPInst = 1.5 * (terminalDq(0, 0) * iGridD + terminalDq(1, 0) * iGridQ);
+  **mQInst = 1.5 * (terminalDq(1, 0) * iGridD - terminalDq(0, 0) * iGridQ);
 
   **mOmegaGFM = x(Omega, 0);
   **mFrequencyGFM = x(Omega, 0) / (2.0 * PI);
@@ -992,45 +1035,20 @@ void EMT::Ph3::SSN_GFM::initializeFromNodesAndTerminals(Real frequency) {
   // u = terminal1 - terminal0
   const MatrixComp uPhasor = buildInitialInputFromNodes(frequency);
 
-  MatrixComp vcPhasor = uPhasor;
-  MatrixComp iInjectionPhasor = MatrixComp::Zero(3, 1);
+  const Complex terminalVoltage = uPhasor(0, 0);
+  if (std::abs(terminalVoltage) < mInitializationTolerance)
+    throw std::runtime_error("EMT SSN GFM cannot initialize at zero voltage.");
 
-  // Determine capacitor-voltage and injected-current phasors through the
-  // coupling resistance:
-  //
-  // vc = u + Rc * iInjection
-  for (Int iteration = 0; iteration < mInitializationMaxIterations;
-       ++iteration) {
-
-    const Complex vcA = vcPhasor(0, 0);
-
-    if (std::abs(vcA) < mInitializationTolerance) {
-      iInjectionPhasor.setZero();
-      break;
-    }
-
-    // With peak-valued phase phasors and the amplitude-invariant Park
-    // transform, total three-phase power is
-    //
-    // S = 1.5 * V_phase_peak * conj(I_phase_peak).
-    const Complex currentA = std::conj(powerReference / (1.5 * vcA));
-
-    MatrixComp nextInjectionCurrent(3, 1);
-
-    nextInjectionCurrent << currentA, currentA * SHIFT_TO_PHASE_B,
-        currentA * SHIFT_TO_PHASE_C;
-
-    const MatrixComp nextVcPhasor = uPhasor + mRc * nextInjectionCurrent;
-
-    iInjectionPhasor = nextInjectionCurrent;
-
-    if ((nextVcPhasor - vcPhasor).norm() < mInitializationTolerance) {
-      vcPhasor = nextVcPhasor;
-      break;
-    }
-
-    vcPhasor = nextVcPhasor;
-  }
+  // With peak-valued phase phasors and the amplitude-invariant Park
+  // transform, total three-phase power is
+  // S = 1.5 * V_phase_peak * conj(I_phase_peak). The controller measures this
+  // power at the network terminals, so initialize current from terminal
+  // voltage and then derive capacitor voltage through the coupling resistor.
+  const Complex currentA = std::conj(powerReference / (1.5 * terminalVoltage));
+  MatrixComp iInjectionPhasor(3, 1);
+  iInjectionPhasor << currentA, currentA * SHIFT_TO_PHASE_B,
+      currentA * SHIFT_TO_PHASE_C;
+  const MatrixComp vcPhasor = uPhasor + mRc * iInjectionPhasor;
 
   // Capacitor-current relation:
   //
@@ -1047,6 +1065,7 @@ void EMT::Ph3::SSN_GFM::initializeFromNodesAndTerminals(Real frequency) {
   const Matrix vcAbc0 = vcPhasor.real();
   const Matrix ifAbc0 = ifPhasor.real();
   const Matrix iGridAbc0 = iInjectionPhasor.real();
+  const Matrix terminalAbc0 = uPhasor.real();
   const Matrix converterVoltageAbc0 = converterVoltagePhasor.real();
 
   // Align the dq frame with the internal EMF behind the virtual impedance,
@@ -1062,6 +1081,7 @@ void EMT::Ph3::SSN_GFM::initializeFromNodesAndTerminals(Real frequency) {
   const Matrix vcDq0 = parkTransform * vcAbc0;
   const Matrix ifDq0 = parkTransform * ifAbc0;
   const Matrix iGridDq0 = parkTransform * iGridAbc0;
+  const Matrix terminalDq0 = parkTransform * terminalAbc0;
   const Matrix converterVoltageDq0 = parkTransform * converterVoltageAbc0;
 
   const Real vcD0 = vcDq0(0, 0);
@@ -1072,10 +1092,12 @@ void EMT::Ph3::SSN_GFM::initializeFromNodesAndTerminals(Real frequency) {
 
   const Real iGridD0 = iGridDq0(0, 0);
   const Real iGridQ0 = iGridDq0(1, 0);
+  const Real terminalD0 = terminalDq0(0, 0);
+  const Real terminalQ0 = terminalDq0(1, 0);
 
-  const Real pInitial = 1.5 * (vcD0 * iGridD0 + vcQ0 * iGridQ0);
+  const Real pInitial = 1.5 * (terminalD0 * iGridD0 + terminalQ0 * iGridQ0);
 
-  const Real qInitial = 1.5 * (vcQ0 * iGridD0 - vcD0 * iGridQ0);
+  const Real qInitial = 1.5 * (terminalQ0 * iGridD0 - terminalD0 * iGridQ0);
 
   const Real iCapD0 = ifD0 - iGridD0;
   const Real iCapQ0 = ifQ0 - iGridQ0;

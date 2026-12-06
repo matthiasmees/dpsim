@@ -2,6 +2,8 @@
 
 #include "GuiTimeSeriesCsvReader.h"
 
+#include "GuiSignalMetadata.h"
+
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -13,48 +15,199 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace {
-QString inferredUnit(const QString &name) {
-  const QString lower = name.toLower();
-  if (lower.startsWith(QLatin1Char('v')) ||
-      lower.contains(QStringLiteral("voltage")) ||
-      lower.contains(QStringLiteral("_v_")) ||
-      lower.endsWith(QStringLiteral("_v")) ||
-      lower.contains(QStringLiteral(".voltage")))
-    return QStringLiteral("V");
-  if (lower.startsWith(QLatin1Char('i')) ||
-      lower.contains(QStringLiteral("current")) ||
-      lower.contains(QStringLiteral("_i_")) ||
-      lower.endsWith(QStringLiteral("_i")) ||
-      lower.contains(QStringLiteral(".current")))
-    return QStringLiteral("A");
-  if (lower.startsWith(QLatin1Char('f')) ||
-      lower.contains(QStringLiteral("frequency")) ||
-      lower.contains(QStringLiteral("_freq")))
-    return QStringLiteral("Hz");
-  if (lower.startsWith(QLatin1Char('q')) ||
-      lower.contains(QStringLiteral("reactive_power")) ||
-      lower.contains(QStringLiteral("_q_")) ||
-      lower.endsWith(QStringLiteral("_q")))
-    return QStringLiteral("var");
-  if (lower.startsWith(QLatin1Char('p')) ||
-      lower.contains(QStringLiteral("active_power")) ||
-      lower.contains(QStringLiteral("_p_")) ||
-      lower.endsWith(QStringLiteral("_p")) ||
-      lower.contains(QStringLiteral("_power")))
-    return QStringLiteral("W");
-  return {};
+constexpr qsizetype kCsvPlotPointLimit = 10000;
+constexpr qsizetype kCsvPlotPointBudget = 1200000;
+
+bool parseCsvRow(const QString &line, qsizetype expectedColumns,
+                 QVector<double> &row) {
+  const QStringList fields = line.split(QLatin1Char(','));
+  if (fields.size() != expectedColumns)
+    return false;
+  row.resize(expectedColumns);
+  for (qsizetype i = 0; i < fields.size(); ++i) {
+    bool ok = false;
+    row[i] = fields[i].trimmed().toDouble(&ok);
+    if (!ok || !std::isfinite(row[i]))
+      return false;
+  }
+  return true;
 }
+
+QVariantList toVariantList(const QVector<double> &values) {
+  QVariantList result;
+  result.reserve(values.size());
+  for (double value : values)
+    result.push_back(value);
+  return result;
+}
+
+struct CsvSignalSpec {
+  qsizetype firstColumn = -1;
+  qsizetype secondColumn = -1;
+  QString label;
+};
+
+struct CsvSignalSamples {
+  QVector<double> times;
+  QVector<double> values;
+};
+
+class CsvDecimationCollector {
+public:
+  CsvDecimationCollector(qsizetype sampleCount, qsizetype channelCount,
+                         qsizetype pointLimit)
+      : m_sampleCount(sampleCount),
+        m_limit(qBound<qsizetype>(2, pointLimit, kCsvPlotPointLimit)),
+        m_channels(channelCount),
+        m_bucketCount(
+            sampleCount > m_limit ? qMax<qsizetype>(1, (m_limit - 2) / 2) : 0),
+        m_minimumIndices(channelCount, -1), m_maximumIndices(channelCount, -1),
+        m_minimumValues(channelCount, std::numeric_limits<double>::infinity()),
+        m_maximumValues(channelCount, -std::numeric_limits<double>::infinity()),
+        m_minimumTimes(channelCount), m_maximumTimes(channelCount),
+        m_lastIndices(channelCount, -1) {
+    for (CsvSignalSamples &channel : m_channels) {
+      channel.times.reserve(qMin(sampleCount, m_limit));
+      channel.values.reserve(qMin(sampleCount, m_limit));
+    }
+  }
+
+  void append(qsizetype index, double time, const QVector<double> &values) {
+    if (m_sampleCount <= m_limit) {
+      appendAt(index, time, values);
+      return;
+    }
+    if (index == 0) {
+      appendAt(index, time, values);
+      return;
+    }
+    if (index == m_sampleCount - 1) {
+      finishBucketsThrough(m_bucketCount);
+      appendAt(index, time, values);
+      return;
+    }
+    finishBucketsBefore(index);
+    for (qsizetype channel = 0; channel < m_channels.size(); ++channel) {
+      const double value = values[channel];
+      if (value < m_minimumValues[channel]) {
+        m_minimumValues[channel] = value;
+        m_minimumIndices[channel] = index;
+        m_minimumTimes[channel] = time;
+      }
+      if (value > m_maximumValues[channel]) {
+        m_maximumValues[channel] = value;
+        m_maximumIndices[channel] = index;
+        m_maximumTimes[channel] = time;
+      }
+    }
+  }
+
+  QVector<CsvSignalSamples> takeSamples() {
+    if (m_sampleCount > m_limit)
+      finishBucketsThrough(m_bucketCount);
+    return std::move(m_channels);
+  }
+
+private:
+  qsizetype bucketEnd(qsizetype bucket) const {
+    return 1 + (bucket + 1) * (m_sampleCount - 2) / m_bucketCount;
+  }
+
+  void finishBucketsBefore(qsizetype index) {
+    while (m_bucket < m_bucketCount && index >= bucketEnd(m_bucket))
+      finishBucket();
+  }
+
+  void finishBucketsThrough(qsizetype bucketCount) {
+    while (m_bucket < bucketCount)
+      finishBucket();
+  }
+
+  void finishBucket() {
+    for (qsizetype channel = 0; channel < m_channels.size(); ++channel) {
+      const qsizetype minimumIndex = m_minimumIndices[channel];
+      const qsizetype maximumIndex = m_maximumIndices[channel];
+      if (minimumIndex < 0 || maximumIndex < 0)
+        continue;
+      if (minimumIndex < maximumIndex) {
+        appendExtremum(channel, minimumIndex, m_minimumTimes[channel],
+                       m_minimumValues[channel]);
+        appendExtremum(channel, maximumIndex, m_maximumTimes[channel],
+                       m_maximumValues[channel]);
+      } else {
+        appendExtremum(channel, maximumIndex, m_maximumTimes[channel],
+                       m_maximumValues[channel]);
+        appendExtremum(channel, minimumIndex, m_minimumTimes[channel],
+                       m_minimumValues[channel]);
+      }
+    }
+    ++m_bucket;
+    std::fill(m_minimumIndices.begin(), m_minimumIndices.end(), -1);
+    std::fill(m_maximumIndices.begin(), m_maximumIndices.end(), -1);
+    std::fill(m_minimumValues.begin(), m_minimumValues.end(),
+              std::numeric_limits<double>::infinity());
+    std::fill(m_maximumValues.begin(), m_maximumValues.end(),
+              -std::numeric_limits<double>::infinity());
+  }
+
+  void appendAt(qsizetype index, double time, const QVector<double> &values) {
+    for (qsizetype channel = 0; channel < m_channels.size(); ++channel)
+      appendExtremum(channel, index, time, values[channel]);
+  }
+
+  void appendExtremum(qsizetype channel, qsizetype index, double time,
+                      double value) {
+    CsvSignalSamples &samples = m_channels[channel];
+    if (index == m_lastIndices[channel])
+      return;
+    m_lastIndices[channel] = index;
+    samples.times.push_back(time);
+    samples.values.push_back(value);
+  }
+
+  qsizetype m_sampleCount;
+  qsizetype m_limit;
+  QVector<CsvSignalSamples> m_channels;
+  qsizetype m_bucketCount;
+  qsizetype m_bucket = 0;
+  QVector<qsizetype> m_minimumIndices;
+  QVector<qsizetype> m_maximumIndices;
+  QVector<double> m_minimumValues;
+  QVector<double> m_maximumValues;
+  QVector<double> m_minimumTimes;
+  QVector<double> m_maximumTimes;
+  QVector<qsizetype> m_lastIndices;
+};
 
 GuiTimeSeriesCsvSamples loadTimeSeriesCsvs(const QString &directory) {
   GuiTimeSeriesCsvSamples best;
   QVector<QVariantMap> allSeries;
   QSet<QString> usedLabels;
-  QDirIterator files(directory, {QStringLiteral("*.csv")}, QDir::Files,
-                     QDirIterator::Subdirectories);
+  const QDir root(directory);
+  QStringList csvFiles;
+  QDirIterator files(directory, QDir::Files, QDirIterator::Subdirectories);
   while (files.hasNext()) {
-    QFile file(files.next());
+    const QString path = files.next();
+    if (QFileInfo(path).suffix().compare(QStringLiteral("csv"),
+                                         Qt::CaseInsensitive) == 0)
+      csvFiles.push_back(path);
+  }
+  std::sort(csvFiles.begin(), csvFiles.end(),
+            [&root](const QString &left, const QString &right) {
+              const QString leftRelative =
+                  QDir::fromNativeSeparators(root.relativeFilePath(left));
+              const QString rightRelative =
+                  QDir::fromNativeSeparators(root.relativeFilePath(right));
+              const int foldedOrder = QString::compare(
+                  leftRelative, rightRelative, Qt::CaseInsensitive);
+              return foldedOrder == 0 ? leftRelative < rightRelative
+                                      : foldedOrder < 0;
+            });
+  for (const QString &csvPath : csvFiles) {
+    QFile file(csvPath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
       continue;
     QTextStream input(&file);
@@ -66,45 +219,23 @@ GuiTimeSeriesCsvSamples loadTimeSeriesCsvs(const QString &directory) {
     const qsizetype timeColumn = columns.indexOf(QStringLiteral("time"));
     if (timeColumn < 0 || columns.size() < 2)
       continue;
-    QVector<QVector<double>> values(columns.size());
-    QVector<double> times;
+    QVector<double> row;
+    qsizetype sampleCount = 0;
     while (!input.atEnd()) {
-      const QStringList fields = input.readLine().split(QLatin1Char(','));
-      if (fields.size() != columns.size())
-        continue;
-      QVector<double> row(columns.size());
-      bool valid = true;
-      for (qsizetype i = 0; i < fields.size(); ++i) {
-        bool ok = false;
-        row[i] = fields[i].trimmed().toDouble(&ok);
-        if (!ok || !std::isfinite(row[i])) {
-          valid = false;
-          break;
-        }
-      }
-      if (!valid)
-        continue;
-      times.push_back(row[timeColumn]);
-      for (qsizetype i = 0; i < columns.size(); ++i)
-        if (i != timeColumn)
-          values[i].push_back(row[i]);
+      if (parseCsvRow(input.readLine(), columns.size(), row))
+        ++sampleCount;
     }
-    if (times.isEmpty())
+    file.close();
+    if (sampleCount == 0)
       continue;
-    best.rawDataSources.push_back(QVariantMap{
-        {QStringLiteral("path"), QFileInfo(file).absoluteFilePath()},
-        {QStringLiteral("sampleCount"), times.size()}});
-    const QVariantMap sampledTimeSeries =
-        GuiTimeSeriesCsvReader::decimate(times, times);
-    const QVariantList sampledTimes =
-        sampledTimeSeries.value(QStringLiteral("times")).toList();
-    QVector<QVariantMap> orderedSeries;
-    QSet<qsizetype> used;
+
+    QVector<CsvSignalSpec> signalSpecs;
+    QSet<qsizetype> usedColumns;
     for (qsizetype i = 0; i < columns.size(); ++i) {
-      if (i == timeColumn || used.contains(i))
+      if (i == timeColumn || usedColumns.contains(i))
         continue;
       QString label = columns[i];
-      QVector<double> rawSamples = values[i];
+      qsizetype pairedColumn = -1;
       if (label.endsWith(QStringLiteral(".re")) ||
           label.endsWith(QStringLiteral(".im"))) {
         const QString suffix = label.right(3);
@@ -113,16 +244,55 @@ GuiTimeSeriesCsvSamples loadTimeSeriesCsvs(const QString &directory) {
             base + (suffix == QStringLiteral(".re") ? QStringLiteral(".im")
                                                     : QStringLiteral(".re"));
         const qsizetype other = columns.indexOf(otherName);
-        if (other >= 0 && other != i &&
-            values[other].size() == rawSamples.size()) {
-          for (qsizetype j = 0; j < rawSamples.size(); ++j)
-            rawSamples[j] = std::hypot(rawSamples[j], values[other][j]);
-          used.insert(other);
+        if (other >= 0 && other != i) {
+          pairedColumn = other;
+          usedColumns.insert(other);
           label = base + QStringLiteral(" magnitude");
         }
       }
-      const QVariantMap sampledSeries =
-          GuiTimeSeriesCsvReader::decimate(times, rawSamples);
+      usedColumns.insert(i);
+      signalSpecs.push_back(CsvSignalSpec{i, pairedColumn, label});
+    }
+
+    const qsizetype outputSignalCount = qMax<qsizetype>(1, signalSpecs.size());
+    const qsizetype fileCount = qMax<qsizetype>(1, csvFiles.size());
+    const qsizetype aggregatePointLimit =
+        qMax<qsizetype>(2, kCsvPlotPointBudget / fileCount / outputSignalCount);
+    CsvDecimationCollector collector(
+        sampleCount, signalSpecs.size() + 1,
+        qMin(kCsvPlotPointLimit, aggregatePointLimit));
+    QFile sampleFile(csvPath);
+    if (!sampleFile.open(QIODevice::ReadOnly | QIODevice::Text))
+      continue;
+    QTextStream sampleInput(&sampleFile);
+    if (sampleInput.atEnd())
+      continue;
+    sampleInput.readLine();
+    qsizetype sampleIndex = 0;
+    QVector<double> channelValues(signalSpecs.size() + 1);
+    while (!sampleInput.atEnd()) {
+      if (!parseCsvRow(sampleInput.readLine(), columns.size(), row))
+        continue;
+      const double time = row[timeColumn];
+      channelValues[0] = time;
+      for (qsizetype i = 0; i < signalSpecs.size(); ++i) {
+        const CsvSignalSpec &spec = signalSpecs[i];
+        channelValues[i + 1] =
+            spec.secondColumn < 0
+                ? row[spec.firstColumn]
+                : std::hypot(row[spec.firstColumn], row[spec.secondColumn]);
+      }
+      collector.append(sampleIndex++, time, channelValues);
+    }
+    if (sampleIndex != sampleCount)
+      continue;
+    const QVector<CsvSignalSamples> sampled = collector.takeSamples();
+    best.rawDataSources.push_back(QVariantMap{
+        {QStringLiteral("path"), QFileInfo(file).absoluteFilePath()},
+        {QStringLiteral("sampleCount"), sampleCount}});
+    QVector<QVariantMap> orderedSeries;
+    for (qsizetype i = 0; i < signalSpecs.size(); ++i) {
+      const QString &label = signalSpecs[i].label;
       QString uniqueLabel = label;
       if (usedLabels.contains(uniqueLabel)) {
         const QString suffix = QFileInfo(file.fileName()).completeBaseName();
@@ -133,20 +303,18 @@ GuiTimeSeriesCsvSamples loadTimeSeriesCsvs(const QString &directory) {
               label + QStringLiteral(" · %1 (%2)").arg(suffix).arg(duplicate++);
       }
       usedLabels.insert(uniqueLabel);
-      orderedSeries.push_back(
-          QVariantMap{{QStringLiteral("name"), uniqueLabel},
-                      {QStringLiteral("unit"), inferredUnit(label)},
-                      {QStringLiteral("values"),
-                       sampledSeries.value(QStringLiteral("values"))},
-                      {QStringLiteral("times"),
-                       sampledSeries.value(QStringLiteral("times"))}});
+      orderedSeries.push_back(QVariantMap{
+          {QStringLiteral("name"), uniqueLabel},
+          {QStringLiteral("unit"), GuiSignalMetadata::unitForSignal(label)},
+          {QStringLiteral("values"), toVariantList(sampled[i + 1].values)},
+          {QStringLiteral("times"), toVariantList(sampled[i + 1].times)}});
     }
     for (const QVariantMap &item : orderedSeries)
       allSeries.push_back(item);
-    if (times.size() > best.rawSampleCount) {
-      best.times = sampledTimes;
-      best.sampleCount = sampledTimes.size();
-      best.rawSampleCount = times.size();
+    if (sampleCount > best.rawSampleCount) {
+      best.times = toVariantList(sampled[0].values);
+      best.sampleCount = best.times.size();
+      best.rawSampleCount = sampleCount;
     }
   }
   std::stable_sort(allSeries.begin(), allSeries.end(),

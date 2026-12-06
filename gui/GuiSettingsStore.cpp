@@ -24,6 +24,13 @@ Preferences loadPreferences() {
   Preferences preferences;
   preferences.dpsimSourceRoot =
       settings.value(QStringLiteral("integration/dpsimSourceRoot")).toString();
+  const QString storedTheme =
+      settings.value(QStringLiteral("appearance/theme"), preferences.theme)
+          .toString();
+  if (storedTheme == QStringLiteral("Light") ||
+      storedTheme == QStringLiteral("Dark") ||
+      storedTheme == QStringLiteral("System"))
+    preferences.theme = storedTheme;
   preferences.loggingOptions = {
       {QStringLiteral("busVoltages"),
        settings.value(QStringLiteral("logging/busVoltages"), true)},
@@ -69,8 +76,8 @@ Preferences loadPreferences() {
     preferences.blockSizeScale = std::clamp(storedBlockScale, 0.75, 1.5);
 
   const QString storedSymbolStyle =
-      settings.value(QStringLiteral("canvas/symbolStyle"),
-                     preferences.symbolStyle)
+      settings
+          .value(QStringLiteral("canvas/symbolStyle"), preferences.symbolStyle)
           .toString();
   if (storedSymbolStyle == QStringLiteral("Rectangle"))
     preferences.symbolStyle = storedSymbolStyle;
@@ -82,6 +89,12 @@ Preferences loadPreferences() {
 
 void saveDpsimSourceRoot(const QString &path) {
   QSettings().setValue(QStringLiteral("integration/dpsimSourceRoot"), path);
+}
+
+void saveTheme(const QString &theme) {
+  if (theme == QStringLiteral("Light") || theme == QStringLiteral("Dark") ||
+      theme == QStringLiteral("System"))
+    QSettings().setValue(QStringLiteral("appearance/theme"), theme);
 }
 
 void saveCanvasFontScale(double scale) {

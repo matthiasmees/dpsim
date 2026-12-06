@@ -9,6 +9,8 @@
 namespace GuiNetworkResults {
 
 struct NetworkCsvResults {
+  // sampleCount is the complete CSV row count; the display arrays below are
+  // bounded summaries. Use the rawDataSources CSV path for full resolution.
   qsizetype sampleCount = 0;
   QVariantList time;
   QVariantList voltage;

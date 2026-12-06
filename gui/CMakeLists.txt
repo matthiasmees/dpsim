@@ -9,6 +9,14 @@ qt_policy(SET QTP0001 NEW)
 
 qt_add_executable(dpsim-gui
 	main.cpp
+	GuiPreControllerCommandDispatcher.cpp
+	GuiPreControllerCommandDispatcher.h
+	GuiControllerStartupDispatcher.cpp
+	GuiControllerStartupDispatcher.h
+	GuiBenchmarkLayoutCommand.cpp
+	GuiBenchmarkLayoutCommand.h
+	CanvasSettingsVerifier.cpp
+	CanvasSettingsVerifier.h
 	GuiPlatformIntegration.cpp
 	GuiPlatformIntegration.h
 	GuiCanvasZoomShortcutFilter.cpp
@@ -16,27 +24,85 @@ qt_add_executable(dpsim-gui
 	GuiTextInputEscapeFilter.cpp
 	GuiTextInputEscapeFilter.h
 	GuiController.cpp
+	GuiDefaultNetworkConfiguration.cpp
+	GuiDefaultNetworkConfiguration.h
+	GuiCaseFileRoundTripVerifier.cpp
+	GuiCaseFileRoundTripVerifier.h
+	GuiSimRerunVerifier.cpp
+	GuiSimRerunVerifier.h
 	CimCanvasVerifier.cpp
+	CimSimulationVerifier.cpp
+	GuiCimLayoutCacheCommand.cpp
+	GuiSymbolAssetsVerifier.cpp
+	InProcessEmtCanvasVerifier.cpp
+	PowerFlowRolesVerifier.cpp
 	CimCanvasVerifier.h
+	CimSimulationVerifier.h
+	GuiCimLayoutCacheCommand.h
+	GuiSymbolAssetsVerifier.h
+	InProcessEmtCanvasVerifier.h
+	PowerFlowRolesVerifier.h
+	CimImportVerifier.cpp
+	CimImportVerifier.h
 	GuiControllerExamples.cpp
 	GuiControllerUiSettings.cpp
 	GuiControllerResults.cpp
 	GuiControllerProject.cpp
-	GuiControllerInterchange.cpp
+	GuiControllerCppInterchange.cpp
+	GuiControllerCimInterchange.cpp
 	GuiControllerSimulation.cpp
+	GuiControllerSimulationCompletion.cpp
+	GuiSimulationCommandDispatcher.cpp
+	GuiQmlVerificationDispatcher.cpp
+	GuiQmlVerificationDispatcher.h
+	GuiRunCaseCommand.cpp
+	GuiCppExampleCommandDispatcher.cpp
+	GuiCppResultPersistenceVerifier.cpp
+	GuiCppResultPersistenceVerifier.h
 	GuiControllerLayout.cpp
+	GuiLayoutOrientation.cpp
+	GuiLayoutResultApplier.cpp
+	GuiLayoutOrientation.h
+	GuiControllerTopologyPreview.cpp
 	GuiControllerCanvas.cpp
-	GuiControllerComponents.cpp
+	GuiControllerComponentConstruction.cpp
+	GuiControllerComponentActions.cpp
+	GuiControllerComponentLayout.cpp
+	GuiControllerComponentOrientation.cpp
+	GuiControllerCppTopology.cpp
 	GuiControllerParameters.cpp
 	GuiControllerEvents.cpp
 	GuiControllerDocument.cpp
+	GuiControllerModel.cpp
 	GuiLayoutConfiguration.h
 	GuiModelIdentifiers.h
+	GuiModelSessionState.h
+	GuiEditHistoryState.h
+	GuiControllerLongOperationState.h
+	GuiControllerFeedbackState.h
+	GuiPlotWorkspaceState.h
 	GuiController.h
+	GuiSourceCatalogState.h
+	GuiSourceCatalogState.cpp
+	GuiCppExampleCatalog.h
+	GuiCppExampleCatalog.cpp
+	GuiProjectSessionState.h
+	GuiSimulationRunState.h
+	GuiSimulationResultState.h
+	GuiTopologyLayoutState.h
+	GuiUiPreferencesState.h
 	GuiCimDemoCatalog.cpp
 	GuiCimDemoCatalog.h
 	ComponentParameterEditor.cpp
 	ComponentParameterEditor.h
+	CanvasComponentParameterEditor.cpp
+	CanvasComponentParameterEditor.h
+	CimTransformerParameterEditor.cpp
+	CimTransformerParameterEditor.h
+	Ieee9BaseComponentParameterEditor.cpp
+	Ieee9BaseComponentParameterEditor.h
+	EditableNetworkParameterEditor.cpp
+	EditableNetworkParameterEditor.h
 	CanvasEventEditor.cpp
 	CanvasEventEditor.h
 	SimulationEventSupport.cpp
@@ -45,8 +111,12 @@ qt_add_executable(dpsim-gui
 	GuiCppExamplePreviewWorkspace.h
 	GuiCsvLineReader.cpp
 	GuiCsvLineReader.h
+	GuiPlatformMetrics.cpp
+	GuiPlatformMetrics.h
 	GuiProcessControl.cpp
 	GuiProcessControl.h
+	GuiProcessEnvironment.cpp
+	GuiProcessEnvironment.h
 	GuiProcessOutputCapture.cpp
 	GuiProcessOutputCapture.h
 	GuiOutputRetention.cpp
@@ -58,9 +128,13 @@ qt_add_executable(dpsim-gui
 	SingleInstanceGuard.h
 	SingleInstanceVerifier.cpp
 	SingleInstanceVerifier.h
+	GuiPaths.cpp
 	GuiPaths.h
+	GuiQmlTestSupport.h
 	GuiCsvExport.cpp
 	GuiCsvExport.h
+	GuiSignalMetadata.cpp
+	GuiSignalMetadata.h
 	GuiResultCsvExport.cpp
 	GuiResultCsvExport.h
 	GuiPlotImageExport.cpp
@@ -94,8 +168,12 @@ qt_add_executable(dpsim-gui
 	GuiTimeSeriesCsvReader.h
 	DpsimPowerFlow.cpp
 	DpsimPowerFlow.h
+	DpsimIeee9Runner.cpp
+	DpsimIeee9Runner.h
 	DpsimNetworkCaseSpec.cpp
 	DpsimNetworkCaseSpec.h
+	DpsimNetworkCaseValidation.cpp
+	DpsimNetworkCaseValidation.h
 	DpsimNetworkPowerFlow.cpp
 	DpsimNetworkPowerFlow.h
 	DpsimNetworkCallbackEvent.h
@@ -105,11 +183,32 @@ qt_add_executable(dpsim-gui
 	DpsimNetworkEmtRunner.h
 	DpsimNetworkResultReader.cpp
 	DpsimNetworkResultReader.h
+	DpsimNetworkSignalNaming.cpp
+	DpsimNetworkSignalNaming.h
 	DpsimNetworkRunPolicy.cpp
 	DpsimNetworkRunPolicy.h
+	DpsimNetworkEventScheduling.h
 	DpsimExternalSimulationRunner.cpp
+	DpsimCppExampleRunner.cpp
+	DpsimCppExamplePreviewRunner.cpp
+	DpsimCppExamplePreviewRunner.h
 	DpsimExternalSimulationRunner.h
+	DpsimCppExampleRunner.h
 	DpsimNetworkRunner.cpp
+	CanvasMultiDomainSmokeCommand.cpp
+	CanvasMultiDomainSmokeCommand.h
+	CanvasPvGeneratorSmokeCommand.cpp
+	CanvasPvGeneratorSmokeCommand.h
+	InductionMotorTripRegression.cpp
+	InductionMotorTripRegression.h
+	Emt3GroundSmokeCommand.cpp
+	Emt3GroundSmokeCommand.h
+	BlankEmt3SmokeCommand.cpp
+	BlankEmt3SmokeCommand.h
+	BlankEmt3TransformerSmokeCommand.cpp
+	BlankEmt3TransformerSmokeCommand.h
+	DpsimPh3SsnSmokeCommand.cpp
+	DpsimPh3SsnSmokeCommand.h
 	DpsimNetworkRunner.h
 	Emt3CanvasUiVerifier.cpp
 	Emt3CanvasUiVerifier.h
@@ -117,10 +216,24 @@ qt_add_executable(dpsim-gui
 	EmtSimulationMatrixVerifier.h
 	DpsimSimulationVerifier.cpp
 	DpsimSimulationVerifier.h
+	DpsimGfmStabilityVerifier.cpp
+	DpsimGfmStabilityVerifier.h
+	DpsimNetworkBenchmarkVerifier.cpp
+	DpsimNetworkBenchmarkVerifier.h
+	Ieee118OpenVerifier.cpp
+	Ieee118OpenVerifier.h
+	Ieee9EditsVerifier.cpp
+	Ieee9EditsVerifier.h
+	InverterSetpointEventsVerifier.cpp
+	InverterSetpointEventsVerifier.h
 	EngineeringUnitsVerifier.cpp
 	EngineeringUnitsVerifier.h
 	ProjectPersistenceVerifier.cpp
 	ProjectPersistenceVerifier.h
+	LayoutPersistenceVerifier.cpp
+	LayoutPersistenceVerifier.h
+	RecoverySnapshotVerifier.cpp
+	RecoverySnapshotVerifier.h
 	DpsimIeee9NetworkAdapter.cpp
 	DpsimIeee9NetworkAdapter.h
 	DpsimCppExampleIntegration.cpp
@@ -139,13 +252,76 @@ qt_add_executable(dpsim-gui
 	DpsimCimExporter.h
 	DpsimCimRdfReader.cpp
 	DpsimCimRdfReader.h
+	DpsimCimProfileAssessment.cpp
+	DpsimCimProfileAssessment.h
 	DpsimCimNetworkAdapter.cpp
 	DpsimCimNetworkAdapter.h
-	DpsimIeee9Runner.h
 	DpsimEmt3CaseGenerator.cpp
 	DpsimEmt3CaseGenerator.h
+	DpsimEmt3CaseValidator.cpp
+	DpsimEmt3CaseValidator.h
+	DpsimEmt3BranchValidator.cpp
+	DpsimEmt3BranchValidator.h
+	DpsimEmt3GeneratorValidator.cpp
+	DpsimEmt3GeneratorValidator.h
+	DpsimEmt3InverterValidator.cpp
+	DpsimEmt3InverterValidator.h
+	DpsimEmt3PassiveLoadValidator.cpp
+	DpsimEmt3PassiveLoadValidator.h
+	DpsimEmt3TopologyValidator.cpp
+	DpsimEmt3TopologyValidator.h
+	DpsimEmt3BranchSourceGenerator.cpp
+	DpsimEmt3BranchSourceGenerator.h
+	DpsimEmt3CaseModel.h
+	DpsimEmt3EventSourceGenerator.cpp
+	DpsimEmt3EventSourceGenerator.h
+	DpsimEmt3GfmSourceGenerator.cpp
+	DpsimEmt3GfmSourceGenerator.h
+	DpsimEmt3GeneratorSourceGenerator.cpp
+	DpsimEmt3GeneratorSourceGenerator.h
+	DpsimEmt3LoadSourceGenerator.cpp
+	DpsimEmt3LoadSourceGenerator.h
+	DpsimEmt3InverterSourceGenerator.cpp
+	DpsimEmt3InverterSourceGenerator.h
+	DpsimEmt3PowerFlowSourceGenerator.cpp
+	DpsimEmt3PowerFlowSourceGenerator.h
+	DpsimEmt3RuntimeSourceGenerator.cpp
+	DpsimEmt3RuntimeSourceGenerator.h
+	DpsimEmt3SourceNameNormalizer.cpp
+	DpsimEmt3SourceNameNormalizer.h
+	DpsimEmt3SourceFormatting.h
+	DpsimCanvasNetworkAdapter.cpp
+	DpsimCanvasNetworkAdapter.h
+	DpsimCanvasInProcessEmtAdapter.cpp
+	DpsimCanvasInProcessEmtAdapter.h
+	DpsimCanvasCaseSupport.h
 	DpsimTopologyLayout.cpp
 	DpsimTopologyLayout.h
+	DpsimTopologyBackboneLayout.cpp
+	DpsimTopologyBackboneLayout.h
+	DpsimTopologyBusLayout.cpp
+	DpsimTopologyBusLayout.h
+	DpsimTopologySymbolGeometry.cpp
+	DpsimTopologySymbolGeometry.h
+	DpsimTopologyComponentPlacement.cpp
+	DpsimTopologyComponentPlacement.h
+	DpsimTopologyLayoutFinalizer.cpp
+	DpsimTopologyLayoutFinalizer.h
+	DpsimTopologyConnectionRouting.cpp
+	DpsimTopologyConnectionRouting.h
+	DpsimTopologyGridLayout.cpp
+	DpsimTopologyGridLayout.h
+	DpsimTopologyInputBuilder.cpp
+	DpsimTopologyInputBuilder.h
+	DpsimTopologyLayoutModel.h
+	DpsimTopologyGraphvizLayout.cpp
+	DpsimTopologyGraphvizLayout.h
+	DpsimTopologyMeshedCoreLayout.cpp
+	DpsimTopologyMeshedCoreLayout.h
+	DpsimTopologyRouter.cpp
+	DpsimTopologyRouter.h
+	DpsimTopologySvgParser.cpp
+	DpsimTopologySvgParser.h
 	ComponentGeometry.h
 	SvgSymbolImageProvider.cpp
 	SvgSymbolImageProvider.h
@@ -161,10 +337,16 @@ if(DPSIM_GUI_ENABLE_QML_PROFILING)
 endif()
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	target_sources(dpsim-gui PRIVATE
+		BenchmarkSwitchingVerifier.cpp
+		BenchmarkSwitchingVerifier.h
 		ComponentDropVerifier.cpp
 		ComponentDropVerifier.h
 		ComponentPortConnectionVerifier.cpp
 		ComponentPortConnectionVerifier.h
+		CppImportPathVerifier.cpp
+		CppImportPathVerifier.h
+		CppImportExportVerifier.cpp
+		CppImportExportVerifier.h
 		LayoutZoomStressVerifier.cpp
 		LayoutZoomStressVerifier.h
 		LargeNetworkInteractionsVerifier.cpp
@@ -177,6 +359,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		PlotRenderCacheVerifier.h
 		CsvResultSamplingVerifier.cpp
 		CsvResultSamplingVerifier.h
+		PlotWorkspaceVerifier.cpp
+		PlotWorkspaceVerifier.h
 		SequentialRunsVerifier.cpp
 		SequentialRunsVerifier.h)
 endif()
@@ -185,6 +369,14 @@ qt_add_qml_module(dpsim-gui
 	VERSION 1.0
 	QML_FILES
 		Main.qml
+		ApplicationWorkspace.qml
+		ApplicationState.qml
+		NetworkDocumentState.qml
+		ApplicationControllerBindings.qml
+		CaseLoadingOverlay.qml
+		SimulationErrorDialog.qml
+		ParameterBulkEditDialog.qml
+		CppExportOptionsDialog.qml
 		ApplicationTheme.qml
 		ApplicationActions.qml
 		ProjectDialogs.qml
@@ -193,20 +385,42 @@ qt_add_qml_module(dpsim-gui
 		CanvasContextMenus.qml
 		ComponentPalettePanel.qml
 		NetworkCanvasView.qml
+		NetworkCanvasRenderer.qml
+		CanvasGrid.qml
+		CanvasPanHandler.qml
+		CanvasLargeNetworkInteraction.qml
+		CanvasSourceOverlays.qml
+		NetworkComponentDelegate.qml
+		NetworkBusDelegate.qml
+		LargeNetworkBusSymbolDelegate.qml
+		LargeNetworkComponentSymbolDelegate.qml
+		CanvasToolbar.qml
 		CanvasEditingState.qml
 		CanvasViewportState.qml
 		CanvasGeometryState.qml
 		CanvasSelectionState.qml
-	NetworkRunEligibility.qml
+		NetworkRunEligibility.qml
 		CanvasConnectionState.qml
 		PropertiesEditor.qml
+		EditableComponentProperties.qml
+		EditableComponentParameter.qml
+		EditableCaseProperties.qml
+		EmtCanvasProperties.qml
+		EmtCanvasSourceProperties.qml
+		EmtSynchronousGeneratorProperties.qml
+		EmtTransformerProperties.qml
+		EmtBranchAndLoadProperties.qml
+		EmtConverterProperties.qml
+		EmtPassiveComponentProperties.qml
 		PropertiesEditorState.qml
 		NetworkLibraryWindow.qml
 		ParameterTableWindow.qml
+		ParameterTableRow.qml
 		ParameterTableState.qml
 		ParameterTableModel.js
 		CanvasModel.js
 		PlotWorkspaceWindow.qml
+		PlotWorkspaceTile.qml
 		PlotWorkspaceState.qml
 		ProjectWorkspaceState.qml
 		PlotResultState.qml
@@ -216,6 +430,7 @@ qt_add_qml_module(dpsim-gui
 		ScheduledEventsState.qml
 		ResultsDock.qml
 		EngineeringUnits.js
+		PlotRenderData.js
 		SymbolImage.qml
 		ResultPlot.qml
 	RESOURCES
@@ -342,105 +557,6 @@ elseif(APPLE)
 		MACOSX_PACKAGE_LOCATION Resources)
 	target_sources(dpsim-gui PRIVATE dpsim-dock-v2.icns)
 endif()
-if(DPSIM_GUI_ENABLE_QML_TESTS)
-	add_executable(dpsim-gui-network-library-store-tests
-		NetworkLibraryStoreTests.cpp
-		NetworkLibraryStore.cpp
-		NetworkLibraryStore.h)
-	target_link_libraries(dpsim-gui-network-library-store-tests PRIVATE
-		Qt6::Core)
-	target_compile_features(dpsim-gui-network-library-store-tests
-		PRIVATE cxx_std_17)
-	add_test(NAME dpsim-gui-network-library-store
-		COMMAND $<TARGET_FILE:dpsim-gui-network-library-store-tests>)
-	set_tests_properties(dpsim-gui-network-library-store PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-zip-archive-tests
-		GuiZipArchiveTests.cpp
-		GuiZipArchive.cpp
-		GuiZipArchive.h)
-	target_link_libraries(dpsim-gui-zip-archive-tests PRIVATE
-		Qt6::Core Qt6::Test ZLIB::ZLIB)
-	target_compile_features(dpsim-gui-zip-archive-tests PRIVATE cxx_std_17)
-	add_test(NAME dpsim-gui-zip-archive
-		COMMAND $<TARGET_FILE:dpsim-gui-zip-archive-tests>)
-	set_tests_properties(dpsim-gui-zip-archive PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-project-document-tests
-		GuiProjectDocumentTests.cpp
-		GuiProjectDocument.cpp
-		GuiProjectDocument.h)
-	target_link_libraries(dpsim-gui-project-document-tests PRIVATE Qt6::Core)
-	target_compile_features(dpsim-gui-project-document-tests PRIVATE cxx_std_17)
-	add_test(NAME dpsim-gui-project-document
-		COMMAND $<TARGET_FILE:dpsim-gui-project-document-tests>)
-	set_tests_properties(dpsim-gui-project-document PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-paths-tests GuiPathsTests.cpp GuiPaths.h)
-	target_link_libraries(dpsim-gui-paths-tests PRIVATE Qt6::Core Qt6::Test)
-	target_compile_features(dpsim-gui-paths-tests PRIVATE cxx_std_17)
-	target_compile_definitions(dpsim-gui-paths-tests PRIVATE
-		DPSIM_GUI_BUILD_DIR="${PROJECT_BINARY_DIR}"
-		DPSIM_GUI_DATA_DIR="${PROJECT_SOURCE_DIR}/gui/data"
-		DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR="${DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR}"
-		DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR="${DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR}"
-		DPSIM_GUI_SYMBOL_DIR="${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
-	add_test(NAME dpsim-gui-paths COMMAND $<TARGET_FILE:dpsim-gui-paths-tests>)
-	set_tests_properties(dpsim-gui-paths PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-csv-export-tests
-		GuiCsvExportTests.cpp
-		GuiCsvExport.cpp
-		GuiCsvExport.h
-		GuiResultCsvExport.cpp
-		GuiResultCsvExport.h)
-	target_link_libraries(dpsim-gui-csv-export-tests PRIVATE Qt6::Core Qt6::Test)
-	target_compile_features(dpsim-gui-csv-export-tests PRIVATE cxx_std_17)
-	add_test(NAME dpsim-gui-csv-export
-		COMMAND $<TARGET_FILE:dpsim-gui-csv-export-tests>)
-	set_tests_properties(dpsim-gui-csv-export PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-process-output-capture-tests
-		GuiProcessOutputCaptureTests.cpp
-		GuiProcessOutputCapture.cpp
-		GuiProcessOutputCapture.h)
-	target_link_libraries(dpsim-gui-process-output-capture-tests PRIVATE
-		Qt6::Core Qt6::Test)
-	target_compile_features(dpsim-gui-process-output-capture-tests PRIVATE
-		cxx_std_17)
-	add_test(NAME dpsim-gui-process-output-capture
-		COMMAND $<TARGET_FILE:dpsim-gui-process-output-capture-tests>)
-	set_tests_properties(dpsim-gui-process-output-capture PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-time-series-csv-reader-tests
-		GuiTimeSeriesCsvReaderTests.cpp
-		GuiTimeSeriesCsvReader.cpp
-		GuiTimeSeriesCsvReader.h)
-	target_link_libraries(dpsim-gui-time-series-csv-reader-tests PRIVATE
-		Qt6::Core Qt6::Test)
-	target_compile_features(dpsim-gui-time-series-csv-reader-tests PRIVATE
-		cxx_std_17)
-	add_test(NAME dpsim-gui-time-series-csv-reader
-		COMMAND $<TARGET_FILE:dpsim-gui-time-series-csv-reader-tests>)
-	set_tests_properties(dpsim-gui-time-series-csv-reader PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-settings-store-tests
-		GuiSettingsStoreTests.cpp
-		GuiSettingsStore.cpp
-		GuiSettingsStore.h)
-	target_link_libraries(dpsim-gui-settings-store-tests PRIVATE
-		Qt6::Core Qt6::Test)
-	target_compile_features(dpsim-gui-settings-store-tests PRIVATE cxx_std_17)
-	add_test(NAME dpsim-gui-settings-store
-		COMMAND $<TARGET_FILE:dpsim-gui-settings-store-tests>)
-	set_tests_properties(dpsim-gui-settings-store PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-network-source-adapter-tests
-		DpsimIeee9NetworkAdapterTests.cpp
-		DpsimIeee9NetworkAdapter.cpp
-		DpsimIeee9NetworkAdapter.h)
-	target_link_libraries(dpsim-gui-network-source-adapter-tests PRIVATE
-		Qt6::Core Qt6::Test)
-	target_compile_features(dpsim-gui-network-source-adapter-tests PRIVATE
-		cxx_std_17)
-	add_test(NAME dpsim-gui-network-source-adapter
-		COMMAND $<TARGET_FILE:dpsim-gui-network-source-adapter-tests>)
-	set_tests_properties(dpsim-gui-network-source-adapter PROPERTIES TIMEOUT 30)
-	target_link_libraries(dpsim-gui PRIVATE Qt6::Test)
-	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_TESTS)
-endif()
 target_compile_features(dpsim-gui PRIVATE cxx_std_17)
 
 # The blank-canvas EMT editor writes a concrete C++ case into the build tree,
@@ -461,222 +577,8 @@ target_compile_definitions(dpsim-gui PRIVATE
 	DPSIM_GUI_GENERATED_CASE_TARGET="dpsim-gui-generated-case"
 	DPSIM_GUI_GENERATED_CASE_EXECUTABLE="$<TARGET_FILE:dpsim-gui-generated-case>")
 
-install(TARGETS dpsim-gui
-	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DPsimGUI
-	BUNDLE DESTINATION . COMPONENT DPsimGUI)
-install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
-	DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/dpsim
-	COMPONENT DPsimGUI)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
-	DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/dpsim
-	COMPONENT DPsimGUI)
-if(WIN32)
-	qt_generate_deploy_qml_app_script(
-		TARGET dpsim-gui
-		OUTPUT_SCRIPT DPSIM_GUI_DEPLOY_SCRIPT)
-	install(SCRIPT ${DPSIM_GUI_DEPLOY_SCRIPT} COMPONENT DPsimGUI)
-elseif(APPLE)
-	find_program(DPSIM_GUI_MACDEPLOYQT macdeployqt REQUIRED)
-	find_program(DPSIM_GUI_QTPATHS qtpaths6 REQUIRED)
-	foreach(qt_query QT_INSTALL_LIBS QT_INSTALL_QML)
-	execute_process(
-		COMMAND "${DPSIM_GUI_QTPATHS}" --query "${qt_query}"
-		OUTPUT_VARIABLE "DPSIM_GUI_${qt_query}"
-		OUTPUT_STRIP_TRAILING_WHITESPACE
-		RESULT_VARIABLE "DPSIM_GUI_${qt_query}_RESULT")
-		if(NOT DPSIM_GUI_${qt_query}_RESULT EQUAL 0)
-			message(FATAL_ERROR "Could not query Qt path ${qt_query}")
-		endif()
-	endforeach()
-	set(DPSIM_GUI_MACOS_DEPLOY_LIBPATHS)
-	get_filename_component(DPSIM_GUI_QT_BIN_DIR
-		"${DPSIM_GUI_MACDEPLOYQT}" DIRECTORY)
-	get_filename_component(DPSIM_GUI_QT_PREFIX
-		"${DPSIM_GUI_QT_BIN_DIR}" DIRECTORY)
-	list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
-		"-libpath=${DPSIM_GUI_QT_PREFIX}/lib"
-		"-libpath=${DPSIM_GUI_QT_INSTALL_LIBS}")
-	foreach(library IN LISTS GRAPHVIZ_LIBRARIES)
-		get_filename_component(library_directory "${library}" DIRECTORY)
-		list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
-			"-libpath=${library_directory}")
-	endforeach()
-	if(WITH_GRAPHVIZ AND GRAPHVIZ_LIBRARIES)
-		list(GET GRAPHVIZ_LIBRARIES 0 DPSIM_GUI_GRAPHVIZ_LIBRARY)
-		get_filename_component(DPSIM_GUI_GRAPHVIZ_LIBRARY_DIR
-			"${DPSIM_GUI_GRAPHVIZ_LIBRARY}" DIRECTORY)
-		set(DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR
-			"${DPSIM_GUI_GRAPHVIZ_LIBRARY_DIR}/graphviz")
-		list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
-			"-libpath=${DPSIM_GUI_GRAPHVIZ_PLUGIN_DIR}")
-	endif()
-	foreach(target spdlog::spdlog fmt::fmt)
-		if(TARGET "${target}")
-			foreach(configuration RELEASE RELWITHDEBINFO DEBUG NOCONFIG)
-				get_target_property(library "${target}"
-					"IMPORTED_LOCATION_${configuration}")
-				if(library)
-					get_filename_component(library_directory "${library}" DIRECTORY)
-					list(APPEND DPSIM_GUI_MACOS_DEPLOY_LIBPATHS
-						"-libpath=${library_directory}")
-					break()
-				endif()
-			endforeach()
-		endif()
-	endforeach()
-	list(REMOVE_DUPLICATES DPSIM_GUI_MACOS_DEPLOY_LIBPATHS)
-	set(DPSIM_GUI_MACOS_DEPLOY_SCRIPT
-		"${CMAKE_CURRENT_BINARY_DIR}/DeployMacOSBundle.cmake")
-	configure_file(DeployMacOSBundle.cmake.in
-		"${DPSIM_GUI_MACOS_DEPLOY_SCRIPT}" @ONLY)
-	install(SCRIPT "${DPSIM_GUI_MACOS_DEPLOY_SCRIPT}" COMPONENT DPsimGUI)
-endif()
-if(EXISTS "${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
-	install(DIRECTORY ${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals
-		DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
-		COMPONENT DPsimGUI)
-endif()
-install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
-	DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim/gui-data
-	COMPONENT DPsimGUI)
-if(APPLE)
-	# Keep built-in network demos and layout caches with the app so moving the
-	# bundle does not make the example picker depend on a sibling share folder.
-	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/dpsim_icon_dark.png
-		DESTINATION dpsim-gui.app/Contents/Resources
-		COMPONENT DPsimGUI)
-	install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data/
-		DESTINATION dpsim-gui.app/Contents/Resources/gui-data
-		COMPONENT DPsimGUI)
-endif()
-if(UNIX AND NOT APPLE)
-	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/dpsim-gui.desktop
-		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
-		COMPONENT DPsimGUI)
-	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/dpsim_icon_light.png
-		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/1024x1024/apps
-		RENAME dpsim.png
-		COMPONENT DPsimGUI)
-endif()
-if(NOT DPSIM_BUILD_EXAMPLES)
-	if(APPLE)
-		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
-			DESTINATION dpsim-gui.app/Contents/Resources
-			RENAME dpsim-cxx-examples.json
-			COMPONENT DPsimGUI)
-	else()
-		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
-			DESTINATION ${CMAKE_INSTALL_DATADIR}/dpsim
-			RENAME dpsim-cxx-examples.json
-			COMPONENT DPsimGUI)
-	endif()
-endif()
+include(cmake/GuiPackaging.cmake)
 
 if(DPSIM_GUI_ENABLE_QML_TESTS)
-	set(DPSIM_GUI_VERIFIERS
-		activity-severity
-		benchmark-switching
-		busbar-bend
-		canvas-settings
-		case-file-roundtrip
-		cpp-readonly-import
-		cim-import
-		component-drop
-		csv-result-sampling
-		emt3-canvas-ui
-		ieee118-open
-		inverter-setpoint-events
-		layout-persistence
-		layout-zoom-stress
-		layout-menus
-		component-port-connection
-		logging-checkbox
-		logging-settings
-		network-benchmarks
-		plot-render-cache
-		project-persistence
-	simulation-error-details
-		network-validator
-		engineering-units
-		undo-redo
-		sequential-runs
-		single-instance
-		output-retention
-		ieee9-emt-controller
-		emt-simulation-matrix
-		large-network-interactions
-		plot-workspace
-		power-flow-roles
-		symbol-assets
-		theme-consistency
-		ssn-rlc-pf
-		cpp-import-export
-	)
-	foreach(verifier IN LISTS DPSIM_GUI_VERIFIERS)
-		add_test(NAME "dpsim-gui-${verifier}"
-			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-${verifier}")
-		set_tests_properties("dpsim-gui-${verifier}" PROPERTIES
-			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-			TIMEOUT 240)
-	endforeach()
-	set_tests_properties(dpsim-gui-layout-zoom-stress PROPERTIES RUN_SERIAL TRUE)
-	# The network benchmark includes repeated IEEE118 DP/EMT event runs; on
-	# slower native runners these numerical regressions can exceed four minutes.
-	set_tests_properties(dpsim-gui-network-benchmarks PROPERTIES TIMEOUT 480)
-	add_test(NAME dpsim-gui-cpp-import-path
-		COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cpp-import-path")
-	set_tests_properties(dpsim-gui-cpp-import-path PROPERTIES
-		ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DPSIM_GUI_TEST_CPP_PATH=${CMAKE_SOURCE_DIR}/dpsim/examples/cxx/Imported/ieee9_roundtrip.cpp"
-		TIMEOUT 120)
-	add_test(NAME dpsim-gui-dp-ph3-ssn-smoke
-		COMMAND $<TARGET_FILE:dpsim-gui> "--run-dp-ph3-ssn-smoke")
-	set_tests_properties(dpsim-gui-dp-ph3-ssn-smoke PROPERTIES
-		ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-		TIMEOUT 240)
-	add_test(NAME dpsim-gui-canvas-multidomain-smoke
-		COMMAND $<TARGET_FILE:dpsim-gui> "--run-canvas-multidomain-smoke")
-	set_tests_properties(dpsim-gui-canvas-multidomain-smoke PROPERTIES
-		ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-		TIMEOUT 300)
-	foreach(case_number IN ITEMS 9 39 118)
-		add_test(NAME "dpsim-gui-cim-canvas-ieee${case_number}"
-			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cim-canvas"
-				"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml")
-		set_tests_properties("dpsim-gui-cim-canvas-ieee${case_number}"
-			PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
-		add_test(NAME "dpsim-gui-cim-import-ieee${case_number}"
-			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cim-import"
-				"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml")
-		set_tests_properties("dpsim-gui-cim-import-ieee${case_number}"
-			PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
-		foreach(domain IN ITEMS DP EMT)
-			string(TOLOWER "${domain}" domain_lower)
-			add_test(NAME "dpsim-gui-cim-${domain_lower}-pf-initialization-ieee${case_number}"
-				COMMAND $<TARGET_FILE:dpsim-gui>
-					"--verify-cim-run" "${domain}"
-					"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml"
-					"--check-pf-initialized-dynamic")
-			set_tests_properties("dpsim-gui-cim-${domain_lower}-pf-initialization-ieee${case_number}"
-				PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
-		endforeach()
-		add_test(NAME "dpsim-gui-cim-pf-reference-ieee${case_number}"
-			COMMAND $<TARGET_FILE:dpsim-gui>
-				"--verify-cim-run" PF
-				"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee${case_number}.xml"
-				"--expect-pf-reference" "${case_number}")
-		set_tests_properties("dpsim-gui-cim-pf-reference-ieee${case_number}"
-			PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
-	endforeach()
-	add_test(NAME dpsim-gui-cim-parameter-overview-ieee118
-		COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cim-canvas"
-			"${CMAKE_CURRENT_SOURCE_DIR}/data/demo-ieee118.xml")
-	set_tests_properties(dpsim-gui-cim-parameter-overview-ieee118 PROPERTIES
-		ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
-	# Keep every verifier and its subprocesses away from desktop preferences
-	# and app data. Each CTest case gets its own directory on all platforms.
-	get_property(DPSIM_GUI_TESTS DIRECTORY PROPERTY TESTS)
-	foreach(gui_test IN LISTS DPSIM_GUI_TESTS)
-		set_property(TEST "${gui_test}" APPEND PROPERTY ENVIRONMENT
-			"DPSIM_GUI_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-state/${gui_test}")
-	endforeach()
+	include(cmake/GuiTests.cmake)
 endif()

@@ -4,7 +4,6 @@
 #include "GuiProjectDocument.h"
 
 #include <QFile>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QSaveFile>
@@ -66,7 +65,12 @@ bool load(const QString &path, const QStringList &availableTemplateIds,
           const QString &dataDirectory, const ArchiveSnapshot &archiveSnapshot,
           LoadedProject *project, Error *error) {
   QFile input(path);
-  if (QFileInfo(path).size() > MaximumFileBytes) {
+  if (!input.open(QIODevice::ReadOnly)) {
+    setError(error, QStringLiteral("Could not open model"), input.errorString(),
+             QStringLiteral("Choose a readable DPsim .dpsim.json file."));
+    return false;
+  }
+  if (input.size() > MaximumFileBytes) {
     setError(error, QStringLiteral("Could not open model"),
              QStringLiteral("The `.sim` project exceeds the 512 MiB file "
                             "limit."),
@@ -74,14 +78,26 @@ bool load(const QString &path, const QStringList &availableTemplateIds,
                             "than 512 MiB."));
     return false;
   }
-  if (!input.open(QIODevice::ReadOnly)) {
+  // Enforce the limit on the actual read as well as the initial file size:
+  // another process may replace or extend the project after size() returns.
+  const QByteArray projectBytes = input.read(MaximumFileBytes + 1);
+  if (projectBytes.size() > MaximumFileBytes) {
+    setError(error, QStringLiteral("Could not open model"),
+             QStringLiteral("The `.sim` project exceeds the 512 MiB file "
+                            "limit."),
+             QStringLiteral("Choose a supported DPsim project file no larger "
+                            "than 512 MiB."));
+    return false;
+  }
+  if (input.error() != QFileDevice::NoError) {
     setError(error, QStringLiteral("Could not open model"), input.errorString(),
-             QStringLiteral("Choose a readable DPsim .dpsim.json file."));
+             QStringLiteral("Check that the project file remains readable "
+                            "while it is being opened."));
     return false;
   }
   QJsonParseError parseError{};
   const QJsonDocument document =
-      QJsonDocument::fromJson(input.readAll(), &parseError);
+      QJsonDocument::fromJson(projectBytes, &parseError);
   if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
     setError(error, QStringLiteral("Invalid model file"),
              parseError.errorString(),

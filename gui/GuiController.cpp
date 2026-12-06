@@ -1,7 +1,8 @@
 #include "GuiController.h"
 
 #include "ComponentModelRegistry.h"
-#include "DpsimPowerFlow.h"
+#include "Emt3ComponentCatalog.h"
+#include "GuiDefaultNetworkConfiguration.h"
 #include "GuiPaths.h"
 #include "GuiSettingsStore.h"
 #include "NetworkLibraryStore.h"
@@ -13,11 +14,12 @@
 
 GuiController::GuiController(QObject *parent) : QObject(parent) {
   const QString appDataDirectory = GuiPaths::appDataDirectory();
-  m_recoverySnapshotPath =
+  m_documentSession.recoverySnapshotPath =
       QDir(appDataDirectory)
           .filePath(QStringLiteral("recovery/unsaved-project.sim"));
-  m_recoveryAvailable = QFileInfo::exists(m_recoverySnapshotPath);
-  m_recoveryDecisionMade = !m_recoveryAvailable;
+  m_documentSession.recoveryAvailable =
+      QFileInfo::exists(m_documentSession.recoverySnapshotPath);
+  m_documentSession.recoveryDecisionMade = !m_documentSession.recoveryAvailable;
   const GuiSettingsStore::Preferences preferences =
       GuiSettingsStore::loadPreferences();
   QString sourceRootPath = preferences.dpsimSourceRoot;
@@ -29,13 +31,15 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   if (!GuiPaths::isDpsimSourceRoot(sourceRootPath))
     sourceRootPath = QDir(QStringLiteral(DPSIM_GUI_DATA_DIR))
                          .absoluteFilePath(QStringLiteral("../.."));
-  m_dpsimSourceRoot = QFileInfo(sourceRootPath).canonicalFilePath();
-  if (!m_dpsimSourceRoot.isEmpty())
-    loadIntegratedCppExamples();
-  m_loggingOptions = preferences.loggingOptions;
-  m_canvasFontScale = preferences.canvasFontScale;
-  m_blockSizeScale = preferences.blockSizeScale;
-  m_symbolStyle = preferences.symbolStyle;
+  m_sourceCatalog.dpsimSourceRoot =
+      QFileInfo(sourceRootPath).canonicalFilePath();
+  if (!m_sourceCatalog.dpsimSourceRoot.isEmpty())
+    m_sourceCatalog.reloadIntegratedCppExamples();
+  m_uiPreferences.loggingOptions = preferences.loggingOptions;
+  m_uiPreferences.theme = preferences.theme;
+  m_uiPreferences.canvasFontScale = preferences.canvasFontScale;
+  m_uiPreferences.blockSizeScale = preferences.blockSizeScale;
+  m_uiPreferences.symbolStyle = preferences.symbolStyle;
   const auto invalidate = [this]() { invalidateResults(); };
   connect(this, &GuiController::modeChanged, this, invalidate);
   connect(this, &GuiController::templateChanged, this, invalidate);
@@ -52,81 +56,33 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
           [this]() { recordUndoSnapshot(); });
   connect(this, &GuiController::configurationChanged, this,
           [this]() { recordUndoSnapshot(); });
-  connect(&m_undoStack, &QUndoStack::canUndoChanged, this,
+  connect(&m_editHistory.stack, &QUndoStack::canUndoChanged, this,
           [this]() { emit undoStateChanged(); });
-  connect(&m_undoStack, &QUndoStack::canRedoChanged, this,
+  connect(&m_editHistory.stack, &QUndoStack::canRedoChanged, this,
           [this]() { emit undoStateChanged(); });
-  connect(this, &GuiController::configurationChanged, this, [this]() {
-    if (m_validationComponentIds.isEmpty())
-      return;
-    m_validationComponentIds.clear();
-    emit validationChanged();
-  });
-  m_configuration.insert(
-      QStringLiteral("buses"),
-      QVariantList{
-          QVariantMap{
-              {"id", "bus1"}, {"name", "Bus 1"}, {"x", 0.18}, {"y", 0.5}},
-          QVariantMap{
-              {"id", "bus2"}, {"name", "Bus 2"}, {"x", 0.82}, {"y", 0.5}}});
-  m_configuration.insert(
-      QStringLiteral("lines"),
-      QVariantList{
-          QVariantMap{{"id", "line1"}, {"from", "bus1"}, {"to", "bus2"}}});
-  m_configuration.insert(
-      QStringLiteral("loads"),
-      QVariantList{QVariantMap{{"id", "load1"}, {"bus", "bus2"}}});
-  m_configuration.insert(QStringLiteral("extraLoads"), QVariantList{});
-  m_configuration.insert(QStringLiteral("extraLines"), QVariantList{});
-  m_configuration.insert(QStringLiteral("extraTransformers"), QVariantList{});
-  m_configuration.insert(QStringLiteral("diagramRoutes"), QVariantMap{});
-  m_configuration.insert(QStringLiteral("extraBuses"), QVariantList{});
-  m_configuration.insert(QStringLiteral("baseComponents"),
-                         DpsimPowerFlow{}.ieee9BaseComponents());
-  m_configuration.insert(
-      QStringLiteral("layoutBuses"),
-      QVariantList{
-          QVariantMap{
-              {"id", "BUS1"}, {"name", "Bus 1"}, {"x", 0.12}, {"y", 0.26}},
-          QVariantMap{
-              {"id", "BUS2"}, {"name", "Bus 2"}, {"x", 0.35}, {"y", 0.26}},
-          QVariantMap{
-              {"id", "BUS3"}, {"name", "Bus 3"}, {"x", 0.62}, {"y", 0.26}},
-          QVariantMap{
-              {"id", "BUS4"}, {"name", "Bus 4"}, {"x", 0.23}, {"y", 0.51}},
-          QVariantMap{
-              {"id", "BUS5"}, {"name", "Bus 5"}, {"x", 0.49}, {"y", 0.51}},
-          QVariantMap{
-              {"id", "BUS6"}, {"name", "Bus 6"}, {"x", 0.76}, {"y", 0.51}},
-          QVariantMap{
-              {"id", "BUS7"}, {"name", "Bus 7"}, {"x", 0.12}, {"y", 0.76}},
-          QVariantMap{
-              {"id", "BUS8"}, {"name", "Bus 8"}, {"x", 0.49}, {"y", 0.76}},
-          QVariantMap{
-              {"id", "BUS9"}, {"name", "Bus 9"}, {"x", 0.82}, {"y", 0.76}}});
-  m_ieee9BaseConfiguration = m_configuration;
   // Start with an empty editable canvas. Built-in grids are loaded explicitly
   // from Simulation → Load built-in, so opening the application never builds
   // or lays out a benchmark network before the user asks for one.
   setTemplateId(QStringLiteral("emt3-canvas"));
-  m_initializing = false;
-  m_savedProjectFingerprint = projectFingerprint();
-  m_lastUndoSnapshot = editorSnapshot();
+  m_editHistory.initializing = false;
+  m_documentSession.savedFingerprint = projectFingerprint();
+  m_editHistory.lastSnapshot = editorSnapshot();
 }
 
 GuiController::~GuiController() {
-  if (m_stopRequested)
-    m_stopRequested->store(true);
-  if (m_stopPreviewRequested)
-    m_stopPreviewRequested->store(true);
+  if (m_simulationRun.stopRequested)
+    m_simulationRun.stopRequested->store(true);
+  if (m_longOperations.stopTopologyPreviewRequested)
+    m_longOperations.stopTopologyPreviewRequested->store(true);
 }
 
 QVariantList GuiController::networkLibraryEntries() const {
-  const QVariantList availableTemplates = m_adapter.templates();
+  const QVariantList availableTemplates = m_sourceCatalog.adapter.templates();
   return NetworkLibraryStore::buildEntries(
-      availableTemplates, m_projectPath, m_templateId, m_configuration,
-      m_status, !m_results.isEmpty(),
-      m_results.value(QStringLiteral("mode")).toString());
+      availableTemplates, m_documentSession.path, m_model.templateId,
+      m_model.configuration, m_feedback.status,
+      !m_simulationResult.values.isEmpty(),
+      m_simulationResult.values.value(QStringLiteral("mode")).toString());
 }
 
 QString GuiController::componentModelDisplayLabel(const QString &kind) const {
@@ -135,11 +91,24 @@ QString GuiController::componentModelDisplayLabel(const QString &kind) const {
       .toString();
 }
 
+QVariantList GuiController::emt3Components() const {
+  return emt3ComponentCatalog();
+}
+
+QStringList GuiController::logs() const {
+  QStringList messages;
+  messages.reserve(m_feedback.logEntries.size());
+  for (const QVariant &entry : m_feedback.logEntries)
+    messages.push_back(
+        entry.toMap().value(QStringLiteral("message")).toString());
+  return messages;
+}
+
 void GuiController::setProgress(double progress) {
   const double bounded = std::clamp(progress, 0.0, 1.0);
-  if (bounded <= m_progress + 1e-6)
+  if (bounded <= m_simulationRun.progress + 1e-6)
     return;
-  m_progress = bounded;
+  m_simulationRun.progress = bounded;
   emit progressChanged();
 }
 
@@ -155,27 +124,19 @@ void GuiController::appendLog(const QString &message) {
 
 void GuiController::appendActivityLog(const QString &message,
                                       const QString &severity) {
-  m_logs.prepend(message);
-  m_logEntries.prepend(QVariantMap{{QStringLiteral("message"), message},
-                                   {QStringLiteral("severity"), severity}});
-  while (m_logs.size() > 100)
-    m_logs.removeLast();
-  while (m_logEntries.size() > 100)
-    m_logEntries.removeLast();
+  m_feedback.appendActivityLog(message, severity);
   emit logsChanged();
 }
 
 void GuiController::reportError(const QString &title, const QString &details,
                                 const QString &guidance) {
-  if (m_writingRecoverySnapshot) {
+  if (m_documentSession.writingRecoverySnapshot) {
     appendActivityLog(
         QStringLiteral("Recovery autosave failed: %1").arg(details),
         QStringLiteral("error"));
     return;
   }
-  m_errorTitle = title;
-  m_errorDetails = details;
-  m_errorGuidance = guidance;
+  m_feedback.setError(title, details, guidance);
   appendActivityLog(QStringLiteral("%1: %2").arg(title, details),
                     QStringLiteral("error"));
   emit errorChanged();
@@ -183,11 +144,7 @@ void GuiController::reportError(const QString &title, const QString &details,
 }
 
 void GuiController::clearError() {
-  if (m_errorTitle.isEmpty() && m_errorDetails.isEmpty() &&
-      m_errorGuidance.isEmpty())
+  if (!m_feedback.clearError())
     return;
-  m_errorTitle.clear();
-  m_errorDetails.clear();
-  m_errorGuidance.clear();
   emit errorChanged();
 }

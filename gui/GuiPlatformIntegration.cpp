@@ -2,9 +2,10 @@
 
 #include "GuiPlatformIntegration.h"
 
+#include "GuiPaths.h"
+
 #include <QCoreApplication>
 #include <QDir>
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 
@@ -24,11 +25,13 @@ void GuiPlatformIntegration::initialize(QGuiApplication &application) {
   setMacDockIcon();
 #endif
 
-#if defined(__APPLE__) && defined(WITH_GRAPHVIZ)
+#if defined(WITH_GRAPHVIZ)
   const QString graphvizPluginDirectory =
-      QDir::cleanPath(QDir(QCoreApplication::applicationDirPath())
-                          .filePath(QStringLiteral("../PlugIns/graphviz")));
-  if (QFileInfo(graphvizPluginDirectory).isDir())
+      GuiPaths::resolveGraphvizPluginDirectory(
+          QCoreApplication::applicationDirPath(), {}, false,
+          GuiPaths::currentPlatformBuildName());
+  if (qEnvironmentVariableIsEmpty("GVBINDIR") &&
+      !graphvizPluginDirectory.isEmpty())
     qputenv("GVBINDIR", graphvizPluginDirectory.toUtf8());
 #endif
 }

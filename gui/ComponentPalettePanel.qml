@@ -4,15 +4,34 @@ import QtQuick.Layouts
 
 Rectangle {
 	id: palettePanel
-	property var hostWindow
-	property var controller
+	required property var controller
+	required property var editingState
+	required property var dragLayer
+	required property bool leftPanelExpanded
+	required property bool cppReadonly
+	required property bool genericCxxExample
+	required property bool compact
+	required property bool awaitingPaletteComponent
+	required property bool showAdvancedModelVariants
+	required property int diagramBusCount
+	required property color panelColor
+	required property color mutedColor
+	required property color warningColor
+	required property color accentColor
+	required property color accentSoftColor
+	required property color raisedColor
+	required property color lineColor
+	required property color textColor
 	property var collapsedGroups: ({})
 	property string paletteDragKind: ""
 	property real paletteDragX: 0
 	property real paletteDragY: 0
+	signal hideRequested
+	signal advancedModelVariantsRequested(bool visible)
+	signal palettePlacementCancelled
 
-	visible: hostWindow.leftPanelExpanded && !hostWindow.isCppReadonly()
-	color: hostWindow.colorPanel
+	visible: leftPanelExpanded && !cppReadonly
+	color: panelColor
 
 	function paletteGroupCollapsed(group) {
 		return collapsedGroups[group] === undefined ? true : !!collapsedGroups[group]
@@ -22,7 +41,7 @@ Rectangle {
 		components = components.filter(function(component) {
 			return !!component.dpSsnModel && !!component.emtSsnModel
 		})
-		if (hostWindow.showAdvancedModelVariants) return components
+		if (showAdvancedModelVariants) return components
 		return components.filter(function(component) { return !!component.primaryPalette })
 	}
 	function togglePaletteGroup(group) {
@@ -33,44 +52,44 @@ Rectangle {
 		collapsedGroups = state
 	}
 	function setAdvancedPaletteVisible(visible) {
-		hostWindow.showAdvancedModelVariants = !!visible
+		advancedModelVariantsRequested(!!visible)
 	}
 
-	SplitView.preferredWidth: hostWindow.compact ? 150 : 218
-	SplitView.minimumWidth: hostWindow.compact ? 130 : 170
-	SplitView.maximumWidth: hostWindow.compact ? 180 : 330
+	SplitView.preferredWidth: compact ? 150 : 218
+	SplitView.minimumWidth: compact ? 130 : 170
+	SplitView.maximumWidth: compact ? 180 : 330
 
 	ColumnLayout {
 		anchors.fill: parent
 		anchors.margins: 14
 		spacing: 10
 		RowLayout {
-			Label { text: "COMPONENTS"; color: hostWindow.colorMuted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
+			Label { text: "COMPONENTS"; color: palettePanel.mutedColor; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1 }
 			ToolButton {
 				text: "‹"; font.pixelSize: 20; padding: 2
 				Accessible.name: "Hide component library"
 				ToolTip.text: "Hide component library"; ToolTip.visible: hovered
-				onClicked: hostWindow.leftPanelExpanded = false
+				onClicked: palettePanel.hideRequested()
 			}
 			Item { Layout.fillWidth: true }
-			Label { text: hostWindow.diagramBuses().length + " buses"; color: hostWindow.colorMuted; font.pixelSize: 10 }
+			Label { text: palettePanel.diagramBusCount + " buses"; color: palettePanel.mutedColor; font.pixelSize: 10 }
 		}
-		Label { visible: !hostWindow.isGenericCxxExample(); text: "DRAG BLOCKS TO CANVAS"; color: hostWindow.colorMuted; font.pixelSize: 9; font.weight: Font.DemiBold; topPadding: 5 }
-		Label { visible: !hostWindow.compact && !hostWindow.isGenericCxxExample(); text: "Drop a component, then wire its ports to bus blocks."; color: hostWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-		Label { visible: hostWindow.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: hostWindow.colorWarning; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-		Label { visible: hostWindow.isGenericCxxExample(); text: "Run the example to render its network as native, movable blocks."; color: hostWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+		Label { visible: !palettePanel.genericCxxExample; text: "DRAG BLOCKS TO CANVAS"; color: palettePanel.mutedColor; font.pixelSize: 9; font.weight: Font.DemiBold; topPadding: 5 }
+		Label { visible: !palettePanel.compact && !palettePanel.genericCxxExample; text: "Drop a component, then wire its ports to bus blocks."; color: palettePanel.mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+		Label { visible: palettePanel.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: palettePanel.warningColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+		Label { visible: palettePanel.genericCxxExample; text: "Run the example to render its network as native, movable blocks."; color: palettePanel.mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 		Switch {
 			objectName: "advancedModelVariantsSwitch"
-			visible: !hostWindow.isGenericCxxExample()
+			visible: !palettePanel.genericCxxExample
 			Layout.fillWidth: true
 			text: "SSN model variants"
 			font.pixelSize: 10
-			checked: hostWindow.showAdvancedModelVariants
+			checked: palettePanel.showAdvancedModelVariants
 			onToggled: palettePanel.setAdvancedPaletteVisible(checked)
 		}
 		ListView {
 			objectName: "componentPaletteRepeater"
-			visible: !hostWindow.isGenericCxxExample()
+			visible: !palettePanel.genericCxxExample
 			Layout.fillWidth: true; Layout.fillHeight: true
 			clip: true; spacing: 0
 			ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -81,9 +100,9 @@ Rectangle {
 				objectName: "componentPaletteFolder-" + section.toString()
 				width: ListView.view.width; height: 28; color: "transparent"
 				RowLayout { anchors.fill: parent; anchors.leftMargin: 3; anchors.rightMargin: 3
-					Label { text: palettePanel.paletteGroupCollapsed(section) ? "▸" : "▾"; color: hostWindow.colorAccent; font.pixelSize: 11 }
-					Label { text: section.toUpperCase(); color: hostWindow.colorMuted; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6; Layout.fillWidth: true }
-					Label { text: "folder"; color: hostWindow.colorMuted; font.pixelSize: 8 }
+					Label { text: palettePanel.paletteGroupCollapsed(section) ? "▸" : "▾"; color: palettePanel.accentColor; font.pixelSize: 11 }
+					Label { text: section.toUpperCase(); color: palettePanel.mutedColor; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6; Layout.fillWidth: true }
+					Label { text: "folder"; color: palettePanel.mutedColor; font.pixelSize: 8 }
 				}
 				MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: palettePanel.togglePaletteGroup(section) }
 			}
@@ -92,15 +111,15 @@ Rectangle {
 				objectName: "componentPaletteBlock-" + componentKind
 				property string componentKind: modelData.kind
 				width: ListView.view.width; height: palettePanel.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 52; radius: 7
-				color: palettePanel.paletteDragKind === componentKind ? hostWindow.colorAccentSoft : hostWindow.colorRaised
+				color: palettePanel.paletteDragKind === componentKind ? palettePanel.accentSoftColor : palettePanel.raisedColor
 				visible: height > 0
-				border.color: hostWindow.colorLine
+				border.color: palettePanel.lineColor
 				RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
-					Rectangle { width: 28; height: 28; radius: 5; color: hostWindow.colorAccentSoft
-						Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: hostWindow.colorAccent; font.pixelSize: 9; font.weight: Font.Bold }
+					Rectangle { width: 28; height: 28; radius: 5; color: palettePanel.accentSoftColor
+						Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: palettePanel.accentColor; font.pixelSize: 9; font.weight: Font.Bold }
 					}
-					Label { text: hostWindow.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title); color: hostWindow.colorText; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nPF: " + (modelData.pfModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") }
-					Label { text: "⠿"; color: hostWindow.colorMuted; font.pixelSize: 16 }
+					Label { text: palettePanel.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title); color: palettePanel.textColor; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nPF: " + (modelData.pfModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") }
+					Label { text: "⠿"; color: palettePanel.mutedColor; font.pixelSize: 16 }
 				}
 				MouseArea {
 					anchors.fill: parent
@@ -112,7 +131,7 @@ Rectangle {
 					property real startY: 0
 					onPressed: function(mouse) {
 						trackingPaletteDrag = true
-						var position = paletteBlock.mapToItem(hostWindow.dragLayer, mouse.x, mouse.y)
+						var position = paletteBlock.mapToItem(palettePanel.dragLayer, mouse.x, mouse.y)
 						startX = position.x
 						startY = position.y
 						palettePanel.paletteDragKind = ""
@@ -121,22 +140,22 @@ Rectangle {
 					}
 					onPositionChanged: function(mouse) {
 						if (!trackingPaletteDrag) return
-						var position = paletteBlock.mapToItem(hostWindow.dragLayer, mouse.x, mouse.y)
+						var position = paletteBlock.mapToItem(palettePanel.dragLayer, mouse.x, mouse.y)
 						palettePanel.paletteDragX = position.x
 						palettePanel.paletteDragY = position.y
 						if (palettePanel.paletteDragKind === "" && Math.hypot(position.x - startX, position.y - startY) >= 8)
 							palettePanel.paletteDragKind = componentKind
 					}
 					onReleased: function(mouse) {
-						var position = paletteBlock.mapToItem(hostWindow.dragLayer, mouse.x, mouse.y)
+						var position = paletteBlock.mapToItem(palettePanel.dragLayer, mouse.x, mouse.y)
 						palettePanel.paletteDragX = position.x
 						palettePanel.paletteDragY = position.y
 						if (palettePanel.paletteDragKind === componentKind)
-							hostWindow.finishPaletteDrop(componentKind)
-						if (hostWindow.awaitingPaletteComponent) {
+							editingState.finishPaletteDrop(componentKind)
+						if (palettePanel.awaitingPaletteComponent) {
 							if (palettePanel.paletteDragKind === "")
-								hostWindow.finishPalettePlacementAtContext(componentKind)
-							else hostWindow.awaitingPaletteComponent = false
+								editingState.finishPalettePlacementAtContext(componentKind)
+							else palettePanel.palettePlacementCancelled()
 						}
 						palettePanel.paletteDragKind = ""
 						trackingPaletteDrag = false

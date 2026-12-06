@@ -105,6 +105,20 @@ void DP::Ph3::AvVoltSourceInverterStateSpace::setParameters(
                                            eVector, fVector);
 }
 
+void DP::Ph3::AvVoltSourceInverterStateSpace::setActivePowerReference(
+    Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument("Active-power reference must be finite.");
+  mPRef = reference;
+}
+
+void DP::Ph3::AvVoltSourceInverterStateSpace::setReactivePowerReference(
+    Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument("Reactive-power reference must be finite.");
+  mQRef = reference;
+}
+
 DP::Ph3::AvVoltSourceInverterStateSpace::NegSeqTerms
 DP::Ph3::AvVoltSourceInverterStateSpace::computeNegSeqTerms(
     const Matrix &x, const Complex3 &vc, const Complex3 &uEnv,

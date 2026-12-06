@@ -7,8 +7,10 @@
 #include <QTextStream>
 #include <QVariant>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 
 #include <QtTest/QTest>
@@ -27,10 +29,10 @@ QQuickItem *findVisualItem(QQuickItem *parent, const QString &objectName) {
 } // namespace
 
 int verifyPlotRenderCache(QQuickWindow *window) {
-  QQuickItem *plot =
-      window ? findVisualItem(window->contentItem(),
-                              QStringLiteral("compactPrimaryPlot"))
-             : nullptr;
+  QQuickItem *plot = window
+                         ? findVisualItem(window->contentItem(),
+                                          QStringLiteral("compactPrimaryPlot"))
+                         : nullptr;
   QQuickItem *canvas =
       window ? findVisualItem(window->contentItem(),
                               QStringLiteral("compactPrimaryPlotCanvas"))
@@ -81,6 +83,7 @@ int verifyPlotRenderCache(QQuickWindow *window) {
   const double cachedHigh = plot->property("cachedRangeHigh").toDouble();
   const int columns = plot->property("renderCacheColumns").toInt();
   const int generation = plot->property("renderCacheGeneration").toInt();
+  const int rangeGeneration = plot->property("rangeCacheGeneration").toInt();
   plot->setProperty("hoverX", 120.0);
   if (!QMetaObject::invokeMethod(canvas, "requestPaint"))
     throw std::runtime_error("Could not request a plot hover repaint.");
@@ -92,34 +95,54 @@ int verifyPlotRenderCache(QQuickWindow *window) {
   QCoreApplication::processEvents();
   const bool zoomRebuiltCache =
       plot->property("renderCacheGeneration").toInt() > generation;
+  const bool zoomKeptRangeCacheStable =
+      plot->property("rangeCacheGeneration").toInt() == rangeGeneration;
+  bool zoomPreservedExtrema = false;
+  const QVariantList zoomEnvelope = plot->property("primaryEnvelope").toList();
+  double zoomLow = std::numeric_limits<double>::infinity();
+  double zoomHigh = -std::numeric_limits<double>::infinity();
+  for (const QVariant &entry : zoomEnvelope) {
+    const QVariantMap bucket = entry.toMap();
+    zoomLow =
+        std::min(zoomLow, bucket.value(QStringLiteral("minValue")).toDouble());
+    zoomHigh =
+        std::max(zoomHigh, bucket.value(QStringLiteral("maxValue")).toDouble());
+  }
+  zoomPreservedExtrema = zoomLow == -4.0 && zoomHigh == 9.0;
   plot->setProperty("xViewStart", 0.4999);
   plot->setProperty("xViewEnd", 0.5001);
   QCoreApplication::processEvents();
   const QVariantList narrowEnvelope =
       plot->property("primaryEnvelope").toList();
-  const int narrowLastColumn =
-      narrowEnvelope.isEmpty()
-          ? -1
-          : narrowEnvelope.last()
-                .toMap()
-                .value(QStringLiteral("column"))
-                .toInt();
+  const int narrowLastColumn = narrowEnvelope.isEmpty()
+                                   ? -1
+                                   : narrowEnvelope.last()
+                                         .toMap()
+                                         .value(QStringLiteral("column"))
+                                         .toInt();
+  bool narrowOverlayPeakPreserved = false;
+  for (const QVariant &entry :
+       plot->property("overlayEnvelopes").toList().value(0).toList())
+    narrowOverlayPeakPreserved |=
+        entry.toMap().value(QStringLiteral("maxValue")).toDouble() == 12.0;
 
   if (!preservedPrimaryMinimum || !preservedPrimaryMaximum ||
       !preservedOverlayPeak || cachedLow != -4.0 || cachedHigh != 12.0 ||
-      columns <= 0 || primaryEnvelope.size() > columns ||
-      !hoverDidNotRebuild || !zoomRebuiltCache ||
-      narrowLastColumn < columns - 2) {
-    QTextStream(stderr) << "Plot cache diagnostics: primary extrema="
-                        << preservedPrimaryMinimum << '/'
-                        << preservedPrimaryMaximum
-                        << ", overlay peak=" << preservedOverlayPeak
-                        << ", range=" << cachedLow << '/' << cachedHigh
-                        << ", columns=" << columns
-                        << ", primary envelope=" << primaryEnvelope.size()
-                        << ", hover stable=" << hoverDidNotRebuild
-                        << ", zoom rebuilt=" << zoomRebuiltCache
-                        << ", narrow last column=" << narrowLastColumn << '\n';
+      columns <= 0 || primaryEnvelope.size() > columns || !hoverDidNotRebuild ||
+      !zoomRebuiltCache || !zoomKeptRangeCacheStable || !zoomPreservedExtrema ||
+      !narrowOverlayPeakPreserved || narrowLastColumn < columns - 2) {
+    QTextStream(stderr)
+        << "Plot cache diagnostics: primary extrema=" << preservedPrimaryMinimum
+        << '/' << preservedPrimaryMaximum
+        << ", overlay peak=" << preservedOverlayPeak << ", range=" << cachedLow
+        << '/' << cachedHigh << ", columns=" << columns
+        << ", primary envelope=" << primaryEnvelope.size()
+        << ", hover stable=" << hoverDidNotRebuild
+        << ", zoom rebuilt=" << zoomRebuiltCache
+        << ", zoom range cache stable=" << zoomKeptRangeCacheStable
+        << ", zoom extrema preserved=" << zoomPreservedExtrema
+        << ", narrow overlay peak preserved=" << narrowOverlayPeakPreserved
+        << ", narrow last column=" << narrowLastColumn << '\n';
     throw std::runtime_error(
         "Large-series plot cache did not preserve extrema or avoid pointer-"
         "move rescans.");

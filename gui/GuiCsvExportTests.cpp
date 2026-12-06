@@ -46,14 +46,19 @@ private slots:
         {QStringLiteral("time"), QVariantList{0.0, 0.1}},
         {QStringLiteral("voltage"),
          QVariantList{1.2, std::numeric_limits<double>::quiet_NaN()}},
-        {QStringLiteral("current"), QVariantList{2.0}}};
+        {QStringLiteral("current"), QVariantList{2.0}},
+        {QStringLiteral("activePower"), QVariantList{3.0, 4.0}},
+        {QStringLiteral("reactivePower"), QVariantList{5.0, 6.0}},
+        {QStringLiteral("frequency"), QVariantList{50.0, 50.1}}};
 
     QVERIFY(GuiCsvExport::writeRunResultsCsv(stream, QStringLiteral("EMT"),
                                              results, &error));
     stream.flush();
     QCOMPARE(error, QString{});
     QCOMPARE(bytes,
-             QByteArray("Time (s),voltage (V),current (A)\n0,1.2,2\n0.1,,\n"));
+             QByteArray("Time (s),voltage (V),current (A),activePower (MW),"
+                        "reactivePower (Mvar),frequency (Hz)\n"
+                        "0,1.2,2,3,5,50\n0.1,,,4,6,50.1\n"));
   }
 
   void reportsMissingRunSignals() {

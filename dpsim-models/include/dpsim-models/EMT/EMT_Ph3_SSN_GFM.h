@@ -256,16 +256,10 @@ public:
   void setReactivePowerDroop(Real droopGain, Real cutoff);
 
   /// Update the active-power reference while the simulation is running.
-  void setActivePowerReference(Real reference) {
-    mPRef = reference;
-    **mConfigPRef = reference;
-  }
+  void setActivePowerReference(Real reference);
 
   /// Update the reactive-power reference while the simulation is running.
-  void setReactivePowerReference(Real reference) {
-    mQRef = reference;
-    **mConfigQRef = reference;
-  }
+  void setReactivePowerReference(Real reference);
 
   /// \brief Analytically calculate A, B, C and D, as the simulation does.
   void calculateAnalyticalJacobians(const Matrix &x, const Matrix &u, Matrix &A,

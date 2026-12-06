@@ -2,8 +2,19 @@ import QtQuick
 
 QtObject {
 	id: root
-	property var hostWindow
 	property var controller
+	property var projectWorkspaceState
+	signal workspaceImageExportRequested(string imagePath, string targetPath)
+	property color colorBlue: "#3b82f6"
+	property color colorAccent: "#64748b"
+	property bool workspaceVisible: false
+	property int rows: 2
+	property int columns: 2
+	property int maximizedTile: -1
+	property bool syncX: false
+	property url exportPath
+	property var savedLayouts: controller ? controller.plotWorkspaceLayoutNames() : []
+	property string layoutName: ""
 	property var runs: []
 	property var loadingRunIds: ({})
 	property int maximumRuns: 10
@@ -48,8 +59,8 @@ QtObject {
 			var category = categories[ci], groups = ({}), groupNames = []
 			for (var si = 0; si < source.length; si++) {
 				if (selected && !selected[String(si)]) continue
-				if (hostWindow.signalCategory(source[si]) !== category) continue
-				var group = hostWindow.signalGroup(source[si])
+				if (signalCategory(source[si]) !== category) continue
+				var group = signalGroup(source[si])
 				if (!groups[group]) { groups[group] = []; groupNames.push(group) }
 				groups[group].push({signalIndex:si, signal:source[si]})
 			}
@@ -69,7 +80,7 @@ QtObject {
 				for (var ei = 0; ei < entries.length; ei++) {
 					var entry = entries[ei], signal = entry.signal
 					result.push({kind:"signal", signalIndex:entry.signalIndex,
-						label:hostWindow.signalPickerLabel(signal) || ("Signal " + (entry.signalIndex + 1)),
+						label:signalPickerLabel(signal) || ("Signal " + (entry.signalIndex + 1)),
 						unit:String(signal.unit || "")})
 				}
 			}
@@ -86,10 +97,10 @@ QtObject {
 			if (items[i].kind === "signal") return i
 		return -1
 	}
-	function workspaceSignalPickerModel(runIndex) { return hostWindow.signalPickerModel(hostWindow.workspaceSignals(runIndex)) }
+	function workspaceSignalPickerModel(runIndex) { return signalPickerModel(workspaceSignals(runIndex)) }
 	function workspaceOverlayPickerModel(tileIndex) {
-		var config = hostWindow.tileConfiguration(tileIndex)
-		return hostWindow.signalPickerModel(hostWindow.workspaceSignals(config.run), hostWindow.tileOverlayOptions(tileIndex).map(function(option) { return option.index }))
+		var config = tileConfiguration(tileIndex)
+		return signalPickerModel(workspaceSignals(config.run), tileOverlayOptions(tileIndex).map(function(option) { return option.index }))
 	}
 	function pickerSignalIndex(items, pickerIndex) {
 		return pickerIndex >= 0 && pickerIndex < (items || []).length && items[pickerIndex].kind === "signal"
@@ -146,7 +157,7 @@ QtObject {
 		runs = updated
 		loadingRunIds = ({})
 		tileConfigurations = remappedConfigurations
-		hostWindow.persistProjectWorkspaceState()
+		projectWorkspaceState.persist()
 	}
 
 	function workspaceRunLabels() {
@@ -177,7 +188,7 @@ QtObject {
 	}
 	function requestWorkspaceRunSnapshot(index) {
 		var assets = workspaceRunAssets()
-		if (!hostWindow.plotWorkspaceVisible || index < 0 || index >= assets.length) return
+		if (!workspaceVisible || index < 0 || index >= assets.length) return
 		var asset = assets[index], run = runs[asset.runIndex]
 		if (!run || run.loaded || !run.available || !run.resultReference ||
 			loadingRunIds[run.runId]) return
@@ -188,7 +199,7 @@ QtObject {
 		controller.loadPlotRunSnapshotAsync(run.runId, run.resultReference)
 	}
 	function requestVisibleWorkspaceRunSnapshots() {
-		var count = hostWindow.plotWorkspaceRows * hostWindow.plotWorkspaceColumns
+		var count = rows * columns
 		for (var tileIndex = 0; tileIndex < count; tileIndex++) {
 			var config = tileConfiguration(tileIndex)
 			requestWorkspaceRunSnapshot(config.run)
@@ -266,7 +277,7 @@ QtObject {
 		tileConfigurations = updated
 		if (key === "run" || key === "compareRun")
 			requestWorkspaceRunSnapshot(Number(value))
-		hostWindow.persistProjectWorkspaceState()
+		projectWorkspaceState.persist()
 	}
 	function tileSignal(index) {
 		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
@@ -374,11 +385,11 @@ QtObject {
 		return "No data for this signal"
 	}
 	function plotColorValue(name) {
-		if (name === "Blue") return hostWindow.colorBlue
+		if (name === "Blue") return colorBlue
 		if (name === "Orange") return "#d98b32"
 		if (name === "Purple") return "#a65ad1"
 		if (name === "Green") return "#28a86b"
-		return hostWindow.colorAccent
+		return colorAccent
 	}
 	function tileOverlays(index) {
 		var config = tileConfiguration(index), primary = tileSignal(index), overlays = []
@@ -411,25 +422,25 @@ QtObject {
 	}
 
 	function csvColumns() {
-		var columns = [], count = hostWindow.plotWorkspaceRows * hostWindow.plotWorkspaceColumns
+		var csvColumns = [], count = rows * columns
 		var runLabels = workspaceRunLabels()
 		for (var i = 0; i < count; i++) {
 			var config = tileConfiguration(i), signal = tileSignal(i)
 			if (!signal.values || !signal.values.length) continue
 			var runName = config.run >= 0 && config.run < runLabels.length ? runLabels[config.run] : "Current run"
 			var title = config.title || signal.name
-			columns.push({run: runName, plot: title + " · " + signal.name, unit: signal.unit,
+			csvColumns.push({run: runName, plot: title + " · " + signal.name, unit: signal.unit,
 				values: signal.values, times: signal.times || [], labels: signal.labels || []})
 			var overlays = tileOverlays(i)
 			for (var oi = 0; oi < overlays.length; oi++) {
 				var overlay = overlays[oi]
 				var overlayRun = overlay.runIndex >= 0 && overlay.runIndex < runLabels.length
 					? runLabels[overlay.runIndex] : runName
-				columns.push({run: overlayRun, plot: title + " · " + overlay.name, unit: overlay.unit,
+				csvColumns.push({run: overlayRun, plot: title + " · " + overlay.name, unit: overlay.unit,
 					values: overlay.values, times: overlay.times || [], labels: overlay.labels || []})
 			}
 		}
-		return columns
+		return csvColumns
 	}
 
 	function exportWorkspace(fileUrl) {
@@ -437,49 +448,41 @@ QtObject {
 		if (path.toLowerCase().endsWith(".csv"))
 			return controller.exportPlotWorkspaceCsvAsync(path, csvColumns())
 		var imagePath = controller.temporaryPlotWorkspaceImagePath()
-		hostWindow.plotWorkspaceWindow.grabWorkspaceImage(function(result) {
-			if (!result.saveToFile(imagePath)) {
-				controller.removeTemporaryPlotWorkspaceImage(imagePath)
-				controller.appendLog("Could not render the Plot Workspace export image.")
-				return
-			}
-			if (!controller.exportPlotWorkspaceImageAsync(imagePath, path))
-				controller.removeTemporaryPlotWorkspaceImage(imagePath)
-		})
+		workspaceImageExportRequested(imagePath, path)
 		return true
 	}
 
 	function saveCurrentPlotWorkspaceLayout() {
-		var name = hostWindow.plotWorkspaceLayoutName.trim()
+		var name = layoutName.trim()
 		if (!name) return
 		var tiles = []
-		for (var i = 0; i < hostWindow.plotWorkspaceRows * hostWindow.plotWorkspaceColumns; i++) {
+		for (var i = 0; i < rows * columns; i++) {
 			var config = tileConfiguration(i), copy = {}
 			for (var key in config) copy[key] = config[key]
 			tiles.push(copy)
 		}
 		controller.savePlotWorkspaceLayout(name, {
-			rows: hostWindow.plotWorkspaceRows, columns: hostWindow.plotWorkspaceColumns,
+			rows: rows, columns: columns,
 			tiles: tiles
 		})
-		hostWindow.plotWorkspaceSavedLayouts = controller.plotWorkspaceLayoutNames()
+		savedLayouts = controller.plotWorkspaceLayoutNames()
 		selectedLayout = name
 	}
 	function loadSelectedPlotWorkspaceLayout() {
 		if (!selectedLayout) return
 		var saved = controller.plotWorkspaceLayout(selectedLayout)
 		if (!saved || !saved.rows || !saved.columns) return
-		hostWindow.plotWorkspaceRows = Math.max(1, Math.min(6, Number(saved.rows)))
-		hostWindow.plotWorkspaceColumns = Math.max(1, Math.min(6, Number(saved.columns)))
+		rows = Math.max(1, Math.min(6, Number(saved.rows)))
+		columns = Math.max(1, Math.min(6, Number(saved.columns)))
 		tileConfigurations = saved.tiles || []
-		hostWindow.plotWorkspaceMaximizedTile = -1
-		hostWindow.persistProjectWorkspaceState()
+		maximizedTile = -1
+		projectWorkspaceState.persist()
 	}
 	function removeSelectedPlotWorkspaceLayout() {
 		if (!selectedLayout) return
 		controller.removePlotWorkspaceLayout(selectedLayout)
-		hostWindow.plotWorkspaceSavedLayouts = controller.plotWorkspaceLayoutNames()
-		selectedLayout = hostWindow.plotWorkspaceSavedLayouts.length ? hostWindow.plotWorkspaceSavedLayouts[0] : ""
+		savedLayouts = controller.plotWorkspaceLayoutNames()
+		selectedLayout = savedLayouts.length ? savedLayouts[0] : ""
 	}
 	function registerWorkspaceChart(index, chart) {
 		var updated = charts.slice(0)
@@ -488,7 +491,7 @@ QtObject {
 		charts = updated
 	}
 	function syncWorkspaceXRange(source, start, end) {
-		if (!hostWindow.plotWorkspaceSyncX || syncingX) return
+		if (!syncX || syncingX) return
 		syncingX = true
 		for (var i = 0; i < charts.length; i++) {
 			var chart = charts[i]

@@ -2,7 +2,8 @@
 
 #include "GuiSimulationPreflight.h"
 
-#include "DpsimEmt3CaseGenerator.h"
+#include "DpsimCanvasInProcessEmtAdapter.h"
+#include "DpsimCanvasNetworkAdapter.h"
 #include "DpsimIeee9NetworkAdapter.h"
 #include "NetworkValidator.h"
 
@@ -87,7 +88,7 @@ GuiSimulationPreflight::prepare(const QString &mode, const QString &templateId,
   if (templateId == QStringLiteral("emt3-canvas")) {
     if (mode == QStringLiteral("EMT")) {
       const QVariantMap translated =
-          DpsimEmt3CaseGenerator::toInProcessEmtConfiguration(
+          DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
               result.configuration);
       result.errors = translated.value(QStringLiteral("errors")).toStringList();
       if (!result.errors.isEmpty()) {
@@ -99,7 +100,8 @@ GuiSimulationPreflight::prepare(const QString &mode, const QString &templateId,
           translated.value(QStringLiteral("configuration")));
     } else {
       const QVariantMap translated =
-          DpsimEmt3CaseGenerator::toNetworkConfiguration(result.configuration);
+          DpsimCanvasNetworkAdapter::toNetworkConfiguration(
+              result.configuration);
       result.errors = translated.value(QStringLiteral("errors")).toStringList();
       if (!result.errors.isEmpty()) {
         result.failureKind = FailureKind::CanvasNetworkTranslation;
@@ -133,7 +135,7 @@ GuiSimulationPreflight::prepare(const QString &mode, const QString &templateId,
     QVariantMap mergeInput = networkInput;
     mergeInput.insert(QStringLiteral("_mergeExistingNetwork"), true);
     const QVariantMap translated =
-        DpsimEmt3CaseGenerator::toNetworkConfiguration(mergeInput);
+        DpsimCanvasNetworkAdapter::toNetworkConfiguration(mergeInput);
     result.errors = translated.value(QStringLiteral("errors")).toStringList();
     if (!result.errors.isEmpty()) {
       result.failureKind = FailureKind::BenchmarkNetworkTranslation;

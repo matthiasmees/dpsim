@@ -34,25 +34,50 @@ int verifyActivitySeverity(GuiController &controller) {
           QStringLiteral("warning") ||
       entries[2].toMap().value(QStringLiteral("severity")).toString() !=
           QStringLiteral("activity") ||
-      logs[0] != entries[0].toMap().value(QStringLiteral("message")).toString() ||
-      logs[1] != entries[1].toMap().value(QStringLiteral("message")).toString() ||
-      logs[2] != entries[2].toMap().value(QStringLiteral("message")).toString()) {
+      logs[0] !=
+          entries[0].toMap().value(QStringLiteral("message")).toString() ||
+      logs[1] !=
+          entries[1].toMap().value(QStringLiteral("message")).toString() ||
+      logs[2] !=
+          entries[2].toMap().value(QStringLiteral("message")).toString()) {
     QTextStream(stderr)
         << "Activity severity or message ordering is inconsistent.\n";
     return EXIT_FAILURE;
   }
 
-  QTextStream(stdout) << "Activity keeps full messages and distinguishes "
-                         "errors, warnings and general updates: passed\n";
+  for (int i = 0; i < 150; ++i)
+    controller.appendLog(QStringLiteral("bounded-%1").arg(i));
+  const QVariantList retainedEntries = controller.logEntries();
+  const QStringList retainedLogs = controller.logs();
+  bool retainedViewsMatch = retainedEntries.size() == 100 &&
+                            retainedLogs.size() == retainedEntries.size();
+  for (qsizetype i = 0; retainedViewsMatch && i < retainedEntries.size(); ++i) {
+    retainedViewsMatch =
+        retainedLogs.at(i) == retainedEntries.at(i)
+                                  .toMap()
+                                  .value(QStringLiteral("message"))
+                                  .toString();
+  }
+  retainedViewsMatch = retainedViewsMatch &&
+                       retainedLogs.first() == QStringLiteral("bounded-149") &&
+                       retainedLogs.last() == QStringLiteral("bounded-50");
+  if (!retainedViewsMatch) {
+    QTextStream(stderr)
+        << "Activity log retention or message projection is inconsistent.\n";
+    return EXIT_FAILURE;
+  }
+
+  QTextStream(stdout)
+      << "Activity keeps severity, ordering and bounded retention: passed\n";
   return EXIT_SUCCESS;
 }
 
 int verifyLoggingCheckbox(GuiController &controller, QObject *root) {
-  QObject *loggingPopup = root ? root->findChild<QObject *>(
-                                    QStringLiteral("loggingPopup"))
-                               : nullptr;
-  QObject *currentPhases = root ? root->findChild<QObject *>(
-                                      QStringLiteral("logCurrentPhasesCheckBox"))
+  QObject *loggingPopup =
+      root ? root->findChild<QObject *>(QStringLiteral("loggingPopup"))
+           : nullptr;
+  QObject *currentPhases = root ? root->findChild<QObject *>(QStringLiteral(
+                                      "logCurrentPhasesCheckBox"))
                                 : nullptr;
   const QVariantMap originalOptions = controller.loggingOptions();
   if (loggingPopup)
@@ -65,16 +90,15 @@ int verifyLoggingCheckbox(GuiController &controller, QObject *root) {
   controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
   controller.setLoggingOption(QStringLiteral("currentPhases"), true);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
-  const bool canTurnOn =
-      currentPhases && currentPhases->property("enabled").toBool() &&
-      currentPhases->property("checked").toBool();
+  const bool canTurnOn = currentPhases &&
+                         currentPhases->property("enabled").toBool() &&
+                         currentPhases->property("checked").toBool();
   controller.setLoggingOption(QStringLiteral("currentPhases"), false);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
   const bool canTurnOff =
       currentPhases && !currentPhases->property("checked").toBool();
   const bool restoreCurrents =
-      originalOptions.value(QStringLiteral("componentCurrents"), true)
-          .toBool();
+      originalOptions.value(QStringLiteral("componentCurrents"), true).toBool();
   controller.setLoggingOption(QStringLiteral("componentCurrents"),
                               restoreCurrents);
   controller.setLoggingOption(
@@ -86,11 +110,11 @@ int verifyLoggingCheckbox(GuiController &controller, QObject *root) {
     QMetaObject::invokeMethod(loggingPopup, "close");
 
   const bool passed = disabledLooksClear && canTurnOn && canTurnOff;
-  QTextStream(stdout)
-      << "Current phase logging checkbox " << (passed ? "passed" : "failed")
-      << " (disabled appears clear=" << disabledLooksClear
-      << ", can turn on=" << canTurnOn << ", can turn off=" << canTurnOff
-      << ")\n";
+  QTextStream(stdout) << "Current phase logging checkbox "
+                      << (passed ? "passed" : "failed")
+                      << " (disabled appears clear=" << disabledLooksClear
+                      << ", can turn on=" << canTurnOn
+                      << ", can turn off=" << canTurnOff << ")\n";
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
@@ -150,8 +174,7 @@ int verifyBuiltInLogging() {
                 .arg(templateId)
                 .arg(busVoltageNames.size())
                 .arg(expectedBuses)
-                .append(
-                    QStringLiteral(": %1").arg(busVoltageNames.join(", ")))
+                .append(QStringLiteral(": %1").arg(busVoltageNames.join(", ")))
                 .toStdString());
       QVariantMap selectedOnly = configuration;
       QString selectedBusName;
@@ -168,8 +191,7 @@ int verifyBuiltInLogging() {
       QVariantMap selectedOptions =
           configuration.value(QStringLiteral("guiLoggingOptions")).toMap();
       selectedOptions.insert(QStringLiteral("busVoltages"), false);
-      selectedOnly.insert(QStringLiteral("guiLoggingOptions"),
-                          selectedOptions);
+      selectedOnly.insert(QStringLiteral("guiLoggingOptions"), selectedOptions);
       const QVariantMap selectedResult =
           adapter.run(QStringLiteral("EMT"), templateId, selectedOnly,
                       std::make_shared<std::atomic_bool>(false));
@@ -215,8 +237,8 @@ int verifyBuiltInLogging() {
       }
       const int expectedLines =
           configuration.value(QStringLiteral("lines")).toList().size();
-      if (voltageRmsCount < expectedBuses ||
-          currentRmsCount < expectedLines || phaseSeriesPresent)
+      if (voltageRmsCount < expectedBuses || currentRmsCount < expectedLines ||
+          phaseSeriesPresent)
         throw std::runtime_error(
             QStringLiteral("%1 EMT RMS-only logging produced %2 voltage RMS "
                            "and %3 current RMS series (expected at least "

@@ -52,8 +52,7 @@ quint32 readU32(const QByteArray &bytes, qsizetype offset) {
          (static_cast<quint32>(data[offset + 3]) << 24);
 }
 
-QByteArray readAt(QFile &file, quint64 offset, quint64 size,
-                  quint64 fileSize) {
+QByteArray readAt(QFile &file, quint64 offset, quint64 size, quint64 fileSize) {
   if (offset > fileSize || size > fileSize - offset ||
       size > static_cast<quint64>(std::numeric_limits<qsizetype>::max()) ||
       !file.seek(static_cast<qint64>(offset)))
@@ -65,8 +64,8 @@ QByteArray readAt(QFile &file, quint64 offset, quint64 size,
 }
 
 QString safeProfilePath(const QByteArray &nameBytes, bool utf8) {
-  QString path = utf8 ? QString::fromUtf8(nameBytes)
-                      : QString::fromLocal8Bit(nameBytes);
+  QString path =
+      utf8 ? QString::fromUtf8(nameBytes) : QString::fromLocal8Bit(nameBytes);
   path.replace(QLatin1Char('\\'), QLatin1Char('/'));
   if (path.isEmpty() || path.contains(QLatin1Char(':')) ||
       path.startsWith(QLatin1Char('/')) ||
@@ -75,7 +74,8 @@ QString safeProfilePath(const QByteArray &nameBytes, bool utf8) {
   const QStringList parts = path.split(QLatin1Char('/'), Qt::KeepEmptyParts);
   for (const QString &part : parts)
     if (part == QStringLiteral("..") || part == QStringLiteral("."))
-      fail(QStringLiteral("The ZIP archive contains a traversal profile path."));
+      fail(
+          QStringLiteral("The ZIP archive contains a traversal profile path."));
   const QString cleaned = QDir::cleanPath(path);
   if (cleaned == QStringLiteral("..") ||
       cleaned.startsWith(QStringLiteral("../")))
@@ -85,12 +85,13 @@ QString safeProfilePath(const QByteArray &nameBytes, bool utf8) {
 
 QByteArray inflateRaw(const QByteArray &compressed, quint32 expectedSize) {
   if (expectedSize > MaximumProfileBytes)
-    fail(QStringLiteral("A CGMES profile exceeds the 64 MiB uncompressed limit."));
+    fail(QStringLiteral(
+        "A CGMES profile exceeds the 64 MiB uncompressed limit."));
   QByteArray output;
   output.reserve(static_cast<qsizetype>(expectedSize));
   z_stream stream{};
-  stream.next_in = reinterpret_cast<Bytef *>(
-      const_cast<char *>(compressed.constData()));
+  stream.next_in =
+      reinterpret_cast<Bytef *>(const_cast<char *>(compressed.constData()));
   stream.avail_in = static_cast<uInt>(compressed.size());
   if (inflateInit2(&stream, -MAX_WBITS) != Z_OK)
     fail(QStringLiteral("Could not initialize ZIP deflate decompression."));
@@ -102,9 +103,11 @@ QByteArray inflateRaw(const QByteArray &compressed, quint32 expectedSize) {
     stream.avail_out = static_cast<uInt>(chunk.size());
     status = inflate(&stream, Z_NO_FLUSH);
     const qsizetype produced = chunk.size() - stream.avail_out;
-    if (output.size() + produced > static_cast<qsizetype>(MaximumProfileBytes)) {
+    if (output.size() + produced >
+        static_cast<qsizetype>(MaximumProfileBytes)) {
       inflateEnd(&stream);
-      fail(QStringLiteral("A CGMES profile exceeds the 64 MiB uncompressed limit."));
+      fail(QStringLiteral(
+          "A CGMES profile exceeds the 64 MiB uncompressed limit."));
     }
     output.append(chunk.constData(), produced);
   }
@@ -133,8 +136,7 @@ QStringList profileEntries(QFile &archive, quint64 fileSize,
   constexpr quint64 maxCommentSize = 65535;
   if (fileSize < eocdMinimumSize)
     fail(QStringLiteral("The selected file is not a valid ZIP archive."));
-  const quint64 tailSize =
-      std::min(fileSize, eocdMinimumSize + maxCommentSize);
+  const quint64 tailSize = std::min(fileSize, eocdMinimumSize + maxCommentSize);
   const QByteArray tail =
       readAt(archive, fileSize - tailSize, tailSize, fileSize);
   qsizetype eocdOffset = -1;
@@ -163,7 +165,8 @@ QStringList profileEntries(QFile &archive, quint64 fileSize,
   if (totalEntries == std::numeric_limits<quint16>::max() ||
       directorySize == std::numeric_limits<quint32>::max() ||
       centralDirectoryOffset == std::numeric_limits<quint32>::max())
-    fail(QStringLiteral("ZIP64 archives are not supported for CGMES profiles."));
+    fail(
+        QStringLiteral("ZIP64 archives are not supported for CGMES profiles."));
   if (totalEntries > MaximumArchiveEntries)
     fail(QStringLiteral("The ZIP archive contains too many entries."));
   if (directorySize > MaximumCentralDirectoryBytes)
@@ -185,12 +188,13 @@ QStringList profileEntries(QFile &archive, quint64 fileSize,
     const quint16 nameLength = readU16(directory, offset + 28);
     const quint16 extraLength = readU16(directory, offset + 30);
     const quint16 commentLength = readU16(directory, offset + 32);
-    const quint64 recordLength = 46ull + nameLength + extraLength + commentLength;
+    const quint64 recordLength =
+        46ull + nameLength + extraLength + commentLength;
     if (cursor + recordLength > static_cast<quint64>(directory.size()))
       fail(QStringLiteral("The ZIP central directory is truncated."));
     const QByteArray nameBytes = directory.mid(offset + 46, nameLength);
-    const bool directoryEntry = nameBytes.endsWith('/') ||
-                                nameBytes.endsWith('\\');
+    const bool directoryEntry =
+        nameBytes.endsWith('/') || nameBytes.endsWith('\\');
     const QString path =
         safeProfilePath(nameBytes, readU16(directory, offset + 8) & Utf8Flag);
     if (!directoryEntry &&
@@ -209,14 +213,13 @@ QStringList profileEntries(QFile &archive, quint64 fileSize,
 QList<Entry> readProfileEntries(QFile &archive, quint64 fileSize) {
   quint64 centralDirectoryOffset = 0;
   quint64 centralDirectorySize = 0;
-  const QStringList profilePaths =
-      profileEntries(archive, fileSize, centralDirectoryOffset,
-                     centralDirectorySize);
+  const QStringList profilePaths = profileEntries(
+      archive, fileSize, centralDirectoryOffset, centralDirectorySize);
   if (profilePaths.isEmpty())
     fail(QStringLiteral("The ZIP archive contains no XML or RDF profiles."));
 
-  const QByteArray tail = readAt(
-      archive, centralDirectoryOffset, centralDirectorySize, fileSize);
+  const QByteArray tail =
+      readAt(archive, centralDirectoryOffset, centralDirectorySize, fileSize);
   QList<Entry> entries;
   QSet<QString> uniquePaths;
   quint64 cursor = 0;
@@ -228,13 +231,14 @@ QList<Entry> readProfileEntries(QFile &archive, quint64 fileSize) {
     const quint16 nameLength = readU16(tail, offset + 28);
     const quint16 extraLength = readU16(tail, offset + 30);
     const quint16 commentLength = readU16(tail, offset + 32);
-    const quint64 recordLength = 46ull + nameLength + extraLength + commentLength;
+    const quint64 recordLength =
+        46ull + nameLength + extraLength + commentLength;
     if (cursor + recordLength > static_cast<quint64>(tail.size()))
       fail(QStringLiteral("The ZIP central directory is truncated."));
     const bool utf8 = readU16(tail, offset + 8) & Utf8Flag;
     const QByteArray nameBytes = tail.mid(offset + 46, nameLength);
-    const bool directoryEntry = nameBytes.endsWith('/') ||
-                                nameBytes.endsWith('\\');
+    const bool directoryEntry =
+        nameBytes.endsWith('/') || nameBytes.endsWith('\\');
     const QString path = safeProfilePath(nameBytes, utf8);
     const bool isProfile =
         !directoryEntry &&
@@ -242,7 +246,8 @@ QList<Entry> readProfileEntries(QFile &archive, quint64 fileSize) {
          path.endsWith(QStringLiteral(".rdf"), Qt::CaseInsensitive));
     if (isProfile) {
       if (uniquePaths.contains(path))
-        fail(QStringLiteral("The ZIP archive contains duplicate profile paths."));
+        fail(QStringLiteral(
+            "The ZIP archive contains duplicate profile paths."));
       uniquePaths.insert(path);
       Entry entry;
       entry.path = path;
@@ -261,7 +266,8 @@ QList<Entry> readProfileEntries(QFile &archive, quint64 fileSize) {
     cursor += recordLength;
   }
   if (cursor != static_cast<quint64>(tail.size()))
-    fail(QStringLiteral("The ZIP central directory has invalid trailing data."));
+    fail(
+        QStringLiteral("The ZIP central directory has invalid trailing data."));
   return entries;
 }
 
@@ -269,11 +275,14 @@ QByteArray extractEntry(QFile &archive, quint64 fileSize, const Entry &entry) {
   if (entry.flags & EncryptedFlag)
     fail(QStringLiteral("Encrypted ZIP profiles are not supported."));
   if (entry.uncompressedSize > MaximumProfileBytes)
-    fail(QStringLiteral("A CGMES profile exceeds the 64 MiB uncompressed limit."));
+    fail(QStringLiteral(
+        "A CGMES profile exceeds the 64 MiB uncompressed limit."));
   if (entry.compressedSize > MaximumProfileBytes + 1024 * 1024)
-    fail(QStringLiteral("A compressed CGMES profile exceeds the 65 MiB limit."));
+    fail(
+        QStringLiteral("A compressed CGMES profile exceeds the 65 MiB limit."));
   if (entry.method != StoredMethod && entry.method != DeflateMethod)
-    fail(QStringLiteral("A CGMES profile uses an unsupported ZIP compression method."));
+    fail(QStringLiteral(
+        "A CGMES profile uses an unsupported ZIP compression method."));
   const QByteArray localHeader =
       readAt(archive, entry.localHeaderOffset, 30, fileSize);
   if (readU32(localHeader, 0) != LocalFileHeaderSignature ||
@@ -293,9 +302,9 @@ QByteArray extractEntry(QFile &archive, quint64 fileSize, const Entry &entry) {
   } else {
     output = inflateRaw(compressed, entry.uncompressedSize);
   }
-  if (static_cast<quint32>(crc32(0L,
-                                reinterpret_cast<const Bytef *>(output.constData()),
-                                static_cast<uInt>(output.size()))) != entry.crc)
+  if (static_cast<quint32>(
+          crc32(0L, reinterpret_cast<const Bytef *>(output.constData()),
+                static_cast<uInt>(output.size()))) != entry.crc)
     fail(QStringLiteral("A CGMES profile failed its ZIP CRC check."));
   return output;
 }
@@ -316,16 +325,26 @@ QStringList extractCimProfiles(const QString &archivePath,
   QStringList extractedPaths;
   for (const Entry &entry : entries) {
     if (entry.uncompressedSize > MaximumTotalProfileBytes - totalSize)
-      fail(QStringLiteral("CGMES profiles in this ZIP exceed the 256 MiB total limit."));
+      fail(QStringLiteral(
+          "CGMES profiles in this ZIP exceed the 256 MiB total limit."));
     totalSize += entry.uncompressedSize;
     const QByteArray contents = extractEntry(archive, fileSize, entry);
     const QString outputPath = QDir(destination).filePath(entry.path);
     const QFileInfo outputInfo(outputPath);
-    if (!outputInfo.absoluteFilePath().startsWith(
-            QDir(destination).absolutePath() + QDir::separator()))
-      fail(QStringLiteral("A CGMES profile path escapes its temporary folder."));
+    const QString destinationPath =
+        QDir::cleanPath(QDir(destination).absolutePath());
+    const QString absoluteOutputPath =
+        QDir::cleanPath(outputInfo.absoluteFilePath());
+    const QString relativeOutputPath = QDir::fromNativeSeparators(
+        QDir(destinationPath).relativeFilePath(absoluteOutputPath));
+    if (QDir::isAbsolutePath(relativeOutputPath) ||
+        relativeOutputPath == QStringLiteral("..") ||
+        relativeOutputPath.startsWith(QStringLiteral("../")))
+      fail(
+          QStringLiteral("A CGMES profile path escapes its temporary folder."));
     if (!QDir().mkpath(outputInfo.absolutePath()))
-      fail(QStringLiteral("Could not create a folder for extracted CGMES profiles."));
+      fail(QStringLiteral(
+          "Could not create a folder for extracted CGMES profiles."));
     QFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
         output.write(contents) != contents.size())

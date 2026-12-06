@@ -19,6 +19,12 @@ namespace {
 constexpr quint32 MaximumEmbeddedArtifactBytes = 128u * 1024u * 1024u;
 constexpr quint64 MaximumEmbeddedProjectBytes = 256ull * 1024ull * 1024ull;
 
+QByteArray readEmbeddedArtifact(QFile &file) {
+  // Read one byte past the accepted size so a file that grows after size()
+  // cannot make attachment packaging allocate without bound.
+  return file.read(static_cast<qint64>(MaximumEmbeddedArtifactBytes) + 1);
+}
+
 QString compressedBase64(const QByteArray &bytes) {
   return QString::fromLatin1(qCompress(bytes, 6).toBase64());
 }
@@ -120,7 +126,7 @@ bool prepareWorkspaceForSave(QVariantMap *workspace, QString *error,
     const qint64 originalSnapshotSize = snapshotFile.size();
     if (!includeAttachment(originalSnapshotSize))
       return false;
-    const QByteArray snapshotBytes = snapshotFile.readAll();
+    const QByteArray snapshotBytes = readEmbeddedArtifact(snapshotFile);
     if (snapshotBytes.size() != originalSnapshotSize) {
       setError(
           error, guidance,
@@ -172,7 +178,7 @@ bool prepareWorkspaceForSave(QVariantMap *workspace, QString *error,
       const qint64 rawFileSize = rawFile.size();
       if (!includeAttachment(rawFileSize))
         return false;
-      const QByteArray rawBytes = rawFile.readAll();
+      const QByteArray rawBytes = readEmbeddedArtifact(rawFile);
       if (rawBytes.size() != rawFileSize) {
         setError(error, guidance,
                  QStringLiteral("A full-resolution result file changed while "

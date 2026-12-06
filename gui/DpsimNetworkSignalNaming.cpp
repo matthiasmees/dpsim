@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "DpsimNetworkSignalNaming.h"
+
+#include <algorithm>
+
+namespace GuiNetworkResults {
+using namespace GuiNetworkCase;
+
+QString busDisplayName(const CaseSpec &spec, const QString &id) {
+  const auto bus =
+      std::find_if(spec.buses.cbegin(), spec.buses.cend(),
+                   [&id](const BusSpec &entry) { return entry.id == id; });
+  return bus == spec.buses.cend()
+             ? id
+             : (bus->name.isEmpty() ? QStringLiteral("Bus") : bus->name);
+}
+
+QString componentDisplayName(const CaseSpec &spec, const QString &id) {
+  if (id == spec.sourceId)
+    return spec.sourceName.isEmpty() ? QStringLiteral("Grid source")
+                                     : spec.sourceName;
+  for (std::size_t i = 0; i < spec.lines.size(); ++i) {
+    const auto &line = spec.lines[i];
+    if (line.id == id)
+      return line.name.isEmpty() ? QStringLiteral("Line %1–%2")
+                                       .arg(busDisplayName(spec, line.from),
+                                            busDisplayName(spec, line.to))
+                                 : line.name;
+  }
+  for (std::size_t i = 0; i < spec.transformers.size(); ++i) {
+    const auto &transformer = spec.transformers[i];
+    if (transformer.id == id)
+      return transformer.name.isEmpty()
+                 ? QStringLiteral("Transformer %1–%2")
+                       .arg(busDisplayName(spec, transformer.from),
+                            busDisplayName(spec, transformer.to))
+                 : transformer.name;
+  }
+  for (std::size_t i = 0; i < spec.loads.size(); ++i) {
+    const auto &load = spec.loads[i];
+    if (load.id == id)
+      return load.name.isEmpty() ? QStringLiteral("Load %1 at %2")
+                                       .arg(i + 1)
+                                       .arg(busDisplayName(spec, load.bus))
+                                 : load.name;
+  }
+  for (std::size_t i = 0; i < spec.generators.size(); ++i) {
+    const auto &generator = spec.generators[i];
+    if (generator.id == id)
+      return generator.name.isEmpty()
+                 ? QStringLiteral("Generator %1 at %2")
+                       .arg(i + 1)
+                       .arg(busDisplayName(spec, generator.bus))
+                 : generator.name;
+  }
+  for (const auto &source : spec.currentSources)
+    if (source.id == id)
+      return source.name.isEmpty() ? QStringLiteral("Current source at %1")
+                                         .arg(busDisplayName(spec, source.bus))
+                                   : source.name;
+  for (const auto &sw : spec.switches)
+    if (sw.id == id)
+      return sw.name.isEmpty() ? QStringLiteral("Switch %1–%2")
+                                     .arg(busDisplayName(spec, sw.from),
+                                          busDisplayName(spec, sw.to))
+                               : sw.name;
+  for (const auto &resistor : spec.resistors)
+    if (resistor.id == id)
+      return !resistor.name.isEmpty()
+                 ? resistor.name
+                 : (resistor.from.isEmpty()
+                        ? QStringLiteral("Resistor at %1")
+                              .arg(busDisplayName(spec, resistor.to))
+                        : QStringLiteral("Resistor %1–%2")
+                              .arg(busDisplayName(spec, resistor.from),
+                                   busDisplayName(spec, resistor.to)));
+  for (const auto &passive : spec.passives)
+    if (passive.id == id)
+      return passive.name.isEmpty()
+                 ? QStringLiteral("%1 at %2")
+                       .arg(passive.kind.contains(QStringLiteral("capacitor"),
+                                                  Qt::CaseInsensitive)
+                                ? QStringLiteral("Capacitor")
+                                : QStringLiteral("Inductor"),
+                            busDisplayName(spec, passive.bus))
+                 : passive.name;
+  for (const auto &shunt : spec.shunts)
+    if (shunt.id == id)
+      return shunt.name.isEmpty() ? QStringLiteral("Shunt at %1")
+                                        .arg(busDisplayName(spec, shunt.bus))
+                                  : shunt.name;
+  return id;
+}
+
+QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
+                                bool magnitude) {
+  QString name = rawName;
+  if (name.endsWith(QStringLiteral(".re")) ||
+      name.endsWith(QStringLiteral(".im")))
+    name.chop(3);
+  static const QStringList phases{QStringLiteral("A"), QStringLiteral("B"),
+                                  QStringLiteral("C")};
+  for (int phase = 0; phase < phases.size(); ++phase) {
+    const QString suffix = QStringLiteral("_%1").arg(phase);
+    if (name == QStringLiteral("i_") + spec.sourceId + suffix)
+      return QStringLiteral("Current from Grid source · phase %1%2")
+          .arg(phases[phase],
+               magnitude ? QStringLiteral(" magnitude") : QString{});
+    if (name == QStringLiteral("voltage") + suffix ||
+        name == QStringLiteral("voltage") + suffix + QStringLiteral("_re") ||
+        name == QStringLiteral("voltage") + suffix + QStringLiteral("_im"))
+      return QStringLiteral("Voltage at %1 · phase %2%3")
+          .arg(busDisplayName(spec, spec.plotBus), phases[phase],
+               magnitude ? QStringLiteral(" magnitude") : QString{});
+    if (name == QStringLiteral("current") + suffix ||
+        name == QStringLiteral("current") + suffix + QStringLiteral("_re") ||
+        name == QStringLiteral("current") + suffix + QStringLiteral("_im")) {
+      const auto line = std::find_if(
+          spec.lines.cbegin(), spec.lines.cend(),
+          [&spec](const LineSpec &entry) { return entry.id == spec.plotLine; });
+      const QString branch = line == spec.lines.cend()
+                                 ? QStringLiteral("selected branch")
+                                 : componentDisplayName(spec, line->id);
+      return QStringLiteral("Current in %1 · phase %2%3")
+          .arg(branch, phases[phase],
+               magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &bus : spec.buses) {
+      const QString stem = QStringLiteral("v_") + bus.id + suffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Voltage at %1 · phase %2%3")
+            .arg(busDisplayName(spec, bus.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    const QString currentSuffix = suffix;
+    for (const auto &line : spec.lines) {
+      const QString stem = QStringLiteral("i_") + line.id + currentSuffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current in %1 · phase %2%3")
+            .arg(componentDisplayName(spec, line.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &transformer : spec.transformers) {
+      const QString stem =
+          QStringLiteral("i_") + transformer.id + currentSuffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current in %1 · phase %2%3")
+            .arg(componentDisplayName(spec, transformer.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &passive : spec.passives) {
+      const QString stem = QStringLiteral("i_") + passive.id + suffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current through %1 · phase %2%3")
+            .arg(componentDisplayName(spec, passive.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &resistor : spec.resistors) {
+      const QString stem = QStringLiteral("i_") + resistor.id + suffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current through %1 · phase %2%3")
+            .arg(componentDisplayName(spec, resistor.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &sw : spec.switches) {
+      const QString stem = QStringLiteral("i_") + sw.id + suffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current through %1 · phase %2%3")
+            .arg(componentDisplayName(spec, sw.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &shunt : spec.shunts) {
+      const QString stem = QStringLiteral("i_") + shunt.id;
+      if (name.startsWith(stem) && name.endsWith(suffix))
+        return QStringLiteral("Current through %1 · phase %2%3")
+            .arg(componentDisplayName(spec, shunt.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &bus : spec.buses) {
+      const QString stem = QStringLiteral("i_") + bus.id + currentSuffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current at %1 · phase %2%3")
+            .arg(busDisplayName(spec, bus.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+  }
+  for (std::size_t i = 0; i < spec.loads.size(); ++i) {
+    const auto &load = spec.loads[i];
+    const QString suffix = QString::number(i + 1);
+    const QString displayName = componentDisplayName(spec, load.id);
+    if (name == QStringLiteral("p_load") + suffix)
+      return QStringLiteral("Active power · %1").arg(displayName);
+    if (name == QStringLiteral("q_load") + suffix)
+      return QStringLiteral("Reactive power · %1").arg(displayName);
+  }
+  for (const auto &bus : spec.buses)
+    if (name == QStringLiteral("v_") + bus.id)
+      return QStringLiteral("Voltage at %1").arg(busDisplayName(spec, bus.id));
+  for (const auto &load : spec.loads) {
+    if (name == QStringLiteral("v_") + load.id ||
+        name.startsWith(QStringLiteral("v_") + load.id + QLatin1Char('_')))
+      return QStringLiteral("Voltage at %1 · %2")
+          .arg(componentDisplayName(spec, load.id),
+               busDisplayName(spec, load.bus));
+  }
+  for (const auto &load : spec.loads)
+    if (name == QStringLiteral("i_") + load.id ||
+        name.startsWith(QStringLiteral("i_") + load.id + QLatin1Char('_')))
+      return QStringLiteral("Current in %1")
+          .arg(componentDisplayName(spec, load.id));
+  for (const auto &line : spec.lines)
+    if (name == QStringLiteral("i_") + line.id ||
+        name.startsWith(QStringLiteral("i_") + line.id + QLatin1Char('_')))
+      return QStringLiteral("Current in %1")
+          .arg(componentDisplayName(spec, line.id));
+  for (const auto &transformer : spec.transformers)
+    if (name == QStringLiteral("i_") + transformer.id ||
+        name.startsWith(QStringLiteral("i_") + transformer.id +
+                        QLatin1Char('_')))
+      return QStringLiteral("Current in %1")
+          .arg(componentDisplayName(spec, transformer.id));
+  for (const auto &passive : spec.passives)
+    if (name == QStringLiteral("i_") + passive.id ||
+        name.startsWith(QStringLiteral("i_") + passive.id + QLatin1Char('_')))
+      return QStringLiteral("Current through %1")
+          .arg(componentDisplayName(spec, passive.id));
+  for (const auto &resistor : spec.resistors)
+    if (name == QStringLiteral("i_") + resistor.id ||
+        name.startsWith(QStringLiteral("i_") + resistor.id + QLatin1Char('_')))
+      return QStringLiteral("Current through %1")
+          .arg(componentDisplayName(spec, resistor.id));
+  for (const auto &sw : spec.switches)
+    if (name == QStringLiteral("i_") + sw.id ||
+        name.startsWith(QStringLiteral("i_") + sw.id + QLatin1Char('_')))
+      return QStringLiteral("Current through %1")
+          .arg(componentDisplayName(spec, sw.id));
+  for (const auto &shunt : spec.shunts)
+    if (name.startsWith(QStringLiteral("i_") + shunt.id))
+      return QStringLiteral("Current through %1")
+          .arg(componentDisplayName(spec, shunt.id));
+  for (const auto &source : spec.currentSources)
+    if (name == QStringLiteral("i_") + source.id ||
+        name.startsWith(QStringLiteral("i_") + source.id + QLatin1Char('_')))
+      return QStringLiteral("Current from %1")
+          .arg(componentDisplayName(spec, source.id));
+  for (const auto &load : spec.loads) {
+    if (name == QStringLiteral("mechanical_speed_") + load.id)
+      return QStringLiteral("Mechanical speed · %1")
+          .arg(componentDisplayName(spec, load.id));
+    if (name == QStringLiteral("slip_") + load.id)
+      return QStringLiteral("Slip · %1")
+          .arg(componentDisplayName(spec, load.id));
+  }
+  for (const auto &generator : spec.generators) {
+    const QString displayName = componentDisplayName(spec, generator.id);
+    for (int phase = 0; phase < phases.size(); ++phase) {
+      const QString stem = QStringLiteral("i_") + generator.id +
+                           QStringLiteral("_%1").arg(phase);
+      if (name == stem || name.startsWith(stem + QLatin1Char('_')))
+        return QStringLiteral("Current from %1 · phase %2%3")
+            .arg(displayName, phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    if (name.startsWith(QStringLiteral("i_") + generator.id))
+      return QStringLiteral("Current from %1").arg(displayName);
+    if (name == QStringLiteral("p_") + generator.id + QStringLiteral("_inst") ||
+        name == QStringLiteral("p_") + generator.id)
+      return QStringLiteral("Active power · %1").arg(displayName);
+    if (name == QStringLiteral("q_") + generator.id + QStringLiteral("_inst") ||
+        name == QStringLiteral("q_") + generator.id)
+      return QStringLiteral("Reactive power · %1").arg(displayName);
+    if (name == QStringLiteral("frequency_") + generator.id)
+      return QStringLiteral("Frequency · %1").arg(displayName);
+    if (name == QStringLiteral("rotor_speed_pu_") + generator.id)
+      return QStringLiteral("Rotor speed · %1").arg(displayName);
+    if (name == QStringLiteral("omega_") + generator.id)
+      return QStringLiteral("PLL angular speed · %1").arg(displayName);
+  }
+  for (const auto &bus : spec.buses)
+    if (name == QStringLiteral("v_") + bus.id)
+      return QStringLiteral("Voltage at %1").arg(busDisplayName(spec, bus.id));
+  return rawName;
+}
+
+} // namespace GuiNetworkResults

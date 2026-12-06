@@ -4,6 +4,7 @@
 
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include "GuiController.h"
+#include "GuiQmlTestSupport.h"
 
 #include <dpsim-models/DP/DP_Ph3_SSN_Capacitor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Inductor.h>
@@ -47,8 +48,7 @@ int verifyEmtSimulationMatrix(GuiController &controller,
                                           double y) {
     return controller.createComponent(QString::fromLatin1(kind), x, y);
   };
-  const auto connect = [&controller](const char *kind,
-                                     const QString &component,
+  const auto connect = [&controller](const char *kind, const QString &component,
                                      const QString &bus, int port) {
     controller.connectComponent(QString::fromLatin1(kind), component, bus,
                                 port);
@@ -56,8 +56,7 @@ int verifyEmtSimulationMatrix(GuiController &controller,
   const auto connectTwo = [&controller](
                               const char *kind, const QString &component,
                               const QString &from, const QString &to) {
-    controller.connectComponent(QString::fromLatin1(kind), component, from,
-                                0);
+    controller.connectComponent(QString::fromLatin1(kind), component, from, 0);
     controller.connectComponent(QString::fromLatin1(kind), component, to, 1);
   };
   const QList<Scenario> scenarios{
@@ -110,8 +109,7 @@ int verifyEmtSimulationMatrix(GuiController &controller,
          const QString high = addBus(0.25, 0.5);
          const QString low = addBus(0.75, 0.5);
          const QString source = addComponent("network-injection", 0.15, 0.5);
-         const QString transformer =
-             addComponent("ssn-transformer", 0.5, 0.5);
+         const QString transformer = addComponent("ssn-transformer", 0.5, 0.5);
          const QString load = addComponent("ssn-impedance-load", 0.85, 0.5);
          connect("network-injection", source, high, 0);
          connectTwo("ssn-transformer", transformer, high, low);
@@ -141,12 +139,11 @@ int verifyEmtSimulationMatrix(GuiController &controller,
          controller.setComponentValue("ssn-gfm", gfm, "virtualInertia", 0.3);
          controller.setComponentValue("ssn-gfm", gfm, "dampingCoefficient",
                                       24.5);
-         controller.setComponentValue("ssn-gfm", gfm, "voltageDroopGain",
-                                      0.08);
+         controller.setComponentValue("ssn-gfm", gfm, "voltageDroopGain", 0.08);
          controller.setComponentValue("ssn-gfm", gfm, "reactiveIntegralGain",
                                       0.35);
-         controller.setComponentValue("ssn-gfm", gfm,
-                                      "reactivePowerDroopGain", 0.07);
+         controller.setComponentValue("ssn-gfm", gfm, "reactivePowerDroopGain",
+                                      0.07);
          controller.setComponentValue("ssn-gfm", gfm, "reactiveDroopCutoffHz",
                                       12.0);
          connect("network-injection", source, bus1, 0);
@@ -173,16 +170,14 @@ int verifyEmtSimulationMatrix(GuiController &controller,
   for (const Scenario &scenario : scenarios) {
     controller.createNewModel();
     controller.setMode(QStringLiteral("EMT"));
-    controller.setConfigurationValue(QStringLiteral("timeStepSeconds"),
-                                     50e-6);
+    controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 50e-6);
     controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
                                      0.02);
     scenario.build();
     bool propertiesPanelWorked = true;
     int visibleGfmProperties = 0;
     if (scenario.name.contains(QStringLiteral("grid-forming inverter"))) {
-      auto *window =
-          qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+      auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
       const QVariantList components =
           controller.configuration()
               .value(QStringLiteral("emt3Components"))
@@ -197,8 +192,7 @@ int verifyEmtSimulationMatrix(GuiController &controller,
       if (window) {
         window->setWidth(1200);
         window->setProperty("selectedComponentId", gfmId);
-        window->setProperty("selectedComponentKind",
-                            QStringLiteral("ssn-gfm"));
+        window->setProperty("selectedComponentKind", QStringLiteral("ssn-gfm"));
       }
       QCoreApplication::processEvents();
       for (const QString &key : {QStringLiteral("virtualInertia"),
@@ -223,8 +217,7 @@ int verifyEmtSimulationMatrix(GuiController &controller,
              .value(QStringLiteral("events"))
              .toList()
              .isEmpty()) {
-      auto *window =
-          qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+      auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
       QQuickItem *eventsButton =
           window ? findVisualItem(window->contentItem(),
                                   QStringLiteral("eventsPanelButton"))
@@ -235,18 +228,17 @@ int verifyEmtSimulationMatrix(GuiController &controller,
       eventsPopup =
           window ? window->findChild<QObject *>(QStringLiteral("eventsPopup"))
                  : nullptr;
-      QQuickItem *canvas =
-          window ? findVisualItem(window->contentItem(),
-                                  QStringLiteral("networkCanvas"))
-                 : nullptr;
+      QQuickItem *canvas = window
+                               ? findVisualItem(window->contentItem(),
+                                                QStringLiteral("networkCanvas"))
+                               : nullptr;
       QQuickItem *resultsDock =
           window ? findVisualItem(window->contentItem(),
                                   QStringLiteral("resultsDock"))
                  : nullptr;
-      eventPanelWorked = eventsPopup &&
-                         eventsPopup->property("visible").toBool() &&
-                         canvas && canvas->isVisible() && resultsDock &&
-                         resultsDock->isVisible();
+      eventPanelWorked =
+          eventsPopup && eventsPopup->property("visible").toBool() && canvas &&
+          canvas->isVisible() && resultsDock && resultsDock->isVisible();
     }
     QEventLoop runLoop;
     QTimer timeout;
@@ -290,8 +282,7 @@ int verifyEmtSimulationMatrix(GuiController &controller,
               .arg(scenario.name, controller.errorDetails(),
                    controller.status())
               .arg(results.value(QStringLiteral("sampleCount")).toInt())
-              .arg(
-                  results.value(QStringLiteral("plotSeries")).toList().size())
+              .arg(results.value(QStringLiteral("plotSeries")).toList().size())
               .arg(eventPanelWorked ? QStringLiteral("visible")
                                     : QStringLiteral("not visible"),
                    recentActivity.join(QLatin1Char('\n')));
@@ -300,9 +291,8 @@ int verifyEmtSimulationMatrix(GuiController &controller,
         failedScenarios.last().append(
             QStringLiteral("\nGFM droop properties: found %1 of 6")
                 .arg(visibleGfmProperties));
-      if (QObject *dialog =
-              engine.rootObjects().first()->findChild<QObject *>(
-                  QStringLiteral("simulationErrorDialog")))
+      if (QObject *dialog = engine.rootObjects().first()->findChild<QObject *>(
+              QStringLiteral("simulationErrorDialog")))
         QMetaObject::invokeMethod(dialog, "close");
     }
     if (timeout.isActive())
@@ -318,8 +308,10 @@ int verifyEmtSimulationMatrix(GuiController &controller,
   connect("network-injection", invalidSource, invalidBus, 0);
   connect("gfl", unsupportedGfl, invalidBus, 0);
   controller.runSimulation();
+  const bool unsupportedPreflightCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(&controller);
   const bool usefulFailure =
-      !controller.running() &&
+      unsupportedPreflightCompleted && !controller.running() &&
       controller.errorDetails().contains(unsupportedGfl) &&
       !controller.logs().isEmpty() &&
       controller.logs().first().contains(unsupportedGfl);
@@ -341,6 +333,5 @@ int verifyEmtSimulationMatrix(GuiController &controller,
     output << "  FAIL  " << name << '\n';
   return failedScenarios.isEmpty() && usefulFailure ? EXIT_SUCCESS
                                                     : EXIT_FAILURE;
-
 }
 #endif

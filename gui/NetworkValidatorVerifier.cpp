@@ -1,14 +1,64 @@
 #include "NetworkValidatorVerifier.h"
 
-#include "DpsimEmt3CaseGenerator.h"
+#include "CanvasEventEditor.h"
+#include "DpsimCanvasNetworkAdapter.h"
+#include "DpsimNetworkRunPolicy.h"
 #include "GuiController.h"
+#include "GuiQmlTestSupport.h"
 #include "NetworkValidator.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 int verifyNetworkValidator() {
+  const QVariantMap emptyTopology;
+  const QVariantMap runnableTwoBusTopology{
+      {QStringLiteral("sourceBus"), QStringLiteral("bus1")},
+      {QStringLiteral("buses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("bus2")}}}},
+      {QStringLiteral("lines"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("from"), QStringLiteral("bus1")},
+                       {QStringLiteral("to"), QStringLiteral("bus2")}}}},
+      {QStringLiteral("loads"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("bus"), QStringLiteral("bus2")}}}}};
+  QVariantMap disconnectedTopology = runnableTwoBusTopology;
+  disconnectedTopology.insert(
+      QStringLiteral("buses"),
+      disconnectedTopology.value(QStringLiteral("buses")).toList() +
+          QVariantList{
+              QVariantMap{{QStringLiteral("id"), QStringLiteral("bus3")}}});
+  QVariantList ieee9Buses;
+  for (int bus = 1; bus <= 9; ++bus)
+    ieee9Buses.push_back(
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("BUS%1").arg(bus)}});
+  const QVariantMap ieee9Topology{{QStringLiteral("layoutBuses"), ieee9Buses}};
+  const bool runEligibilityPolicyCasesPass =
+      !GuiNetworkRunPolicy::isRunnableTopology(QStringLiteral("cpp-readonly"),
+                                               emptyTopology, false) &&
+      GuiNetworkRunPolicy::isRunnableTopology(QStringLiteral("cpp-example"),
+                                              emptyTopology, true) &&
+      !GuiNetworkRunPolicy::isRunnableTopology(QStringLiteral("emt3-canvas"),
+                                               emptyTopology, false) &&
+      GuiNetworkRunPolicy::isRunnableTopology(
+          QStringLiteral("emt3-canvas"),
+          QVariantMap{
+              {QStringLiteral("buses"), QVariantList{QVariantMap{}}},
+              {QStringLiteral("emt3Components"), QVariantList{QVariantMap{}}}},
+          false) &&
+      GuiNetworkRunPolicy::isRunnableTopology(
+          QStringLiteral("slack-piline-load"), runnableTwoBusTopology, false) &&
+      !GuiNetworkRunPolicy::isRunnableTopology(
+          QStringLiteral("slack-piline-load"), disconnectedTopology, false) &&
+      GuiNetworkRunPolicy::isRunnableTopology(QStringLiteral("ieee9-pf"),
+                                              ieee9Topology, false) &&
+      GuiNetworkRunPolicy::isRunnableTopology(QStringLiteral("ieee39"),
+                                              emptyTopology, false);
   const QVariantMap validConfiguration{
       {QStringLiteral("timeStepSeconds"), 0.001},
       {QStringLiteral("simulationTimeSeconds"), 0.1},
@@ -205,13 +255,31 @@ int verifyNetworkValidator() {
           .value(QStringLiteral("errors"))
           .toStringList()
           .isEmpty();
-  const bool benchmarkGfmEventRejectedInDp =
-      !NetworkValidator::validate(QStringLiteral("DP"),
-                                  QStringLiteral("ieee39"),
-                                  benchmarkGfmEventConfiguration)
-           .value(QStringLiteral("errors"))
-           .toStringList()
-           .isEmpty();
+  const bool benchmarkGfmEventAcceptedInDp =
+      NetworkValidator::validate(QStringLiteral("DP"), QStringLiteral("ieee39"),
+                                 benchmarkGfmEventConfiguration)
+          .value(QStringLiteral("errors"))
+          .toStringList()
+          .isEmpty();
+  QVariantMap dpGfmTargetConfiguration = benchmarkGfmEventConfiguration;
+  dpGfmTargetConfiguration.insert(QStringLiteral("generators"),
+                                  QVariantList{benchmarkGenerators.last()});
+  dpGfmTargetConfiguration.remove(QStringLiteral("loads"));
+  const CanvasEventCreation dpGfmEvent = CanvasEventEditor::createDefault(
+      QStringLiteral("ieee39"), QStringLiteral("DP"), dpGfmTargetConfiguration,
+      QStringLiteral("setpoint"));
+  const QVariantList dpGfmTargets = CanvasEventEditor::targets(
+      QStringLiteral("ieee39"), QStringLiteral("DP"), dpGfmTargetConfiguration,
+      QStringLiteral("setpoint"));
+  const bool dpGfmTargetAvailable =
+      dpGfmEvent.created &&
+      dpGfmEvent.event.value(QStringLiteral("target")).toString() ==
+          QStringLiteral("benchmark_gfm") &&
+      !dpGfmTargets.isEmpty() &&
+      dpGfmTargets.first().toMap().value(QStringLiteral("kind")).toString() ==
+          QStringLiteral("inverter") &&
+      dpGfmTargets.first().toMap().value(QStringLiteral("name")).toString() ==
+          QStringLiteral("benchmark_gfm · bus1");
   QVariantMap invalidCanvasGfmConfiguration = gfmEventConfiguration;
   invalidCanvasGfmConfiguration.remove(QStringLiteral("events"));
   QVariantList invalidCanvasGfmComponents =
@@ -220,8 +288,7 @@ int verifyNetworkValidator() {
   QVariantMap invalidCanvasGfm = invalidCanvasGfmComponents.first().toMap();
   QVariantMap invalidCanvasGfmParameters =
       invalidCanvasGfm.value(QStringLiteral("parameters")).toMap();
-  invalidCanvasGfmParameters.insert(QStringLiteral("powerFilterCutoffHz"),
-                                    0.0);
+  invalidCanvasGfmParameters.insert(QStringLiteral("powerFilterCutoffHz"), 0.0);
   invalidCanvasGfm.insert(QStringLiteral("parameters"),
                           invalidCanvasGfmParameters);
   invalidCanvasGfmComponents[0] = invalidCanvasGfm;
@@ -256,7 +323,54 @@ int verifyNetworkValidator() {
           .contains(QStringLiteral("GFM 'inv1' has invalid controller"));
   const bool invalidNetworkGfmControllerRejected =
       invalidNetworkGfmErrors.join(QLatin1Char('\n'))
-          .contains(QStringLiteral("GFM 'benchmark_gfm' has invalid controller"));
+          .contains(
+              QStringLiteral("GFM 'benchmark_gfm' has invalid controller"));
+  QVariantMap invalidBandwidthGfmConfiguration = benchmarkGfmEventConfiguration;
+  invalidBandwidthGfmConfiguration.remove(QStringLiteral("events"));
+  QVariantList invalidBandwidthGfmGenerators =
+      invalidBandwidthGfmConfiguration.value(QStringLiteral("generators"))
+          .toList();
+  QVariantMap invalidBandwidthGfm =
+      invalidBandwidthGfmGenerators.last().toMap();
+  invalidBandwidthGfm.insert(
+      QStringLiteral("modelParameters"),
+      QVariantMap{{QStringLiteral("voltageBandwidthHz"), 0.0}});
+  invalidBandwidthGfmGenerators.last() = invalidBandwidthGfm;
+  invalidBandwidthGfmConfiguration.insert(QStringLiteral("generators"),
+                                          invalidBandwidthGfmGenerators);
+  const QStringList invalidBandwidthGfmErrors =
+      NetworkValidator::validate(QStringLiteral("EMT"),
+                                 QStringLiteral("ieee39"),
+                                 invalidBandwidthGfmConfiguration)
+          .value(QStringLiteral("errors"))
+          .toStringList();
+  const bool invalidNetworkGfmBandwidthRejected =
+      invalidBandwidthGfmErrors.join(QLatin1Char('\n'))
+          .contains(
+              QStringLiteral("GFM 'benchmark_gfm' has invalid controller"));
+  QVariantMap infiniteFilterGfmConfiguration = benchmarkGfmEventConfiguration;
+  infiniteFilterGfmConfiguration.remove(QStringLiteral("events"));
+  QVariantList infiniteFilterGfmGenerators =
+      infiniteFilterGfmConfiguration.value(QStringLiteral("generators"))
+          .toList();
+  QVariantMap infiniteFilterGfm = infiniteFilterGfmGenerators.last().toMap();
+  infiniteFilterGfm.insert(
+      QStringLiteral("modelParameters"),
+      QVariantMap{{QStringLiteral("filterInductanceH"),
+                   std::numeric_limits<double>::infinity()}});
+  infiniteFilterGfmGenerators.last() = infiniteFilterGfm;
+  infiniteFilterGfmConfiguration.insert(QStringLiteral("generators"),
+                                        infiniteFilterGfmGenerators);
+  const QStringList infiniteFilterGfmErrors =
+      NetworkValidator::validate(QStringLiteral("EMT"),
+                                 QStringLiteral("ieee39"),
+                                 infiniteFilterGfmConfiguration)
+          .value(QStringLiteral("errors"))
+          .toStringList();
+  const bool infiniteNetworkGfmFilterRejected =
+      infiniteFilterGfmErrors.join(QLatin1Char('\n'))
+          .contains(
+              QStringLiteral("GFM 'benchmark_gfm' has invalid controller"));
   const QStringList invalidErrors =
       invalid.value(QStringLiteral("errors")).toStringList();
   const QStringList invalidComponentIds =
@@ -341,9 +455,11 @@ int verifyNetworkValidator() {
   preflightController.setConfigurationValue(QStringLiteral("timeStepSeconds"),
                                             -1.0);
   preflightController.runSimulation();
+  const bool invalidPreflightCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(&preflightController);
   const QStringList preflightLogs = preflightController.logs();
   const bool rejectedBeforeLaunch =
-      !preflightController.running() &&
+      invalidPreflightCompleted && !preflightController.running() &&
       preflightController.errorTitle() ==
           QStringLiteral("Check the model before running") &&
       preflightController.errorDetails().contains(
@@ -362,7 +478,11 @@ int verifyNetworkValidator() {
       disconnectedComponentController.createComponent(QStringLiteral("pi-line"),
                                                       0.5, 0.5);
   disconnectedComponentController.runSimulation();
+  const bool disconnectedPreflightCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(
+          &disconnectedComponentController);
   const bool disconnectedComponentHighlighted =
+      disconnectedPreflightCompleted &&
       !disconnectedComponentController.running() &&
       disconnectedComponentController.validationComponentIds().contains(
           disconnectedLine);
@@ -378,11 +498,55 @@ int verifyNetworkValidator() {
       QStringLiteral("voltage-source-norton"), invalidSource,
       QStringLiteral("resistanceOhm"), 0.0);
   invalidParameterController.runSimulation();
+  const bool invalidParameterPreflightCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(
+          &invalidParameterController);
   const bool invalidParameterHighlighted =
+      invalidParameterPreflightCompleted &&
       !invalidParameterController.running() &&
       invalidParameterController.validationComponentIds().contains(
           invalidSource) &&
       invalidParameterController.errorDetails().contains(invalidSource);
+  GuiController cancelledPreflightController;
+  cancelledPreflightController.runSimulation();
+  const bool preparationWasExposed =
+      cancelledPreflightController.simulationPreflighting() &&
+      cancelledPreflightController.running();
+  cancelledPreflightController.stopPreview();
+  const bool cancelledPreparationCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(
+          &cancelledPreflightController);
+  const QStringList cancelledPreparationLogs =
+      cancelledPreflightController.logs();
+  const bool preparationCancelledWithoutLaunch =
+      preparationWasExposed && cancelledPreparationCompleted &&
+      !cancelledPreflightController.running() &&
+      cancelledPreflightController.status().contains(
+          QStringLiteral("cancelled"), Qt::CaseInsensitive) &&
+      std::none_of(cancelledPreparationLogs.cbegin(),
+                   cancelledPreparationLogs.cend(), [](const QString &line) {
+                     return line.contains(QStringLiteral("Starting run "));
+                   });
+  GuiController stalePreflightController;
+  stalePreflightController.runSimulation();
+  stalePreflightController.setConfigurationValue(
+      QStringLiteral("simulationTimeSeconds"), 0.02);
+  const bool stalePreparationCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(&stalePreflightController);
+  const QStringList stalePreparationLogs = stalePreflightController.logs();
+  const bool stalePreparationWasDiscarded =
+      stalePreparationCompleted && !stalePreflightController.running() &&
+      stalePreflightController.status().contains(QStringLiteral("case changed"),
+                                                 Qt::CaseInsensitive) &&
+      std::none_of(stalePreparationLogs.cbegin(), stalePreparationLogs.cend(),
+                   [](const QString &line) {
+                     return line.contains(QStringLiteral("Starting run "));
+                   });
+  const bool validationHighlightClearedAfterEdit =
+      invalidParameterController.setComponentValue(
+          QStringLiteral("voltage-source-norton"), invalidSource,
+          QStringLiteral("resistanceOhm"), 1.0) &&
+      invalidParameterController.validationComponentIds().isEmpty();
   GuiController signedPhaseShiftController;
   signedPhaseShiftController.setTemplateId(QStringLiteral("emt3-canvas"));
   const QString phaseBusA = signedPhaseShiftController.createComponent(
@@ -417,7 +581,7 @@ int verifyNetworkValidator() {
           .join(QLatin1Char('\n'))
           .contains(QStringLiteral("unsupportedParameter"));
   const QVariantMap phaseNetwork =
-      DpsimEmt3CaseGenerator::toNetworkConfiguration(
+      DpsimCanvasNetworkAdapter::toNetworkConfiguration(
           signedPhaseShiftController.configuration());
   const QVariantMap translatedConfiguration =
       phaseNetwork.value(QStringLiteral("configuration")).toMap();
@@ -448,14 +612,18 @@ int verifyNetworkValidator() {
       !excessiveStepsRejected || !rejectedBeforeLaunch ||
       !inverterEventAccepted || !inverterEventRejectedInDp ||
       !gfmEventAccepted || !benchmarkGfmEventAccepted ||
-      !benchmarkGfmEventRejectedInDp || !danglingBusRejected ||
-      !invalidCanvasGfmControllerRejected ||
+      !benchmarkGfmEventAcceptedInDp || !dpGfmTargetAvailable ||
+      !danglingBusRejected || !invalidCanvasGfmControllerRejected ||
       !invalidNetworkGfmControllerRejected ||
-      !oneBusGroundingAccepted || !danglingBenchmarkReferenceRejected ||
+      !invalidNetworkGfmBandwidthRejected ||
+      !infiniteNetworkGfmFilterRejected || !oneBusGroundingAccepted ||
+      !danglingBenchmarkReferenceRejected ||
       !missingPowerFlowReferenceRejected || !gfmPowerFlowReferenceAccepted ||
       !benchmarkValidationErrors.isEmpty() || !unsupportedComponentRejected ||
       !disconnectedComponentHighlighted || !invalidParameterHighlighted ||
-      !signedPhaseShiftPropagated || !invalidComponentEditReported) {
+      !preparationCancelledWithoutLaunch || !stalePreparationWasDiscarded ||
+      !validationHighlightClearedAfterEdit || !signedPhaseShiftPropagated ||
+      !invalidComponentEditReported || !runEligibilityPolicyCasesPass) {
     std::cerr
         << "Network validator failed: valid=" << validAccepted
         << ", invalid=" << invalidRejected << ", PF events=" << pfEventRejected
@@ -464,11 +632,19 @@ int verifyNetworkValidator() {
         << ", EMT inverter event=" << inverterEventAccepted
         << ", EMT GFM event=" << gfmEventAccepted
         << ", benchmark generator-list GFM event=" << benchmarkGfmEventAccepted
-        << ", benchmark DP GFM rejection=" << benchmarkGfmEventRejectedInDp
+        << ", benchmark DP GFM acceptance=" << benchmarkGfmEventAcceptedInDp
+        << ", DP GFM event target=" << dpGfmTargetAvailable
+        << " (created=" << dpGfmEvent.created << ", target="
+        << dpGfmEvent.event.value(QStringLiteral("target"))
+               .toString()
+               .toStdString()
+        << ", message=" << dpGfmEvent.message.toStdString() << ")"
         << ", invalid canvas GFM settings="
         << invalidCanvasGfmControllerRejected
         << ", invalid network GFM settings="
         << invalidNetworkGfmControllerRejected
+        << ", invalid GFM bandwidth=" << invalidNetworkGfmBandwidthRejected
+        << ", infinite GFM filter value=" << infiniteNetworkGfmFilterRejected
         << ", DP inverter rejection=" << inverterEventRejectedInDp
         << ", dangling bus=" << danglingBusRejected
         << ", one-bus grounded branch=" << oneBusGroundingAccepted
@@ -482,9 +658,12 @@ int verifyNetworkValidator() {
         << ", disconnected component highlighted="
         << disconnectedComponentHighlighted
         << ", invalid parameter highlighted=" << invalidParameterHighlighted
+        << ", validation highlight cleared after edit="
+        << validationHighlightClearedAfterEdit
         << ", signed transformer phase shift propagated="
         << signedPhaseShiftPropagated
         << ", rejected component edit reported=" << invalidComponentEditReported
+        << ", topology run eligibility=" << runEligibilityPolicyCasesPass
         << ", phase connections=" << phaseBusA.toStdString() << ","
         << phaseBusB.toStdString() << ", source=" << phaseSource.toStdString()
         << ", transformer=" << phaseTransformer.toStdString()
@@ -507,7 +686,9 @@ int verifyNetworkValidator() {
                "grounded branches accepted; oversized runs rejected before "
                "PF reference sources validated; "
                "solver start; IEEE 9/39/118 pass PF/DP/EMT preflight; "
-               "supported VSI/GFM P/Q setpoints accepted in EMT only; signed "
+               "source-aware topology run eligibility; "
+               "VSI P/Q setpoints accepted in EMT and GFM P/Q setpoints in "
+               "DP/EMT; signed "
                "transformer phase shift reaches PF/DP network input\n";
   return EXIT_SUCCESS;
 }

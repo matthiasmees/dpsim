@@ -30,6 +30,7 @@ struct LineSpec {
   Real capacitance = kCapacitance;
   QString modelKind;
   QString name;
+  Real conductance = 1e-6;
 };
 struct LoadSpec {
   QString id, bus;

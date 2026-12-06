@@ -71,7 +71,20 @@ jobs:
             -DFETCH_GRID_DATA=OFF
         - name: Build GUI
           shell: bash
-          run: cmake --build build-gui --target dpsim-gui --parallel 2
+          run: >-
+            cmake --build build-gui --target dpsim-gui
+            dpsim-gui-network-library-store-tests
+            dpsim-gui-cpp-example-catalog-tests
+            dpsim-gui-cpp-example-import-tests
+            dpsim-gui-zip-archive-tests dpsim-gui-project-document-tests
+            dpsim-gui-layout-result-applier-tests dpsim-gui-paths-tests
+            dpsim-gui-csv-export-tests dpsim-gui-process-output-capture-tests
+            dpsim-gui-process-control-tests dpsim-gui-process-environment-tests
+            dpsim-gui-time-series-csv-reader-tests
+            dpsim-gui-settings-store-tests
+            dpsim-gui-network-source-adapter-tests
+            dpsim-gui-gfm-parameter-scaling-tests
+            --parallel 2
         - name: Install GUI component
           shell: bash
           run: cmake --install build-gui --prefix "$GITHUB_WORKSPACE/gui-package" --component DPsimGUI
@@ -81,15 +94,20 @@ jobs:
             cmake -DPREFIX="$GITHUB_WORKSPACE/gui-package"
             -DBUILD_ROOT="$GITHUB_WORKSPACE/build-gui"
             -P gui/VerifyGuiInstall.cmake
-        - name: Run platform smoke tests
-          if: runner.os != 'Linux'
-          shell: bash
-          run: ctest --test-dir build-gui --output-on-failure -R 'dpsim-gui-(cim-import|ieee118-open|theme-consistency)'
         - name: Run cross-platform GUI parity tests
           shell: bash
           run: >-
             ctest --test-dir build-gui --output-on-failure --parallel 2
-            -R 'dpsim-gui-(cpp-readonly-import|cpp-import-export|cpp-import-path|case-file-roundtrip|project-persistence|component-drop|component-port-connection|large-network-interactions|layout-zoom-stress|power-flow-roles|network-validator|logging-checkbox|logging-settings|plot-render-cache|plot-workspace|sequential-runs|emt3-canvas-ui|emt-simulation-matrix|cim-canvas-ieee(9|39|118)|cim-import|ieee118-open|theme-consistency)'
+            -R '^dpsim-gui-'
+        - name: Run installed macOS application checks
+          if: runner.os == 'macOS'
+          shell: bash
+          env:
+            QT_QPA_PLATFORM: offscreen
+          run: |
+            app="$GITHUB_WORKSPACE/gui-package/dpsim-gui.app/Contents/MacOS/dpsim-gui"
+            "$app" --verify-theme-consistency
+            "$app" --run-case PF ieee9-pf
         - name: Run installed Linux application checks
           if: runner.os == 'Linux'
           shell: bash
@@ -129,3 +147,13 @@ jobs:
               exit 1
             fi
             echo "Desktop entry kept dpsim-gui running through startup."
+        - name: Run installed Windows application checks
+          if: runner.os == 'Windows'
+          shell: bash
+          env:
+            QT_QPA_PLATFORM: offscreen
+          run: |
+            prefix="$GITHUB_WORKSPACE/gui-package"
+            export PATH="$prefix/bin:$PATH"
+            "$prefix/bin/dpsim-gui.exe" --verify-theme-consistency
+            "$prefix/bin/dpsim-gui.exe" --run-case PF ieee9-pf

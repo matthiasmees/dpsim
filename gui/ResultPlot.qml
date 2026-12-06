@@ -1,5 +1,6 @@
 import QtQuick
 import "EngineeringUnits.js" as EngineeringUnits
+import "PlotRenderData.js" as PlotRenderData
 
 Rectangle {
 	id: card
@@ -27,71 +28,65 @@ Rectangle {
 	property var cachedUnitScale: ({factor: 1, unit: ""})
 	property real cachedRangeLow: Infinity
 	property real cachedRangeHigh: -Infinity
+	property var primaryExtremaIndex: null
+	property var overlayExtremaIndexes: []
 	property var primaryEnvelope: []
 	property var overlayEnvelopes: []
 	property int renderCacheColumns: 0
 	property int renderCacheGeneration: 0
+	property int rangeCacheGeneration: 0
 	property point zoomStart: Qt.point(-1, -1)
 	property point zoomCurrent: Qt.point(-1, -1)
 	property point panTranslation: Qt.point(0, 0)
 	property bool selectingZoom: false
-	function rebuildRenderCache() {
+	function rebuildRangeCache() {
+		var samples = values || [], overlayList = overlays || []
+		var unitScale = EngineeringUnits.plotScale(samples, unit, overlayList)
+		var low = primaryExtremaIndex
+			? primaryExtremaIndex.minimumValue * unitScale.factor : Infinity
+		var high = primaryExtremaIndex
+			? primaryExtremaIndex.maximumValue * unitScale.factor : -Infinity
+		for (var overlayIndex = 0; overlayIndex < overlayExtremaIndexes.length; overlayIndex++) {
+			var extrema = overlayExtremaIndexes[overlayIndex]
+			low = Math.min(low, extrema.minimumValue * unitScale.factor)
+			high = Math.max(high, extrema.maximumValue * unitScale.factor)
+		}
+		cachedUnitScale = unitScale
+		cachedRangeLow = low
+		cachedRangeHigh = high
+		rangeCacheGeneration++
+	}
+	function rebuildExtremaCache() {
+		var overlayList = overlays || []
+		primaryExtremaIndex = PlotRenderData.buildExtremaIndex(values || [])
+		var indexes = []
+		for (var overlayIndex = 0; overlayIndex < overlayList.length; overlayIndex++)
+			indexes.push(PlotRenderData.buildExtremaIndex(overlayList[overlayIndex].values || []))
+		overlayExtremaIndexes = indexes
+	}
+	function rebuildEnvelopeCache() {
 		var samples = values || [], overlayList = overlays || []
 		var canvasWidth = plot ? plot.width : Math.max(1, width - 20)
 		var left = Math.min(62, Math.max(48, canvasWidth * 0.16))
 		var right = Math.max(left + 20, canvasWidth - 10)
 		var columns = Math.max(1, Math.floor(right - left))
-		var unitScale = EngineeringUnits.plotScale(samples, unit, overlayList)
-		var low = Infinity, high = -Infinity
-		function scan(valuesToScan) {
-			for (var i = 0; i < valuesToScan.length; i++) {
-				var value = Number(valuesToScan[i]) * unitScale.factor
-				if (!isFinite(value)) continue
-				low = Math.min(low, value); high = Math.max(high, value)
-			}
-		}
-		scan(samples)
 		var newOverlayEnvelopes = []
 		for (var overlayIndex = 0; overlayIndex < overlayList.length; overlayIndex++) {
 			var overlayValues = overlayList[overlayIndex].values || []
-			scan(overlayValues)
-			newOverlayEnvelopes.push(buildEnvelope(overlayValues, columns))
+			newOverlayEnvelopes.push(PlotRenderData.buildEnvelope(
+				overlayValues, columns, xViewStart, xViewEnd,
+				overlayExtremaIndexes[overlayIndex]))
 		}
-		cachedUnitScale = unitScale
-		cachedRangeLow = low
-		cachedRangeHigh = high
-		primaryEnvelope = buildEnvelope(samples, columns)
+		primaryEnvelope = PlotRenderData.buildEnvelope(
+			samples, columns, xViewStart, xViewEnd, primaryExtremaIndex)
 		overlayEnvelopes = newOverlayEnvelopes
 		renderCacheColumns = columns
 		renderCacheGeneration++
 	}
-	function buildEnvelope(samples, columns) {
-		var count = samples.length
-		if (count <= columns * 2) return []
-		var first = Math.max(0, Math.min(count - 1, Math.floor(xViewStart * (count - 1))))
-		var last = Math.max(first, Math.min(count - 1, Math.ceil(xViewEnd * (count - 1))))
-		var visibleCount = last - first + 1
-		var bucketCount = Math.max(1, Math.min(columns, visibleCount))
-		var envelope = []
-		for (var bucket = 0; bucket < bucketCount; bucket++) {
-			var start = first + Math.floor(bucket * visibleCount / bucketCount)
-			var end = Math.max(start + 1, first + Math.floor((bucket + 1) * visibleCount / bucketCount))
-			var minIndex = -1, maxIndex = -1, minValue = Infinity, maxValue = -Infinity
-			for (var index = start; index < Math.min(last + 1, end); index++) {
-				var value = Number(samples[index])
-				if (!isFinite(value)) continue
-				if (value < minValue) { minValue = value; minIndex = index }
-				if (value > maxValue) { maxValue = value; maxIndex = index }
-			}
-			if (minIndex >= 0)
-				envelope.push({
-					column: bucketCount <= 1 ? Math.floor(columns / 2)
-						: Math.round(bucket * (columns - 1) / (bucketCount - 1)),
-					minIndex: minIndex, maxIndex: maxIndex,
-					minValue: minValue, maxValue: maxValue
-				})
-		}
-		return envelope
+	function rebuildRenderCache() {
+		rebuildExtremaCache()
+		rebuildRangeCache()
+		rebuildEnvelopeCache()
 	}
 	function zoomX(factor) {
 		var center = (xViewStart + xViewEnd) / 2
@@ -144,22 +139,8 @@ Rectangle {
 			var plotOverlays = card.overlays || []
 			var unitScale = card.cachedUnitScale
 			function displayValue(value) { return Number(value) * unitScale.factor }
-			function tickText(value) {
-				if (!isFinite(value)) return "—"
-				if (Math.abs(value) >= 10000 || (Math.abs(value) > 0 && Math.abs(value) < 0.001))
-					return value.toExponential(1)
-				return Number(value.toPrecision(5)).toString()
-			}
-			function niceStep(rawStep) {
-				if (!isFinite(rawStep) || rawStep <= 0) return 1
-				var magnitude = Math.pow(10, Math.floor(Math.log(rawStep) / Math.LN10))
-				var normalized = rawStep / magnitude
-				var rounded = normalized <= 1 ? 1
-					: (normalized <= 2 ? 2
-					: (normalized <= 2.5 ? 2.5
-					: (normalized <= 5 ? 5 : 10)))
-				return rounded * magnitude
-			}
+			function tickText(value) { return PlotRenderData.tickText(value) }
+			function niceStep(rawStep) { return PlotRenderData.niceStep(rawStep) }
 			c.font = "10px sans-serif"
 			c.fillStyle = card.textColor
 			c.textAlign = "left"
@@ -418,7 +399,7 @@ Rectangle {
 			}
 		}
 		Component.onCompleted: { card.rebuildRenderCache(); requestPaint() }
-		onWidthChanged: { card.rebuildRenderCache(); requestPaint() }
+		onWidthChanged: { card.rebuildEnvelopeCache(); requestPaint() }
 		onHeightChanged: requestPaint()
 	}
 	HoverHandler {
@@ -479,12 +460,12 @@ Rectangle {
 	Connections {
 		target: card
 		function onValuesChanged() { card.rebuildRenderCache(); plot.requestPaint() }
-		function onTimesChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onTimesChanged() { plot.requestPaint() }
 		function onOverlaysChanged() { card.rebuildRenderCache(); plot.requestPaint() }
-		function onUnitChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onUnitChanged() { card.rebuildRangeCache(); plot.requestPaint() }
 		function onLabelsChanged() { plot.requestPaint() }
-		function onXViewStartChanged() { card.rebuildRenderCache(); plot.requestPaint() }
-		function onXViewEndChanged() { card.rebuildRenderCache(); plot.requestPaint() }
+		function onXViewStartChanged() { card.rebuildEnvelopeCache(); plot.requestPaint() }
+		function onXViewEndChanged() { card.rebuildEnvelopeCache(); plot.requestPaint() }
 		function onYViewStartChanged() { plot.requestPaint() }
 		function onYViewEndChanged() { plot.requestPaint() }
 		function onSelectingZoomChanged() { plot.requestPaint() }

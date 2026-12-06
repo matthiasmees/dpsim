@@ -3,29 +3,45 @@ import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 
 Rectangle {
+    id: applicationHeader
     objectName: "applicationHeader"
-    property var hostWindow
     property var controller
+    property var documentActions
+    property var runEligibility
+    property var networkConfiguration: ({})
+    property bool compact: false
+    property bool dark: false
+    property bool genericCxxExample: false
+    property bool eventsPanelOpen: false
+    property bool settingsPanelOpen: false
+    property bool parameterTableExpanded: false
+    property color panelColor
+    property color lineColor
+    property color textColor
+    property color mutedColor
+    property color accentColor
+    property color accentSoftColor
     property var dialogs: ({})
     property var actions: ({})
     property var shortcutHints: ({})
+    signal parameterTableToggleRequested()
 
 
 
 			Layout.fillWidth: true
 			Layout.preferredHeight: 62
-			color: hostWindow.colorPanel
-			border.color: hostWindow.colorLine
+			color: applicationHeader.panelColor
+			border.color: applicationHeader.lineColor
 			RowLayout {
 				anchors.fill: parent
 				anchors.leftMargin: 18
 				anchors.rightMargin: 16
-				spacing: hostWindow.compact ? 5 : 12
+				spacing: applicationHeader.compact ? 5 : 12
 				Image {
 					objectName: "dpsimBrandIcon"
-					Layout.preferredWidth: hostWindow.compact ? 28 : 36
-					Layout.preferredHeight: hostWindow.compact ? 28 : 36
-					source: hostWindow.dark ? "assets/dpsim_icon_dark.png" : "assets/dpsim_icon_light.png"
+					Layout.preferredWidth: applicationHeader.compact ? 28 : 36
+					Layout.preferredHeight: applicationHeader.compact ? 28 : 36
+					source: applicationHeader.dark ? "assets/dpsim_icon_dark.png" : "assets/dpsim_icon_light.png"
 					sourceSize.width: 72
 					sourceSize.height: 72
 					smooth: true
@@ -33,10 +49,10 @@ Rectangle {
 				}
 				ColumnLayout {
 					spacing: 1
-					Label { text: "DPsim"; color: hostWindow.colorText; font.pixelSize: hostWindow.compact ? 14 : 18; font.weight: Font.DemiBold }
-					Label { visible: !hostWindow.compact; text: "POWER SYSTEM STUDIO"; color: hostWindow.colorMuted; font.pixelSize: 9; font.letterSpacing: 1.4 }
+					Label { text: "DPsim"; color: applicationHeader.textColor; font.pixelSize: applicationHeader.compact ? 14 : 18; font.weight: Font.DemiBold }
+					Label { visible: !applicationHeader.compact; text: "POWER SYSTEM STUDIO"; color: applicationHeader.mutedColor; font.pixelSize: 9; font.letterSpacing: 1.4 }
 				}
-				Rectangle { visible: !hostWindow.compact; Layout.preferredWidth: 1; Layout.preferredHeight: 30; color: hostWindow.colorLine; Layout.leftMargin: 8; Layout.rightMargin: 4 }
+				Rectangle { visible: !applicationHeader.compact; Layout.preferredWidth: 1; Layout.preferredHeight: 30; color: applicationHeader.lineColor; Layout.leftMargin: 8; Layout.rightMargin: 4 }
 				ToolButton {
 					objectName: "fileMenuButton"
 					text: "File ▾"
@@ -44,8 +60,8 @@ Rectangle {
 					Menu {
 						id: fileMenuPopup
 						objectName: "fileMenu"
-						MenuItem { text: "New blank model"; onTriggered: hostWindow.requestNewModel(false) }
-						MenuItem { text: "New guided starter circuit"; onTriggered: hostWindow.requestNewModel(true) }
+						MenuItem { text: "New blank model"; onTriggered: documentActions.requestNewModel(false) }
+						MenuItem { text: "New guided starter circuit"; onTriggered: documentActions.requestNewModel(true) }
 						MenuSeparator {}
 						MenuItem { action: actions.open; text: actions.open.text + "\t" + shortcutHints.open.nativeText }
 						MenuItem { objectName: "networkLibraryMenuItem"; text: "Network Library…"; onTriggered: { dialogs.networkLibrary.show(); dialogs.networkLibrary.raise(); dialogs.networkLibrary.requestActivate() } }
@@ -99,9 +115,9 @@ Rectangle {
 						Menu {
 							objectName: "loadBuiltInMenu"
 							title: "Load built-in"
-							MenuItem { text: "IEEE 9-bus"; onTriggered: hostWindow.requestCimDemoLoad("ieee9") }
-							MenuItem { text: "IEEE 39-bus"; onTriggered: hostWindow.requestCimDemoLoad("ieee39") }
-							MenuItem { text: "IEEE 118-bus"; onTriggered: hostWindow.requestCimDemoLoad("ieee118") }
+							MenuItem { text: "IEEE 9-bus"; onTriggered: documentActions.requestCimDemoLoad("ieee9") }
+							MenuItem { text: "IEEE 39-bus"; onTriggered: documentActions.requestCimDemoLoad("ieee39") }
+							MenuItem { text: "IEEE 118-bus"; onTriggered: documentActions.requestCimDemoLoad("ieee118") }
 						}
 						MenuSeparator {}
 						MenuItem { objectName: "importGridMenuItem"; text: "Import grid…"; onTriggered: dialogs.importCim.open() }
@@ -114,14 +130,14 @@ Rectangle {
 						}
 					}
 				}
-				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: hostWindow.eventsPanelOpen; onClicked: { if (dialogs.events.visible) dialogs.events.close(); else { dialogs.settings.close(); dialogs.logging.close(); dialogs.events.open() } } }
+				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: applicationHeader.eventsPanelOpen; onClicked: { if (dialogs.events.visible) dialogs.events.close(); else { dialogs.settings.close(); dialogs.logging.close(); dialogs.events.open() } } }
 				Button { objectName: "loggingMenuButton"; text: "Logging ▾"; highlighted: dialogs.logging.visible; onClicked: { if (dialogs.logging.visible) dialogs.logging.close(); else { dialogs.settings.close(); dialogs.events.close(); dialogs.logging.open() } } }
-				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: hostWindow.settingsPanelOpen; onClicked: { if (dialogs.settings.visible) dialogs.settings.close(); else { dialogs.events.close(); dialogs.logging.close(); dialogs.settings.open() } } }
-				Button { objectName: "parameterTableButton"; text: "Parameters"; highlighted: hostWindow.parameterTableExpanded; onClicked: hostWindow.parameterTableExpanded = !hostWindow.parameterTableExpanded }
+				Button { objectName: "settingsPanelButton"; text: "Settings"; highlighted: applicationHeader.settingsPanelOpen; onClicked: { if (dialogs.settings.visible) dialogs.settings.close(); else { dialogs.events.close(); dialogs.logging.close(); dialogs.settings.open() } } }
+				Button { objectName: "parameterTableButton"; text: "Parameters"; highlighted: applicationHeader.parameterTableExpanded; onClicked: parameterTableToggleRequested() }
 				ComboBox {
 					id: modeBox
-					visible: !hostWindow.isGenericCxxExample()
-					Layout.preferredWidth: hostWindow.compact ? 80 : 138
+					visible: !applicationHeader.genericCxxExample
+					Layout.preferredWidth: applicationHeader.compact ? 80 : 138
 					model: {
 						for (var i = 0; i < controller.templates.length; ++i) {
 							var entry = controller.templates[i]
@@ -136,79 +152,79 @@ Rectangle {
 					ToolTip.visible: hovered
 				}
 				Button {
-					text: controller.previewing ? (hostWindow.compact ? "…" : "Preparing…") : (controller.running ? (hostWindow.compact ? "…" : "Running…") : (hostWindow.compact ? "▶ Run" : (hostWindow.isGenericCxxExample() ? "▶   Run example" : "▶   Run " + controller.mode)))
+					text: controller.previewing || controller.simulationPreflighting ? (applicationHeader.compact ? "…" : "Preparing…") : (controller.running ? (applicationHeader.compact ? "…" : "Running…") : (applicationHeader.compact ? "▶ Run" : (applicationHeader.genericCxxExample ? "▶   Run example" : "▶   Run " + controller.mode)))
 					highlighted: true
-					enabled: !controller.previewing && hostWindow.canRunCase()
+					enabled: !controller.previewing && !controller.simulationPreflighting && runEligibility.canRunCase()
 					onClicked: controller.runSimulation()
-					ToolTip.text: hostWindow.isGenericCxxExample() ? "Build if needed and run this C++ example as authored" : "Run the selected C++ case in " + controller.mode + " mode"
+					ToolTip.text: applicationHeader.genericCxxExample ? "Build if needed and run this C++ example as authored" : "Run the selected C++ case in " + controller.mode + " mode"
 					ToolTip.visible: hovered
 				}
-				Button { text: hostWindow.compact ? "■" : "■   Stop"; enabled: controller.running && (hostWindow.isGenericCxxExample() || controller.mode !== "PF"); onClicked: controller.stopPreview(); ToolTip.text: hostWindow.isGenericCxxExample() ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"; ToolTip.visible: hovered }
+				Button { text: controller.simulationPreflighting ? "Cancel" : (applicationHeader.compact ? "■" : "■   Stop"); enabled: controller.running && (controller.simulationPreflighting || applicationHeader.genericCxxExample || controller.mode !== "PF"); onClicked: controller.stopPreview(); ToolTip.text: controller.simulationPreflighting ? "Cancel simulation preparation" : (applicationHeader.genericCxxExample ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"); ToolTip.visible: hovered }
 				ProgressBar {
 					id: runProgress
 					visible: controller.running
-					Layout.preferredWidth: hostWindow.compact ? 52 : 88
+					Layout.preferredWidth: applicationHeader.compact ? 52 : 88
 					from: 0; to: 1
 					value: controller.progress
-					indeterminate: controller.progressIndeterminate
-					Accessible.name: controller.progressIndeterminate ? "Simulation in progress" : "Simulation progress"
-					ToolTip.text: controller.progressIndeterminate ? "The solver is working; percentage progress is unavailable for this run type" : Math.round(controller.progress * 100) + "% complete"
+					indeterminate: controller.simulationPreflighting || controller.progressIndeterminate
+					Accessible.name: controller.simulationPreflighting ? "Preparing simulation" : (controller.progressIndeterminate ? "Simulation in progress" : "Simulation progress")
+					ToolTip.text: controller.simulationPreflighting ? "Checking and preparing the network" : (controller.progressIndeterminate ? "The solver is working; percentage progress is unavailable for this run type" : Math.round(controller.progress * 100) + "% complete")
 					ToolTip.visible: hovered
 				}
 				Label {
-					visible: controller.running && !hostWindow.compact
-					text: controller.progressIndeterminate ? "Working…" : Math.round(controller.progress * 100) + "%"
-					color: hostWindow.colorMuted
+					visible: controller.running && !applicationHeader.compact
+					text: controller.simulationPreflighting ? "Preparing…" : (controller.progressIndeterminate ? "Working…" : Math.round(controller.progress * 100) + "%")
+					color: applicationHeader.mutedColor
 					font.pixelSize: 10
 				}
 				RowLayout {
-					visible: !hostWindow.isGenericCxxExample()
+					visible: !applicationHeader.genericCxxExample
 					spacing: 3
 					Label {
-						text: "Timestep"; color: hostWindow.colorMuted; font.pixelSize: 11
+						text: "Timestep"; color: applicationHeader.mutedColor; font.pixelSize: 11
 					}
 					TextField {
 						objectName: "simulationTimeStepInput"
-						Layout.preferredWidth: hostWindow.compact ? 76 : 94; implicitHeight: 30
+						Layout.preferredWidth: applicationHeader.compact ? 76 : 94; implicitHeight: 30
 						font.pixelSize: 13
-						text: String((hostWindow.networkConfiguration.timeStepSeconds || 0.00005) * 1000000)
+						text: String((applicationHeader.networkConfiguration.timeStepSeconds || 0.00005) * 1000000)
 						validator: DoubleValidator { bottom: 0.001; top: 10000000; decimals: 3 }
 						Accessible.name: "Simulation time step in microseconds"
 						ToolTip.text: "Simulation time step in microseconds"; ToolTip.visible: hovered
-						onEditingFinished: hostWindow.applyConfigurationValue("timeStepSeconds", Number(text) / 1000000)
+						onEditingFinished: controller.setConfigurationValue("timeStepSeconds", Number(text) / 1000000)
 						onAccepted: focus = false
 					}
-					Label { text: "µs"; color: hostWindow.colorMuted; font.pixelSize: 11 }
+					Label { text: "µs"; color: applicationHeader.mutedColor; font.pixelSize: 11 }
 					Label {
-						text: "Runtime"; color: hostWindow.colorMuted; font.pixelSize: 11
+						text: "Runtime"; color: applicationHeader.mutedColor; font.pixelSize: 11
 					}
 					TextField {
 						objectName: "simulationDurationInput"
-						Layout.preferredWidth: hostWindow.compact ? 76 : 94; implicitHeight: 30
+						Layout.preferredWidth: applicationHeader.compact ? 76 : 94; implicitHeight: 30
 						font.pixelSize: 13
-						text: String(hostWindow.networkConfiguration.simulationTimeSeconds || 0.1)
+						text: String(applicationHeader.networkConfiguration.simulationTimeSeconds || 0.1)
 						validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
 						Accessible.name: "Simulation duration in seconds"
 						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered
-						onEditingFinished: hostWindow.applyConfigurationValue("simulationTimeSeconds", Number(text))
+						onEditingFinished: controller.setConfigurationValue("simulationTimeSeconds", Number(text))
 						onAccepted: focus = false
 					}
-					Label { text: "s"; color: hostWindow.colorMuted; font.pixelSize: 11 }
+					Label { text: "s"; color: applicationHeader.mutedColor; font.pixelSize: 11 }
 				}
-				Item { visible: !hostWindow.compact; Layout.fillWidth: true }
+				Item { visible: !applicationHeader.compact; Layout.fillWidth: true }
 				Rectangle {
-					visible: !hostWindow.compact
+					visible: !applicationHeader.compact
 					Layout.preferredWidth: 190; Layout.preferredHeight: 28; radius: 6
-					color: hostWindow.colorAccentSoft
+					color: applicationHeader.accentSoftColor
 					ToolTip.visible: buildStatusHover.hovered
 					ToolTip.text: controller.buildDetails
 					ToolTip.delay: 350
 					HoverHandler { id: buildStatusHover }
 					RowLayout { anchors.centerIn: parent; spacing: 6
-						Rectangle { width: 6; height: 6; radius: 3; color: hostWindow.colorAccent }
+						Rectangle { width: 6; height: 6; radius: 3; color: applicationHeader.accentColor }
 						Label {
 							text: controller.buildLabel
-							color: hostWindow.colorAccent
+							color: applicationHeader.accentColor
 							font.pixelSize: 9
 							font.weight: Font.Bold
 							elide: Text.ElideRight

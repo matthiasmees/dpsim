@@ -41,6 +41,22 @@ QVariantMap registrationForImportedSource(const QString &sourceRootPath,
   if (targetSuffix.isEmpty())
     targetSuffix = QStringLiteral("Example");
   const QString targetName = QStringLiteral("Imported_%1").arg(targetSuffix);
+  const QString fileName = sourceInfo.fileName();
+  QFile importedCMake(QDir(sourceInfo.absolutePath())
+                          .filePath(QStringLiteral("CMakeLists.txt")));
+  if (!importedCMake.open(QIODevice::ReadOnly | QIODevice::Text))
+    return {};
+  const QString importedCMakeContents =
+      QString::fromUtf8(importedCMake.readAll());
+  const QRegularExpression targetDeclaration(
+      QStringLiteral(
+          "(^|\\n)\\s*add_executable\\s*\\(\\s*%1\\s+\\\"?%2\\\"?\\s*\\)")
+          .arg(QRegularExpression::escape(targetName),
+               QRegularExpression::escape(fileName)),
+      QRegularExpression::MultilineOption);
+  if (!targetDeclaration.match(importedCMakeContents).hasMatch())
+    return {};
+
   QFile sourceFile(sourcePath);
   if (!sourceFile.open(QIODevice::ReadOnly))
     return {};
@@ -51,7 +67,6 @@ QVariantMap registrationForImportedSource(const QString &sourceRootPath,
           .hasMatch();
   if (!hasTopology)
     return {};
-  const QString fileName = sourceInfo.fileName();
   return {{QStringLiteral("id"), QStringLiteral("cpp-%1").arg(targetName)},
           {QStringLiteral("name"), targetName},
           {QStringLiteral("target"), targetName},

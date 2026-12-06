@@ -1,6 +1,6 @@
 #include "DpsimCimExporter.h"
 
-#include "DpsimEmt3CaseGenerator.h"
+#include "DpsimCanvasNetworkAdapter.h"
 
 #include <QMap>
 #include <QPair>
@@ -113,7 +113,7 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
     if (buses.isEmpty() &&
         !network.value(QStringLiteral("emt3Components")).toList().isEmpty()) {
       const QVariantMap translated =
-          DpsimEmt3CaseGenerator::toNetworkConfiguration(network);
+          DpsimCanvasNetworkAdapter::toNetworkConfiguration(network);
       const QStringList errors =
           translated.value(QStringLiteral("errors")).toStringList();
       if (!errors.isEmpty()) {
@@ -326,6 +326,12 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
       const bool hasTapChanger =
           std::isfinite(tapFactor) && std::abs(tapFactor - 1.0) > 1e-9;
       const QString tapChangerId = cimId(id) + QStringLiteral("_tap");
+      const double phaseShiftRad =
+          branch.value(QStringLiteral("phaseShiftRad"), 0.0).toDouble();
+      const bool hasPhaseTapChanger =
+          std::isfinite(phaseShiftRad) && std::abs(phaseShiftRad) > 1e-12;
+      const QString phaseTapChangerId =
+          cimId(id) + QStringLiteral("_phase_tap");
       for (int i = 1; i <= 2; ++i) {
         const QString endId = cimId(id) + QStringLiteral("_end%1").arg(i);
         beginObject(QStringLiteral("PowerTransformerEnd"), endId);
@@ -336,6 +342,9 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
         if (i == 1 && hasTapChanger)
           reference(QStringLiteral("PowerTransformerEnd.RatioTapChanger"),
                     tapChangerId);
+        if (i == 1 && hasPhaseTapChanger)
+          reference(QStringLiteral("PowerTransformerEnd.PhaseTapChanger"),
+                    phaseTapChangerId);
         value(QStringLiteral("PowerTransformerEnd.endNumber"), i);
         value(QStringLiteral("PowerTransformerEnd.ratedU"),
               (i == 1 ? fromV : toV) / 1000.0);
@@ -353,6 +362,15 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
         value(QStringLiteral("RatioTapChanger.stepVoltageIncrement"), 0.1);
         xml.writeEndElement();
       }
+      if (hasPhaseTapChanger) {
+        beginObject(QStringLiteral("PhaseTapChangerLinear"), phaseTapChangerId);
+        value(QStringLiteral("TapChanger.neutralStep"), 0);
+        value(QStringLiteral("TapChanger.normalStep"), 0);
+        value(QStringLiteral("TapChanger.step"), 1);
+        value(QStringLiteral("PhaseTapChangerLinear.stepPhaseShiftIncrement"),
+              phaseShiftRad * 180.0 / 3.14159265358979323846);
+        xml.writeEndElement();
+      }
     } else {
       value(QStringLiteral("Conductor.length"), 1.0);
       value(QStringLiteral("ACLineSegment.r"),
@@ -364,6 +382,8 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
       value(QStringLiteral("ACLineSegment.bch"),
             2.0 * 3.14159265358979323846 * frequency *
                 branch.value(QStringLiteral("capacitanceF"), 0.0).toDouble());
+      value(QStringLiteral("ACLineSegment.gch"),
+            branch.value(QStringLiteral("conductanceS"), 1e-6).toDouble());
     }
     return true;
   };

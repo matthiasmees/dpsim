@@ -1,53 +1,25 @@
 import QtQuick
 
 QtObject {
-	property var hostWindow
 	property var controller
+	readonly property var networkConfiguration: controller ? controller.configuration : ({})
 
 	function eventSupportAvailable() {
-		return ["emt3-canvas", "ieee9-pf", "ieee39", "ieee118", "cim-import", "slack-piline-load"].includes(controller.templateId)
+		return controller.canvasEventsSupported()
+	}
+	function applyEventValue(index, key, value) {
+		controller.updateCanvasEvent(index, key, value)
+		var events = networkConfiguration.events || []
+		if (index < 0 || index >= events.length || events[index][key] === undefined) return false
+		return Number(events[index][key]) === Number(value)
+	}
+	function eventValue(index, key) {
+		var events = networkConfiguration.events || []
+		return index >= 0 && index < events.length ? events[index][key] : undefined
 	}
 
 	function eventTargets(type) {
-		var list = [], seen = {}, config = hostWindow.networkConfiguration, buses = {}
-		var busList = config.buses || []
-		for (var bi = 0; bi < busList.length; bi++) buses[busList[bi].id] = true
-		function add(component, kind, category) {
-			var id = component.id || ""
-			var connections = component.connections || []
-			var isSwitch = kind === "switch" || kind === "series-switch"
-			var isLoad = kind === "load" || kind === "pq-load" || kind === "rx-load"
-			var isSetpointInverter = ["vsi-average-dq", "ssn-gfm"].includes(kind) && controller.mode === "EMT"
-			var generatorEventWorkflow = ["emt3-canvas", "ieee39", "ieee118", "cim-import"].includes(controller.templateId)
-			var isSetpointGenerator = generatorEventWorkflow && controller.supportsMechanicalPowerEvent(kind)
-			var bus = component.bus || component.busId || (connections[0] || "")
-			var allowed = type === "switch" ? isSwitch : (type === "load-step" ? isLoad : (isLoad || isSetpointInverter || isSetpointGenerator))
-			var toBus = component.to || component.toBus || (connections[1] || "")
-			if (!id || seen[id] || !allowed || (busList.length && ((isLoad || isSwitch || isSetpointInverter || isSetpointGenerator) && !bus)) || (busList.length && bus && !buses[bus]) || (type === "switch" && busList.length && (!toBus || !buses[toBus]))) return
-			seen[id] = true
-			list.push({id:id, kind:isSwitch ? "switch" : (isSetpointGenerator ? "generator" : (isSetpointInverter ? "inverter" : "load")), parameter:"activePowerW", name:(component.name || component.title || id) + (bus ? " · " + bus : "")})
-		}
-		var base = config.baseComponents || []
-		for (var b = 0; b < base.length; b++) add(base[b], base[b].kind)
-		var loads = config.loads || []
-		if (controller.templateId === "ieee9-pf") loads = loads.concat(config.extraLoads || [])
-		for (var l = 0; l < loads.length; l++) add(loads[l], "load")
-		var switches = config.switches || []
-		for (var s = 0; s < switches.length; s++) add(switches[s], "switch")
-		if (type === "setpoint" && ["DP", "EMT"].includes(controller.mode) && ["emt3-canvas", "ieee39", "ieee118", "cim-import"].includes(controller.templateId)) {
-			var generators = config.generators || []
-			for (var g = 0; g < generators.length; g++) {
-				var kind = generators[g].modelKind || "synchronous-generator-ideal"
-				if (kind === "ssn-gfm") {
-					if (controller.mode === "EMT") add(generators[g], kind)
-				} else if (controller.supportsMechanicalPowerEvent(kind)) {
-					add(generators[g], kind)
-				}
-			}
-		}
-		var components = config.emt3Components || []
-		for (var i = 0; i < components.length; i++) add(components[i], components[i].kind)
-		return list
+		return controller.canvasEventTargets(type)
 	}
 	function eventParameters(type, targetId) {
 		var targets = eventTargets(type)

@@ -5,6 +5,7 @@
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
 #include "DpsimEmt3CaseGenerator.h"
 #include "GuiController.h"
+#include "GuiQmlTestSupport.h"
 
 #include <dpsim-models/DP/DP_Ph3_SSN_Capacitor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Inductor.h>
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -36,6 +38,7 @@ QQuickItem *findVisualItem(QQuickItem *parent, const QString &objectName) {
       return match;
   return nullptr;
 }
+
 } // namespace
 
 int verifyEmt3CanvasUi(GuiController &controller,
@@ -244,6 +247,95 @@ int verifyEmt3CanvasUi(GuiController &controller,
   controller.setTemplateId(QStringLiteral("slack-piline-load"));
   QCoreApplication::processEvents();
   const bool editableNetworkTimingControlsReady = timingControlsVisible();
+  QQuickItem *editableSourceBus =
+      window ? findVisualItem(window->contentItem(),
+                              QStringLiteral("editableCaseSourceBus"))
+             : nullptr;
+  QQuickItem *editableSourceVoltage =
+      window ? findVisualItem(window->contentItem(),
+                              QStringLiteral("editableCaseSourceVoltage"))
+             : nullptr;
+  const bool editableNetworkCaseControlsReady =
+      editableSourceBus && editableSourceBus->isVisible() &&
+      editableSourceVoltage && editableSourceVoltage->isVisible();
+  const QVariant originalSelectionId =
+      window ? window->property("selectedComponentId") : QVariant{};
+  const QVariant originalSelectionKind =
+      window ? window->property("selectedComponentKind") : QVariant{};
+  const auto componentValue = [](const QVariantMap &configuration,
+                                 const QString &listKey, const QString &id,
+                                 const QString &key) {
+    for (const QVariant &entry : configuration.value(listKey).toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() == id)
+        return component.value(key).toDouble();
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+  };
+  const QVariantMap editableNetworkBefore = controller.configuration();
+  const QVariantList editableLoads =
+      editableNetworkBefore.value(QStringLiteral("loads")).toList();
+  const QVariantList editableLines =
+      editableNetworkBefore.value(QStringLiteral("lines")).toList();
+  const QVariantMap editableLoad =
+      editableLoads.isEmpty() ? QVariantMap{} : editableLoads.first().toMap();
+  const QVariantMap editableLine =
+      editableLines.isEmpty() ? QVariantMap{} : editableLines.first().toMap();
+  bool editableComponentParameterWriteback = false;
+  if (window && !editableLoad.isEmpty() && !editableLine.isEmpty()) {
+    const QString loadId = editableLoad.value(QStringLiteral("id")).toString();
+    const QString lineId = editableLine.value(QStringLiteral("id")).toString();
+    const double originalLoadPower =
+        editableNetworkBefore.value(QStringLiteral("loadActiveKw")).toDouble();
+    const double originalLineResistance =
+        editableNetworkBefore.value(QStringLiteral("lineResistance"))
+            .toDouble();
+
+    window->setProperty("selectedComponentId", loadId);
+    window->setProperty("selectedComponentKind", QStringLiteral("load"));
+    QCoreApplication::processEvents();
+    QQuickItem *loadPowerEditor =
+        findVisualItem(window->contentItem(),
+                       QStringLiteral("editableParameter_activePowerKw"));
+    bool loadWriteback = false;
+    if (loadPowerEditor) {
+      loadPowerEditor->setProperty("text", QStringLiteral("125"));
+      QMetaObject::invokeMethod(loadPowerEditor, "editingFinished");
+      QCoreApplication::processEvents();
+      loadWriteback = std::abs(componentValue(controller.configuration(),
+                                              QStringLiteral("loads"), loadId,
+                                              QStringLiteral("activePowerKw")) -
+                               125.0) < 1e-12;
+      controller.setComponentValue(QStringLiteral("load"), loadId,
+                                   QStringLiteral("activePowerKw"),
+                                   originalLoadPower);
+    }
+
+    window->setProperty("selectedComponentId", lineId);
+    window->setProperty("selectedComponentKind", QStringLiteral("line"));
+    QCoreApplication::processEvents();
+    QQuickItem *lineResistanceEditor =
+        findVisualItem(window->contentItem(),
+                       QStringLiteral("editableParameter_resistanceOhm"));
+    bool lineWriteback = false;
+    if (lineResistanceEditor) {
+      lineResistanceEditor->setProperty("text", QStringLiteral("0.08"));
+      QMetaObject::invokeMethod(lineResistanceEditor, "editingFinished");
+      QCoreApplication::processEvents();
+      lineWriteback = std::abs(componentValue(controller.configuration(),
+                                              QStringLiteral("lines"), lineId,
+                                              QStringLiteral("resistanceOhm")) -
+                               0.08) < 1e-12;
+      controller.setComponentValue(QStringLiteral("line"), lineId,
+                                   QStringLiteral("resistanceOhm"),
+                                   originalLineResistance);
+    }
+    editableComponentParameterWriteback = loadWriteback && lineWriteback;
+  }
+  if (window) {
+    window->setProperty("selectedComponentId", originalSelectionId);
+    window->setProperty("selectedComponentKind", originalSelectionKind);
+  }
   controller.setTemplateId(QStringLiteral("emt3-canvas"));
   QTest::qWait(180);
   const bool blankEmtTimingControlsReady = timingControlsVisible();
@@ -604,7 +696,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
       myNetworkIndexed && importedNetworkIndexed;
   controller.createNewModel();
   controller.runSimulation();
+  const bool invalidPreflightCompleted =
+      GuiQmlTestSupport::waitForSimulationPreflight(&controller);
   const bool invalidEmtCaseRejected =
+      invalidPreflightCompleted &&
       controller.errorTitle().contains(QStringLiteral("correction"),
                                        Qt::CaseInsensitive) &&
       !controller.errorDetails().trimmed().isEmpty() &&
@@ -779,6 +874,29 @@ int verifyEmt3CanvasUi(GuiController &controller,
                         QStringLiteral("switch")) &&
       !contextCanReceive(testSwitch, QStringLiteral("switch"),
                          QStringLiteral("setpoint"));
+  const auto gfmTargetOfferedIn = [window, &controller,
+                                   &ssnGfm](const QString &mode) {
+    if (!window || ssnGfm.isEmpty())
+      return false;
+    controller.setMode(mode);
+    QCoreApplication::processEvents();
+    QVariant targetsValue;
+    if (!QMetaObject::invokeMethod(
+            window, "eventTargets", Q_RETURN_ARG(QVariant, targetsValue),
+            Q_ARG(QVariant, QVariant(QStringLiteral("setpoint")))))
+      return false;
+    const QVariantList targets = targetsValue.toList();
+    return std::any_of(
+        targets.cbegin(), targets.cend(), [&ssnGfm](const QVariant &entry) {
+          const QVariantMap target = entry.toMap();
+          return target.value(QStringLiteral("id")).toString() == ssnGfm &&
+                 target.value(QStringLiteral("kind")).toString() ==
+                     QStringLiteral("inverter");
+        });
+  };
+  const bool gfmEventTargetParity = gfmTargetOfferedIn(QStringLiteral("DP")) &&
+                                    gfmTargetOfferedIn(QStringLiteral("EMT"));
+  controller.setMode(QStringLiteral("EMT"));
   const int uiLoadStepIndex =
       controller.addCanvasEvent(QStringLiteral("load-step"));
   const int uiSetpointIndex =
@@ -919,16 +1037,15 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const bool gfmVirtualReactanceEditable =
       controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
                                    QStringLiteral("virtualReactanceOhm"), -4.0);
-  const bool gfmActiveDampingEditable = controller.setComponentValue(
-      QStringLiteral("ssn-gfm"), ssnGfm,
-      QStringLiteral("activeDampingGain"), 0.75);
-  const bool gfmPowerFilterCutoffEditable = controller.setComponentValue(
-      QStringLiteral("ssn-gfm"), ssnGfm,
-      QStringLiteral("powerFilterCutoffHz"), 80.0);
+  const bool gfmActiveDampingEditable =
+      controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
+                                   QStringLiteral("activeDampingGain"), 0.75);
+  const bool gfmPowerFilterCutoffEditable =
+      controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
+                                   QStringLiteral("powerFilterCutoffHz"), 80.0);
   const bool invalidGfmPowerFilterRejectedByEditor =
       !controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
-                                    QStringLiteral("powerFilterCutoffHz"),
-                                    0.0);
+                                    QStringLiteral("powerFilterCutoffHz"), 0.0);
   controller.setComponentValue(QStringLiteral("vsi-average-dq"), averageDqVsi,
                                QStringLiteral("activePowerW"), 1000.0);
   controller.setComponentValue(QStringLiteral("vsi-state-space"), stateSpaceVsi,
@@ -989,15 +1106,15 @@ int verifyEmt3CanvasUi(GuiController &controller,
     entry = component;
     break;
   }
-  invalidGfmFilterConfiguration.insert(
-      QStringLiteral("emt3Components"), invalidGfmFilterComponents);
+  invalidGfmFilterConfiguration.insert(QStringLiteral("emt3Components"),
+                                       invalidGfmFilterComponents);
   const QVariantMap invalidGfmFilterGeneration =
       DpsimEmt3CaseGenerator::generate(invalidGfmFilterConfiguration);
   const bool invalidGfmFilterRejected =
       invalidGfmFilterGeneration.value(QStringLiteral("errors"))
           .toStringList()
           .join(QLatin1Char(' '))
-          .contains(QStringLiteral("non-negative damping/droop"));
+          .contains(QStringLiteral("power-filter cutoff"));
   const QString editableTransformer =
       controller.createComponent(QStringLiteral("transformer"), 0.55, 0.5);
   controller.setComponentValue(QStringLiteral("transformer"),
@@ -1148,14 +1265,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                             parameterValueObjectName)
                            : nullptr;
   };
+  const auto findParameterCell = [&]() -> QQuickItem * {
+    return parameterWindow
+               ? findVisualItem(
+                     parameterWindow->contentItem(),
+                     QStringLiteral("parameterTableCell_%1_inductanceH")
+                         .arg(ssnInductor))
+               : nullptr;
+  };
   QQuickItem *parameterValue = findParameterValue();
   const bool parameterInputFound = parameterValue != nullptr;
-  QQuickItem *parameterCell =
-      parameterWindow
-          ? findVisualItem(parameterWindow->contentItem(),
-                           QStringLiteral("parameterTableCell_%1_inductanceH")
-                               .arg(ssnInductor))
-          : nullptr;
   const bool parameterInitialEngineeringValueReady =
       parameterValue &&
       parameterValue->property("text").toString() == QStringLiteral("2");
@@ -1170,12 +1289,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       initialInductorParameterLabel->property("text").toString() ==
           QStringLiteral("Inductance · mH");
   if (parameterValue) {
-    if (parameterCell)
+    if (QQuickItem *parameterCell = findParameterCell())
       parameterCell->setProperty("editing", true);
     QCoreApplication::processEvents();
-    // Entering edit mode can replace the delegate's TextField. Resolve the
-    // current item after QML has processed that state change instead of
-    // retaining a pointer to the pre-edit delegate.
     parameterValue = findParameterValue();
     if (parameterValue) {
       parameterValue->forceActiveFocus();
@@ -1184,11 +1300,21 @@ int verifyEmt3CanvasUi(GuiController &controller,
       typeNumericText(QStringLiteral("0"));
       QTest::keyClick(parameterWindow, Qt::Key_Return);
       QCoreApplication::processEvents();
+      parameterValue = findParameterValue();
     }
   }
   const bool parameterInvalidSingleEditRejected =
       parameterValue && std::abs(inductorValue(ssnInductor) - 0.002) < 1e-12 &&
       parameterValue->property("text").toString() == QStringLiteral("2");
+  const QString invalidParameterEditorText =
+      parameterValue ? parameterValue->property("text").toString()
+                     : QStringLiteral("<missing>");
+  const double storedValueAfterInvalidParameterEdit =
+      inductorValue(ssnInductor);
+  if (QQuickItem *parameterCell = findParameterCell())
+    parameterCell->setProperty("editing", true);
+  QCoreApplication::processEvents();
+  parameterValue = findParameterValue();
   if (parameterValue) {
     parameterValue->forceActiveFocus();
     QCoreApplication::processEvents();
@@ -1198,6 +1324,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
   }
   const bool parameterTypingDoesNotCommit =
       parameterValue && std::abs(inductorValue(ssnInductor) - 0.002) < 1e-12;
+  const QString typedParameterEditorText =
+      parameterValue ? parameterValue->property("text").toString()
+                     : QStringLiteral("<missing>");
   if (parameterValue)
     QTest::keyClick(parameterWindow, Qt::Key_Tab);
   QCoreApplication::processEvents();
@@ -1341,18 +1470,57 @@ int verifyEmt3CanvasUi(GuiController &controller,
       QStringLiteral("parameterBulkEditDialog"));
   QObject *bulkPreview = engine.rootObjects().first()->findChild<QObject *>(
       QStringLiteral("bulkParameterPreview"));
+  QObject *bulkKeyBox = engine.rootObjects().first()->findChild<QObject *>(
+      QStringLiteral("bulkParameterKey"));
+  QObject *bulkAmount = engine.rootObjects().first()->findChild<QObject *>(
+      QStringLiteral("bulkParameterAmount"));
+  QObject *bulkApply = engine.rootObjects().first()->findChild<QObject *>(
+      QStringLiteral("applyBulkParameterEdit"));
   const bool bulkEditPreviewReady =
       bulkEditButton && bulkEditButton->property("enabled").toBool() &&
       bulkEditDialog && bulkEditDialog->property("visible").toBool() &&
       bulkPreview &&
       bulkPreview->property("text").toString().contains(QChar(0x2192));
+  bool bulkEditEngineeringUnitsReady = false;
+  bool bulkEditAppliedThroughUi = false;
+  bool bulkEditUiUndoReady = false;
+  if (bulkKeyBox && bulkAmount && bulkApply && bulkPreview) {
+    const QStringList bulkKeys = bulkKeyBox->property("model").toStringList();
+    const int inductanceIndex = bulkKeys.indexOf(QStringLiteral("inductanceH"));
+    if (inductanceIndex >= 0) {
+      bulkKeyBox->setProperty("currentIndex", inductanceIndex);
+      bulkAmount->setProperty("text", QStringLiteral("4"));
+      QCoreApplication::processEvents();
+      const QString preview = bulkPreview->property("text").toString();
+      bulkEditEngineeringUnitsReady =
+          preview.contains(QStringLiteral("mH")) &&
+          preview.contains(QStringLiteral("→ 4 mH"));
+      const double previousSsnInductance = inductorValue(ssnInductor);
+      const double previousBulkInductance = inductorValue(bulkInductor);
+      QMetaObject::invokeMethod(bulkApply, "click");
+      QCoreApplication::processEvents();
+      bulkEditAppliedThroughUi =
+          std::abs(inductorValue(ssnInductor) - 0.004) < 1e-12 &&
+          std::abs(inductorValue(bulkInductor) - 0.004) < 1e-12;
+      if (bulkEditAppliedThroughUi) {
+        controller.undo();
+        QCoreApplication::processEvents();
+        bulkEditUiUndoReady =
+            std::abs(inductorValue(ssnInductor) - previousSsnInductance) <
+                1e-12 &&
+            std::abs(inductorValue(bulkInductor) - previousBulkInductance) <
+                1e-12;
+      }
+    }
+  }
   if (bulkEditDialog)
     QMetaObject::invokeMethod(bulkEditDialog, "close");
   const bool gfmSettingsGenerated =
       generatedSource.contains(
           QStringLiteral("setGridCurrentFeedforward(0.125)")) &&
       generatedSource.contains(QStringLiteral("setVirtualImpedance(3, -4)")) &&
-      generatedSource.contains(QStringLiteral("      0.75, 80,"));
+      generatedSource.contains(
+          QStringLiteral("      0.75, 502.6548245743669,"));
   const int feedforwardCall =
       generatedSource.indexOf(QStringLiteral("setGridCurrentFeedforward"));
   const QString gfmSettingsSnippet =
@@ -1403,6 +1571,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       configurationEscapeCancels && propertyEscapeCancels &&
       eventTimeEscapeCancels && eventValueEscapeCancels &&
       invalidEventTimesRejected && editableNetworkTimingControlsReady &&
+      editableComponentParameterWriteback && editableNetworkCaseControlsReady &&
       blankEmtTimingControlsReady && eventsPopoverReady &&
       settingsPopoverReady && invalidEmtCaseRejected &&
       canvasAppearanceApplied && paletteReady && topologyReady &&
@@ -1416,8 +1585,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       parameterInitialEngineeringValueReady && parameterGfmEditCommits &&
       parameterInvalidSingleEditRejected && bulkEditUndoReady &&
       bulkEditRedoReady && invalidBulkEditRejected && bulkEditPreviewReady &&
-      parameterTypingDoesNotCommit && parameterTabCommits &&
-      parameterEnterCommits && parameterEscapeCancels &&
+      bulkEditEngineeringUnitsReady && bulkEditAppliedThroughUi &&
+      bulkEditUiUndoReady && parameterTypingDoesNotCommit &&
+      parameterTabCommits && parameterEnterCommits && parameterEscapeCancels &&
       parameterNoopCommitPreservesPrecisionReady && recoveryDialogReady &&
       !ssnImpedanceLoad.isEmpty() && !ssnPiLine.isEmpty() &&
       !ssnRlc.isEmpty() && !ssnGfm.isEmpty() && !gfl.isEmpty() &&
@@ -1426,7 +1596,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       !reducedOrderVbrGenerator.isEmpty() && !voltageControlVco.isEmpty() &&
       contextLoadEventsReady && contextGeneratorEventsReady &&
       contextInverterEventsReady && contextSwitchEventsReady &&
-      eventUiWorkflowsReady;
+      gfmEventTargetParity && eventUiWorkflowsReady;
   const QString testError =
       QStringLiteral("std::runtime_error: diagnostics remain complete across "
                      "wrapped detail text: ") +
@@ -1453,6 +1623,37 @@ int verifyEmt3CanvasUi(GuiController &controller,
       errorDetailsToggle && !logs.isEmpty() && logs.front().contains(testError);
   if (errorDialog)
     QMetaObject::invokeMethod(errorDialog, "close");
+  QObject *cppExportOptions =
+      engine.rootObjects().first()->findChild<QObject *>(
+          QStringLiteral("exportCppOptionsDialog"));
+  QObject *integrateCppExportCheckBox =
+      engine.rootObjects().first()->findChild<QObject *>(
+          QStringLiteral("integrateCppExportCheckBox"));
+  if (cppExportOptions)
+    QMetaObject::invokeMethod(cppExportOptions, "open");
+  QCoreApplication::processEvents();
+  const bool standaloneCppExportDialogReady =
+      cppExportOptions && cppExportOptions->property("visible").toBool() &&
+      integrateCppExportCheckBox &&
+      !integrateCppExportCheckBox->property("checked").toBool();
+  if (integrateCppExportCheckBox)
+    integrateCppExportCheckBox->setProperty("checked", true);
+  QCoreApplication::processEvents();
+  QObject *dpsimSourceRootField =
+      engine.rootObjects().first()->findChild<QObject *>(
+          QStringLiteral("dpsimSourceRootField"));
+  QObject *chooseDpsimSourceRootButton =
+      engine.rootObjects().first()->findChild<QObject *>(
+          QStringLiteral("chooseDpsimSourceRootButton"));
+  const bool integratedCppExportDialogReady =
+      standaloneCppExportDialogReady && dpsimSourceRootField &&
+      dpsimSourceRootField->property("visible").toBool() &&
+      chooseDpsimSourceRootButton &&
+      chooseDpsimSourceRootButton->property("visible").toBool();
+  if (integrateCppExportCheckBox)
+    integrateCppExportCheckBox->setProperty("checked", false);
+  if (cppExportOptions)
+    QMetaObject::invokeMethod(cppExportOptions, "close");
   if (networkLibrary)
     networkLibrary->setProperty("visible", true);
   QCoreApplication::processEvents();
@@ -1464,7 +1665,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
     networkLibrary->setProperty("visible", false);
   const bool networkLibraryReady =
       networkLibraryDataReady && networkLibraryVisible;
-  const bool completePassed = passed && errorDialogReady && networkLibraryReady;
+  const bool cppExportOptionsReady =
+      standaloneCppExportDialogReady && integratedCppExportDialogReady;
+  const bool completePassed = passed && errorDialogReady &&
+                              networkLibraryReady && cppExportOptionsReady;
   QTextStream(stdout)
       << "Blank EMT canvas UI: " << (completePassed ? "passed" : "failed")
       << " (" << catalogCount << " EMT components, " << primaryCount
@@ -1474,7 +1678,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
              .value(QStringLiteral("buses"))
              .toList()
              .size()
-      << " connected buses; top timing controls IEEE9/editable/EMT "
+      << " connected buses; shared load/line parameter edits "
+      << (editableComponentParameterWriteback ? "passed" : "failed")
+      << "; top timing controls IEEE9/editable/EMT "
       << (ieee9TimingControlsReady && editableNetworkTimingControlsReady &&
                   blankEmtTimingControlsReady
               ? "passed"
@@ -1518,6 +1724,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << (networkLibraryReady ? "passed" : "failed")
       << "; startup recovery choice "
       << (recoveryDialogReady ? "present" : "missing")
+      << "; C++ export options and integration controls "
+      << (cppExportOptionsReady ? "passed" : "failed")
       << "; parameter table fits without horizontal scrolling "
       << (parameterTableFitsWindow ? "passed" : "failed")
       << "; Parameter Overview engineering labels "
@@ -1546,14 +1754,14 @@ int verifyEmt3CanvasUi(GuiController &controller,
               ? "rejected and reset"
               : QStringLiteral("failed(input=%1,cell=%2,text=%3,stored=%4)")
                     .arg(parameterInputFound)
-                    .arg(parameterCell != nullptr)
-                    .arg(parameterValue
-                             ? parameterValue->property("text").toString()
-                             : QStringLiteral("<missing>"))
-                    .arg(inductorValue(ssnInductor), 0, 'g', 17))
+                    .arg(findParameterCell() != nullptr)
+                    .arg(invalidParameterEditorText)
+                    .arg(storedValueAfterInvalidParameterEdit, 0, 'g', 17))
       << "; bulk parameter edit, undo/redo and preview "
       << (bulkEditApplied && bulkEditUndoReady && bulkEditRedoReady &&
-                  invalidBulkEditRejected && bulkEditPreviewReady
+                  invalidBulkEditRejected && bulkEditPreviewReady &&
+                  bulkEditEngineeringUnitsReady && bulkEditAppliedThroughUi &&
+                  bulkEditUiUndoReady
               ? "passed"
               : "failed")
       << "; edit typing/Tab/Escape behavior "
@@ -1566,15 +1774,18 @@ int verifyEmt3CanvasUi(GuiController &controller,
                         .arg(parameterTabCommits)
                         .arg(parameterEnterCommits)
                         .arg(parameterEscapeCancels) +
-                    QStringLiteral(",field=%1)").arg(parameterInputFound))
+                    QStringLiteral(",field=%1,text=%2)")
+                        .arg(parameterInputFound)
+                        .arg(typedParameterEditorText))
       << "; unit-scaled no-op preserves stored precision "
       << (parameterNoopCommitPreservesPrecisionReady ? "passed" : "failed")
       << "; SSN passive blocks "
       << (ssnBlocksReady ? "wired and generated" : "missing")
       << " (GFM edit/export " << gfmFeedforwardEditable << "/"
       << gfmVirtualResistanceEditable << "/" << gfmVirtualReactanceEditable
-      << ", invalid R rejected: " << invalidGfmResistanceRejected
-      << ", source: " << gfmSettingsSnippet << ")"
+      << ", GFM settings generated: " << gfmSettingsGenerated
+      << ", invalid R/filter rejected: " << invalidGfmResistanceRejected << "/"
+      << invalidGfmFilterRejected << ", source: " << gfmSettingsSnippet << ")"
       << "; SSN impedance load "
       << (!ssnImpedanceLoad.isEmpty() ? "generated" : "missing")
       << "; SSN PiLine " << (!ssnPiLine.isEmpty() ? "generated" : "missing")
@@ -1597,11 +1808,13 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << "; component context events for loads/generators/inverters/switches "
       << (contextLoadEventsReady && contextGeneratorEventsReady &&
                   contextInverterEventsReady && contextSwitchEventsReady &&
-                  eventUiWorkflowsReady
+                  gfmEventTargetParity && eventUiWorkflowsReady
               ? "passed"
               : "failed")
       << " (load-step/setpoint/switch edits "
       << (eventUiWorkflowsReady ? "passed" : "failed") << ")"
+      << "; GFM target parity in DP/EMT "
+      << (gfmEventTargetParity ? "passed" : "failed")
       << "; full error popup/log " << (errorDialogReady ? "passed" : "failed")
       << ")\n";
   return completePassed ? EXIT_SUCCESS : EXIT_FAILURE;

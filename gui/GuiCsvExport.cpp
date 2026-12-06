@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "GuiCsvExport.h"
 
+#include "GuiSignalMetadata.h"
+
 #include <QSaveFile>
 
 #include <cmath>
@@ -64,19 +66,9 @@ bool GuiCsvExport::writeRunResultsCsv(QTextStream &stream, const QString &mode,
       const QVariantList values = results.value(key).toList();
       if (values.isEmpty())
         continue;
-      QString unit = QStringLiteral("value");
-      if (key == QStringLiteral("voltage"))
-        unit = mode == QStringLiteral("EMT") ? QStringLiteral("V")
-                                             : QStringLiteral("V rms");
-      else if (key == QStringLiteral("current"))
-        unit = mode == QStringLiteral("EMT") ? QStringLiteral("A")
-                                             : QStringLiteral("A rms");
-      else if (key == QStringLiteral("activePower"))
-        unit = QStringLiteral("MW");
-      else if (key == QStringLiteral("reactivePower"))
-        unit = QStringLiteral("Mvar");
-      else if (key == QStringLiteral("frequency"))
-        unit = QStringLiteral("Hz");
+      const QString inferredUnit = GuiSignalMetadata::unitForSignal(key, mode);
+      const QString unit =
+          inferredUnit.isEmpty() ? QStringLiteral("value") : inferredUnit;
       plotSeries.push_back(QVariantMap{{QStringLiteral("name"), key},
                                        {QStringLiteral("unit"), unit},
                                        {QStringLiteral("values"), values}});

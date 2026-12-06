@@ -1,6 +1,7 @@
 #include "NetworkValidator.h"
 #include "Emt3ComponentCatalog.h"
 #include "GfmParameterScaling.h"
+#include "SimulationEventSupport.h"
 
 #include <QSet>
 #include <QStringList>
@@ -21,10 +22,9 @@ bool isSwitchKind(QString kind) {
 
 QString invalidGfmControllerMessage(const QString &id) {
   return QStringLiteral(
-             "GFM '%1' has invalid controller settings: active damping and "
-             "reactive droop cutoff must be non-negative, power filter cutoff "
-             "must be positive, virtual resistance must be non-negative, and "
-             "virtual reactance/feedforward values must be finite.")
+             "GFM '%1' has invalid controller or electrical parameters: "
+             "inertia, filter values, bandwidths, droops, and damping must be "
+             "finite and within their supported ranges.")
       .arg(id);
 }
 
@@ -95,6 +95,7 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QSet<QString> switches;
   QSet<QString> setpointInverters;
   QSet<QString> setpointGfms;
+  QSet<QString> setpointStateSpaceInverters;
   QSet<QString> busIds;
   const QVariantList busList =
       configuration.value(QStringLiteral("buses")).toList() +
@@ -264,10 +265,12 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     }
     if (kind == QStringLiteral("vsi-average-dq"))
       setpointInverters.insert(id);
-    else if (kind == QStringLiteral("ssn-gfm")) {
+    else if (kind == QStringLiteral("vsi-state-space")) {
+      setpointStateSpaceInverters.insert(id);
+    } else if (kind == QStringLiteral("ssn-gfm")) {
       setpointGfms.insert(id);
       if (dynamic &&
-          !isValidGfmControllerConfiguration(
+          !isValidGfmModelParameters(
               component.value(QStringLiteral("parameters")).toMap())) {
         errors << invalidGfmControllerMessage(id);
         if (!id.isEmpty())
@@ -352,17 +355,20 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   for (const QVariant &entry :
        configuration.value(QStringLiteral("generators")).toList()) {
     const QVariantMap generator = entry.toMap();
-    if (generator.value(QStringLiteral("modelKind")).toString() !=
-        QStringLiteral("ssn-gfm"))
-      continue;
+    const QString kind =
+        generator.value(QStringLiteral("modelKind")).toString();
     const QString id = generator.value(QStringLiteral("id")).toString();
-    setpointGfms.insert(id);
-    if (dynamic && !isValidGfmControllerConfiguration(
-                       generator.value(QStringLiteral("modelParameters"))
-                           .toMap())) {
-      errors << invalidGfmControllerMessage(id);
-      if (!id.isEmpty())
-        errorComponentIds.insert(id);
+    if (kind == QStringLiteral("ssn-gfm")) {
+      setpointGfms.insert(id);
+      if (dynamic &&
+          !isValidGfmModelParameters(
+              generator.value(QStringLiteral("modelParameters")).toMap())) {
+        errors << invalidGfmControllerMessage(id);
+        if (!id.isEmpty())
+          errorComponentIds.insert(id);
+      }
+    } else if (kind == QStringLiteral("vsi-state-space")) {
+      setpointStateSpaceInverters.insert(id);
     }
   }
 
@@ -391,10 +397,16 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         const double value = event.value(QStringLiteral("value")).toDouble();
         const bool inverterTarget = setpointInverters.contains(target);
         const bool gfmTarget = setpointGfms.contains(target);
+        const bool stateSpaceTarget =
+            setpointStateSpaceInverters.contains(target);
         const bool supportedTarget =
             loads.contains(target) ||
             (type == QStringLiteral("setpoint") &&
-             (inverterTarget || gfmTarget) && mode == QStringLiteral("EMT"));
+             ((inverterTarget && mode == QStringLiteral("EMT")) ||
+              (stateSpaceTarget && (mode == QStringLiteral("DP") ||
+                                    mode == QStringLiteral("EMT"))) ||
+              (gfmTarget && (mode == QStringLiteral("DP") ||
+                             mode == QStringLiteral("EMT")))));
         if (!supportedTarget) {
           issue = QStringLiteral(
                       "Event target '%1' is not a supported load, inverter, or "

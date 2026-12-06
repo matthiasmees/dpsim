@@ -13,7 +13,6 @@
 #include <dpsim/PFSolver.h>
 
 #include <QDir>
-#include <QStandardPaths>
 #include <QUuid>
 
 #include <algorithm>
@@ -36,16 +35,13 @@ QString safeName(const QString &value) {
   return result;
 }
 
-
-
 QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
                        const QString &logDir, const QString &name,
                        const std::shared_ptr<std::atomic_bool> &stopRequested,
                        const std::function<void(double)> &progress) {
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
     GuiNetworkRunPolicy::validateDynamicModelSupport(spec, mode);
-  GuiNetworkPowerFlow::Model powerFlowModel =
-      GuiNetworkPowerFlow::build(spec);
+  GuiNetworkPowerFlow::Model powerFlowModel = GuiNetworkPowerFlow::build(spec);
   const auto &pfNodes = powerFlowModel.nodes;
   SystemTopology &pfSystem = powerFlowModel.system;
   Logger::setLogDirPath(GuiPaths::nativePath(logDir));
@@ -107,18 +103,18 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   // DP simulations in the GUI are always three-phase. Never choose the legacy
   // Ph1 assembly based on whether the canvas happens to contain an SSN part.
   if (mode == QStringLiteral("DP"))
-    return GuiNetworkDpRunner::run(spec, logDir, name, stopRequested, progress,
-                                   step, duration, stepCount, powerFlowModel,
-                                   powerFlowInitialization);
-
-  if (mode == QStringLiteral("EMT"))
-    resultPath = GuiNetworkEmtRunner::run(spec, logDir, name, stopRequested,
-                                          progress, step, duration, stepCount,
-                                          powerFlowModel);
+    resultPath =
+        GuiNetworkDpRunner::run(spec, logDir, name, stopRequested, progress,
+                                step, duration, stepCount, powerFlowModel);
+  else if (mode == QStringLiteral("EMT"))
+    resultPath =
+        GuiNetworkEmtRunner::run(spec, logDir, name, stopRequested, progress,
+                                 step, duration, stepCount, powerFlowModel);
 
   const NetworkCsvResults samples =
       GuiNetworkResults::read(resultPath, spec, mode, step);
-  const auto plotBus = spec.buses[GuiNetworkCase::busIndex(spec, spec.plotBus)].name;
+  const auto plotBus =
+      spec.buses[GuiNetworkCase::busIndex(spec, spec.plotBus)].name;
   return {{"mode", mode},
           {"caseName", "Editable DPsim network"},
           {"powerFlowInitialization", powerFlowInitialization},
@@ -147,9 +143,7 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
                         const std::function<void(double)> &progress) const {
   const GuiNetworkCase::CaseSpec spec = GuiNetworkCase::parse(configuration);
   GuiNetworkRunPolicy::validateRunEvents(spec, mode);
-  const QDir appDataDirectory(
-      QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
-  const QString logDir = appDataDirectory.filePath(QStringLiteral("results"));
+  const QString logDir = GuiPaths::resultsDirectory();
   if (!QDir().mkpath(logDir))
     throw std::runtime_error("Could not create the DPsim results folder.");
   // DPsim creates component loggers while the model is being assembled, so

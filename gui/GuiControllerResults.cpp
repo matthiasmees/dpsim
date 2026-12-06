@@ -22,9 +22,8 @@ struct GuiPlotImageExportResult {
 } // namespace
 
 void GuiController::setWorkspaceState(const QVariantMap &state) {
-  if (m_workspaceState == state)
+  if (!m_plotWorkspace.replace(state))
     return;
-  m_workspaceState = state;
   emit workspaceStateChanged();
   updateProjectModified();
 }
@@ -78,20 +77,21 @@ void GuiController::loadPlotRunSnapshotAsync(const QString &runId,
 }
 
 QString GuiController::saveResultsCsv() {
-  if (m_running || m_results.isEmpty()) {
+  if (m_simulationRun.running || m_simulationResult.values.isEmpty()) {
     appendLog(
         QStringLiteral("There is no completed simulation run to export."));
     return {};
   }
   const GuiResultCsvExport::SaveResult saved =
-      GuiResultCsvExport::saveToDownloads(m_templateId, m_mode, m_results);
+      GuiResultCsvExport::saveToDownloads(m_model.templateId, m_model.mode,
+                                          m_simulationResult.values);
   if (saved.path.isEmpty()) {
     appendLog(saved.error);
     return {};
   }
-  m_status = saved.fullResolution
-                 ? QStringLiteral("Full-resolution run CSV saved")
-                 : QStringLiteral("Results CSV saved");
+  m_feedback.status = saved.fullResolution
+                          ? QStringLiteral("Full-resolution run CSV saved")
+                          : QStringLiteral("Results CSV saved");
   appendLog(
       saved.fullResolution
           ? QStringLiteral("Saved full-resolution run CSV to %1")
@@ -102,25 +102,25 @@ QString GuiController::saveResultsCsv() {
 }
 
 bool GuiController::saveResultsCsvAsync() {
-  if (m_resultsExportInProgress) {
+  if (m_longOperations.resultsExporting) {
     appendLog(QStringLiteral("A results CSV export is already in progress."));
     return false;
   }
-  if (m_running || m_results.isEmpty()) {
+  if (m_simulationRun.running || m_simulationResult.values.isEmpty()) {
     appendLog(
         QStringLiteral("There is no completed simulation run to export."));
     return false;
   }
 
-  m_resultsExportInProgress = true;
+  m_longOperations.resultsExporting = true;
   emit resultsExportingChanged();
-  m_status = QStringLiteral("Saving run CSV…");
+  m_feedback.status = QStringLiteral("Saving run CSV…");
   emit statusChanged();
   appendLog(QStringLiteral("Saving the completed run to a CSV file."));
 
-  const QString templateId = m_templateId;
-  const QString mode = m_mode;
-  const QVariantMap results = m_results;
+  const QString templateId = m_model.templateId;
+  const QString mode = m_model.mode;
+  const QVariantMap results = m_simulationResult.values;
   auto *watcher = new QFutureWatcher<GuiResultCsvExport::SaveResult>(this);
   connect(watcher, &QFutureWatcher<GuiResultCsvExport::SaveResult>::finished,
           this, [this, watcher]() {
@@ -130,11 +130,12 @@ bool GuiController::saveResultsCsvAsync() {
                 appendLog(saved.error.isEmpty()
                               ? QStringLiteral("Could not save results CSV.")
                               : saved.error);
-                m_status = QStringLiteral("Results CSV export failed");
+                m_feedback.status = QStringLiteral("Results CSV export failed");
               } else {
-                m_status = saved.fullResolution
-                               ? QStringLiteral("Full-resolution run CSV saved")
-                               : QStringLiteral("Results CSV saved");
+                m_feedback.status =
+                    saved.fullResolution
+                        ? QStringLiteral("Full-resolution run CSV saved")
+                        : QStringLiteral("Results CSV saved");
                 appendLog(
                     saved.fullResolution
                         ? QStringLiteral("Saved full-resolution run CSV to %1")
@@ -144,12 +145,12 @@ bool GuiController::saveResultsCsvAsync() {
               }
               emit statusChanged();
             } catch (const std::exception &error) {
-              m_status = QStringLiteral("Results CSV export failed");
+              m_feedback.status = QStringLiteral("Results CSV export failed");
               appendLog(QStringLiteral("Could not save results CSV: %1")
                             .arg(QString::fromUtf8(error.what())));
               emit statusChanged();
             }
-            m_resultsExportInProgress = false;
+            m_longOperations.resultsExporting = false;
             emit resultsExportingChanged();
             watcher->deleteLater();
           });
@@ -171,7 +172,7 @@ bool GuiController::exportPlotWorkspaceCsv(const QString &path,
     appendLog(error);
     return false;
   }
-  m_status = QStringLiteral("Plot Workspace CSV exported");
+  m_feedback.status = QStringLiteral("Plot Workspace CSV exported");
   appendLog(
       QStringLiteral("Exported selected Plot Workspace data to %1").arg(path));
   emit statusChanged();
@@ -180,7 +181,7 @@ bool GuiController::exportPlotWorkspaceCsv(const QString &path,
 
 bool GuiController::exportPlotWorkspaceCsvAsync(const QString &path,
                                                 const QVariantList &columns) {
-  if (m_plotWorkspaceCsvExportInProgress) {
+  if (m_longOperations.plotWorkspaceCsvExporting) {
     appendLog(
         QStringLiteral("A Plot Workspace CSV export is already in progress."));
     return false;
@@ -191,14 +192,14 @@ bool GuiController::exportPlotWorkspaceCsvAsync(const QString &path,
     return false;
   }
 
-  m_plotWorkspaceCsvExportInProgress = true;
+  m_longOperations.plotWorkspaceCsvExporting = true;
   emit plotWorkspaceCsvExportingChanged();
   auto *watcher = new QFutureWatcher<QString>(this);
   connect(watcher, &QFutureWatcher<QString>::finished, this,
           [this, watcher, path]() {
             const QString error = watcher->result();
             if (error.isEmpty()) {
-              m_status = QStringLiteral("Plot Workspace CSV exported");
+              m_feedback.status = QStringLiteral("Plot Workspace CSV exported");
               appendLog(
                   QStringLiteral("Exported selected Plot Workspace data to %1")
                       .arg(path));
@@ -206,7 +207,7 @@ bool GuiController::exportPlotWorkspaceCsvAsync(const QString &path,
             } else {
               appendLog(error);
             }
-            m_plotWorkspaceCsvExportInProgress = false;
+            m_longOperations.plotWorkspaceCsvExporting = false;
             emit plotWorkspaceCsvExportingChanged();
             watcher->deleteLater();
           });
@@ -238,13 +239,13 @@ bool GuiController::exportPlotWorkspaceImage(const QString &pngPath,
 
 bool GuiController::exportPlotWorkspaceImageAsync(const QString &pngPath,
                                                   const QString &path) {
-  if (m_plotWorkspaceImageExportInProgress) {
+  if (m_longOperations.plotWorkspaceImageExporting) {
     appendLog(QStringLiteral(
         "A Plot Workspace image export is already in progress."));
     GuiPlotImageExport::removeTemporarySnapshot(pngPath);
     return false;
   }
-  m_plotWorkspaceImageExportInProgress = true;
+  m_longOperations.plotWorkspaceImageExporting = true;
   emit plotWorkspaceImageExportingChanged();
   auto *watcher = new QFutureWatcher<GuiPlotImageExportResult>(this);
   connect(watcher, &QFutureWatcher<GuiPlotImageExportResult>::finished, this,
@@ -256,7 +257,7 @@ bool GuiController::exportPlotWorkspaceImageAsync(const QString &pngPath,
             } else {
               appendLog(result.error);
             }
-            m_plotWorkspaceImageExportInProgress = false;
+            m_longOperations.plotWorkspaceImageExporting = false;
             emit plotWorkspaceImageExportingChanged();
             watcher->deleteLater();
           });

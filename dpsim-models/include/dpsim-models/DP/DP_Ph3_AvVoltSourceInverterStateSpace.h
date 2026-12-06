@@ -162,6 +162,8 @@ public:
                      Real qRef, Real kpPowerCtrl, Real kiPowerCtrl,
                      Real kpCurrCtrl, Real kiCurrCtrl, Real iRefNd = 0.0,
                      Real iRefNq = 0.0);
+  void setActivePowerReference(Real reference);
+  void setReactivePowerReference(Real reference);
 
   void initializeFromNodesAndTerminals(Real frequency) override;
 };

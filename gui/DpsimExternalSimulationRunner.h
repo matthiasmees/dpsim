@@ -18,9 +18,4 @@ runGeneratedEmtCase(const QString &source, const QVariantMap &configuration,
                     const std::shared_ptr<std::atomic_bool> &stopRequested,
                     const std::function<void(double)> &progress);
 
-QVariantMap
-runCppExample(const QVariantList &availableTemplates, const QString &templateId,
-              const QVariantMap &configuration,
-              const std::shared_ptr<std::atomic_bool> &stopRequested);
-
 } // namespace DpsimExternalSimulationRunner

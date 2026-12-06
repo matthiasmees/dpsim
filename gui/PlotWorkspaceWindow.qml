@@ -7,8 +7,16 @@ import DPsim.Gui
 
 Window {
 	id: plotWorkspaceWindow
-	property var hostWindow
-	property var controller
+	required property var controller
+	required property var plotState
+	required property var plotResultState
+	required property color windowColor
+	required property color canvasColor
+	required property color lineColor
+	required property color textColor
+	required property color mutedColor
+	required property color panelColor
+	required property color warningColor
 	function grabWorkspaceImage(callback) {
 		return plotWorkspaceContent.grabToImage(callback)
 	}
@@ -19,13 +27,13 @@ Window {
 	height: Math.min(820, Screen.height)
 	minimumWidth: 760
 	minimumHeight: 520
-	color: hostWindow.colorWindow
+	color: windowColor
 	onClosing: function(close) {
 		if (controller.plotWorkspaceCsvExporting ||
 			controller.plotWorkspaceImageExporting)
 			close.accepted = false
 		else
-			hostWindow.plotWorkspaceVisible = false
+			plotState.workspaceVisible = false
 	}
 	modality: Qt.NonModal
 	property url exportUrl
@@ -38,7 +46,7 @@ Window {
 			Layout.fillWidth: true
 			Label {
 				text: "Plot Workspace"
-				color: hostWindow.colorText
+				color: plotWorkspaceWindow.textColor
 				font.pixelSize: 18
 				font.weight: Font.DemiBold
 			}
@@ -47,54 +55,56 @@ Window {
 			}
 			Label {
 				text: "Rows"
-				color: hostWindow.colorMuted
+				color: plotWorkspaceWindow.mutedColor
 			}
 			SpinBox {
 				from: 1
 				to: 6
-				value: hostWindow.plotWorkspaceRows
-				onValueModified: hostWindow.plotWorkspaceRows = value
+				value: plotState.rows
+				onValueModified: plotState.rows = value
 			}
 			Label {
 				text: "Columns"
-				color: hostWindow.colorMuted
+				color: plotWorkspaceWindow.mutedColor
 			}
 			SpinBox {
 				from: 1
 				to: 6
-				value: hostWindow.plotWorkspaceColumns
-				onValueModified: hostWindow.plotWorkspaceColumns = value
+				value: plotState.columns
+				onValueModified: plotState.columns = value
 			}
 			TextField {
 				Layout.preferredWidth: 130
 				placeholderText: "Layout name"
-				text: hostWindow.plotWorkspaceLayoutName
-				onTextEdited: hostWindow.plotWorkspaceLayoutName = text
+				text: plotState.layoutName
+				onTextEdited: plotState.layoutName = text
 			}
 			Button {
 				text: "Save layout"
-				enabled: hostWindow.plotWorkspaceLayoutName.trim().length > 0
-				onClicked: hostWindow.saveCurrentPlotWorkspaceLayout()
+				enabled: plotState.layoutName.trim().length > 0
+				onClicked: plotState.saveCurrentPlotWorkspaceLayout()
 			}
 			ComboBox {
 				Layout.preferredWidth: 145
-				model: hostWindow.plotWorkspaceSavedLayouts
-				currentIndex: hostWindow.plotWorkspaceSavedLayouts.indexOf(hostWindow.selectedPlotWorkspaceLayout)
-				onActivated: hostWindow.selectedPlotWorkspaceLayout = currentText
+				model: plotState.savedLayouts
+				currentIndex: plotState.savedLayouts.indexOf(plotState.selectedLayout)
+				onActivated: plotState.selectedLayout = currentText
 			}
 			Button {
 				text: "Load"
-				enabled: hostWindow.selectedPlotWorkspaceLayout.length > 0
-				onClicked: hostWindow.loadSelectedPlotWorkspaceLayout()
+				enabled: plotState.selectedLayout.length > 0
+				onClicked: plotState.loadSelectedPlotWorkspaceLayout()
 			}
 			Button {
 				text: "Delete"
-				enabled: hostWindow.selectedPlotWorkspaceLayout.length > 0
-				onClicked: hostWindow.removeSelectedPlotWorkspaceLayout()
+				enabled: plotState.selectedLayout.length > 0
+				onClicked: plotState.removeSelectedPlotWorkspaceLayout()
 			}
 			Button {
 				text: "Export…"
-				enabled: hostWindow.workspaceRunAssets().length > 0 || hostWindow.genericSeriesList().length > 0
+				enabled: plotState.workspaceRunAssets().length > 0 ||
+					(!!plotResultState &&
+						plotResultState.genericSeriesList().length > 0)
 				ToolTip.text: "PNG, PDF and SVG snapshots; CSV exports selected plot data. PDF/SVG are raster snapshots."
 				ToolTip.visible: hovered
 				onClicked: plotWorkspaceExportDialog.open()
@@ -106,363 +116,32 @@ Window {
 		}
 		Label {
 			Layout.fillWidth: true
-			text: hostWindow.workspaceRunAssets().length > 1 ? "Choose a signal for each subplot; select another run to compare it as an overlay. The newest 10 runs are retained." : "Choose a signal for each subplot. Run another case to add run comparisons; the newest 10 runs are retained."
-			color: hostWindow.colorMuted
+			text: plotState.workspaceRunAssets().length > 1 ? "Choose a signal for each subplot; select another run to compare it as an overlay. The newest 10 runs are retained." : "Choose a signal for each subplot. Run another case to add run comparisons; the newest 10 runs are retained."
+			color: plotWorkspaceWindow.mutedColor
 			wrapMode: Text.WordWrap
 		}
 		CheckBox {
 			text: "Synchronize X axes"
-			checked: hostWindow.plotWorkspaceSyncX
-			onToggled: hostWindow.plotWorkspaceSyncX = checked
+			checked: plotState.syncX
+			onToggled: plotState.syncX = checked
 		}
 		GridLayout {
 			id: plotWorkspaceGrid
 			Layout.fillWidth: true
 			Layout.fillHeight: true
-			columns: hostWindow.plotWorkspaceColumns
+			columns: plotState.columns
 			rowSpacing: 10
 			columnSpacing: 10
 			Repeater {
-				model: hostWindow.plotWorkspaceRows * hostWindow.plotWorkspaceColumns
-				delegate: Rectangle {
-					id: workspaceTile
-					objectName: "plotWorkspaceTile_" + index
-					Layout.row: Math.floor(index / hostWindow.plotWorkspaceColumns)
-					Layout.column: index % hostWindow.plotWorkspaceColumns
-					Layout.fillWidth: true
-					Layout.fillHeight: true
-					Layout.minimumWidth: 300
-					Layout.minimumHeight: 220
-					visible: hostWindow.plotWorkspaceMaximizedTile < 0 || hostWindow.plotWorkspaceMaximizedTile === index
-					radius: 7
-					color: hostWindow.colorCanvas
-					border.color: hostWindow.colorLine
-					property string timeRangeError: ""
-					property var tileConfig: hostWindow.tileConfiguration(index)
-					property var tileSignal: hostWindow.tileSignal(index)
-					property var tileSignals: hostWindow.workspaceSignals(tileConfig.run)
-					ColumnLayout {
-						anchors.fill: parent
-						anchors.margins: 8
-						spacing: 6
-						RowLayout {
-							Layout.fillWidth: true
-							Label {
-								text: "Run"
-								color: hostWindow.colorMuted
-								font.pixelSize: 10
-							}
-							ComboBox {
-								Layout.preferredWidth: 120
-								model: hostWindow.workspaceRunLabels()
-								currentIndex: Math.max(0, Math.min(workspaceTile.tileConfig.run, model.length - 1))
-								enabled: model.length > 0
-								onActivated: function (selected) {
-									hostWindow.setTileConfiguration(index, "run", selected);
-									hostWindow.setTileConfiguration(index, "signal", 0);
-									hostWindow.setTileConfiguration(index, "overlay", -1);
-									hostWindow.setTileConfiguration(index, "overlaySignals", []);
-									hostWindow.setTileConfiguration(index, "overlayColors", ({}));
-									hostWindow.setTileConfiguration(index, "timeRangeStart", null);
-									hostWindow.setTileConfiguration(index, "timeRangeEnd", null);
-									workspaceTile.timeRangeError = "";
-									workspaceChart.resetView();
-								}
-							}
-							Label {
-								text: "Signal"
-								color: hostWindow.colorMuted
-								font.pixelSize: 10
-							}
-							ComboBox {
-								id: workspaceSignalPicker
-								objectName: "workspaceSignalPicker_" + index
-								Layout.fillWidth: true
-								model: hostWindow.workspaceSignalPickerModel(workspaceTile.tileConfig.run)
-								textRole: "label"
-								currentIndex: hostWindow.signalPickerIndex(model, workspaceTile.tileConfig.signal)
-								displayText: workspaceTile.tileSignal.name + (workspaceTile.tileSignal.unit ? " (" + workspaceTile.tileSignal.unit + ")" : "")
-								enabled: workspaceTile.tileSignals.length > 0
-								delegate: ItemDelegate {
-									required property var modelData
-									width: workspaceSignalPicker.width
-									enabled: modelData.kind === "signal"
-									text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
-									font.pixelSize: modelData.kind === "category" ? 11 : 10
-									font.bold: modelData.kind !== "signal"
-								}
-								onActivated: function (selected) {
-									var signalIndex = hostWindow.pickerSignalIndex(model, selected);
-									if (signalIndex < 0)
-										return;
-									hostWindow.setTileConfiguration(index, "signal", signalIndex);
-									hostWindow.clearTileTimeRange(index, workspaceChart);
-									workspaceTile.timeRangeError = "";
-								}
-							}
-							ToolButton {
-								text: hostWindow.plotWorkspaceMaximizedTile === index ? "⤢" : "⛶"
-								Accessible.name: hostWindow.plotWorkspaceMaximizedTile === index ? "Restore subplot grid" : "Maximize subplot"
-								ToolTip.text: Accessible.name
-								ToolTip.visible: hovered
-								onClicked: hostWindow.plotWorkspaceMaximizedTile = hostWindow.plotWorkspaceMaximizedTile === index ? -1 : index
-							}
-						}
-						RowLayout {
-							Layout.fillWidth: true
-							Label {
-								text: "Add signal"
-								color: hostWindow.colorMuted
-								font.pixelSize: 10
-							}
-							ComboBox {
-								id: overlaySignalPicker
-								Layout.fillWidth: true
-								objectName: "workspaceOverlaySignalPicker_" + index
-								model: hostWindow.workspaceOverlayPickerModel(index)
-								textRole: "label"
-								currentIndex: hostWindow.firstSignalPickerIndex(model)
-								displayText: "Select signal…"
-								enabled: model.length > 0
-								delegate: ItemDelegate {
-									required property var modelData
-									width: overlaySignalPicker.width
-									enabled: modelData.kind === "signal"
-									text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
-									font.pixelSize: modelData.kind === "category" ? 11 : 10
-									font.bold: modelData.kind !== "signal"
-								}
-								Accessible.name: "Choose another signal to overlay"
-							}
-							Button {
-								text: "Add"
-								enabled: overlaySignalPicker.enabled && overlaySignalPicker.currentIndex >= 0
-								onClicked: {
-									var signalIndex = hostWindow.pickerSignalIndex(overlaySignalPicker.model, overlaySignalPicker.currentIndex);
-									if (signalIndex >= 0)
-										hostWindow.addTileOverlay(index, signalIndex);
-								}
-							}
-							Label {
-								text: "Compare"
-								color: hostWindow.colorMuted
-								font.pixelSize: 10
-							}
-							ComboBox {
-								Layout.preferredWidth: 135
-								model: ["None"].concat(hostWindow.workspaceRunLabels())
-								currentIndex: workspaceTile.tileConfig.compareRun < 0 ? 0 : Math.min(workspaceTile.tileConfig.compareRun + 1, model.length - 1)
-								enabled: !workspaceTile.tileSignal.barProfile && hostWindow.workspaceRunAssets().length > 1
-								onActivated: function (selected) {
-									hostWindow.setTileConfiguration(index, "compareRun", selected - 1);
-								}
-							}
-							TextField {
-								Layout.preferredWidth: 145
-								placeholderText: "Plot title"
-								text: workspaceTile.tileConfig.title || ""
-								onEditingFinished: hostWindow.setTileConfiguration(index, "title", text.trim())
-							}
-						}
-						Flow {
-							Layout.fillWidth: true
-							spacing: 4
-							Repeater {
-								model: hostWindow.tileOverlaySignalIndices(index)
-								delegate: RowLayout {
-									property int signalIndex: Number(modelData)
-									property var signalData: signalIndex >= 0 && signalIndex < workspaceTile.tileSignals.length ? workspaceTile.tileSignals[signalIndex] : ({
-											name: "Unavailable signal",
-											unit: ""
-										})
-									spacing: 2
-									Label {
-										text: parent.signalData.name
-										color: hostWindow.colorText
-										font.pixelSize: 9
-									}
-									ComboBox {
-										Layout.preferredWidth: 82
-										model: ["Orange", "Purple", "Blue", "Green", "Accent"]
-										currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.overlayColors ? workspaceTile.tileConfig.overlayColors[String(parent.signalIndex)] : "Orange"))
-										onActivated: hostWindow.setTileOverlayColor(index, parent.signalIndex, currentText)
-									}
-									ToolButton {
-										text: "×"
-										Accessible.name: "Remove " + parent.signalData.name + " overlay"
-										ToolTip.text: Accessible.name
-										ToolTip.visible: hovered
-										onClicked: hostWindow.removeTileOverlay(index, parent.signalIndex)
-									}
-								}
-							}
-						}
-						RowLayout {
-							Layout.fillWidth: true
-							spacing: 4
-							ToolButton {
-								text: "X+"
-								enabled: !workspaceTile.tileSignal.barProfile
-								ToolTip.text: "Zoom X axis"
-								ToolTip.visible: hovered
-								onClicked: workspaceChart.zoomX(1.5)
-							}
-							ToolButton {
-								text: "X−"
-								enabled: !workspaceTile.tileSignal.barProfile
-								ToolTip.text: "Zoom out X axis"
-								ToolTip.visible: hovered
-								onClicked: workspaceChart.zoomX(1 / 1.5)
-							}
-							ToolButton {
-								text: "Y+"
-								enabled: !workspaceTile.tileSignal.barProfile
-								ToolTip.text: "Zoom Y axis"
-								ToolTip.visible: hovered
-								onClicked: workspaceChart.zoomY(1.5)
-							}
-							ToolButton {
-								text: "Y−"
-								enabled: !workspaceTile.tileSignal.barProfile
-								ToolTip.text: "Zoom out Y axis"
-								ToolTip.visible: hovered
-								onClicked: workspaceChart.zoomY(1 / 1.5)
-							}
-							ToolButton {
-								text: "Reset"
-								ToolTip.text: "Reset plot zoom"
-								ToolTip.visible: hovered
-								onClicked: {
-									hostWindow.clearTileTimeRange(index, workspaceChart);
-									workspaceTile.timeRangeError = "";
-								}
-							}
-							Label {
-								text: "Line"
-								color: hostWindow.colorMuted
-								font.pixelSize: 9
-							}
-							ComboBox {
-								Layout.preferredWidth: 88
-								model: ["Accent", "Blue", "Orange", "Purple", "Green"]
-								currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.plotColor || "Accent"))
-								onActivated: hostWindow.setTileConfiguration(index, "plotColor", currentText)
-							}
-							Label {
-								text: "Overlay"
-								color: hostWindow.colorMuted
-								font.pixelSize: 9
-							}
-							ComboBox {
-								Layout.preferredWidth: 88
-								model: ["Orange", "Purple", "Blue", "Green", "Accent"]
-								currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.overlayColor || "Orange"))
-								onActivated: hostWindow.setTileConfiguration(index, "overlayColor", currentText)
-							}
-							Label {
-								Layout.fillWidth: true
-								text: "Drag to zoom · middle drag to pan"
-								color: hostWindow.colorMuted
-								font.pixelSize: 9
-								horizontalAlignment: Text.AlignRight
-							}
-						}
-						RowLayout {
-							Layout.fillWidth: true
-							visible: hostWindow.signalTimeBounds(workspaceTile.tileSignal).valid && !workspaceTile.tileSignal.barProfile
-							Label {
-								text: "Time range (s)"
-								color: hostWindow.colorMuted
-								font.pixelSize: 9
-							}
-							TextField {
-								id: plotTimeStartField
-								objectName: "plotWorkspaceTimeStart_" + index
-								Layout.preferredWidth: 96
-								text: hostWindow.plotTimeAtView(workspaceChart, workspaceTile.tileSignal, false)
-								validator: DoubleValidator {
-									notation: DoubleValidator.ScientificNotation
-									decimals: 12
-								}
-								Accessible.name: "Plot start time in seconds"
-							}
-							Label {
-								text: "to"
-								color: hostWindow.colorMuted
-								font.pixelSize: 9
-							}
-							TextField {
-								id: plotTimeEndField
-								objectName: "plotWorkspaceTimeEnd_" + index
-								Layout.preferredWidth: 96
-								text: hostWindow.plotTimeAtView(workspaceChart, workspaceTile.tileSignal, true)
-								validator: DoubleValidator {
-									notation: DoubleValidator.ScientificNotation
-									decimals: 12
-								}
-								Accessible.name: "Plot end time in seconds"
-							}
-							Button {
-								objectName: "plotWorkspaceApplyTimeRange_" + index
-								text: "Apply"
-								ToolTip.text: "Show only this transient time range"
-								ToolTip.visible: hovered
-								onClicked: {
-									if (hostWindow.applyTileTimeRange(index, workspaceChart, plotTimeStartField.text, plotTimeEndField.text))
-										workspaceTile.timeRangeError = "";
-									else
-										workspaceTile.timeRangeError = "Choose an increasing range within the run duration.";
-								}
-							}
-							Label {
-								Layout.fillWidth: true
-								text: "Set both endpoints within the run duration"
-								color: hostWindow.colorMuted
-								font.pixelSize: 9
-								horizontalAlignment: Text.AlignRight
-							}
-						}
-						Label {
-							Layout.fillWidth: true
-							visible: workspaceTile.timeRangeError.length > 0
-							text: workspaceTile.timeRangeError
-							color: hostWindow.colorWarning
-							font.pixelSize: 9
-						}
-						ResultPlot {
-							id: workspaceChart
-							objectName: "plotWorkspaceResult_" + index
-							Layout.fillWidth: true
-							Layout.fillHeight: true
-							title: workspaceTile.tileConfig.title || workspaceTile.tileSignal.name
-							unit: workspaceTile.tileSignal.unit || ""
-							values: workspaceTile.tileSignal.values || []
-							times: workspaceTile.tileSignal.times || []
-							labels: workspaceTile.tileSignal.labels || []
-							barProfile: !!workspaceTile.tileSignal.barProfile
-							busProfile: !!workspaceTile.tileSignal.busProfile
-							mode: hostWindow.workspaceRunMode(workspaceTile.tileConfig.run)
-							emptyMessage: hostWindow.tileEmptyMessage(index)
-							overlays: hostWindow.tileOverlays(index)
-							plotColor: hostWindow.plotColorValue(workspaceTile.tileConfig.plotColor || "Accent")
-							textColor: hostWindow.colorMuted
-							gridColor: hostWindow.colorLine
-							backgroundColor: hostWindow.colorCanvas
-							tooltipBackgroundColor: hostWindow.colorPanel
-							Component.onCompleted: hostWindow.restoreTileTimeRange(index, workspaceChart)
-						}
-						Connections {
-							target: workspaceChart
-							function onXViewStartChanged() {
-								hostWindow.syncWorkspaceXRange(workspaceChart, workspaceChart.xViewStart, workspaceChart.xViewEnd);
-							}
-							function onXViewEndChanged() {
-								hostWindow.syncWorkspaceXRange(workspaceChart, workspaceChart.xViewStart, workspaceChart.xViewEnd);
-							}
-						}
-						Component.onCompleted: hostWindow.registerWorkspaceChart(index, workspaceChart)
-						Component.onDestruction: hostWindow.registerWorkspaceChart(index, null)
-					}
+				model: plotState.rows * plotState.columns
+				delegate: PlotWorkspaceTile {
+					plotState: plotWorkspaceWindow.plotState
+					canvasColor: plotWorkspaceWindow.canvasColor
+					lineColor: plotWorkspaceWindow.lineColor
+					textColor: plotWorkspaceWindow.textColor
+					mutedColor: plotWorkspaceWindow.mutedColor
+					warningColor: plotWorkspaceWindow.warningColor
+					panelColor: plotWorkspaceWindow.panelColor
 				}
 			}
 		}
@@ -499,7 +178,22 @@ Window {
 				var suffix = selectedNameFilter.indexOf("PDF") >= 0 ? "pdf" : (selectedNameFilter.indexOf("SVG") >= 0 ? "svg" : (selectedNameFilter.indexOf("CSV") >= 0 ? "csv" : "png"));
 				path += "." + suffix;
 			}
-			hostWindow.exportPlotWorkspace(path);
+			plotState.exportWorkspace(path);
+		}
+	}
+	Connections {
+		target: plotWorkspaceWindow.plotState
+		function onWorkspaceImageExportRequested(imagePath, targetPath) {
+			plotWorkspaceWindow.grabWorkspaceImage(function(result) {
+				if (!result.saveToFile(imagePath)) {
+					controller.removeTemporaryPlotWorkspaceImage(imagePath)
+					controller.appendLog(
+						"Could not render the Plot Workspace export image.")
+					return
+				}
+			if (!controller.exportPlotWorkspaceImageAsync(imagePath, targetPath))
+				controller.removeTemporaryPlotWorkspaceImage(imagePath)
+			})
 		}
 	}
 }

@@ -45,8 +45,7 @@ private slots:
     GuiSettingsStore::save(QStringLiteral("  "), existing);
     GuiSettingsStore::save(QStringLiteral("saved"), {});
 
-    QCOMPARE(GuiSettingsStore::names(),
-             QStringList{QStringLiteral("saved")});
+    QCOMPARE(GuiSettingsStore::names(), QStringList{QStringLiteral("saved")});
     QCOMPARE(GuiSettingsStore::load(QStringLiteral("  ")), QVariantMap{});
     QCOMPARE(GuiSettingsStore::load(QStringLiteral("saved")), existing);
   }
@@ -66,6 +65,8 @@ private slots:
     settings.setValue(QStringLiteral("canvas/blockScale"), 0.5);
     settings.setValue(QStringLiteral("canvas/symbolStyle"),
                       QStringLiteral("unknown"));
+    settings.setValue(QStringLiteral("appearance/theme"),
+                      QStringLiteral("unknown"));
     settings.setValue(QStringLiteral("logging/busVoltages"), false);
     settings.setValue(QStringLiteral("logging/voltageRms"), true);
     settings.setValue(QStringLiteral("logging/voltagePhases"), true);
@@ -76,6 +77,7 @@ private slots:
     QCOMPARE(preferences.canvasFontScale, 1.5);
     QCOMPARE(preferences.blockSizeScale, 0.75);
     QCOMPARE(preferences.symbolStyle, QStringLiteral("IEC"));
+    QCOMPARE(preferences.theme, QStringLiteral("System"));
     QVERIFY(!preferences.loggingOptions.value(QStringLiteral("busVoltages"))
                  .toBool());
     QVERIFY(!preferences.loggingOptions.value(QStringLiteral("voltageRms"))
@@ -83,7 +85,8 @@ private slots:
     QVERIFY(!preferences.loggingOptions.value(QStringLiteral("voltagePhases"))
                  .toBool());
     QVERIFY(!QSettings().value(QStringLiteral("logging/voltageRms")).toBool());
-    QVERIFY(!QSettings().value(QStringLiteral("logging/voltagePhases")).toBool());
+    QVERIFY(
+        !QSettings().value(QStringLiteral("logging/voltagePhases")).toBool());
   }
 
   void persistsLoggingOptionDependenciesAndSourceRoot() {
@@ -101,10 +104,22 @@ private slots:
     QCOMPARE(persisted.dpsimSourceRoot, QStringLiteral("/tmp/dpsim"));
     QVERIFY(!persisted.loggingOptions.value(QStringLiteral("componentCurrents"))
                  .toBool());
-    QVERIFY(!persisted.loggingOptions.value(QStringLiteral("currentRms"))
-                 .toBool());
+    QVERIFY(
+        !persisted.loggingOptions.value(QStringLiteral("currentRms")).toBool());
     QVERIFY(!persisted.loggingOptions.value(QStringLiteral("currentPhases"))
                  .toBool());
+  }
+
+  void persistsAndValidatesTheme() {
+    for (const QString &theme :
+         {QStringLiteral("Light"), QStringLiteral("Dark"),
+          QStringLiteral("System")}) {
+      GuiSettingsStore::saveTheme(theme);
+      QCOMPARE(GuiSettingsStore::loadPreferences().theme, theme);
+    }
+    GuiSettingsStore::saveTheme(QStringLiteral("unknown"));
+    QCOMPARE(QSettings().value(QStringLiteral("appearance/theme")).toString(),
+             QStringLiteral("System"));
   }
 };
 

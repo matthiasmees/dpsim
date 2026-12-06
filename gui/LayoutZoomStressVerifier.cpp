@@ -1,9 +1,10 @@
 #include "LayoutZoomStressVerifier.h"
 
+#include "GuiPlatformMetrics.h"
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
-#include <QFile>
 #include <QGuiApplication>
 #include <QQuickItem>
 #include <QTemporaryDir>
@@ -17,61 +18,22 @@
 #include <chrono>
 #include <cmath>
 
-#if defined(Q_OS_LINUX)
-#include <sys/resource.h>
-#endif
-
 namespace {
-struct ResourceSnapshot {
-  qint64 residentMemoryKiB = -1;
-  qint64 peakResidentMemoryKiB = -1;
-  qint64 userCpuMs = -1;
-  qint64 systemCpuMs = -1;
-};
-
-ResourceSnapshot captureResourceSnapshot() {
-  ResourceSnapshot snapshot;
-#if defined(Q_OS_LINUX)
-  QFile statusFile(QStringLiteral("/proc/self/status"));
-  if (statusFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    const QList<QByteArray> statusLines = statusFile.readAll().split('\n');
-    for (const QByteArray &line : statusLines) {
-      bool valid = false;
-      const QByteArray value =
-          line.mid(line.indexOf(':') + 1).trimmed().split(' ').first();
-      if (line.startsWith("VmRSS:")) {
-        const qint64 residentMemoryKiB = value.toLongLong(&valid);
-        if (valid)
-          snapshot.residentMemoryKiB = residentMemoryKiB;
-      } else if (line.startsWith("VmHWM:")) {
-        const qint64 peakResidentMemoryKiB = value.toLongLong(&valid);
-        if (valid)
-          snapshot.peakResidentMemoryKiB = peakResidentMemoryKiB;
-      }
-    }
-  }
-  struct rusage usage {};
-  if (getrusage(RUSAGE_SELF, &usage) == 0) {
-    snapshot.userCpuMs = usage.ru_utime.tv_sec * 1000LL +
-                         usage.ru_utime.tv_usec / 1000;
-    snapshot.systemCpuMs = usage.ru_stime.tv_sec * 1000LL +
-                           usage.ru_stime.tv_usec / 1000;
-    if (snapshot.peakResidentMemoryKiB < 0)
-      snapshot.peakResidentMemoryKiB = usage.ru_maxrss;
-  }
-#endif
-  return snapshot;
+bool hasUsableProcessMetrics(
+    const GuiPlatformMetrics::ProcessSnapshot &snapshot) {
+  return snapshot.residentMemoryKiB > 0 && snapshot.peakResidentMemoryKiB > 0 &&
+         snapshot.userCpuMs >= 0 && snapshot.systemCpuMs >= 0;
 }
 
-QString resourceSummary(const ResourceSnapshot &before,
-                        const ResourceSnapshot &after) {
+QString resourceSummary(const GuiPlatformMetrics::ProcessSnapshot &before,
+                        const GuiPlatformMetrics::ProcessSnapshot &after) {
   if (before.residentMemoryKiB < 0 || after.residentMemoryKiB < 0 ||
-      before.userCpuMs < 0 || after.userCpuMs < 0 ||
-      before.systemCpuMs < 0 || after.systemCpuMs < 0)
+      before.userCpuMs < 0 || after.userCpuMs < 0 || before.systemCpuMs < 0 ||
+      after.systemCpuMs < 0)
     return QStringLiteral("CPU/RSS unavailable on this platform");
-  return QStringLiteral(
-             "RSS %1 -> %2 KiB (%3 KiB delta), peak RSS %4 KiB, CPU user/system "
-             "+%5/%6 ms")
+  return QStringLiteral("RSS %1 -> %2 KiB (%3 KiB delta), peak RSS %4 KiB, CPU "
+                        "user/system "
+                        "+%5/%6 ms")
       .arg(before.residentMemoryKiB)
       .arg(after.residentMemoryKiB)
       .arg(after.residentMemoryKiB - before.residentMemoryKiB)
@@ -97,10 +59,15 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     QTextStream(stderr) << "Layout/zoom stress test has no GUI window.\n";
     return EXIT_FAILURE;
   }
+  if (!hasUsableProcessMetrics(GuiPlatformMetrics::currentProcess())) {
+    QTextStream(stderr) << "Layout/zoom stress test could not collect process "
+                           "CPU/RSS metrics.\n";
+    return EXIT_FAILURE;
+  }
   auto *networkCanvas = findStressVisualItem(window->contentItem(),
                                              QStringLiteral("networkCanvas"));
-  auto *canvasViewport = findStressVisualItem(
-      window->contentItem(), QStringLiteral("canvasViewport"));
+  auto *canvasViewport = findStressVisualItem(window->contentItem(),
+                                              QStringLiteral("canvasViewport"));
   auto *canvasScene = findStressVisualItem(window->contentItem(),
                                            QStringLiteral("canvasScene"));
   if (!networkCanvas || !canvasViewport || !canvasScene) {
@@ -128,7 +95,15 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
   QStringList reports;
   bool passed = true;
   for (const auto &fixture : fixtures) {
-    const ResourceSnapshot resourceBefore = captureResourceSnapshot();
+    const GuiPlatformMetrics::ProcessSnapshot resourceBefore =
+        GuiPlatformMetrics::currentProcess();
+    if (!hasUsableProcessMetrics(resourceBefore)) {
+      QTextStream(stderr)
+          << "Layout/zoom stress test lost process CPU/RSS metrics before "
+             "fixture "
+          << fixture.first << ".\n";
+      return EXIT_FAILURE;
+    }
     qint64 layoutTransitions = 0;
     const QMetaObject::Connection transitionConnection = QObject::connect(
         &controller, &GuiController::layoutingChanged, &controller,
@@ -165,17 +140,13 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     int uiAutoLayoutAttempts = 0;
     bool uiLayoutBurstStayedSerial = true;
     QString uiButtonFailure;
-    bool uiButtonInteractionsWorked = autoLayoutButton && zoomInButton &&
-                                      zoomOutButton &&
-                                      autoLayoutButton->isVisible() &&
-                                      zoomInButton->isVisible() &&
-                                      zoomOutButton->isVisible() &&
-                                      autoLayoutButtonClicks.isValid() &&
-                                      zoomInButtonClicks.isValid() &&
-                                      zoomOutButtonClicks.isValid() &&
-                                      (QGuiApplication::platformName() ==
-                                           QStringLiteral("offscreen") ||
-                                       windowActive);
+    bool uiButtonInteractionsWorked =
+        autoLayoutButton && zoomInButton && zoomOutButton &&
+        autoLayoutButton->isVisible() && zoomInButton->isVisible() &&
+        zoomOutButton->isVisible() && autoLayoutButtonClicks.isValid() &&
+        zoomInButtonClicks.isValid() && zoomOutButtonClicks.isValid() &&
+        (QGuiApplication::platformName() == QStringLiteral("offscreen") ||
+         windowActive);
     if (!uiButtonInteractionsWorked)
       uiButtonFailure = QStringLiteral("canvas buttons were not visible");
     qint64 maximumEventPumpMs = 0;
@@ -226,9 +197,9 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           networkCanvas->property("stressPaintMetrics").toMap();
       for (auto phase = maximumCanvasPhaseMs.begin();
            phase != maximumCanvasPhaseMs.end(); ++phase)
-        phase.value() = std::max(
-            phase.value().toLongLong(),
-            canvasPhases.value(phase.key(), 0).toLongLong());
+        phase.value() =
+            std::max(phase.value().toLongLong(),
+                     canvasPhases.value(phase.key(), 0).toLongLong());
       maximumInteractionMs =
           std::max(maximumInteractionMs, interactionTimer.elapsed());
     }
@@ -401,7 +372,8 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           uiButtonInteractionsWorked && zoomAnchorPreserved;
       if (!uiButtonInteractionsWorked && uiButtonFailure.isEmpty())
         uiButtonFailure =
-            QStringLiteral("zoom anchoring failed (drift %1 px, auto-fit active %2, clicked %3/%4)")
+            QStringLiteral("zoom anchoring failed (drift %1 px, auto-fit "
+                           "active %2, clicked %3/%4)")
                 .arg(zoomAnchorDriftPixels, 0, 'f', 2)
                 .arg(window->property("fitCanvasViewActive").toBool())
                 .arg(zoomOutClicked)
@@ -446,10 +418,9 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
              .toMap()
              .isEmpty() &&
         controller.errorTitle().isEmpty();
-    const bool responsive = maximumHeartbeatGapMs < 1000 &&
-                            maximumInteractionMs < 1000 &&
-                            maximumUiButtonClickMs < 1000 &&
-                            layoutTransitions <= 6;
+    const bool responsive =
+        maximumHeartbeatGapMs < 1000 && maximumInteractionMs < 1000 &&
+        maximumUiButtonClickMs < 1000 && layoutTransitions <= 6;
     const bool fixturePassed = interactionsInvoked && validLayout &&
                                uiButtonInteractionsWorked && responsive &&
                                !controller.layouting();
@@ -495,15 +466,23 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
                      .toLongLong())
             .arg(maximumCanvasPhaseMs.value(QStringLiteral("connectionCount"))
                      .toLongLong())
-            .arg(maximumCanvasPhaseMs.value(
-                     QStringLiteral("routedConnectionCount"))
+            .arg(maximumCanvasPhaseMs
+                     .value(QStringLiteral("routedConnectionCount"))
                      .toLongLong())
             .arg(maximumCanvasPhaseMs.value(QStringLiteral("routePointCount"))
                      .toLongLong());
+    const GuiPlatformMetrics::ProcessSnapshot resourceAfter =
+        GuiPlatformMetrics::currentProcess();
+    if (!hasUsableProcessMetrics(resourceAfter)) {
+      QTextStream(stderr)
+          << "Layout/zoom stress test lost process CPU/RSS metrics after "
+             "fixture "
+          << fixture.first << ".\n";
+      return EXIT_FAILURE;
+    }
     reports.push_back(fixtureReport + paintPhaseReport +
-                      QStringLiteral(", %1")
-                          .arg(resourceSummary(resourceBefore,
-                                               captureResourceSnapshot())));
+                      QStringLiteral(", %1").arg(
+                          resourceSummary(resourceBefore, resourceAfter)));
     if (!fixturePassed)
       break;
   }

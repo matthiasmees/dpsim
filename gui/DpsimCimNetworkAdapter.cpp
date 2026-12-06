@@ -1,8 +1,8 @@
 #include "DpsimCimNetworkAdapter.h"
 
+#include "DpsimCimProfileAssessment.h"
 #include "DpsimCimRdfReader.h"
 
-#include <QMetaType>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -15,7 +15,8 @@ namespace DpsimCimNetworkAdapter {
 Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                const QStringList &observedSchemas, qsizetype profileCount) {
   Result result;
-  const QStringList &observedCimSchemas = observedSchemas;
+  const DpsimCimProfileAssessment::Assessment profileAssessment =
+      DpsimCimProfileAssessment::inspect(objects, observedSchemas);
   const auto reportError = [&result](const QString &title,
                                      const QString &message,
                                      const QString &guidance) {
@@ -26,121 +27,6 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
   const auto appendLog = [&result](const QString &message) {
     result.messages.push_back(message);
   };
-  QStringList declaredCgmesProfiles;
-  QStringList declaredCgmesReleases;
-  QStringList unclassifiedCgmesProfiles;
-  QStringList cgmesCompatibilityWarnings;
-  qsizetype fullModelCount = 0;
-  qsizetype fullModelsWithoutProfile = 0;
-  bool hasEquipmentProfile = false;
-  bool hasTopologyProfile = false;
-  bool hasSteadyStateHypothesisProfile = false;
-  const QRegularExpression cgmesReleaseExpression(
-      QStringLiteral("/(\\d+\\.\\d+(?:\\.\\d+)?)(?:$|[/?#])"));
-  for (auto object = objects.cbegin(); object != objects.cend(); ++object) {
-    if (object->type.compare(QStringLiteral("FullModel"),
-                             Qt::CaseInsensitive) != 0)
-      continue;
-    ++fullModelCount;
-    QStringList profiles;
-    const QVariant profileValue =
-        object->fields.value(QStringLiteral("profile"));
-    if (profileValue.metaType().id() == QMetaType::QVariantList) {
-      for (const QVariant &entry : profileValue.toList())
-        if (!entry.toString().trimmed().isEmpty())
-          profiles.push_back(entry.toString().trimmed());
-    } else if (!profileValue.toString().trimmed().isEmpty()) {
-      profiles.push_back(profileValue.toString().trimmed());
-    }
-    if (profiles.isEmpty()) {
-      ++fullModelsWithoutProfile;
-      continue;
-    }
-    for (const QString &profile : profiles) {
-      if (!declaredCgmesProfiles.contains(profile))
-        declaredCgmesProfiles.push_back(profile);
-      const QString normalized = profile.toLower();
-      if (normalized.contains(QStringLiteral("coreequipment")) ||
-          normalized.contains(QStringLiteral("/equipment")))
-        hasEquipmentProfile = true;
-      if (normalized.contains(QStringLiteral("topology")))
-        hasTopologyProfile = true;
-      if (normalized.contains(QStringLiteral("steadystatehypothesis")))
-        hasSteadyStateHypothesisProfile = true;
-      const auto knownProfile = [&normalized](const QStringList &tokens) {
-        return std::any_of(tokens.cbegin(), tokens.cend(),
-                           [&normalized](const QString &token) {
-                             return normalized.contains(token);
-                           });
-      };
-      if (!knownProfile(
-              {QStringLiteral("equipment"), QStringLiteral("topology"),
-               QStringLiteral("steadystatehypothesis"),
-               QStringLiteral("statevariables"), QStringLiteral("dynamics"),
-               QStringLiteral("diagramlayout"), QStringLiteral("boundary"),
-               QStringLiteral("operationalschedule"),
-               QStringLiteral("shortcircuit"), QStringLiteral("geographical"),
-               QStringLiteral("measurement")}))
-        unclassifiedCgmesProfiles.push_back(profile);
-      const QRegularExpressionMatch releaseMatch =
-          cgmesReleaseExpression.match(profile);
-      if (releaseMatch.hasMatch()) {
-        const QString release = releaseMatch.captured(1);
-        if (!declaredCgmesReleases.contains(release))
-          declaredCgmesReleases.push_back(release);
-      }
-    }
-  }
-  if (fullModelCount > 0) {
-    if (fullModelsWithoutProfile > 0)
-      cgmesCompatibilityWarnings.push_back(
-          QStringLiteral("%1 FullModel object(s) do not declare Model.profile")
-              .arg(fullModelsWithoutProfile));
-    if (!hasEquipmentProfile)
-      cgmesCompatibilityWarnings.push_back(QStringLiteral(
-          "no declared Equipment/CoreEquipment profile was found"));
-    if (!hasTopologyProfile)
-      cgmesCompatibilityWarnings.push_back(
-          QStringLiteral("no declared Topology profile was found"));
-    if (!hasSteadyStateHypothesisProfile)
-      cgmesCompatibilityWarnings.push_back(QStringLiteral(
-          "no declared SteadyStateHypothesis profile was found"));
-    if (declaredCgmesReleases.isEmpty())
-      cgmesCompatibilityWarnings.push_back(
-          QStringLiteral("profile release could not be identified from the "
-                         "declared profile URIs"));
-    else {
-      for (const QString &release : declaredCgmesReleases)
-        if (release != QStringLiteral("2.4.15") &&
-            release != QStringLiteral("3.0"))
-          cgmesCompatibilityWarnings.push_back(
-              QStringLiteral("declared profile release %1 is outside the "
-                             "verified 2.4.15/3.0 set")
-                  .arg(release));
-      if (declaredCgmesReleases.size() > 1)
-        cgmesCompatibilityWarnings.push_back(
-            QStringLiteral("multiple declared profile releases were found: %1")
-                .arg(declaredCgmesReleases.join(QStringLiteral(", "))));
-      if (observedCimSchemas.isEmpty())
-        cgmesCompatibilityWarnings.push_back(QStringLiteral(
-            "the RDF/XML CIM namespace could not be identified"));
-      if (declaredCgmesReleases.contains(QStringLiteral("3.0")) &&
-          observedCimSchemas.contains(QStringLiteral("CIM16")))
-        cgmesCompatibilityWarnings.push_back(QStringLiteral(
-            "a declared 3.0 profile is paired with the CIM16 RDF namespace"));
-      if (declaredCgmesReleases.contains(QStringLiteral("2.4.15")) &&
-          observedCimSchemas.contains(QStringLiteral("CIM100")))
-        cgmesCompatibilityWarnings.push_back(
-            QStringLiteral("a declared 2.4.15 profile is paired with the "
-                           "CIM100 RDF namespace"));
-    }
-    if (!unclassifiedCgmesProfiles.isEmpty()) {
-      unclassifiedCgmesProfiles.removeDuplicates();
-      cgmesCompatibilityWarnings.push_back(
-          QStringLiteral("unclassified profile URI(s) need review: %1")
-              .arg(unclassifiedCgmesProfiles.join(QStringLiteral(", "))));
-    }
-  }
   auto numeric = [](const QVariantMap &map, const QStringList &keys,
                     double fallback = 0.0) {
     for (const QString &key : keys) {
@@ -250,6 +136,39 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       return 1.0;
     }
     return ratio;
+  };
+  auto phaseTapShiftRad = [&](const QVariantMap &transformerEnd) {
+    const QString tapChangerId =
+        transformerEnd.value(QStringLiteral("PhaseTapChanger")).toString();
+    if (tapChangerId.isEmpty())
+      return 0.0;
+    const QString tapChangerType = objects.value(tapChangerId).type;
+    if (tapChangerType != QStringLiteral("PhaseTapChangerLinear")) {
+      appendLog(
+          QStringLiteral("Ignored unsupported CGMES phase tap changer %1 (%2); "
+                         "its angle was not applied.")
+              .arg(tapChangerId, tapChangerType));
+      return 0.0;
+    }
+    const QVariantMap tapChanger = objectFields.value(tapChangerId);
+    bool stepOk = false;
+    const double step =
+        tapChanger.value(QStringLiteral("step")).toString().toDouble(&stepOk);
+    const double neutralStep =
+        numeric(tapChanger, {QStringLiteral("neutralStep")}, 0.0);
+    const double stepPhaseShiftIncrement =
+        numeric(tapChanger, {QStringLiteral("stepPhaseShiftIncrement")});
+    const double phaseDegrees = (step - neutralStep) * stepPhaseShiftIncrement;
+    if (!stepOk || !std::isfinite(step) || !std::isfinite(neutralStep) ||
+        !std::isfinite(stepPhaseShiftIncrement) ||
+        !std::isfinite(phaseDegrees) || std::abs(phaseDegrees) > 360.0) {
+      appendLog(
+          QStringLiteral("Ignored unsupported CGMES phase tap changer %1: its "
+                         "current phase angle could not be resolved.")
+              .arg(tapChangerId));
+      return 0.0;
+    }
+    return phaseDegrees * std::acos(-1.0) / 180.0;
   };
   auto nominalVoltageForNode = [&](const QString &nodeId) {
     const QVariantMap node = objectFields.value(nodeId);
@@ -503,6 +422,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       const double x = valueOf(it.key(), {QStringLiteral("x")}, 0.01);
       const double b =
           valueOf(it.key(), {QStringLiteral("bch"), QStringLiteral("bch1")});
+      const double g =
+          valueOf(it.key(), {QStringLiteral("gch"), QStringLiteral("gch1")});
       const double frequency = frequencyForEquipment(it.key());
       QString pairKey = connected[0] < connected[1]
                             ? connected[0] + QLatin1Char('|') + connected[1]
@@ -531,6 +452,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                   x / (2.0 * 3.14159265358979323846 * frequency));
       line.insert(QStringLiteral("capacitanceF"),
                   b / (2.0 * 3.14159265358979323846 * frequency));
+      line.insert(QStringLiteral("conductanceS"), g);
       lines.push_back(line);
     } else if ((type == QStringLiteral("EnergyConsumer") ||
                 type == QStringLiteral("ConformLoad") ||
@@ -620,6 +542,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       QString fromBus = connected[0], toBus = connected[1];
       double resistance = 0.01, reactance = 1e-3, ratedPower = 100e6;
       double transformerRatioAbs = 1.0;
+      double transformerPhaseShiftRad = 0.0;
       QVariantList ends = transformerEnds.value(it.key());
       std::sort(
           ends.begin(), ends.end(),
@@ -654,6 +577,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
         // ratio on different-voltage sides (for example 345/138 kV).
         transformerRatioAbs = primary / secondary * ratioTapFactor(first) /
                               ratioTapFactor(second);
+        transformerPhaseShiftRad =
+            phaseTapShiftRad(first) - phaseTapShiftRad(second);
         const auto importEndShunt = [&](const QVariantMap &end,
                                         const QString &bus) {
           const double conductance = numeric(end, {QStringLiteral("g")});
@@ -708,6 +633,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       transformer.insert(QStringLiteral("nominalVoltagePrimaryV"), primary);
       transformer.insert(QStringLiteral("nominalVoltageSecondaryV"), secondary);
       transformer.insert(QStringLiteral("ratioAbs"), transformerRatioAbs);
+      transformer.insert(QStringLiteral("phaseShiftRad"),
+                         transformerPhaseShiftRad);
       transformer.insert(QStringLiteral("ratedPowerVA"), ratedPower);
       transformer.insert(QStringLiteral("resistanceOhm"), resistance);
       transformer.insert(QStringLiteral("inductanceH"),
@@ -888,17 +815,13 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       {QStringLiteral("sourceOriginalName"), sourceMachineOriginalName},
       {QStringLiteral("sourceVoltageKv"), sourceVoltageKv},
       {QStringLiteral("frequencyHz"), systemFrequencyHz},
-      {QStringLiteral("cgmesFullModelCount"), fullModelCount},
-      {QStringLiteral("cgmesProfileUris"), declaredCgmesProfiles},
-      {QStringLiteral("cgmesProfileReleases"), declaredCgmesReleases},
-      {QStringLiteral("cgmesObservedCimSchemas"), observedCimSchemas},
+      {QStringLiteral("cgmesFullModelCount"), profileAssessment.fullModelCount},
+      {QStringLiteral("cgmesProfileUris"), profileAssessment.profileUris},
+      {QStringLiteral("cgmesProfileReleases"), profileAssessment.releases},
+      {QStringLiteral("cgmesObservedCimSchemas"), observedSchemas},
       {QStringLiteral("cgmesCompatibilityWarnings"),
-       cgmesCompatibilityWarnings},
-      {QStringLiteral("cgmesProfileAssessment"),
-       fullModelCount == 0 ? QStringLiteral("legacy-no-profile-metadata")
-       : cgmesCompatibilityWarnings.isEmpty()
-           ? QStringLiteral("declared-profiles-reviewed")
-           : QStringLiteral("review-required")},
+       profileAssessment.warnings},
+      {QStringLiteral("cgmesProfileAssessment"), profileAssessment.status()},
       {QStringLiteral("simulationTimeSeconds"), 0.02},
       {QStringLiteral("timeStepSeconds"), 50e-6},
       {QStringLiteral("plotBus"), sourceBus},
@@ -916,7 +839,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
           .arg(transformers.size())
           .arg(loads.size())
           .arg(generators.size()));
-  if (fullModelCount == 0) {
+  if (profileAssessment.fullModelCount == 0) {
     result.messages.push_back(QStringLiteral(
         "CGMES compatibility: no FullModel profile metadata was declared; "
         "this legacy CIM import was checked from its available RDF/XML data."));
@@ -924,11 +847,11 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     result.messages.push_back(
         QStringLiteral(
             "CGMES compatibility: declared profile release(s) %1; profiles: %2")
-            .arg(declaredCgmesReleases.isEmpty()
+            .arg(profileAssessment.releases.isEmpty()
                      ? QStringLiteral("unidentified")
-                     : declaredCgmesReleases.join(QStringLiteral(", ")),
-                 declaredCgmesProfiles.join(QStringLiteral(", "))));
-    for (const QString &warning : cgmesCompatibilityWarnings)
+                     : profileAssessment.releases.join(QStringLiteral(", ")),
+                 profileAssessment.profileUris.join(QStringLiteral(", "))));
+    for (const QString &warning : profileAssessment.warnings)
       result.messages.push_back(
           QStringLiteral("CGMES profile review required: %1").arg(warning));
   }

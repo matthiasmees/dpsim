@@ -5,8 +5,13 @@ import QtQuick.Layouts
 
 Item {
 	id: root
-	property var hostWindow
-	property var controller
+	required property var applicationWindow
+	required property var controller
+	required property var documentActions
+	required property var workspaceState
+	required property var selectionState
+	required property bool integrateCppExport
+	required property color textColor
 	property alias openCaseDialog: openCaseDialogItem
 	property alias importCimDialog: importCimDialogItem
 	property alias importDpsimCppDialog: importDpsimCppDialogItem
@@ -24,7 +29,7 @@ Item {
 		fileMode: FileDialog.OpenFile
 		nameFilters: ["DPsim projects (*.sim)", "Legacy DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
 		onAccepted: {
-			hostWindow.openProjectFile(selectedFile)
+			documentActions.openProjectFile(selectedFile)
 		}
 	}
 	FileDialog {
@@ -32,14 +37,14 @@ Item {
 		title: "Import CIM / CGMES network profiles"
 		fileMode: FileDialog.OpenFiles
 		nameFilters: ["CIM demo packages (*.zip)", "CIM RDF/XML (*.xml *.rdf)", "XML files (*.xml)", "All files (*)"]
-		onAccepted: hostWindow.requestCimImport(selectedFiles)
+		onAccepted: documentActions.requestCimImport(selectedFiles)
 	}
 	FileDialog {
 		id: importDpsimCppDialogItem
 		title: "Import DPsim C++ example"
 		fileMode: FileDialog.OpenFile
 		nameFilters: ["C++ source files (*.cpp)", "All files (*)"]
-		onAccepted: hostWindow.requestDpsimCppImport(selectedFile)
+		onAccepted: documentActions.requestDpsimCppImport(selectedFile)
 	}
 	FileDialog {
 		id: exportCppDialogItem
@@ -48,11 +53,11 @@ Item {
 		defaultSuffix: "cpp"
 		nameFilters: ["DPsim C++ source (*.cpp)"]
 		onAccepted: {
-			hostWindow.caseLoadingMessage = "Exporting DPsim C++ source…"
-			hostWindow.caseLoading = true
+			documentActions.caseLoadingMessage = "Exporting DPsim C++ source…"
+			documentActions.caseLoading = true
 			Qt.callLater(function() {
-				if (!controller.exportCppAsync(selectedFile, hostWindow.integrateCppExport))
-					hostWindow.caseLoading = false
+				if (!controller.exportCppAsync(selectedFile, root.integrateCppExport))
+					documentActions.caseLoading = false
 			})
 		}
 	}
@@ -71,11 +76,11 @@ Item {
 		defaultSuffix: "sim"
 		nameFilters: ["DPsim project (*.sim)", "Legacy DPsim case (*.dpsim.json)"]
 		onAccepted: {
-			hostWindow.persistProjectWorkspaceState()
+			workspaceState.persist()
 			controller.saveCaseAsync(selectedFile)
 		}
 		onRejected: {
-			hostWindow.cancelPendingDocumentAction()
+			documentActions.cancelPendingDocumentAction()
 		}
 	}
 	Dialog {
@@ -86,7 +91,7 @@ Item {
 		modal: true
 		closePolicy: Popup.NoAutoClose
 		anchors.centerIn: Overlay.overlay
-		width: Math.min(360, hostWindow.width - 40)
+		width: Math.min(360, applicationWindow.width - 40)
 		standardButtons: Dialog.NoButton
 		ColumnLayout {
 			width: parent.width
@@ -94,7 +99,7 @@ Item {
 			Label {
 				Layout.fillWidth: true
 				text: "Packaging results and saving the project…"
-				color: hostWindow.colorText
+				color: root.textColor
 				wrapMode: Text.WordWrap
 				horizontalAlignment: Text.AlignHCenter
 			}
@@ -108,7 +113,7 @@ Item {
 		modal: true
 		closePolicy: Popup.NoAutoClose
 		anchors.centerIn: Overlay.overlay
-		width: Math.min(360, hostWindow.width - 40)
+		width: Math.min(360, applicationWindow.width - 40)
 		standardButtons: Dialog.NoButton
 		ColumnLayout {
 			width: parent.width
@@ -116,7 +121,7 @@ Item {
 			Label {
 				Layout.fillWidth: true
 				text: "Validating project and restoring result attachments…"
-				color: hostWindow.colorText
+				color: root.textColor
 				wrapMode: Text.WordWrap
 				horizontalAlignment: Text.AlignHCenter
 			}
@@ -130,7 +135,7 @@ Item {
 		modal: true
 		closePolicy: Popup.NoAutoClose
 		anchors.centerIn: parent
-		width: Math.min(420, hostWindow.width - 40)
+		width: Math.min(420, applicationWindow.width - 40)
 		standardButtons: Dialog.NoButton
 		contentItem: ColumnLayout {
 			spacing: 14
@@ -138,7 +143,7 @@ Item {
 				Layout.fillWidth: true
 				text: "This model has unsaved changes. Save them before continuing?"
 				wrapMode: Text.WordWrap
-				color: hostWindow.colorText
+				color: root.textColor
 			}
 			RowLayout {
 				Layout.fillWidth: true
@@ -146,7 +151,7 @@ Item {
 				Button {
 					text: "Cancel"
 					onClicked: {
-						hostWindow.cancelUnsavedChangeAction()
+						documentActions.cancelUnsavedChangeAction()
 						unsavedChangesDialogItem.close()
 					}
 				}
@@ -155,7 +160,7 @@ Item {
 					onClicked: {
 						controller.discardRecoverySnapshot()
 						unsavedChangesDialogItem.close()
-						hostWindow.continuePendingDocumentAction()
+						documentActions.continuePendingDocumentAction()
 					}
 				}
 				Button {
@@ -163,7 +168,7 @@ Item {
 					highlighted: true
 					onClicked: {
 						unsavedChangesDialogItem.close()
-						hostWindow.saveAndContinue()
+						documentActions.saveAndContinue()
 					}
 				}
 			}
@@ -176,7 +181,7 @@ Item {
 		modal: true
 		closePolicy: Popup.NoAutoClose
 		anchors.centerIn: parent
-		width: Math.min(440, hostWindow.width - 40)
+		width: Math.min(440, applicationWindow.width - 40)
 		standardButtons: Dialog.NoButton
 		contentItem: ColumnLayout {
 			spacing: 14
@@ -184,7 +189,7 @@ Item {
 				Layout.fillWidth: true
 				text: "An autosaved draft from an earlier session is available. Restore it as an unsaved project, or discard the recovery copy."
 				wrapMode: Text.WordWrap
-				color: hostWindow.colorText
+				color: root.textColor
 			}
 			RowLayout {
 				Layout.fillWidth: true
@@ -201,8 +206,8 @@ Item {
 					highlighted: true
 					onClicked: {
 						if (controller.restoreRecoverySnapshot()) {
-							hostWindow.selectedComponentId = ""
-							hostWindow.selectedBusId = ""
+							selectionState.selectedComponentId = ""
+							selectionState.selectedBusId = ""
 							recoveryDialogItem.close()
 						}
 					}

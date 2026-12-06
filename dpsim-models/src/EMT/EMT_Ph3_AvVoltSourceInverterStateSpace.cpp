@@ -138,6 +138,20 @@ void EMT::Ph3::AvVoltSourceInverterStateSpace::setParameters(
                                       eVector, fVector);
 }
 
+void EMT::Ph3::AvVoltSourceInverterStateSpace::setActivePowerReference(
+    Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument("Active-power reference must be finite.");
+  mPRef = reference;
+}
+
+void EMT::Ph3::AvVoltSourceInverterStateSpace::setReactivePowerReference(
+    Real reference) {
+  if (!std::isfinite(reference))
+    throw std::invalid_argument("Reactive-power reference must be finite.");
+  mQRef = reference;
+}
+
 Matrix EMT::Ph3::AvVoltSourceInverterStateSpace::getParkTransformMatrix(
     Real theta) const {
   Matrix transform(2, 3);

@@ -31,6 +31,8 @@ function parameterTableKind(item, listKey) {
 		return "load";
 	if (listKey === "generators")
 		return item.modelKind || "source";
+	if (listKey === "shunts")
+		return "shunt";
 	if (listKey === "switches")
 		return "switch";
 	return "bus";
@@ -79,6 +81,13 @@ function parameterDisplayName(kind, item, index, config, registryLabel) {
 }
 function parameterValueLabel(key) {
 	var known = {
+		id: "Component ID",
+		bus: "Connected bus",
+		from: "From bus",
+		to: "To bus",
+		name: "Name",
+		sourceVoltageKv: "Source voltage · kV",
+		sourceResistanceOhm: "Source resistance · Ω",
 		activePowerW: "Active power · W",
 		activePowerKw: "Active power · kW",
 		activePowerMw: "Active power · MW",
@@ -199,8 +208,13 @@ function parameterTableDisplayValue(value) {
 	return Number(number.toPrecision(5)).toString();
 }
 
+function componentParameterAllowsNegative(key) {
+	return ["susceptanceS", "phaseShiftRad", "reactivePowerVar",
+		"reactivePowerKvar", "reactivePowerMvar"].indexOf(String(key)) >= 0;
+}
+
 function buildRows(configuration, options) {
-	var config = configuration, rows = [], seen = ({}), keys = ["buses", "extraBuses", "layoutBuses", "emt3Components", "baseComponents", "lines", "extraLines", "transformers", "extraTransformers", "loads", "extraLoads", "generators", "switches"];
+	var config = configuration, rows = [], seen = ({}), keys = ["buses", "extraBuses", "layoutBuses", "emt3Components", "baseComponents", "lines", "extraLines", "transformers", "extraTransformers", "loads", "extraLoads", "generators", "shunts", "switches"];
 	var modelLabels = Object.create(null);
 	function modelLabel(kind) {
 		if (modelLabels[kind] === undefined)

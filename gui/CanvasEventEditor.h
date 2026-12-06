@@ -4,6 +4,7 @@
 
 #include <QString>
 #include <QVariant>
+#include <QVariantList>
 #include <QVariantMap>
 
 struct CanvasEventCreation {
@@ -14,6 +15,10 @@ struct CanvasEventCreation {
 
 class CanvasEventEditor {
 public:
+  static bool supportsTemplate(const QString &templateId);
+  static QVariantList targets(const QString &templateId, const QString &mode,
+                              const QVariantMap &configuration,
+                              const QString &type);
   static CanvasEventCreation createDefault(const QString &templateId,
                                            const QString &mode,
                                            const QVariantMap &configuration,

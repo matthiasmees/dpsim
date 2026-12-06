@@ -7,6 +7,7 @@ namespace GuiSettingsStore {
 
 struct Preferences {
   QString dpsimSourceRoot;
+  QString theme = QStringLiteral("System");
   QVariantMap loggingOptions;
   double canvasFontScale = 1.0;
   double blockSizeScale = 1.0;
@@ -15,6 +16,7 @@ struct Preferences {
 
 Preferences loadPreferences();
 void saveDpsimSourceRoot(const QString &path);
+void saveTheme(const QString &theme);
 void saveCanvasFontScale(double scale);
 void saveBlockSizeScale(double scale);
 void saveSymbolStyle(const QString &style);

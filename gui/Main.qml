@@ -2,25 +2,66 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import DPsim.Gui
 import "EngineeringUnits.js" as EngineeringUnits
-import "CanvasModel.js" as CanvasModel
 
 ApplicationWindow {
 	id: rootWindow
-	property alias networkCanvas: canvasView.canvasItem
-	property alias canvasViewport: canvasView.viewportItem
-	property alias diagram: canvasView.diagramItem
+	property alias networkCanvas: applicationWorkspace.networkCanvas
+	property alias canvasViewport: applicationWorkspace.canvasViewport
+	property alias diagram: applicationWorkspace.diagram
+	property alias gridCanvas: applicationWorkspace.gridCanvas
+	property alias canvasScene: applicationWorkspace.canvasScene
+	property alias componentSearchField: applicationWorkspace.componentSearchField
+	property alias largeNetworkHitArea: applicationWorkspace.largeNetworkHitArea
+	property alias componentPalettePanel: applicationWorkspace.palettePanel
+	property alias parameterTableState: applicationState.parameterTable
+	property alias propertiesEditorState: applicationState.propertiesEditor
+	property alias plotResultState: applicationState.plotResult
+	property alias canvasGeometryState: applicationState.canvasGeometry
+	property alias canvasSelectionState: applicationState.canvasSelection
+	property alias networkRunEligibility: applicationState.runEligibility
+	property alias canvasConnectionState: applicationState.canvasConnection
+	property alias scheduledEventsState: applicationState.scheduledEvents
+	property alias plotWorkspaceState: applicationState.plotWorkspace
+	property alias projectWorkspaceState: applicationState.projectWorkspace
+	property alias projectDocumentActionState: applicationState.projectDocumentAction
+	property alias canvasEditingState: applicationState.canvasEditing
+	property alias canvasViewportState: applicationState.canvasViewport
+	property alias busLookupById: networkDocumentState.busLookupById
+	property alias templateById: networkDocumentState.templateById
+	property alias genericCxxExampleCached: networkDocumentState.genericCxxExample
+	property alias componentBlockSnapshot: networkDocumentState.componentBlocksSnapshot
+	property alias largeNetworkViewCached: networkDocumentState.largeNetworkView
+	property alias parameterTableScrollView: applicationState.parameterTableScrollView
+	property alias parameterTableSearch: applicationState.parameterTableSearch
+	property alias parameterTableSortKey: applicationState.parameterTableSortKey
+	property alias parameterTableSortAscending: applicationState.parameterTableSortAscending
+	property alias parameterTableSelection: applicationState.parameterTableSelection
+	property alias parameterTableAllRows: applicationState.parameterTableAllRows
+	property alias parameterTableVisibleRows: applicationState.parameterTableVisibleRows
+	property alias parameterTableVisibleColumns: applicationState.parameterTableVisibleColumns
+	property alias parameterTableDataDirty: applicationState.parameterTableDataDirty
+	property alias parameterBulkError: applicationState.parameterBulkError
+	property alias plotWorkspaceSyncingX: applicationState.plotWorkspaceSyncingX
+	property alias plotWorkspaceCharts: applicationState.plotWorkspaceCharts
+	property alias plotRuns: applicationState.plotRuns
+	property alias loadingPlotRunIds: applicationState.loadingPlotRunIds
+	property alias maximumArchivedPlotRuns: applicationState.maximumArchivedPlotRuns
+	property alias plotTileConfigurations: applicationState.plotTileConfigurations
+	property alias selectedPlotWorkspaceLayout: applicationState.selectedPlotWorkspaceLayout
+	property alias awaitingPaletteComponent: applicationState.awaitingPaletteComponent
+	property alias dragPreview: applicationState.dragPreview
+	property alias dragCommitInProgress: applicationState.dragCommitInProgress
+	property alias fitCanvasAfterLayout: applicationState.fitCanvasAfterLayout
+	property alias fitCanvasViewActive: applicationState.fitCanvasViewActive
+	property alias canvasViewInteractionGeneration: applicationState.canvasViewInteractionGeneration
 	property alias projectDialogView: projectDialogs
 	property alias componentContextMenu: canvasContextMenus.componentContextMenu
 	property alias busContextMenu: canvasContextMenus.busContextMenu
 	property alias canvasContextMenu: canvasContextMenus.canvasContextMenu
-	property alias gridCanvas: canvasView.gridCanvasItem
-	property alias canvasScene: canvasView.sceneItem
+	property alias canvasContextMenuState: canvasContextMenus
 	property alias dragLayer: dragLayer
-	property alias componentSearchField: canvasView.searchField
-	property alias largeNetworkHitArea: canvasView.largeNetworkHitAreaItem
 	property alias saveProjectAction: applicationActions.saveProjectAction
 	property alias openProjectAction: applicationActions.openProjectAction
 	property alias undoAction: applicationActions.undoAction
@@ -53,6 +94,11 @@ ApplicationWindow {
 	property alias zoomCanvasInShortcutHint: applicationActions.zoomCanvasInShortcutHint
 	property alias zoomCanvasOutShortcutHint: applicationActions.zoomCanvasOutShortcutHint
 	readonly property string primaryShortcutModifier: Qt.platform.os === "osx" ? "Meta+" : "Ctrl+"
+	readonly property string genericCxxReadOnlyExplanation:
+		"Parameters from loaded C++ examples are read-only because the simulation " +
+		"runs the source as authored. Edit the C++ source and reload the example " +
+		"to change model values; diagram layout and rotation remain editable and " +
+		"save with the project."
 	visible: true
 	visibility: Window.Maximized
 	width: Math.min(1440, Screen.width)
@@ -115,100 +161,101 @@ ApplicationWindow {
 	onPlotWorkspaceSyncXChanged: rootWindow.persistProjectWorkspaceState()
 	onPlotWorkspaceMaximizedTileChanged: rootWindow.persistProjectWorkspaceState()
 	property bool compact: width < 1000
-	property bool leftPanelExpanded: true
-	property bool rightPanelExpanded: true
-	property bool eventsPanelOpen: false
-	property bool settingsPanelOpen: false
-	property bool showAdvancedModelVariants: false
+	property alias leftPanelExpanded: applicationState.leftPanelExpanded
+	property alias rightPanelExpanded: applicationState.rightPanelExpanded
+	property alias eventsPanelOpen: applicationState.eventsPanelOpen
+	property alias settingsPanelOpen: applicationState.settingsPanelOpen
+	property alias showAdvancedModelVariants: applicationState.showAdvancedModelVariants
 	property bool integrateCppExport: false
-	property bool parameterTableExpanded: false
+	property alias parameterTableExpanded: applicationState.parameterTableExpanded
 	property var parameterTableWindow: null
-	property alias parameterTableScrollView: parameterTableState.scrollView
-	property int parameterTableTabIndex: 0
-	property alias parameterTableSearch: parameterTableState.search
-	property alias parameterTableSortKey: parameterTableState.sortKey
-	property alias parameterTableSortAscending: parameterTableState.sortAscending
-	property alias parameterTableSelection: parameterTableState.selection
-	property alias parameterTableAllRows: parameterTableState.allRows
-	property alias parameterTableVisibleRows: parameterTableState.visibleRows
-	property alias parameterTableVisibleColumns: parameterTableState.visibleColumns
-	property alias parameterTableDataDirty: parameterTableState.dataDirty
-	property alias parameterBulkError: parameterTableState.bulkError
-	property bool resultsExpanded: true
+	property alias parameterTableTabIndex: applicationState.parameterTableTabIndex
+	property alias resultsExpanded: applicationState.resultsExpanded
 
-	ParameterTableState {
-		id: parameterTableState
-		hostWindow: rootWindow
+	ApplicationState {
+		id: applicationState
 		controller: guiController
+		networkState: networkDocumentState
+		networkCanvasItem: rootWindow.networkCanvas
+		canvasViewportItem: rootWindow.canvasViewport
+		canvasSceneItem: rootWindow.canvasScene
+		diagramItem: rootWindow.diagram
+		largeNetworkHitArea: rootWindow.largeNetworkHitArea
+		dragLayer: rootWindow.dragLayer
+		paletteDragX: rootWindow.paletteDragX
+		paletteDragY: rootWindow.paletteDragY
+		contextCanvasPosition: rootWindow.contextCanvasPosition
+		activeFocusItem: rootWindow.activeFocusItem
+		canvasGlyphScale: rootWindow.canvasGlyphScale()
+		blockSizeScale: rootWindow.blockSizeScale
+		iecSymbolStyle: rootWindow.isIecSymbolStyle()
+		colorBlue: rootWindow.colorBlue
+		colorAccent: rootWindow.colorAccent
 	}
-	PropertiesEditorState {
-		id: propertiesEditorState
-		hostWindow: rootWindow
+	ApplicationControllerBindings {
 		controller: guiController
+		applicationState: applicationState
+		selectionState: canvasSelectionState
+		onCanvasFitRequested: rootWindow.fitCanvasView()
+		onProjectWorkspaceRestoreRequested: rootWindow.restoreProjectWorkspaceState()
+		onResultsUpdated: {
+			rootWindow.recordPlotRun()
+			if (rootWindow.genericSeriesList().length > 0) {
+				applicationState.plotResult.chooseDefaultGenericPlots()
+				if (!guiController.running)
+					applicationState.resultsExpanded = true
+			}
+		}
+		onPlotRunSnapshotRequested: function(runId, result, error) {
+			rootWindow.acceptPlotRunSnapshot(runId, result, error)
+		}
+		onPendingDocumentActionContinuationRequested:
+			rootWindow.continuePendingDocumentAction()
+		onSimulationErrorRequested: simulationErrorDialog.open()
 	}
-	PlotResultState {
-		id: plotResultState
-		hostWindow: rootWindow
-		controller: guiController
+	Connections {
+		target: projectDocumentActionState
+		function onCloseRequested() { rootWindow.close() }
+		function onSaveDialogRequested() { projectDialogs.saveCaseDialog.open() }
+		function onUnsavedChangesDialogRequested() {
+			projectDialogs.unsavedChangesDialog.open()
+		}
 	}
-	CanvasGeometryState {
-		id: canvasGeometryState
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	CanvasSelectionState {
-		id: canvasSelectionState
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	NetworkRunEligibility {
-		id: networkRunEligibility
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	CanvasConnectionState {
-		id: canvasConnectionState
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	ScheduledEventsState {
-		id: scheduledEventsState
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	PlotWorkspaceState {
-		id: plotWorkspaceState
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	ProjectWorkspaceState {
-		id: projectWorkspaceState
-		hostWindow: rootWindow
-		controller: guiController
-	}
-	ProjectDocumentActionState {
-		id: projectDocumentActionState
-		hostWindow: rootWindow
-		controller: guiController
-	}
+
 	ApplicationTheme {
 		id: applicationTheme
 		controller: guiController
 	}
 	ApplicationActions {
 		id: applicationActions
-		hostWindow: rootWindow
 		controller: guiController
-	}
-	CanvasEditingState {
-		id: canvasEditingState
-		hostWindow: rootWindow
-		controller: guiController
+		selectionState: canvasSelectionState
+		editingState: canvasEditingState
+		documentActionState: projectDocumentActionState
+		projectDialogView: projectDialogs
+		componentSearchField: rootWindow.componentSearchField
+		connectionState: canvasConnectionState
+		viewportState: canvasViewportState
+		emtCanvas: guiController.templateId === "emt3-canvas"
+		genericCxxExample: rootWindow.genericCxxExampleCached
+		primaryShortcutModifier: rootWindow.primaryShortcutModifier
 	}
 	CanvasContextMenus {
 		id: canvasContextMenus
-		hostWindow: rootWindow
+		applicationWindow: rootWindow
+		networkCanvas: rootWindow.networkCanvas
 		controller: guiController
+		selectionState: canvasSelectionState
+		editingState: canvasEditingState
+		scheduledEventsState: rootWindow.scheduledEventsState
+		projectWorkspaceState: projectWorkspaceState
+		plotResultState: rootWindow.plotResultState
+		settingsPopup: settingsPopup
+		genericCxxExample: rootWindow.genericCxxExampleCached
+		onEventsPanelRequested: {
+			applicationState.eventsPanelOpen = true
+			eventsPopup.open()
+		}
 		actions: ({
 			copy: copyComponentAction, duplicate: duplicateComponentAction,
 			rotate: rotateComponentAction,
@@ -217,59 +264,21 @@ ApplicationWindow {
 			fitCanvas: fitCanvasAction, resetZoom: resetCanvasZoomAction
 		})
 	}
-	CanvasViewportState {
-		id: canvasViewportState
-		hostWindow: rootWindow
-	}
 	property real canvasFontScale: guiController.canvasFontScale
 	property real blockSizeScale: guiController.blockSizeScale
 	function isIecSymbolStyle() { return guiController.symbolStyle === "IEC" || guiController.symbolStyle === "IEEE" }
 
 	property alias dark: applicationTheme.dark
 	property var networkConfiguration: guiController.configuration
+	NetworkDocumentState {
+		id: networkDocumentState
+		controller: guiController
+		networkConfiguration: rootWindow.networkConfiguration
+	}
 	// Diagram routes are immutable members of a configuration snapshot. Drop
 	// their derived render geometry whenever the controller replaces that
 	// snapshot so edits, layout, undo, and project loads cannot reuse stale bounds.
 	onNetworkConfigurationChanged: canvasGeometryState.clearRouteGeometryCache()
-	// Rebuild each index only when its input changes. Bindings that read the
-	// indexes during rendering never mutate them.
-	readonly property var busLookupById: {
-		var buses = diagramBuses()
-		var lookup = Object.create(null)
-		for (var i = 0; i < buses.length; i++)
-			if (lookup[buses[i].id] === undefined)
-				lookup[buses[i].id] = buses[i]
-		return lookup
-	}
-	readonly property var templateById: {
-		var templates = guiController.templates
-		var lookup = Object.create(null)
-		for (var i = 0; i < templates.length; i++) lookup[templates[i].id] = templates[i]
-		return lookup
-	}
-	// Template and canvas classifications are read by many bindings in the
-	// overview delegates. Keep the derived values in the QML binding graph so
-	// repeated reads do not rebuild template or bus-list state.
-	readonly property bool genericCxxExampleCached: {
-		var entry = currentTemplate()
-		return !!entry && entry.executionKind === "standalone-cxx"
-	}
-	// CanvasModel creates a projected block record for each component. Keep one
-	// projection per configuration/template so paint, hit testing, and selection
-	// do not each rebuild the same network records independently.
-	readonly property var componentBlockSnapshot: CanvasModel.componentBlocks(
-		guiController.templateId, networkConfiguration, genericCxxExampleCached,
-		busLookupById)
-	readonly property bool largeNetworkViewCached: {
-		var id = guiController.templateId
-		var busCount = diagramBuses().length
-		var config = networkConfiguration
-		var topology = config.genericTopology || {}
-		var sceneWidth = Number(config.diagramCanvasWidth || topology.canvasWidth || 0)
-		var sceneHeight = Number(config.diagramCanvasHeight || topology.canvasHeight || 0)
-		return busCount > 32 || sceneWidth > 3200 || sceneHeight > 2400 ||
-			(!genericCxxExampleCached && (id === "ieee39" || id === "ieee118"))
-	}
 	property alias colorWindow: applicationTheme.colorWindow
 	property alias colorPanel: applicationTheme.colorPanel
 	property alias colorRaised: applicationTheme.colorRaised
@@ -301,60 +310,41 @@ ApplicationWindow {
 	palette.toolTipBase: rootWindow.colorPanel
 	palette.toolTipText: rootWindow.colorText
 	palette.brightText: rootWindow.colorAccent
-	property string selectedName: ""
-	property string selectedType: ""
-	property string selectedBusId: ""
-	property string selectedComponentId: ""
-	property string selectedComponentKind: ""
-	property string resultMetric: "Active power"
-	property int genericPrimaryIndex: 0
-	property int genericSecondaryIndex: 2
-	property bool plotWorkspaceVisible: false
+	property alias selectedName: applicationState.selectedName
+	property alias selectedType: applicationState.selectedType
+	property alias selectedBusId: applicationState.selectedBusId
+	property alias selectedComponentId: applicationState.selectedComponentId
+	property alias selectedComponentKind: applicationState.selectedComponentKind
+	property alias resultMetric: applicationState.resultMetric
+	property alias genericPrimaryIndex: applicationState.genericPrimaryIndex
+	property alias genericSecondaryIndex: applicationState.genericSecondaryIndex
+	property alias plotWorkspaceVisible: applicationState.plotWorkspaceVisible
 	property var plotWorkspaceWindow: plotWorkspaceView
-	property int plotWorkspaceRows: 2
-	property int plotWorkspaceColumns: 2
-	property int plotWorkspaceMaximizedTile: -1
-	property bool plotWorkspaceSyncX: false
-	property alias plotWorkspaceSyncingX: plotWorkspaceState.syncingX
-	property alias plotWorkspaceCharts: plotWorkspaceState.charts
-	property alias plotRuns: plotWorkspaceState.runs
-	property alias loadingPlotRunIds: plotWorkspaceState.loadingRunIds
-	property alias maximumArchivedPlotRuns: plotWorkspaceState.maximumRuns
-	property alias plotTileConfigurations: plotWorkspaceState.tileConfigurations
-	property url plotWorkspaceExportPath
-	property var plotWorkspaceSavedLayouts: guiController.plotWorkspaceLayoutNames()
-	property string plotWorkspaceLayoutName: ""
-	property alias selectedPlotWorkspaceLayout: plotWorkspaceState.selectedLayout
-	property bool workspaceStateReady: false
-	property bool applyingWorkspaceState: false
-	property bool persistingWorkspaceState: false
-	property string pendingDocumentAction: ""
-	property url pendingDocumentUrl
-	property var pendingCimFiles: []
-	property string pendingTemplateId: ""
-	property bool caseLoading: false
-	property string caseLoadingMessage: ""
-	property bool allowCloseWithoutSave: false
-	property var contextComponent: null
-	property string contextBusId: ""
-	property string copiedComponentId: ""
+	property alias plotWorkspaceRows: applicationState.plotWorkspaceRows
+	property alias plotWorkspaceColumns: applicationState.plotWorkspaceColumns
+	property alias plotWorkspaceMaximizedTile: applicationState.plotWorkspaceMaximizedTile
+	property alias plotWorkspaceSyncX: applicationState.plotWorkspaceSyncX
+	property alias plotWorkspaceExportPath: applicationState.plotWorkspaceExportPath
+	property alias plotWorkspaceSavedLayouts: applicationState.plotWorkspaceSavedLayouts
+	property alias plotWorkspaceLayoutName: applicationState.plotWorkspaceLayoutName
+	property alias workspaceStateReady: applicationState.workspaceStateReady
+	property alias applyingWorkspaceState: applicationState.applyingWorkspaceState
+	property alias persistingWorkspaceState: applicationState.persistingWorkspaceState
+	property alias pendingDocumentAction: applicationState.pendingDocumentAction
+	property alias pendingDocumentUrl: applicationState.pendingDocumentUrl
+	property alias pendingCimFiles: applicationState.pendingCimFiles
+	property alias pendingTemplateId: applicationState.pendingTemplateId
+	property alias caseLoading: applicationState.caseLoading
+	property alias caseLoadingMessage: applicationState.caseLoadingMessage
+	property alias allowCloseWithoutSave: applicationState.allowCloseWithoutSave
+	property alias contextComponent: applicationState.contextComponent
+	property alias contextBusId: applicationState.contextBusId
+	property alias copiedComponentId: applicationState.copiedComponentId
 	property point contextCanvasPosition: Qt.point(0.5, 0.5)
-	property alias awaitingPaletteComponent: canvasEditingState.awaitingPaletteComponent
-	property var pendingWire: null
-	property alias paletteDragKind: componentPalettePanel.paletteDragKind
-	property alias paletteDragX: componentPalettePanel.paletteDragX
-	property alias paletteDragY: componentPalettePanel.paletteDragY
-	property alias dragPreview: canvasEditingState.dragPreview
-	property alias dragCommitInProgress: canvasEditingState.dragCommitInProgress
-	property alias fitCanvasAfterLayout: canvasViewportState.fitCanvasAfterLayout
-	property alias fitCanvasViewActive: canvasViewportState.fitCanvasViewActive
-	property alias canvasViewInteractionGeneration: canvasViewportState.interactionGeneration
-	Timer {
-		id: canvasWorkspacePersistTimer
-		interval: 60
-		repeat: false
-		onTriggered: rootWindow.persistProjectWorkspaceState()
-	}
+	property alias pendingWire: applicationState.pendingWire
+	property alias paletteDragKind: applicationWorkspace.paletteDragKind
+	property alias paletteDragX: applicationWorkspace.paletteDragX
+	property alias paletteDragY: applicationWorkspace.paletteDragY
 	onParameterTableSearchChanged: refreshParameterTableView()
 	onParameterTableSortKeyChanged: refreshParameterTableView()
 	onParameterTableSortAscendingChanged: refreshParameterTableView()
@@ -366,16 +356,10 @@ ApplicationWindow {
 	}
 	function applyComponentValue(kind, id, key, value) {
 		var numeric = Number(value)
-		var requiresPositive = key.endsWith("Ohm") || key.endsWith("H") || key === "ratioAbs" ||
-			(kind === "ssn-rlc" && key === "capacitanceF")
-		if (!isFinite(numeric) || numeric > 1e12 || numeric < -1e12 ||
-			(key !== "susceptanceS" && key !== "phaseShiftRad" && numeric < 0) ||
-			(requiresPositive && numeric <= 0)) {
-			guiController.appendLog("Could not update " + key + " on " + id +
-				": value is outside the supported range.")
-			return false
-		}
 		return guiController.setComponentValue(kind, id, key, numeric)
+	}
+	function componentParameterAllowsNegative(key) {
+		return parameterTableState.componentParameterAllowsNegative(key)
 	}
 	function applyConfigurationValue(key, value) {
 		guiController.setConfigurationValue(key, value)
@@ -409,89 +393,8 @@ ApplicationWindow {
 		else continuePendingDocumentAction()
 	}
 
-	Connections {
-		target: guiController
-		function onConfigurationChanged() {
-			canvasSelectionState.clearMissingSelection()
-		}
-		function onCimImportingChanged() {
-			if (!guiController.cimImporting && rootWindow.caseLoading) {
-				rootWindow.caseLoading = false
-				rootWindow.fitCanvasView()
-			}
-		}
-		function onCppImportingChanged() {
-			if (!guiController.cppImporting && rootWindow.caseLoading)
-				rootWindow.caseLoading = false
-		}
-		function onCppExportingChanged() {
-			if (!guiController.cppExporting && rootWindow.caseLoading)
-				rootWindow.caseLoading = false
-		}
-		function onResultsExportingChanged() {
-			if (!guiController.resultsExporting && rootWindow.caseLoading)
-				rootWindow.caseLoading = false
-		}
-		function onWorkspaceStateChanged() {
-			if (!rootWindow.persistingWorkspaceState)
-				rootWindow.restoreProjectWorkspaceState()
-		}
-		function onLayoutingChanged() {
-			if (!guiController.layouting && rootWindow.fitCanvasAfterLayout) {
-				rootWindow.fitCanvasAfterLayout = false
-				var fitGeneration = rootWindow.canvasViewInteractionGeneration
-				Qt.callLater(function() {
-					Qt.callLater(function() {
-						if (rootWindow.canvasViewInteractionGeneration === fitGeneration)
-							rootWindow.fitCanvasView()
-					})
-				})
-			}
-		}
-		function onResultsChanged() {
-			rootWindow.recordPlotRun()
-			if (rootWindow.genericSeriesList().length > 0) {
-				rootWindow.chooseDefaultGenericPlots()
-				if (!guiController.running) rootWindow.resultsExpanded = true
-			}
-		}
-		function onPlotRunSnapshotLoaded(runId, result, error) {
-			rootWindow.acceptPlotRunSnapshot(runId, result, error)
-		}
-		function onProjectSaveFinished(success) {
-			if (success && rootWindow.pendingDocumentAction.length > 0)
-				rootWindow.continuePendingDocumentAction()
-		}
-		function onProjectLoadFinished(success) {
-			if (success) rootWindow.clearCanvasSelection()
-		}
-	}
-	Connections {
-		target: networkCanvas
-		function onScaleFactorChanged() {
-			gridCanvas.requestPaint()
-			networkCanvas.requestPaint()
-			rootWindow.scheduleCanvasWorkspacePersistence()
-		}
-	}
-	Connections {
-		target: canvasViewport
-		function onContentWidthChanged() { rootWindow.centerFittedCanvasViewport() }
-		function onContentHeightChanged() { rootWindow.centerFittedCanvasViewport() }
-		function onContentXChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
-		function onContentYChanged() { rootWindow.scheduleCanvasWorkspacePersistence() }
-	}
-	property var ieee9Buses: [
-		({id:"BUS1", name:"Bus 1", x:0.12, y:0.26}), ({id:"BUS2", name:"Bus 2", x:0.35, y:0.26}),
-		({id:"BUS3", name:"Bus 3", x:0.62, y:0.26}), ({id:"BUS4", name:"Bus 4", x:0.23, y:0.51}),
-		({id:"BUS5", name:"Bus 5", x:0.49, y:0.51}), ({id:"BUS6", name:"Bus 6", x:0.76, y:0.51}),
-		({id:"BUS7", name:"Bus 7", x:0.12, y:0.76}), ({id:"BUS8", name:"Bus 8", x:0.49, y:0.76}),
-		({id:"BUS9", name:"Bus 9", x:0.82, y:0.76})
-	]
-
 	function diagramBuses() {
-		return CanvasModel.diagramBuses(guiController.templateId,
-			networkConfiguration, genericCxxExampleCached)
+		return networkDocumentState.diagramBuses()
 	}
 
 	function busRotationSteps(bus) { return canvasGeometryState.busRotationSteps(bus) }
@@ -555,7 +458,7 @@ ApplicationWindow {
 	}
 
 	function currentTemplate() {
-		return templateById[guiController.templateId] || null
+		return networkDocumentState.currentTemplate
 	}
 
 	function isGenericCxxExample() {
@@ -563,26 +466,13 @@ ApplicationWindow {
 	}
 	function isCppReadonly() { return guiController.templateId === "cpp-readonly" }
 	function paletteTitleForKind(kind) {
-		var names = {bus:"Bus", line:"PiLine", "pi-line":"PiLine", "network-injection":"Network injection",
-			"voltage-source":"Voltage source", "controlled-voltage-source":"Controlled voltage source",
-			"synchronous-generator-ideal":"Ideal synchronous generator", "ssn-synchronous-generator":"SSN synchronous generator",
-			"synchronous-generator-transient-stability":"Transient-stability generator", "ssn-gfm":"Grid-forming inverter",
-			load:"PQ Load", "pq-load":"PQ Load", transformer:"Transformer", "rx-line":"RX line",
-			resistor:"Resistor", capacitor:"Capacitor", inductor:"Inductor", "current-source":"Current source"}
-		if (names[kind]) return names[kind]
+		if (kind === "bus") return "Bus"
 		var items = paletteComponents()
 		for (var i = 0; i < items.length; i++) if (items[i].kind === kind) return items[i].title || kind
 		return kind || "Component"
 	}
-	function contextComponentCanSetPowerFlowRole() {
-		if (!contextComponent) return false
-		var kind = String(contextComponent.kind || "")
-		return kind.indexOf("synchronous-generator") === 0 || kind === "ssn-synchronous-generator" || kind === "ssn-gfm"
-	}
-
 	function isEmtCanvas() { return guiController.templateId === "emt3-canvas" }
 	function hasValidationIssue(id) { return guiController.validationComponentIds.indexOf(id) >= 0 }
-	function eventSupportAvailable() { return scheduledEventsState.eventSupportAvailable() }
 	function largeNetworkView() {
 		return largeNetworkViewCached
 	}
@@ -597,6 +487,12 @@ ApplicationWindow {
 	}
 	function nearestLargeComponent(x, y) {
 		return canvasSelectionState.nearestLargeComponent(x, y)
+	}
+	function nearestLargeComponentAtScenePoint(x, y, radius) {
+		return canvasSelectionState.nearestLargeComponentAtScenePoint(x, y, radius)
+	}
+	function nearestLargeBusAtScenePoint(x, y, radius) {
+		return canvasSelectionState.nearestLargeBusAtScenePoint(x, y, radius)
 	}
 
 	function performAutoLayout() {
@@ -629,6 +525,7 @@ ApplicationWindow {
 	function componentHasVerticalPorts(block) { return canvasGeometryState.componentHasVerticalPorts(block) }
 	function usesOrientedSymbolAsset(kind, title, symbolKind) { return canvasGeometryState.usesOrientedSymbolAsset(kind, title, symbolKind) }
 	function componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) { return canvasGeometryState.componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) }
+	function componentSymbolRotation(kind, title, symbolKind, rotationDeg) { return canvasGeometryState.componentSymbolRotation(kind, title, symbolKind, rotationDeg) }
 	function componentSymbolImageWidth(block) { return canvasGeometryState.componentSymbolImageWidth(block) }
 	function componentSymbolImageHeight(block) { return canvasGeometryState.componentSymbolImageHeight(block) }
 	function componentSymbolTint(kind, title, symbolKind) { return canvasGeometryState.componentSymbolTint(kind, title, symbolKind) }
@@ -715,7 +612,7 @@ ApplicationWindow {
 	function canRunCase() { return networkRunEligibility.canRunCase() }
 
 	function findBus(busId) {
-		return busLookupById[busId] || null
+		return networkDocumentState.findBus(busId)
 	}
 
 	function isOneTerminalBlock(block) { return canvasGeometryState.isOneTerminalBlock(block) }
@@ -751,37 +648,15 @@ ApplicationWindow {
 	}
 
 	function openComponentContextMenu(block, mouseArea, x, y) {
-		canvasContextMenu.close()
-		busContextMenu.close()
-		contextComponent = block
-		selectComponent(block)
-		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
-		componentContextMenu.parent = rootWindow.contentItem
-		componentContextMenu.x = pointInContent.x
-		componentContextMenu.y = pointInContent.y
-		componentContextMenu.open()
+		canvasContextMenus.openComponentContextMenu(block, mouseArea, x, y)
 	}
 
 	function addEventForContextComponent(type) {
-		if (!contextComponent) return
-		var eventIndex = guiController.addCanvasEvent(type)
-		if (eventIndex < 0) return
-		guiController.updateCanvasEvent(eventIndex, "target", contextComponent.id)
-		settingsPopup.close()
-		eventsPanelOpen = true
-		eventsPopup.open()
+		return canvasContextMenus.addEventForContextComponent(type)
 	}
 
 	function showContextComponentResults() {
-		if (!contextComponent) return
-		resultsExpanded = true
-		var series = guiController.results.plotSeries || []
-		for (var i = 0; i < series.length; ++i) {
-			if ((series[i].name || "").indexOf(contextComponent.id) >= 0) {
-				genericPrimaryIndex = i
-				break
-			}
-		}
+		return canvasContextMenus.showContextComponentResults()
 	}
 
 	function pasteCopiedComponentAt(x, y) {
@@ -789,27 +664,11 @@ ApplicationWindow {
 	}
 
 	function openCanvasContextMenu(mouseArea, x, y) {
-		componentContextMenu.close()
-		busContextMenu.close()
-		contextCanvasPosition = Qt.point((x + networkCanvas.viewOriginX) / Math.max(1, networkCanvas.sceneWidth),
-			(y + networkCanvas.viewOriginY) / Math.max(1, networkCanvas.sceneHeight))
-		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
-		canvasContextMenu.parent = rootWindow.contentItem
-		canvasContextMenu.x = pointInContent.x
-		canvasContextMenu.y = pointInContent.y
-		canvasContextMenu.open()
+		canvasContextMenus.openCanvasContextMenu(mouseArea, x, y)
 	}
 
 	function openBusContextMenu(busId, busName, mouseArea, x, y) {
-		componentContextMenu.close()
-		canvasContextMenu.close()
-		contextBusId = busId
-		selectNode(busId, busName)
-		var pointInContent = mouseArea.mapToItem(rootWindow.contentItem, x, y)
-		busContextMenu.parent = rootWindow.contentItem
-		busContextMenu.x = pointInContent.x
-		busContextMenu.y = pointInContent.y
-		busContextMenu.open()
+		canvasContextMenus.openBusContextMenu(busId, busName, mouseArea, x, y)
 	}
 
 	function fitCanvasView() { canvasViewportState.fitCanvasView() }
@@ -823,20 +682,8 @@ ApplicationWindow {
 		canvasViewportState.centerFittedCanvasViewport()
 	}
 
-	function contextComponentIsLoad() {
-		return contextComponentSupportsEvent("load-step")
-	}
-
-	function contextComponentIsSwitch() {
-		return contextComponentSupportsEvent("switch")
-	}
-
 	function contextComponentSupportsEvent(type) {
-		if (!contextComponent || !contextComponent.id) return false
-		var targets = eventTargets(type)
-		for (var i = 0; i < targets.length; ++i)
-			if (targets[i].id === contextComponent.id) return true
-		return false
+		return canvasContextMenus.contextComponentSupportsEvent(type)
 	}
 
 	function selectedComponentData() { return propertiesEditorState.selectedComponentData() }
@@ -874,6 +721,8 @@ ApplicationWindow {
 	function toggleParameterTableSelection(id, checked) { parameterTableState.toggleParameterTableSelection(id, checked) }
 	function selectedParameterTableRows() { return parameterTableState.selectedParameterTableRows() }
 	function selectedParameterBulkKeys() { return parameterTableState.selectedParameterBulkKeys() }
+	function parameterBulkUnitLabel(key) { return parameterTableState.parameterBulkUnitLabel(key) }
+	function parameterBulkDisplayValue(value, key) { return parameterTableState.parameterBulkDisplayValue(value, key) }
 	function applyParameterBulk(key, operation, amount) { return parameterTableState.applyParameterBulk(key, operation, amount) }
 
 	function themePaletteSnapshot() {
@@ -949,18 +798,10 @@ ApplicationWindow {
 		return projectWorkspaceState.currentState()
 	}
 	function persistProjectWorkspaceState() {
-		canvasWorkspacePersistTimer.stop()
-		if (!workspaceStateReady || applyingWorkspaceState) return
-		persistingWorkspaceState = true
-		guiController.setWorkspaceState(currentProjectWorkspaceState())
-		persistingWorkspaceState = false
+		projectWorkspaceState.persist()
 	}
 	function scheduleCanvasWorkspacePersistence() {
-		if (!workspaceStateReady || applyingWorkspaceState) return
-		// Zoom emits scale and viewport changes together. Persist their final
-		// snapshot once after the interaction settles instead of fingerprinting
-		// the full project for every intermediate coordinate.
-		canvasWorkspacePersistTimer.restart()
+		projectWorkspaceState.scheduleCanvasPersistence()
 	}
 	function restoreProjectWorkspaceState() {
 		projectWorkspaceState.restore()
@@ -981,205 +822,140 @@ ApplicationWindow {
 	}
 
 	function eventTargets(type) { return scheduledEventsState.eventTargets(type) }
-	function eventParameters(type, targetId) { return scheduledEventsState.eventParameters(type, targetId) }
-	function eventValueLabel(type, targetId, parameter) { return scheduledEventsState.eventValueLabel(type, targetId, parameter) }
-	function eventUnits(parameter) { return scheduledEventsState.eventUnits(parameter) }
-	function eventUnitFactor(unit) { return scheduledEventsState.eventUnitFactor(unit) }
-	function eventDisplayUnit(parameter, value, storedUnit) { return scheduledEventsState.eventDisplayUnit(parameter, value, storedUnit) }
-	function eventValueDisplay(type, targetId, parameter, value, storedUnit) { return scheduledEventsState.eventValueDisplay(type, targetId, parameter, value, storedUnit) }
 
-	function chooseDefaultGenericPlots() {
-		var signals = genericSeriesList(), voltage = -1, current = -1
-		for (var i = 0; i < signals.length; i++) {
-			if (voltage < 0 && signals[i].unit === "V") voltage = i
-			if (current < 0 && signals[i].unit === "A") current = i
-		}
-		rootWindow.genericPrimaryIndex = voltage >= 0 ? voltage : 0
-		rootWindow.genericSecondaryIndex = current >= 0 ? current : Math.min(1, Math.max(0, signals.length - 1))
+	ApplicationWorkspace {
+		id: applicationWorkspace
+		stateOwner: applicationState
+		theme: applicationTheme
+		controller: guiController
+		currentTemplate: rootWindow.currentTemplate()
+		dragLayer: dragLayer
+		contextMenus: canvasContextMenus
+		compact: rootWindow.compact
+		genericCxxReadOnlyExplanation: rootWindow.genericCxxReadOnlyExplanation
+		canvasGlyphScale: rootWindow.canvasGlyphScale()
+		dialogs: ({
+			saveAs: projectDialogs.saveCaseDialog, openProject: projectDialogs.openCaseDialog,
+			exportCpp: exportCppOptionsDialog, importCim: projectDialogs.importCimDialog,
+			importCpp: projectDialogs.importDpsimCppDialog, exportCim: projectDialogs.exportCimDialog,
+			networkLibrary: networkLibraryWindow, events: eventsPopup,
+			settings: settingsPopup, logging: loggingPopup
+		})
+		actions: ({
+			save: saveProjectAction, open: openProjectAction,
+			undo: undoAction, redo: redoAction, find: findComponentAction,
+			copy: copyComponentAction, paste: pasteComponentAction,
+			duplicate: duplicateComponentAction, rotate: rotateComponentAction,
+			deleteComponent: deleteSelectedComponentAction,
+			deleteBus: deleteSelectedBusAction, autoLayout: autoLayoutAction,
+			fitCanvas: fitCanvasAction, resetZoom: resetCanvasZoomAction,
+			zoomIn: zoomCanvasInAction, zoomOut: zoomCanvasOutAction
+		})
+		shortcutHints: ({
+			save: saveShortcutHint, open: openShortcutHint,
+			undo: undoShortcutHint, redo: redoShortcutHint,
+			find: findShortcutHint, copy: copyShortcutHint,
+			paste: pasteShortcutHint, duplicate: duplicateShortcutHint,
+			rotate: rotateShortcutHint,
+			deleteComponent: deleteComponentShortcutHint,
+			deleteBus: deleteBusShortcutHint, fitCanvas: fitCanvasShortcutHint,
+			resetZoom: resetCanvasZoomShortcutHint,
+			zoomIn: zoomCanvasInShortcutHint, zoomOut: zoomCanvasOutShortcutHint
+		})
+		onPlotWorkspaceRequested: rootWindow.openPlotWorkspace()
 	}
 
-	ColumnLayout {
-		anchors.fill: parent
-		spacing: 0
 
-		ApplicationHeader {
-			objectName: "applicationHeader"
-			hostWindow: rootWindow
+	NetworkLibraryWindow {
+		id: networkLibraryWindow
+		applicationWindow: rootWindow
+		controller: guiController
+		windowColor: rootWindow.colorWindow
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
+		lineColor: rootWindow.colorLine
+		panelColor: rootWindow.colorPanel
+		accentColor: rootWindow.colorAccent
+		onOpenEntryRequested: rootWindow.openNetworkLibraryEntry(entry)
+		onOpenProjectRequested: projectDialogs.openCaseDialog.open()
+		onImportCimRequested: projectDialogs.importCimDialog.open()
+	}
+
+	Component {
+		id: parameterTableWindowComponent
+		ParameterTableWindow {
+			applicationWindow: rootWindow
 			controller: guiController
-			dialogs: ({
-				saveAs: projectDialogs.saveCaseDialog, openProject: projectDialogs.openCaseDialog,
-				exportCpp: exportCppOptionsDialog, importCim: projectDialogs.importCimDialog,
-				importCpp: projectDialogs.importDpsimCppDialog, exportCim: projectDialogs.exportCimDialog,
-				networkLibrary: networkLibraryWindow, events: eventsPopup,
-				settings: settingsPopup, logging: loggingPopup
-			})
-			actions: ({
-				save: saveProjectAction, open: openProjectAction,
-				undo: undoAction, redo: redoAction, find: findComponentAction,
-				copy: copyComponentAction, paste: pasteComponentAction,
-				duplicate: duplicateComponentAction, rotate: rotateComponentAction,
-				deleteComponent: deleteSelectedComponentAction,
-				deleteBus: deleteSelectedBusAction, autoLayout: autoLayoutAction,
-				fitCanvas: fitCanvasAction, resetZoom: resetCanvasZoomAction,
-				zoomIn: zoomCanvasInAction, zoomOut: zoomCanvasOutAction
-			})
-			shortcutHints: ({
-				save: saveShortcutHint, open: openShortcutHint,
-				undo: undoShortcutHint, redo: redoShortcutHint,
-				find: findShortcutHint, copy: copyShortcutHint,
-				paste: pasteShortcutHint, duplicate: duplicateShortcutHint,
-				rotate: rotateShortcutHint,
-				deleteComponent: deleteComponentShortcutHint,
-				deleteBus: deleteBusShortcutHint, fitCanvas: fitCanvasShortcutHint,
-				resetZoom: resetCanvasZoomShortcutHint,
-				zoomIn: zoomCanvasInShortcutHint, zoomOut: zoomCanvasOutShortcutHint
-			})
-		}
-		SplitView {
-			id: verticalSplit
-			visible: true
-			Layout.fillWidth: true
-			Layout.fillHeight: true
-			orientation: Qt.Vertical
-			handle: Rectangle { implicitHeight: 6; color: rootWindow.colorWindow }
-			SplitView {
-				id: horizontalSplit
-				SplitView.fillWidth: true
-				SplitView.fillHeight: true
-				orientation: Qt.Horizontal
-				handle: Rectangle { implicitWidth: 6; color: rootWindow.colorWindow }
-
-				ComponentPalettePanel {
-					id: componentPalettePanel
-					hostWindow: rootWindow
-					controller: guiController
-				}
-				// Interactive single-line diagram
-				NetworkCanvasView {
-				id: canvasView
-				hostWindow: rootWindow
-				controller: guiController
-				actions: ({autoLayout: autoLayoutAction})
-				shortcutHints: ({zoomIn: zoomCanvasInShortcutHint, zoomOut: zoomCanvasOutShortcutHint})
-			}
-
-				// Properties editor
-				PropertiesEditor {
-				hostWindow: rootWindow
-				controller: guiController
-			}
-		}
-
-			NetworkLibraryWindow {
-				id: networkLibraryWindow
-				hostWindow: rootWindow
-				controller: guiController
-				windowColor: rootWindow.colorWindow
-				textColor: rootWindow.colorText
-				mutedColor: rootWindow.colorMuted
-				lineColor: rootWindow.colorLine
-				panelColor: rootWindow.colorPanel
-				accentColor: rootWindow.colorAccent
-				onOpenEntryRequested: rootWindow.openNetworkLibraryEntry(entry)
-				onOpenProjectRequested: projectDialogs.openCaseDialog.open()
-				onImportCimRequested: projectDialogs.importCimDialog.open()
-			}
-
-			Component {
-				id: parameterTableWindowComponent
-				ParameterTableWindow {
-					hostWindow: rootWindow
-					controller: guiController
-					onBulkEditRequested: parameterBulkDialog.open()
-				}
-			}
-			ResultsDock {
-                hostWindow: rootWindow
-                controller: guiController
-            }
-		}
-
-		Rectangle {
-			Layout.fillWidth: true; Layout.preferredHeight: 28
-			color: rootWindow.colorPanel; border.color: rootWindow.colorLine
-			RowLayout { anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
-				Label { text: "●  " + guiController.status; color: rootWindow.colorMuted; font.pixelSize: 9 }
-				Item { Layout.fillWidth: true }
-				Label { text: "DPsim Desktop · experimental"; color: rootWindow.colorMuted; font.pixelSize: 9 }
-			}
+			parameterState: parameterTableState
+			genericCxxReadOnlyExplanation: rootWindow.genericCxxReadOnlyExplanation
+			panelColor: rootWindow.colorPanel
+			raisedColor: rootWindow.colorRaised
+			lineColor: rootWindow.colorLine
+			textColor: rootWindow.colorText
+			mutedColor: rootWindow.colorMuted
+			canvasColor: rootWindow.colorCanvas
+			accentColor: rootWindow.colorAccent
+			onBulkEditRequested: parameterBulkDialog.open()
 		}
 	}
 
 
 	ScheduledEventsPopup {
 		id: eventsPopup
-		hostWindow: rootWindow
+		applicationWindow: rootWindow
 		controller: guiController
+		eventsState: rootWindow.scheduledEventsState
+		panelColor: rootWindow.colorPanel
+		lineColor: rootWindow.colorLine
+		raisedColor: rootWindow.colorRaised
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
+		warningColor: rootWindow.colorWarning
+		onEventsVisibilityChanged: applicationState.eventsPanelOpen = visible
 	}
 
 	PlotWorkspaceWindow {
 		id: plotWorkspaceView
-		hostWindow: rootWindow
 		controller: guiController
+		plotState: plotWorkspaceState
+		plotResultState: plotResultState
+		windowColor: rootWindow.colorWindow
+		canvasColor: rootWindow.colorCanvas
+		lineColor: rootWindow.colorLine
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
+		panelColor: rootWindow.colorPanel
+		warningColor: rootWindow.colorWarning
 	}
 	LoggingSettingsPopup {
 		id: loggingPopup
-		hostWindow: rootWindow
+		applicationWindow: rootWindow
 		controller: guiController
+		panelColor: rootWindow.colorPanel
+		lineColor: rootWindow.colorLine
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
 	}
 
 	SimulationSettingsPopup {
 		id: settingsPopup
-		hostWindow: rootWindow
+		applicationWindow: rootWindow
 		controller: guiController
+		panelColor: rootWindow.colorPanel
+		lineColor: rootWindow.colorLine
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
+		iecSymbolStyle: rootWindow.isIecSymbolStyle()
+		onSettingsVisibilityChanged: applicationState.settingsPanelOpen = visible
 	}
 
-	Dialog {
+	ParameterBulkEditDialog {
 		id: parameterBulkDialog
-		objectName: "parameterBulkEditDialog"
-		title: "Bulk parameter edit"
-		modal: true
-		anchors.centerIn: Overlay.overlay
-		width: Math.min(460, rootWindow.width - 32)
-		standardButtons: Dialog.NoButton
-		ColumnLayout {
-			width: parent.width; spacing: 10
-			Label { Layout.fillWidth: true; text: "Apply one validated change to " + rootWindow.selectedParameterTableRows().length + " selected components. Preview the resulting values before applying."; color: rootWindow.colorMuted; wrapMode: Text.WordWrap }
-			RowLayout {
-				Label { text: "Parameter"; color: rootWindow.colorText }
-				ComboBox { id: bulkParameterBox; Layout.fillWidth: true; model: rootWindow.selectedParameterBulkKeys(); currentIndex: 0 }
-			}
-			RowLayout {
-				Label { text: "Change"; color: rootWindow.colorText }
-				ComboBox { id: bulkOperationBox; model: ["Set value", "Increase by %", "Add value"]; currentIndex: 0 }
-				TextField { id: bulkAmountField; objectName: "bulkParameterAmount"; Layout.preferredWidth: 135; placeholderText: "Value"; text: "10"; validator: DoubleValidator { bottom: -1e12; top: 1e12; decimals: 8 } }
-			}
-			Label {
-				objectName: "bulkParameterPreview"
-				Layout.fillWidth: true; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap
-				text: {
-					var key = bulkParameterBox.currentText, operation = bulkOperationBox.currentText, amount = Number(bulkAmountField.text), rows = rootWindow.selectedParameterTableRows(), preview = []
-					if (!key || !isFinite(amount)) return "Enter a valid numeric value to preview the change."
-					for (var i = 0; i < rows.length && i < 5; i++) {
-						var parameter = rows[i].editable.find(function(candidate) { return candidate.key === key })
-						if (!parameter) continue
-						var current = Number(parameter.value), next = operation === "Increase by %" ? current * (1 + amount / 100) : (operation === "Add value" ? current + amount : amount)
-						preview.push(rows[i].name + ": " + current + " → " + next)
-					}
-					return preview.length ? "Preview\n" + preview.join("\n") + (rows.length > preview.length ? "\n…and " + (rows.length - preview.length) + " more" : "") : "No compatible parameter is shared by the selected components."
-				}
-			}
-			Label { visible: rootWindow.parameterBulkError !== ""; Layout.fillWidth: true; text: rootWindow.parameterBulkError; color: rootWindow.colorError; wrapMode: Text.WordWrap }
-			RowLayout {
-				Item { Layout.fillWidth: true }
-				Button { text: "Cancel"; onClicked: parameterBulkDialog.close() }
-				Button {
-					objectName: "applyBulkParameterEdit"
-					text: "Apply"; highlighted: true; enabled: bulkParameterBox.currentText !== "" && bulkAmountField.acceptableInput
-					onClicked: if (rootWindow.applyParameterBulk(bulkParameterBox.currentText, bulkOperationBox.currentText, Number(bulkAmountField.text))) parameterBulkDialog.close()
-				}
-			}
-		}
+		applicationWindow: rootWindow
+		parameterState: parameterTableState
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
+		errorColor: rootWindow.colorError
 	}
 
 	Item {
@@ -1205,124 +981,37 @@ ApplicationWindow {
 
 	ProjectDialogs {
 		id: projectDialogs
-		hostWindow: rootWindow
+		applicationWindow: rootWindow
 		controller: guiController
+		documentActions: projectDocumentActionState
+		workspaceState: projectWorkspaceState
+		selectionState: canvasSelectionState
+		integrateCppExport: rootWindow.integrateCppExport
+		textColor: rootWindow.colorText
 	}
-	Dialog {
+	CppExportOptionsDialog {
 		id: exportCppOptionsDialog
-		objectName: "exportCppOptionsDialog"
-		title: "Export to DPsim C++"
-		modal: true
-		anchors.centerIn: parent
-		width: Math.min(440, rootWindow.width - 40)
-		standardButtons: Dialog.NoButton
-		contentItem: ColumnLayout {
-			spacing: 12
-			Label {
-				Layout.fillWidth: true
-				text: "Export this model as a standalone DPsim C++ example."
-				wrapMode: Text.WordWrap
-				color: rootWindow.colorText
-			}
-			CheckBox {
-				id: integrateCppExportCheckBox
-				objectName: "integrateCppExportCheckBox"
-				text: "Integrate to DPsim"
-				checked: rootWindow.integrateCppExport
-				onToggled: rootWindow.integrateCppExport = checked
-			}
-			RowLayout {
-				Layout.fillWidth: true
-				visible: integrateCppExportCheckBox.checked
-				Label { text: "DPsim source:"; color: rootWindow.colorMuted }
-				TextField {
-					id: dpsimSourceRootField
-					objectName: "dpsimSourceRootField"
-					Layout.fillWidth: true
-					readOnly: true
-					text: guiController.dpsimSourceRoot
-					selectByMouse: true
-				}
-				Button {
-					objectName: "chooseDpsimSourceRootButton"
-					text: "Browse…"
-					onClicked: dpsimSourceRootDialog.open()
-				}
-			}
-			Label {
-				Layout.fillWidth: true
-				visible: integrateCppExportCheckBox.checked
-				text: "Adds the source to the selected checkout’s dpsim/examples/cxx/Imported folder and registers a build target."
-				wrapMode: Text.WordWrap
-				color: rootWindow.colorMuted
-			}
-		}
-		footer: DialogButtonBox {
-			alignment: Qt.AlignRight
-			Button {
-				text: "Cancel"
-				DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-			}
-			Button {
-				objectName: "exportCppChooseFileButton"
-				text: "Choose file…"
-				DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-			}
-		}
-		onRejected: exportCppOptionsDialog.close()
-		onAccepted: {
-			exportCppOptionsDialog.close()
-			projectDialogs.exportCppDialog.open()
-		}
+		controller: guiController
+		applicationWindow: rootWindow
+		projectDialogs: projectDialogs
+		integrationEnabled: rootWindow.integrateCppExport
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
+		onIntegrationChanged: rootWindow.integrateCppExport = enabled
 	}
-	FolderDialog {
-		id: dpsimSourceRootDialog
-		title: "Choose DPsim source checkout"
-		onAccepted: guiController.setDpsimSourceRoot(selectedFolder.toLocalFile())
-	}
-	Connections {
-		target: guiController
-		function onModeChanged() { rootWindow.resultMetric = guiController.mode === "PF" ? "Active power" : "Current" }
-		function onErrorRaised() { simulationErrorDialog.open() }
-	}
-	Dialog {
+	SimulationErrorDialog {
 		id: simulationErrorDialog
-		objectName: "simulationErrorDialog"
-		title: guiController.errorTitle
-		modal: true
-		width: Math.min(560, rootWindow.width - 40)
-		height: errorDetailsExpanded ? Math.min(470, rootWindow.height - 60) : implicitHeight
-		property bool errorDetailsExpanded: false
-		anchors.centerIn: parent
-		standardButtons: Dialog.Ok
-		onClosed: guiController.clearError()
-		contentItem: ColumnLayout {
-			spacing: 10
-			Label { Layout.fillWidth: true; text: guiController.errorGuidance; wrapMode: Text.WordWrap; color: rootWindow.colorText }
-			RowLayout {
-				Button { objectName: "errorDetailsToggle"; text: simulationErrorDialog.errorDetailsExpanded ? "Hide technical details" : "Show technical details"; onClicked: simulationErrorDialog.errorDetailsExpanded = !simulationErrorDialog.errorDetailsExpanded }
-				Item { Layout.fillWidth: true }
-				Button { visible: simulationErrorDialog.errorDetailsExpanded; text: "Copy"; onClicked: { errorDetailsText.selectAll(); errorDetailsText.copy(); errorDetailsText.deselect() } }
-			}
-			ScrollView {
-				visible: simulationErrorDialog.errorDetailsExpanded
-				Layout.fillWidth: true; Layout.preferredHeight: visible ? 230 : 0; clip: true
-				TextArea { id: errorDetailsText; objectName: "simulationErrorDetails"; readOnly: true; wrapMode: TextEdit.Wrap; selectByMouse: true; text: guiController.errorDetails; color: rootWindow.colorText; background: Rectangle { color: rootWindow.colorCanvas; radius: 4 } }
-			}
-			Label { Layout.fillWidth: true; text: "The full error was also added to Activity in Results & Logs."; color: rootWindow.colorMuted; font.pixelSize: 10; wrapMode: Text.WordWrap }
-		}
+		controller: guiController
+		applicationWindow: rootWindow
+		textColor: rootWindow.colorText
+		canvasColor: rootWindow.colorCanvas
+		mutedColor: rootWindow.colorMuted
 	}
-	Rectangle {
-		anchors.fill: parent
-		z: 1000
-		visible: rootWindow.caseLoading
-		color: rootWindow.dark ? "#b810151d" : "#b8edf1f5"
-		Column {
-			anchors.centerIn: parent
-			spacing: 12
-			BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: rootWindow.caseLoading; width: 48; height: 48 }
-			Label { text: rootWindow.caseLoadingMessage; color: rootWindow.colorText; font.pixelSize: 16; font.weight: Font.DemiBold }
-			Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Preparing the document"; color: rootWindow.colorMuted; font.pixelSize: 12 }
-		}
+	CaseLoadingOverlay {
+		loading: rootWindow.caseLoading
+		message: rootWindow.caseLoadingMessage
+		overlayColor: rootWindow.dark ? "#b810151d" : "#b8edf1f5"
+		textColor: rootWindow.colorText
+		mutedColor: rootWindow.colorMuted
 	}
 }

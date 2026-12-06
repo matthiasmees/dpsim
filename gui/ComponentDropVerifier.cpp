@@ -1,6 +1,9 @@
 #include "ComponentDropVerifier.h"
 
+#include "GuiQmlTestSupport.h"
+
 #include <QCoreApplication>
+#include <QKeySequence>
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -347,13 +350,33 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
               .toMap()
               .value(QStringLiteral("rotationDeg"))
               .toInt() == 90;
+  QObject *deleteComponentAction = window->findChild<QObject *>(
+      QStringLiteral("deleteSelectedComponentAction"));
+  QObject *deleteShortcutHint = window->findChild<QObject *>(
+      QStringLiteral("deleteComponentShortcutHint"));
+  const QList<QKeySequence> deleteBindings =
+      QKeySequence::keyBindings(QKeySequence::Delete);
+  const QString actualDeleteBinding =
+      deleteShortcutHint ? deleteShortcutHint->property("nativeText").toString()
+                         : QString{};
+  const QString expectedDeleteBinding =
+      deleteBindings.isEmpty()
+          ? QString{}
+          : deleteBindings.first().toString(QKeySequence::NativeText);
+  const bool platformDeleteShortcutMatches =
+      deleteComponentAction && deleteShortcutHint &&
+      !expectedDeleteBinding.isEmpty() &&
+      actualDeleteBinding == expectedDeleteBinding;
+  const bool blankCanvasMiddleButtonPanWorked =
+      GuiQmlTestSupport::dragViewportByMiddleButton(window, viewport);
   const bool passed =
       busSearchSelected && componentSearchSelected && after == before + 1 &&
       componentSource && afterComponents == beforeComponents + 1 &&
       addComponentAction && palettePlacementArmed && palettePlacementFinished &&
       pasteActionsAvailable && componentPasteWorks && busItem &&
       dragPreviewStayedLocal && dragCommittedOnRelease &&
-      staleSelectionCleared && blankCanvasRotationApplied;
+      staleSelectionCleared && blankCanvasRotationApplied &&
+      platformDeleteShortcutMatches && blankCanvasMiddleButtonPanWorked;
   QTextStream(stdout)
       << "Component palette drops: " << (passed ? "passed" : "failed")
       << " (folder toggle " << networkFolderOpened << ", bus visible "
@@ -390,5 +413,13 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       << "Blank Canvas rotate action available/triggered/applied: "
       << blankCanvasRotationAvailable << "/" << blankCanvasRotationTriggered
       << "/" << blankCanvasRotationApplied << '\n';
+  QTextStream(stdout) << "Platform-standard component delete shortcut: "
+                      << (platformDeleteShortcutMatches ? "passed" : "failed")
+                      << " (actual=" << actualDeleteBinding
+                      << ", expected=" << expectedDeleteBinding << ")\n";
+  QTextStream(stdout) << "Blank Canvas middle-button pan: "
+                      << (blankCanvasMiddleButtonPanWorked ? "passed"
+                                                           : "failed")
+                      << '\n';
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

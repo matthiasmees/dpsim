@@ -253,8 +253,7 @@ cmake --install build-gui --prefix "$HOME/.local"
 "$HOME/.local/bin/dpsim-gui"
 ```
 
-To install only the desktop GUI, without copying every registered C++ example
-program, install the `DPsimGUI` component instead:
+To install the desktop GUI, install the `DPsimGUI` component:
 
 ```sh
 cmake --install build-gui --prefix "$HOME/.local" --component DPsimGUI
@@ -264,15 +263,17 @@ This component includes the GUI executable, data files, renderer visuals, the
 DPsim MPL-2.0 license, and a third-party license inventory at
 `share/licenses/dpsim/`. The inventory records the dynamically linked Linux
 Qt/Graphviz runtime and identifies the package-level checks still required for
-redistribution; it is not a complete per-file SBOM.
-On Windows and macOS, installation also deploys the Qt runtime and QML imports.
-Linux packages use the system Qt runtime. The component omits the optional
-standalone C++ example catalog and executables; the network editor, benchmarks,
-and native PF/DP/EMT runs remain available.
+redistribution; it is not a complete per-file SBOM. On Windows and macOS,
+installation also deploys the Qt runtime and QML imports. Linux packages use
+the system Qt runtime.
 
-A full configured install also includes the generated C++ example catalog and
-example executables. Their paths are resolved relative to the installed
-application so the prefix can be moved as a unit.
+The registered C++ example catalog, sources, and executables are controlled by
+`DPSIM_BUILD_EXAMPLES`. When enabled, they are installed as part of the same
+`DPsimGUI` component, and their paths are resolved relative to the installed
+application so the prefix can be moved as a unit. To omit those optional
+programs, configure with `-DDPSIM_BUILD_EXAMPLES=OFF` before building; the GUI
+then installs with an empty C++ example catalog while retaining the network
+editor, benchmarks, and native PF/DP/EMT runs.
 On Linux, the install also registers a desktop launcher and application icon;
 the launcher starts the installed `dpsim-gui` executable without a terminal.
 Windows builds use the GUI subsystem, and macOS builds install a named `.app`
@@ -492,9 +493,13 @@ mismatch.
   switch its PF/DP/EMT domain. The preview pass renders the topology when that
   example passes a `SystemTopology` to `Simulation::setSystem`; blocks can be
   moved, while changing electrical connections or component parameters in a
-  standalone example is not supported. Plots are read from numeric CSV files
-  with a `time` column. Examples that do not use that API or do not write a
-  time-series CSV still run, but may have no topology or plotted signals.
+  standalone example is not supported. The Properties panel and Parameter
+  Overview explain that these source parameters are read-only and direct users
+  to edit and reload the C++ source; diagram layout and rotation remain
+  available and are saved with the project. Plots are read from numeric CSV
+  files with a `time` column. Examples that do not use that API or do not
+  write a time-series CSV still run, but may have no topology or plotted
+  signals.
   Examples behind unavailable optional dependencies are not registered in that
   build.
 - The editable network is adapted from the repository's Slack/PiLine/PQLoad

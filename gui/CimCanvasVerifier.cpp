@@ -260,6 +260,8 @@ int run(QObject *root, GuiController &controller,
         configuration.value(QStringLiteral("loads")).toList();
     const QVariantList generators =
         configuration.value(QStringLiteral("generators")).toList();
+    const QVariantList shunts =
+        configuration.value(QStringLiteral("shunts")).toList();
     const double layoutWidth =
         configuration.value(QStringLiteral("diagramCanvasWidth")).toDouble();
     const double layoutHeight =
@@ -384,7 +386,7 @@ int run(QObject *root, GuiController &controller,
             : 1;
     const qsizetype expectedBlocks = lines.size() + transformers.size() +
                                      loads.size() + generators.size() +
-                                     slackSource;
+                                     shunts.size() + slackSource;
     if (!canvas ||
         (largeNetworkView &&
          (canvas->property("overviewBusCount").toInt() != modelBuses.size() ||
@@ -539,7 +541,7 @@ int run(QObject *root, GuiController &controller,
         parameterCategoryCounts.value(QStringLiteral("Buses")) ==
             modelBuses.size() &&
         parameterCategoryCounts.value(QStringLiteral("Lines")) ==
-            lines.size() &&
+            lines.size() + shunts.size() &&
         parameterCategoryCounts.value(QStringLiteral("Transformers")) ==
             transformers.size() &&
         parameterCategoryCounts.value(QStringLiteral("Loads")) ==
@@ -603,6 +605,287 @@ int run(QObject *root, GuiController &controller,
               .arg(fullNameTooltip)
               .arg(fullParameterTooltip)
               .toStdString());
+
+    const auto propertyRowsExposeEditableKeys =
+        [root](const QVariantMap &component, const QStringList &keys) {
+          if (!QMetaObject::invokeMethod(root, "selectComponent",
+                                         Q_ARG(QVariant, QVariant(component))))
+            return false;
+          QVariant rowsValue;
+          if (!QMetaObject::invokeMethod(root, "selectedParameterRows",
+                                         Q_RETURN_ARG(QVariant, rowsValue)))
+            return false;
+          const QVariantList rows = rowsValue.toList();
+          for (const QString &key : keys) {
+            const bool found = std::any_of(
+                rows.cbegin(), rows.cend(), [&key](const QVariant &entry) {
+                  const QVariantMap row = entry.toMap();
+                  return row.value(QStringLiteral("key")).toString() == key &&
+                         row.value(QStringLiteral("editable")).toBool();
+                });
+            if (!found)
+              return false;
+          }
+          return true;
+        };
+    const auto applyThroughPropertiesEditor =
+        [root](const QVariantMap &component, const QString &key, double value) {
+          QVariant result;
+          return QMetaObject::invokeMethod(
+                     root, "applyComponentValue",
+                     Q_RETURN_ARG(QVariant, result),
+                     Q_ARG(QVariant,
+                           QVariant(component.value(QStringLiteral("kind")))),
+                     Q_ARG(QVariant,
+                           QVariant(component.value(QStringLiteral("id")))),
+                     Q_ARG(QVariant, QVariant(key)),
+                     Q_ARG(QVariant, QVariant(value))) &&
+                 result.toBool();
+        };
+
+    const auto sourceBlock =
+        std::find_if(blocks.cbegin(), blocks.cend(), [](const QVariant &entry) {
+          const QVariantMap component = entry.toMap();
+          return component.value(QStringLiteral("id")).toString() ==
+                     QStringLiteral("source") &&
+                 component.value(QStringLiteral("kind")).toString() ==
+                     QStringLiteral("source");
+        });
+    if (sourceBlock == blocks.cend() ||
+        !propertyRowsExposeEditableKeys(
+            sourceBlock->toMap(), {QStringLiteral("sourceVoltageKv"),
+                                   QStringLiteral("sourceResistanceOhm")}))
+      throw std::runtime_error(
+          "The imported CIM grid source must expose its voltage and source "
+          "resistance as editable properties.");
+    const double originalSourceVoltageKv =
+        controller.configuration()
+            .value(QStringLiteral("sourceVoltageKv"))
+            .toDouble();
+    const double editedSourceVoltageKv = originalSourceVoltageKv * 1.001;
+    if (!applyThroughPropertiesEditor(sourceBlock->toMap(),
+                                      QStringLiteral("sourceVoltageKv"),
+                                      editedSourceVoltageKv))
+      throw std::runtime_error(
+          "The imported CIM source editor rejected a voltage update.");
+    GuiNetworkCase::CaseSpec editedSourceCase =
+        GuiNetworkCase::parse(controller.configuration());
+    if (std::abs(editedSourceCase.voltage - editedSourceVoltageKv * 1000.0) >
+        1e-8)
+      throw std::runtime_error(
+          "The imported CIM source voltage edit did not reach the shared "
+          "simulation case.");
+    const double originalSourceResistance =
+        controller.configuration()
+            .value(QStringLiteral("sourceResistanceOhm"), 0.001)
+            .toDouble();
+    const double editedSourceResistance = originalSourceResistance * 1.1;
+    if (!applyThroughPropertiesEditor(sourceBlock->toMap(),
+                                      QStringLiteral("sourceResistanceOhm"),
+                                      editedSourceResistance))
+      throw std::runtime_error(
+          "The imported CIM source editor rejected a resistance update.");
+    editedSourceCase = GuiNetworkCase::parse(controller.configuration());
+    if (std::abs(editedSourceCase.sourceResistance - editedSourceResistance) >
+            1e-12 ||
+        !controller.setComponentValue(
+            QStringLiteral("source"), QStringLiteral("source"),
+            QStringLiteral("sourceVoltageKv"), originalSourceVoltageKv) ||
+        !controller.setComponentValue(
+            QStringLiteral("source"), QStringLiteral("source"),
+            QStringLiteral("sourceResistanceOhm"), originalSourceResistance))
+      throw std::runtime_error(
+          "Imported CIM source resistance did not reach the shared case or "
+          "its original values could not be restored.");
+
+    if (!loads.isEmpty()) {
+      const QVariantMap editedLoad = loads.front().toMap();
+      const QString loadId = editedLoad.value(QStringLiteral("id")).toString();
+      const auto loadBlock = std::find_if(
+          blocks.cbegin(), blocks.cend(), [&loadId](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() ==
+                   loadId;
+          });
+      if (loadBlock == blocks.cend() ||
+          !propertyRowsExposeEditableKeys(
+              loadBlock->toMap(), {QStringLiteral("activePowerKw"),
+                                   QStringLiteral("reactivePowerKvar")}))
+        throw std::runtime_error(
+            "Imported CIM loads must expose their supported P/Q parameters "
+            "as editable properties.");
+      if (!applyThroughPropertiesEditor(
+              loadBlock->toMap(), QStringLiteral("reactivePowerKvar"), -0.001))
+        throw std::runtime_error(
+            "The CIM load editor rejected a signed reactive-power update.");
+      const GuiNetworkCase::CaseSpec editedCase =
+          GuiNetworkCase::parse(controller.configuration());
+      const auto parsedLoad =
+          std::find_if(editedCase.loads.cbegin(), editedCase.loads.cend(),
+                       [&loadId](const GuiNetworkCase::LoadSpec &value) {
+                         return value.id == loadId;
+                       });
+      if (parsedLoad == editedCase.loads.cend() ||
+          std::abs(parsedLoad->reactivePower + 1.0) > 1e-9)
+        throw std::runtime_error(
+            "The imported CIM load edit did not reach the shared simulation "
+            "case model.");
+    }
+
+    if (!generators.isEmpty()) {
+      const QVariantMap editedGenerator = generators.front().toMap();
+      const QString generatorId =
+          editedGenerator.value(QStringLiteral("id")).toString();
+      const auto generatorBlock = std::find_if(
+          blocks.cbegin(), blocks.cend(),
+          [&generatorId](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() ==
+                   generatorId;
+          });
+      const QStringList generatorKeys{
+          QStringLiteral("activePowerW"), QStringLiteral("reactivePowerVar"),
+          QStringLiteral("ratedPowerVA"), QStringLiteral("voltageV")};
+      if (generatorBlock == blocks.cend() ||
+          !propertyRowsExposeEditableKeys(generatorBlock->toMap(),
+                                          generatorKeys))
+        throw std::runtime_error(
+            "Imported CIM generators must expose their supported setpoints "
+            "as editable properties.");
+      if (!applyThroughPropertiesEditor(generatorBlock->toMap(),
+                                        QStringLiteral("reactivePowerVar"),
+                                        -0.001))
+        throw std::runtime_error(
+            "The CIM generator editor rejected a signed reactive-power "
+            "update.");
+      const GuiNetworkCase::CaseSpec editedCase =
+          GuiNetworkCase::parse(controller.configuration());
+      const auto parsedGenerator = std::find_if(
+          editedCase.generators.cbegin(), editedCase.generators.cend(),
+          [&generatorId](const GuiNetworkCase::GeneratorSpec &value) {
+            return value.id == generatorId;
+          });
+      if (parsedGenerator == editedCase.generators.cend() ||
+          std::abs(parsedGenerator->reactivePower + 0.001) > 1e-12)
+        throw std::runtime_error(
+            "The imported CIM generator edit did not reach the shared "
+            "simulation case model.");
+    }
+
+    if (!lines.isEmpty()) {
+      const QVariantMap editedLine = lines.front().toMap();
+      const QString lineId = editedLine.value(QStringLiteral("id")).toString();
+      const auto lineBlock = std::find_if(
+          blocks.cbegin(), blocks.cend(), [&lineId](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() ==
+                   lineId;
+          });
+      if (lineBlock == blocks.cend() ||
+          !propertyRowsExposeEditableKeys(lineBlock->toMap(),
+                                          {QStringLiteral("conductanceS")}))
+        throw std::runtime_error(
+            "Imported CIM lines must expose shunt conductance as an editable "
+            "property.");
+      const double changedConductance =
+          editedLine.value(QStringLiteral("conductanceS")).toDouble() + 1e-5;
+      if (!applyThroughPropertiesEditor(lineBlock->toMap(),
+                                        QStringLiteral("conductanceS"),
+                                        changedConductance))
+        throw std::runtime_error(
+            "The imported CIM line editor rejected a conductance update.");
+      const GuiNetworkCase::CaseSpec editedCase =
+          GuiNetworkCase::parse(controller.configuration());
+      const auto parsedLine =
+          std::find_if(editedCase.lines.cbegin(), editedCase.lines.cend(),
+                       [&lineId](const GuiNetworkCase::LineSpec &value) {
+                         return value.id == lineId;
+                       });
+      if (parsedLine == editedCase.lines.cend() ||
+          std::abs(parsedLine->conductance - changedConductance) > 1e-12)
+        throw std::runtime_error(
+            "The imported CIM line edit did not reach the shared simulation "
+            "case model.");
+    }
+
+    if (!shunts.isEmpty()) {
+      const QVariantMap shunt = shunts.front().toMap();
+      const QString shuntId = shunt.value(QStringLiteral("id")).toString();
+      const auto shuntBlock = std::find_if(
+          blocks.cbegin(), blocks.cend(), [&shuntId](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() ==
+                   shuntId;
+          });
+      const auto shuntRow = std::find_if(
+          parameterRows.cbegin(), parameterRows.cend(),
+          [&shuntId](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() ==
+                   shuntId;
+          });
+      if (shuntBlock == blocks.cend() || shuntRow == parameterRows.cend() ||
+          !propertyRowsExposeEditableKeys(
+              shuntBlock->toMap(),
+              {QStringLiteral("conductanceS"), QStringLiteral("susceptanceS")}))
+        throw std::runtime_error(
+            "Imported CIM shunts must appear on the canvas and expose their "
+            "conductance/susceptance as editable properties.");
+      const QVariantList editable =
+          shuntRow->toMap().value(QStringLiteral("editable")).toList();
+      for (const QString &key :
+           {QStringLiteral("conductanceS"), QStringLiteral("susceptanceS")}) {
+        const auto parameter = std::find_if(
+            editable.cbegin(), editable.cend(), [&key](const QVariant &entry) {
+              const QVariantMap value = entry.toMap();
+              return value.value(QStringLiteral("key")).toString() == key &&
+                     value.value(QStringLiteral("editable")).toBool();
+            });
+        if (parameter == editable.cend())
+          throw std::runtime_error(
+              "The CIM Parameter Overview did not expose a shunt parameter "
+              "as editable.");
+      }
+      const double changedSusceptance =
+          shunt.value(QStringLiteral("susceptanceS")).toDouble() + 1e-5;
+      if (!applyThroughPropertiesEditor(shuntBlock->toMap(),
+                                        QStringLiteral("susceptanceS"),
+                                        changedSusceptance))
+        throw std::runtime_error(
+            "The imported CIM shunt editor rejected a susceptance update.");
+      const GuiNetworkCase::CaseSpec editedCase =
+          GuiNetworkCase::parse(controller.configuration());
+      const auto parsedShunt =
+          std::find_if(editedCase.shunts.cbegin(), editedCase.shunts.cend(),
+                       [&shuntId](const GuiNetworkCase::ShuntSpec &value) {
+                         return value.id == shuntId;
+                       });
+      if (parsedShunt == editedCase.shunts.cend() ||
+          std::abs(parsedShunt->susceptance - changedSusceptance) > 1e-12)
+        throw std::runtime_error(
+            "The imported CIM shunt edit did not reach the shared simulation "
+            "case model.");
+      QVariant rotated;
+      if (!QMetaObject::invokeMethod(root, "rotateSelectedComponent",
+                                     Q_RETURN_ARG(QVariant, rotated)) ||
+          !rotated.toBool())
+        throw std::runtime_error(
+            "The imported CIM shunt did not expose the shared rotate action.");
+      const QVariantMap rotation =
+          controller.configuration()
+              .value(QStringLiteral("diagramPositions"))
+              .toMap()
+              .value(shuntId)
+              .toMap();
+      const GuiNetworkCase::CaseSpec rotatedCase =
+          GuiNetworkCase::parse(controller.configuration());
+      const auto rotatedShunt =
+          std::find_if(rotatedCase.shunts.cbegin(), rotatedCase.shunts.cend(),
+                       [&shuntId](const GuiNetworkCase::ShuntSpec &value) {
+                         return value.id == shuntId;
+                       });
+      if (rotation.value(QStringLiteral("rotationDeg")).toInt() != 90 ||
+          rotatedShunt == rotatedCase.shunts.cend() ||
+          std::abs(rotatedShunt->susceptance - changedSusceptance) > 1e-12)
+        throw std::runtime_error(
+            "Rotating an imported CIM shunt changed its electrical state or "
+            "did not advance by exactly 90 degrees.");
+    }
 
     bool cimTransformerEditPropagated = transformers.isEmpty();
     QVariantMap transformerForEdit;

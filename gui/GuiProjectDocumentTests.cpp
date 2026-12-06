@@ -17,7 +17,13 @@ bool documentAndFingerprintKeepPersistentStateOnly() {
   QJsonObject configuration{
       {QStringLiteral("buses"),
        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("BUS1")}}}},
-      {QStringLiteral("genericTopology"), QJsonObject{{"runtime", true}}},
+      {QStringLiteral("genericTopology"),
+       QJsonObject{
+           {"runtime", true},
+           {"components", QJsonArray{QJsonObject{{"id", "GFM1"},
+                                                 {"x", 0.3},
+                                                 {"y", 0.4},
+                                                 {"rotationDeg", 90}}}}}},
       {QStringLiteral("_generatedCppSource"), QStringLiteral("generated")},
       {QStringLiteral("_canvasNetworkConfiguration"),
        QJsonObject{{"runtime", true}}},
@@ -34,6 +40,21 @@ bool documentAndFingerprintKeepPersistentStateOnly() {
           .object();
   const QJsonObject fingerprintConfiguration =
       fingerprintDocument.value(QStringLiteral("configuration")).toObject();
+  QJsonObject editedCppConfiguration = configuration;
+  editedCppConfiguration.insert(QStringLiteral("_cppLayoutEdited"), true);
+  const QJsonObject editedCppFingerprint =
+      QJsonDocument::fromJson(GuiProjectDocument::fingerprint(
+                                  QStringLiteral("cpp-sample"),
+                                  QStringLiteral("EMT"), editedCppConfiguration,
+                                  workspace, QStringLiteral("IEC")))
+          .object();
+  const QJsonObject editedCppFingerprintConfiguration =
+      editedCppFingerprint.value(QStringLiteral("configuration")).toObject();
+  const QJsonArray editedCppComponents =
+      editedCppFingerprintConfiguration.value(QStringLiteral("genericTopology"))
+          .toObject()
+          .value(QStringLiteral("components"))
+          .toArray();
   return check(document.value(QStringLiteral("formatId")).toString() ==
                    GuiProjectDocument::formatId(),
                "created document has the stable format identifier") &&
@@ -52,6 +73,12 @@ bool documentAndFingerprintKeepPersistentStateOnly() {
                    !fingerprintConfiguration.contains(
                        QStringLiteral("_guiTopologyLayout")),
                "fingerprint excludes runtime caches") &&
+         check(editedCppComponents.size() == 1 &&
+                   editedCppComponents.first()
+                           .toObject()
+                           .value(QStringLiteral("rotationDeg"))
+                           .toInt() == 90,
+               "explicit C++ layout edits are included in the fingerprint") &&
          check(fingerprintDocument.value(QStringLiteral("workspace")) ==
                    QJsonValue(workspace),
                "fingerprint retains persistent workspace state");
@@ -95,6 +122,9 @@ bool collectionValidationRejectsInvalidPersistentShapes() {
       {QStringLiteral("buses"),
        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("BUS1")}},
                   QJsonObject{{QStringLiteral("id"), QStringLiteral("BUS2")}}}},
+      {QStringLiteral("shunts"),
+       QJsonArray{
+           QJsonObject{{QStringLiteral("id"), QStringLiteral("shunt1")}}}},
       {QStringLiteral("events"), QJsonArray{QJsonObject{}}}};
   if (!check(GuiProjectDocument::validateCollections(
                  validConfiguration, QJsonObject{}, QJsonObject{})
@@ -112,6 +142,39 @@ bool collectionValidationRejectsInvalidPersistentShapes() {
   if (!check(duplicateError.contains(QStringLiteral("duplicate id 'BUS1'")),
              "duplicate model identities are rejected"))
     return false;
+
+  const QJsonObject duplicateShuntIds{
+      {QStringLiteral("shunts"),
+       QJsonArray{
+           QJsonObject{{QStringLiteral("id"), QStringLiteral("shunt1")}},
+           QJsonObject{{QStringLiteral("id"), QStringLiteral("shunt1")}}}}};
+  const QString duplicateShuntError = GuiProjectDocument::validateCollections(
+      duplicateShuntIds, QJsonObject{}, QJsonObject{});
+  if (!check(duplicateShuntError.contains(
+                 QStringLiteral("configuration.shunts contains duplicate id")),
+             "duplicate shunt identities are rejected"))
+    return false;
+
+  const QString shuntShapeError = GuiProjectDocument::validateCollections(
+      QJsonObject{{QStringLiteral("shunts"), QStringLiteral("invalid")}},
+      QJsonObject{}, QJsonObject{});
+  if (!check(shuntShapeError ==
+                 QStringLiteral("configuration.shunts must be an array."),
+             "malformed shunt collections are rejected"))
+    return false;
+
+  for (const QString &key :
+       {QStringLiteral("currentSources"), QStringLiteral("resistors"),
+        QStringLiteral("passives")}) {
+    const QString error = GuiProjectDocument::validateCollections(
+        QJsonObject{{key, QStringLiteral("invalid")}}, QJsonObject{},
+        QJsonObject{});
+    if (!check(
+            error ==
+                QStringLiteral("configuration.%1 must be an array.").arg(key),
+            "malformed network collections are rejected"))
+      return false;
+  }
 
   const QString tileError = GuiProjectDocument::validateCollections(
       QJsonObject{},

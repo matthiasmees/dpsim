@@ -22,6 +22,7 @@ private:
   void listenForActivation();
 
   QString m_serverName;
+  QString m_lockDirectory;
   QLockFile m_lock;
   QLocalServer m_server;
   std::function<void()> m_activationHandler;

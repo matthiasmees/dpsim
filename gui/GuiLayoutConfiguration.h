@@ -4,6 +4,14 @@
 #include <QVariantMap>
 
 namespace GuiLayoutConfiguration {
+inline void markCppTopologyLayoutEdited(QVariantMap &configuration) {
+  configuration.insert(QStringLiteral("_cppLayoutEdited"), true);
+}
+
+inline void clearCppTopologyLayoutEdited(QVariantMap &configuration) {
+  configuration.remove(QStringLiteral("_cppLayoutEdited"));
+}
+
 inline QVariantMap autoLayoutInputSignature(const QVariantMap &configuration) {
   QVariantMap signature = configuration;
   for (const QString &key :

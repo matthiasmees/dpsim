@@ -6,7 +6,9 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QSettings>
 #include <QStyleHints>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QVariant>
 
@@ -16,6 +18,13 @@
 int verifyThemeConsistency(QObject *root, GuiController &controller) {
   if (!root)
     throw std::runtime_error("Could not load the QML application window.");
+
+  QTemporaryDir settingsDirectory;
+  if (!settingsDirectory.isValid())
+    throw std::runtime_error("Could not create isolated theme settings.");
+  QSettings::setDefaultFormat(QSettings::IniFormat);
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                     settingsDirectory.path());
 
   const QString originalTheme = controller.theme();
   const auto snapshot = [root]() {
@@ -53,6 +62,11 @@ int verifyThemeConsistency(QObject *root, GuiController &controller) {
           QColor(QStringLiteral("#7eb8ff")) &&
       dark.value(QStringLiteral("loadSymbol")).value<QColor>() ==
           QColor(QStringLiteral("#54c8b0"));
+  controller.setTheme(QStringLiteral("not-a-theme"));
+  GuiController reloadedController;
+  const bool themePersisted =
+      controller.theme() == QStringLiteral("Dark") &&
+      reloadedController.theme() == QStringLiteral("Dark");
 
   controller.setTheme(QStringLiteral("System"));
   QCoreApplication::processEvents();
@@ -61,8 +75,10 @@ int verifyThemeConsistency(QObject *root, GuiController &controller) {
       (QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
   controller.setTheme(originalTheme);
 
-  const bool passed = lightWorked && darkWorked && systemWorked;
-  QTextStream(stdout) << "Qt Quick Controls Light/Dark/System palette: "
+  const bool passed =
+      lightWorked && darkWorked && systemWorked && themePersisted;
+  QTextStream(stdout) << "Qt Quick Controls Light/Dark/System palette and "
+                         "theme persistence: "
                       << (passed ? "passed" : "failed") << '\n';
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

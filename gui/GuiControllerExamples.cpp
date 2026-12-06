@@ -36,12 +36,12 @@ void GuiController::loadCimDemo(const QString &demoId) {
     }
     return;
   }
-  m_configuration.insert(QStringLiteral("demoName"), demo->name);
+  m_model.configuration.insert(QStringLiteral("demoName"), demo->name);
   setMode(QStringLiteral("EMT"));
-  if (GuiCimDemoCatalog::applyLayoutCache(demoId, m_configuration)) {
-    m_lastAutoLayoutTemplateId = m_templateId;
-    m_lastAutoLayoutConfiguration =
-        GuiLayoutConfiguration::autoLayoutInputSignature(m_configuration);
+  if (GuiCimDemoCatalog::applyLayoutCache(demoId, m_model.configuration)) {
+    m_topologyLayout.lastAutoTemplateId = m_model.templateId;
+    m_topologyLayout.lastAutoConfiguration =
+        GuiLayoutConfiguration::autoLayoutInputSignature(m_model.configuration);
     appendLog(
         QStringLiteral("Loaded the saved auto layout for %1.").arg(demo->name));
   }
@@ -70,7 +70,8 @@ bool GuiController::loadCimDemoAsync(const QString &demoId) {
                 QStringLiteral("Choose IEEE 9, IEEE 39, or IEEE 118."));
     return false;
   }
-  if (m_cimImportInProgress || m_cppImportInProgress || m_cppExportInProgress) {
+  if (m_longOperations.cimImporting || m_longOperations.cppImporting ||
+      m_longOperations.cppExporting) {
     appendLog(QStringLiteral("A document import is already in progress."));
     return false;
   }

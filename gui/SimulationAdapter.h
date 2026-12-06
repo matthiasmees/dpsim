@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GuiCppExampleCatalog.h"
+
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -32,12 +34,12 @@ public:
                                               qsizetype maxPoints = 10000);
   QVariantList templates() const override;
   void registerCppExample(const QVariantMap &entry) override;
-  void clearRegisteredCppExamples();
+  void setIntegratedCppExamples(const QVariantList &entries);
   QVariantMap run(const QString &mode, const QString &templateId,
                   const QVariantMap &configuration = {},
                   const std::shared_ptr<std::atomic_bool> &stopRequested = {},
                   const ProgressCallback &progress = {}) override;
 
 private:
-  QVariantList m_registeredCppExamples;
+  GuiCppExampleCatalog m_cppExamples;
 };

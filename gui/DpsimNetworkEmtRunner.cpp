@@ -2,7 +2,7 @@
 
 #include "DpsimNetworkEmtRunner.h"
 #include "ComponentModelRegistry.h"
-#include "DpsimNetworkCallbackEvent.h"
+#include "DpsimNetworkEventScheduling.h"
 #include "GfmParameterScaling.h"
 #include "GuiPaths.h"
 
@@ -55,7 +55,6 @@ namespace {
 using namespace DPsim;
 using namespace CPS;
 using namespace GuiNetworkCase;
-using GuiNetworkSimulation::CallbackEvent;
 } // namespace
 
 QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
@@ -72,22 +71,33 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   std::vector<EMT::SimNode::Ptr> nodes;
   for (const auto &bus : spec.buses)
     nodes.push_back(EMT::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
-  if (componentModelForDomain(spec.sourceKind, QStringLiteral("EMT")) !=
-      QStringLiteral("EMT::Ph3::SSN::TheveninSource"))
+  const bool usesNetworkInjection =
+      componentModelForDomain(spec.sourceKind, QStringLiteral("EMT")) ==
+      QStringLiteral("EMT::Ph3::SSN::TheveninSource");
+  const auto referenceGenerator =
+      std::find_if(spec.generators.cbegin(), spec.generators.cend(),
+                   [&spec](const GeneratorSpec &generator) {
+                     return generator.id == spec.sourceId &&
+                            generator.modelKind == spec.sourceKind;
+                   });
+  if (!usesNetworkInjection && referenceGenerator == spec.generators.cend())
     throw std::invalid_argument(
-        "The EMT builder has no implementation for the registered "
-        "grid-source model.");
-  auto ssnNetworkSource = EMT::Ph3::SSN::TheveninSource::make(
-      spec.sourceId.toStdString(), Logger::Level::off);
-  const Complex sourceBusVoltage =
-      pfNodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]->singleVoltage();
-  ssnNetworkSource->setParameters(RMS3PH_TO_PEAK1PH * sourceBusVoltage,
-                                  spec.frequency, spec.sourceResistance);
-  ssnNetworkSource->connect(
-      {EMT::SimNode::GND,
-       nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
+        "The EMT network needs a registered SSN grid source or a "
+        "voltage-forming synchronous generator/grid-forming inverter.");
   SystemComponentList components;
-  components.push_back(ssnNetworkSource);
+  if (usesNetworkInjection) {
+    auto ssnNetworkSource = EMT::Ph3::SSN::TheveninSource::make(
+        spec.sourceId.toStdString(), Logger::Level::off);
+    const Complex sourceBusVoltage =
+        pfNodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]
+            ->singleVoltage();
+    ssnNetworkSource->setParameters(RMS3PH_TO_PEAK1PH * sourceBusVoltage,
+                                    spec.frequency, spec.sourceResistance);
+    ssnNetworkSource->connect(
+        {EMT::SimNode::GND,
+         nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
+    components.push_back(ssnNetworkSource);
+  }
   std::vector<SimPowerComp<Real>::Ptr> lines;
   std::vector<SimPowerComp<Real>::Ptr> transformers;
   std::vector<SimPowerComp<Real>::Ptr> resistors;
@@ -121,7 +131,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           Math::singlePhaseParameterToThreePhase(ls.resistance),
           Math::singlePhaseParameterToThreePhase(ls.inductance),
           Math::singlePhaseParameterToThreePhase(ls.capacitance),
-          Matrix::Identity(3, 3) * 1e-6);
+          Matrix::Identity(3, 3) * ls.conductance);
       line = ssnLine;
     } else {
       throw std::invalid_argument(
@@ -270,8 +280,11 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
     component->setParameters(Matrix::Identity(3, 3) * sw.openResistance,
                              Matrix::Identity(3, 3) * sw.closedResistance,
                              sw.closed);
-    component->connect({nodes[GuiNetworkCase::busIndex(spec, sw.from)],
-                        nodes[GuiNetworkCase::busIndex(spec, sw.to)]});
+    component->connect(
+        {sw.from.isEmpty() ? EMT::SimNode::GND
+                           : nodes[GuiNetworkCase::busIndex(spec, sw.from)],
+         sw.to.isEmpty() ? EMT::SimNode::GND
+                         : nodes[GuiNetworkCase::busIndex(spec, sw.to)]});
     components.push_back(component);
     switchComponents.push_back(component);
   }
@@ -344,20 +357,24 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           lf, cf, rf, rc, nominalPeakPhaseVoltage, omega, generator.activePower,
           reactivePowerFromPowerFlow, gfmParameters.virtualInertiaKgM2,
           gfmParameters.dampingCoefficient,
-          parameters.value(QStringLiteral("voltageDroopGain"), 1.0 / 15.0)
+          parameters
+              .value(QStringLiteral("voltageDroopGain"),
+                     GfmParameterDefaults::voltageDroopGain)
               .toDouble(),
-          parameters.value(QStringLiteral("reactiveIntegralGain"), 0.3)
+          parameters
+              .value(QStringLiteral("reactiveIntegralGain"),
+                     GfmParameterDefaults::reactiveIntegralGain)
               .toDouble(),
           controller.kpVoltage, controller.kiVoltage, controller.kpCurrent,
           controller.kiCurrent, controller.activeDampingGain,
-          controller.powerFilterCutoffHz,
+          controller.powerFilterCutoffRadPerSecond,
           controller.delayBandwidthRadPerSecond);
       component->setGridCurrentFeedforward(controller.gridCurrentFeedforward);
       component->setVirtualImpedance(controller.virtualResistanceOhm,
                                      controller.virtualReactanceOhm);
       component->setReactivePowerDroop(
           gfmParameters.reactivePowerDroopVoltsPerVar,
-          2.0 * std::acos(-1.0) * controller.reactiveDroopCutoffHz);
+          controller.reactiveDroopCutoffRadPerSecond);
       component->connect({EMT::SimNode::GND, bus});
       components.push_back(component);
       gridFormingConverters.push_back(component);
@@ -428,7 +445,9 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           value(QStringLiteral("pllKi"), 0.2),
           value(QStringLiteral("powerFilterCutoffHz"), spec.frequency) * 2.0 *
               std::acos(-1.0),
-          generator.activePower, pfGenerator->second->getApparentPower().imag(),
+          value(QStringLiteral("activePowerW"), generator.activePower),
+          value(QStringLiteral("reactivePowerVar"),
+                pfGenerator->second->getApparentPower().imag()),
           value(QStringLiteral("powerKp"), 0.05),
           value(QStringLiteral("powerKi"), 0.2),
           value(QStringLiteral("currentKp"), 0.25),
@@ -638,80 +657,39 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
-    if (event.type == QStringLiteral("setpoint") &&
-        (event.parameter == QStringLiteral("activePowerW") ||
-         event.parameter == QStringLiteral("reactivePowerVar"))) {
-      const auto gfm = std::find_if(
-          gridFormingConverters.cbegin(), gridFormingConverters.cend(),
-          [&event](const auto &component) {
-            return QString::fromStdString(component->name()) == event.target;
-          });
-      if (gfm != gridFormingConverters.cend()) {
-        const Real setpoint = event.value;
-        if (event.parameter == QStringLiteral("activePowerW"))
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *gfm, setpoint]() {
-                component->setActivePowerReference(setpoint);
-              }));
-        else
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *gfm, setpoint]() {
-                component->setReactivePowerReference(setpoint);
-              }));
-        continue;
-      }
-      const auto gfl = std::find_if(
-          gridFollowingConverters.cbegin(), gridFollowingConverters.cend(),
-          [&event](const auto &component) {
-            return QString::fromStdString(component->name()) == event.target;
-          });
-      if (gfl != gridFollowingConverters.cend()) {
-        const Real setpoint = event.value;
-        if (event.parameter == QStringLiteral("activePowerW"))
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *gfl, setpoint]() {
-                component->setActivePowerReference(setpoint);
-              }));
-        else
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *gfl, setpoint]() {
-                component->setReactivePowerReference(setpoint);
-              }));
-        continue;
-      }
-      const auto splitGfl = std::find_if(
-          splitGridFollowingConverters.cbegin(),
-          splitGridFollowingConverters.cend(), [&event](const auto &component) {
-            return QString::fromStdString(component->name()) == event.target;
-          });
-      if (splitGfl != splitGridFollowingConverters.cend()) {
-        const Real setpoint = event.value;
-        if (event.parameter == QStringLiteral("activePowerW"))
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *splitGfl, setpoint]() {
-                component->setActivePowerReference(setpoint);
-              }));
-        else
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *splitGfl, setpoint]() {
-                component->setReactivePowerReference(setpoint);
-              }));
-        continue;
-      }
-      if (event.parameter == QStringLiteral("activePowerW")) {
-        const auto generator = std::find_if(
-            synchronousGenerators.cbegin(), synchronousGenerators.cend(),
-            [&event](const auto &component) {
-              return QString::fromStdString(component->name()) == event.target;
-            });
-        if (generator != synchronousGenerators.cend()) {
-          const Real setpoint = event.value;
-          simulation.addEvent(std::make_shared<CallbackEvent>(
-              event.time, [component = *generator, setpoint]() {
-                component->setMechanicalPowerReferenceW(setpoint);
-              }));
+    if (event.type == QStringLiteral("setpoint")) {
+      const bool activePower =
+          event.parameter == QStringLiteral("activePowerW");
+      const bool reactivePower =
+          event.parameter == QStringLiteral("reactivePowerVar");
+      if (activePower || reactivePower) {
+        const auto setPowerReference = [activePower](const auto &component,
+                                                     Real value) {
+          if (activePower)
+            component->setActivePowerReference(value);
+          else
+            component->setReactivePowerReference(value);
+        };
+        if (GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, gridFormingConverters, setPowerReference) ||
+            GuiNetworkSimulation::addNamedSetpointEvent(simulation, event,
+                                                        gridFollowingConverters,
+                                                        setPowerReference) ||
+            GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, splitGridFollowingConverters,
+                setPowerReference) ||
+            GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, stateSpaceGridFollowingConverters,
+                setPowerReference))
           continue;
-        }
+      }
+      if (activePower) {
+        const auto setMechanicalPower = [](const auto &component, Real value) {
+          component->setMechanicalPowerReferenceW(value);
+        };
+        if (GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, synchronousGenerators, setMechanicalPower))
+          continue;
       }
     }
     if (event.type == QStringLiteral("load-step") ||
@@ -735,11 +713,16 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       }
     }
     if (event.type == QStringLiteral("switch")) {
-      const auto it = std::find_if(
-          spec.switches.begin(), spec.switches.end(),
-          [&event](const SwitchSpec &sw) { return sw.id == event.target; });
+      const auto it = GuiNetworkSimulation::findNamedTarget(
+          spec.switches, event.target,
+          [](const SwitchSpec &sw) { return sw.id; });
+      if (it == spec.switches.end())
+        throw std::invalid_argument("Switch event target does not exist.");
       const auto index =
           static_cast<std::size_t>(std::distance(spec.switches.begin(), it));
+      if (index >= switchComponents.size() || !switchComponents[index])
+        throw std::logic_error(
+            "Validated switch event has no assembled EMT switch.");
       simulation.addEvent(DPsim::SwitchEvent3Ph::make(
           event.time, switchComponents[index], event.state));
       continue;

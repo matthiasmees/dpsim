@@ -59,15 +59,22 @@ GuiCppExampleImport::resolve(const QUrl &fileUrl, const QVariantList &templates,
         QDir(sourceRootPath)
             .filePath(QStringLiteral("dpsim/examples/cxx/Imported/") +
                       result.sourceFileName);
-    result.registration =
-        DpsimCppExampleIntegration::registrationForImportedSource(
-            sourceRootPath,
-            QFileInfo::exists(importedSource) ? importedSource : selectedPath,
-            selectedPath);
-    if (!result.registration.isEmpty()) {
-      result.templateId =
-          result.registration.value(QStringLiteral("id")).toString();
-      return result;
+    const QString canonicalImportedSource =
+        QFileInfo(importedSource).canonicalFilePath();
+    // A matching basename does not identify a source file. Only treat the
+    // selected file as an executable imported target when it is the actual
+    // registered source inside this checkout; otherwise preserve the selected
+    // source as read-only below instead of silently importing another file.
+    if (!canonicalImportedSource.isEmpty() &&
+        canonicalImportedSource == selectedPath) {
+      result.registration =
+          DpsimCppExampleIntegration::registrationForImportedSource(
+              sourceRootPath, canonicalImportedSource, selectedPath);
+      if (!result.registration.isEmpty()) {
+        result.templateId =
+            result.registration.value(QStringLiteral("id")).toString();
+        return result;
+      }
     }
   }
 
@@ -100,7 +107,6 @@ GuiCppExampleImport::resolve(const QUrl &fileUrl, const QVariantList &templates,
   result.templateId = QStringLiteral("cpp-readonly");
   result.readOnlyConfiguration = {
       {QStringLiteral("demoName"), result.sourceFileName},
-      {QStringLiteral("cppSourcePath"), selectedPath},
       {QStringLiteral("cppSourceText"), sourceText},
       {QStringLiteral("readOnlyCpp"), true},
       {QStringLiteral("buses"), QVariantList{}},

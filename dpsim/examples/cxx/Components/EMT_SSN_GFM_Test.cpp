@@ -436,24 +436,23 @@ static void validateGfmLoadStep(const String &path) {
       std::abs(windows[1].reactive) > 500.0 ||
       std::abs(windows[2].reactive) > 100.0 ||
       windows[1].frequency > windows[0].frequency - 0.02 ||
-      std::abs(windows[2].frequency - 50.0) > 0.05 ||
-      maximumActive > 20000.0 || maximumReactive > 1000.0 ||
-      maximumFrequency > 51.0 || minimumFrequency < 49.0)
+      std::abs(windows[2].frequency - 50.0) > 0.05 || maximumActive > 20000.0 ||
+      maximumReactive > 1000.0 || maximumFrequency > 51.0 ||
+      minimumFrequency < 49.0)
     throw std::runtime_error("SSN GFM failed the bounded load-step response.");
   std::cout << "SSN GFM load-step response passed: Ppre/Pload/Precovered="
             << preStepPower << "/" << loadedPower << "/" << recoveredPower
             << " W; bounded peak |P/Q|=" << maximumActive << "/"
-            << maximumReactive << " W/var; frequency="
-            << windows[0].frequency << "/" << windows[1].frequency << "/"
-            << windows[2].frequency << " Hz, max |f|=" << maximumFrequency
-            << " Hz\n";
+            << maximumReactive << " W/var; frequency=" << windows[0].frequency
+            << "/" << windows[1].frequency << "/" << windows[2].frequency
+            << " Hz, max |f|=" << maximumFrequency << " Hz\n";
 }
 
 void verifyGfmParameterValidation() {
   const Real nan = std::numeric_limits<Real>::quiet_NaN();
   auto gfm = EMT::Ph3::SSN_GFM::make("ValidationProbe", Logger::Level::off);
-  auto dpGfm = DP::Ph3::SSN::GridFormingInverter::make(
-      "DPValidationProbe", Logger::Level::off);
+  auto dpGfm = DP::Ph3::SSN::GridFormingInverter::make("DPValidationProbe",
+                                                       Logger::Level::off);
   const auto rejects = [](auto &&operation) {
     try {
       operation();
@@ -471,28 +470,41 @@ void verifyGfmParameterValidation() {
   const bool linearization =
       rejects([&] { gfm->setNumericalLinearizationParameters(nan, 1e-8); });
   const bool controller = rejects([&] {
-    gfm->setParameters(3e-3, 20e-6, 0.05, 0.05, 311.0, 2.0 * PI * 50.0,
-                       nan, 0.0, 0.2, 25.0, 1.0 / 15.0, 0.3, 0.1, 200.0,
-                       0.2, 100.0, 15.0, 100.0, 2.0 * PI * 20e3 / 1.5);
+    gfm->setParameters(3e-3, 20e-6, 0.05, 0.05, 311.0, 2.0 * PI * 50.0, nan,
+                       0.0, 0.2, 25.0, 1.0 / 15.0, 0.3, 0.1, 200.0, 0.2, 100.0,
+                       15.0, 100.0, 2.0 * PI * 20e3 / 1.5);
   });
   const bool dpFeedforward =
       rejects([&] { dpGfm->setGridCurrentFeedforward(nan); });
+  const bool activeReference =
+      rejects([&] { gfm->setActivePowerReference(nan); });
+  const bool reactiveReference =
+      rejects([&] { gfm->setReactivePowerReference(nan); });
+  const bool dpActiveReference =
+      rejects([&] { dpGfm->setActivePowerReference(nan); });
+  const bool dpReactiveReference =
+      rejects([&] { dpGfm->setReactivePowerReference(nan); });
   const bool dpController = rejects([&] {
-    dpGfm->setParameters(3e-3, 20e-6, 0.05, 0.05, 311.0, 50.0, nan, 0.0,
-                         0.2, 25.0, 1.0 / 15.0, 0.3, 0.1, 200.0, 0.2, 100.0,
-                         15.0, 100.0, 2.0 * PI * 20e3 / 1.5);
+    dpGfm->setParameters(3e-3, 20e-6, 0.05, 0.05, 311.0, 50.0, nan, 0.0, 0.2,
+                         25.0, 1.0 / 15.0, 0.3, 0.1, 200.0, 0.2, 100.0, 15.0,
+                         100.0, 2.0 * PI * 20e3 / 1.5);
   });
   if (!feedforward || !virtualImpedance || !reactiveDroop || !linearization ||
-      !controller || !dpFeedforward || !dpController)
+      !controller || !dpFeedforward || !activeReference || !reactiveReference ||
+      !dpActiveReference || !dpReactiveReference || !dpController)
     throw std::runtime_error(
         "EMT SSN GFM non-finite parameter guard failed: feedforward=" +
-        std::to_string(feedforward) + ", virtual impedance=" +
-        std::to_string(virtualImpedance) + ", reactive droop=" +
-        std::to_string(reactiveDroop) + ", linearization=" +
-        std::to_string(linearization) + ", controller=" +
-        std::to_string(controller) + ", DP feedforward=" +
-        std::to_string(dpFeedforward) + ", DP controller=" +
-        std::to_string(dpController));
+        std::to_string(feedforward) +
+        ", virtual impedance=" + std::to_string(virtualImpedance) +
+        ", reactive droop=" + std::to_string(reactiveDroop) +
+        ", linearization=" + std::to_string(linearization) +
+        ", controller=" + std::to_string(controller) +
+        ", EMT P/Q references=" + std::to_string(activeReference) + "/" +
+        std::to_string(reactiveReference) +
+        ", DP feedforward=" + std::to_string(dpFeedforward) +
+        ", DP P/Q references=" + std::to_string(dpActiveReference) + "/" +
+        std::to_string(dpReactiveReference) +
+        ", DP controller=" + std::to_string(dpController));
 }
 
 int main(int argc, char *argv[]) {

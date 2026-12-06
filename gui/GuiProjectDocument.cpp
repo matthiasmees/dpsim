@@ -27,8 +27,15 @@ QByteArray fingerprint(const QString &templateId, const QString &mode,
                        QJsonObject configuration, const QJsonObject &workspace,
                        const QString &symbolStyle) {
   // Runtime topology snapshots and prebuilt backend payloads are caches rather
-  // than edits to the user's model.
-  configuration.remove(QStringLiteral("genericTopology"));
+  // than edits to the user's model. C++ topology layout is an explicit user
+  // edit, though, so keep its snapshot in the fingerprint after a canvas
+  // layout operation marks it persistent.
+  const bool cppLayoutEdited =
+      templateId.startsWith(QStringLiteral("cpp-")) &&
+      configuration.value(QStringLiteral("_cppLayoutEdited")).toBool();
+  configuration.remove(QStringLiteral("_cppLayoutEdited"));
+  if (!cppLayoutEdited)
+    configuration.remove(QStringLiteral("genericTopology"));
   configuration.remove(QStringLiteral("_generatedCppSource"));
   configuration.remove(QStringLiteral("_canvasNetworkConfiguration"));
   configuration.remove(QStringLiteral("_guiTopologyLayout"));
@@ -60,14 +67,24 @@ int upgradeSchema(QJsonObject *document) {
 QString validateCollections(const QJsonObject &configuration,
                             const QJsonObject &workspace,
                             const QJsonObject &appearance) {
-  static const QSet<QString> collectionKeys{
-      QStringLiteral("baseComponents"), QStringLiteral("buses"),
-      QStringLiteral("emt3Components"), QStringLiteral("events"),
-      QStringLiteral("extraBuses"),     QStringLiteral("extraLines"),
-      QStringLiteral("extraLoads"),     QStringLiteral("extraTransformers"),
-      QStringLiteral("generators"),     QStringLiteral("layoutBuses"),
-      QStringLiteral("lines"),          QStringLiteral("loads"),
-      QStringLiteral("switches"),       QStringLiteral("transformers")};
+  static const QSet<QString> collectionKeys{QStringLiteral("baseComponents"),
+                                            QStringLiteral("buses"),
+                                            QStringLiteral("currentSources"),
+                                            QStringLiteral("emt3Components"),
+                                            QStringLiteral("events"),
+                                            QStringLiteral("extraBuses"),
+                                            QStringLiteral("extraLines"),
+                                            QStringLiteral("extraLoads"),
+                                            QStringLiteral("extraTransformers"),
+                                            QStringLiteral("generators"),
+                                            QStringLiteral("layoutBuses"),
+                                            QStringLiteral("lines"),
+                                            QStringLiteral("loads"),
+                                            QStringLiteral("passives"),
+                                            QStringLiteral("resistors"),
+                                            QStringLiteral("shunts"),
+                                            QStringLiteral("switches"),
+                                            QStringLiteral("transformers")};
   for (const QString &key : collectionKeys) {
     if (!configuration.contains(key))
       continue;
