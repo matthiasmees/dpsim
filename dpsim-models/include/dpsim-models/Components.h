@@ -131,7 +131,13 @@
 #include <dpsim-models/EMT/EMT_DC_Inductor.h>
 #include <dpsim-models/EMT/EMT_DC_PiLine.h>
 #include <dpsim-models/EMT/EMT_DC_Resistor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Capacitor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_CurrentSource.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Inductor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Switch.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
 #include <dpsim-models/EMT/EMT_DC_TwoTerminalITypeSSNComp.h>
 #include <dpsim-models/EMT/EMT_DC_TwoTerminalVTypeSSNComp.h>
 #include <dpsim-models/EMT/EMT_DC_VoltageSource.h>
