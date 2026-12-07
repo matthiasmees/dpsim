@@ -5,6 +5,7 @@
 #include <dpsim-models/SP/SP_Ph1_Inductor.h>
 #include <dpsim-models/SP/SP_Ph1_Load.h>
 #include <dpsim-models/SP/SP_Ph1_Resistor.h>
+#include <dpsim-models/SP/SP_Ph1_SSN_PiLine.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
 #include <dpsim-models/SP/SP_Ph1_Switch.h>
 #include <dpsim-models/SimNode.h>
@@ -73,6 +74,65 @@ bool validateCurrentSourceNetwork() {
   return std::abs(bus->voltage()(0, 0) - Complex(expectedVoltage, 0.0)) < 1e-8;
 }
 
+std::pair<Complex, Complex> runPiLineNetwork(bool useSsn) {
+  constexpr Real sourceVoltage = 230.0;
+  constexpr Real sourceResistance = 0.2;
+  constexpr Real lineResistance = 1.0;
+  constexpr Real lineInductance = 2e-3;
+  constexpr Real lineCapacitance = 10e-6;
+  constexpr Real loadResistance = 20.0;
+  const String suffix = useSsn ? "ssn" : "legacy";
+  auto sourceBus =
+      SimNode<Complex>::make("pi_source_bus_" + suffix, PhaseType::Single);
+  auto loadBus =
+      SimNode<Complex>::make("pi_load_bus_" + suffix, PhaseType::Single);
+  auto source = SP::Ph1::SSN::TheveninSource::make("pi_source_" + suffix);
+  source->setParameters(Complex(sourceVoltage, 0.0), sourceResistance);
+  source->connect({SP::SimNode::GND, sourceBus});
+
+  SimPowerComp<Complex>::Ptr line;
+  if (useSsn) {
+    auto ssnLine = SP::Ph1::SSN::PiLine::make("pi_line_ssn");
+    ssnLine->setParameters(lineResistance, lineInductance, lineCapacitance);
+    line = ssnLine;
+  } else {
+    auto legacyLine = SP::Ph1::PiLine::make("pi_line_legacy");
+    legacyLine->setParameters(lineResistance, lineInductance, lineCapacitance,
+                              0.0);
+    legacyLine->setBaseVoltage(sourceVoltage);
+    line = legacyLine;
+  }
+  line->connect({sourceBus, loadBus});
+  auto load = SP::Ph1::SSN::Resistor::make("pi_load_" + suffix);
+  load->setParameters(loadResistance);
+  load->connect({SP::SimNode::GND, loadBus});
+
+  SystemTopology topology(50.0, SystemNodeList{sourceBus, loadBus},
+                          SystemComponentList{source, line, load});
+  Simulation simulation("SP_SSN_PiLineValidation_" + suffix,
+                        Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(Domain::SP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(0.1);
+  simulation.run();
+  return {loadBus->singleVoltage(), line->intfCurrent()(0, 0)};
+}
+
+bool validateSsnPiLineAgainstLegacy() {
+  const auto [legacyVoltage, legacyCurrent] = runPiLineNetwork(false);
+  const auto [ssnVoltage, ssnCurrent] = runPiLineNetwork(true);
+  constexpr Real tolerance = 2e-3;
+  if (std::abs(ssnVoltage - legacyVoltage) > tolerance ||
+      std::abs(ssnCurrent - legacyCurrent) > tolerance) {
+    std::cerr << "SP SSN pi line differs from legacy pi-line MNA results: V "
+              << ssnVoltage << " vs " << legacyVoltage << ", I " << ssnCurrent
+              << " vs " << legacyCurrent << '\n';
+    return false;
+  }
+  return true;
+}
+
 template <typename Setter> bool rejectsInvalidParameter(Setter setter) {
   try {
     setter();
@@ -89,6 +149,10 @@ int main() {
   }
   if (!validateCurrentSourceNetwork()) {
     std::cerr << "SP SSN current-source MNA load-line check failed.\n";
+    return 1;
+  }
+  if (!validateSsnPiLineAgainstLegacy()) {
+    std::cerr << "SP SSN pi line comparison failed.\n";
     return 1;
   }
 
