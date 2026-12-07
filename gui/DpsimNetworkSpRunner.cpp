@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "DpsimNetworkSpRunner.h"
+
+#include "ComponentModelRegistry.h"
+#include "GuiPaths.h"
+
+#include <DPsim.h>
+#include <dpsim-models/SP/SP_Ph1_SSN_PiLine.h>
+#include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
+
+#include <cmath>
+#include <stdexcept>
+
+namespace GuiNetworkSp {
+namespace {
+using namespace CPS;
+using namespace DPsim;
+using namespace GuiNetworkCase;
+
+void requireModel(const QString &kind, const QString &expected,
+                  const QString &componentId) {
+  const QString model = componentModelForDomain(kind, QStringLiteral("SP"));
+  if (model != expected)
+    throw std::invalid_argument(
+        QStringLiteral("No single-phase SSN model is registered for '%1' "
+                       "(kind '%2').")
+            .arg(componentId, kind)
+            .toStdString());
+}
+
+QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
+                     const QString &name) {
+  if (!spec.transformers.empty())
+    throw std::invalid_argument(
+        "Single-phase SSN transformer assembly is not available yet.");
+
+  std::vector<SP::SimNode::Ptr> nodes;
+  nodes.reserve(spec.buses.size());
+  for (const auto &bus : spec.buses)
+    nodes.push_back(
+        SimNode<Complex>::make(bus.id.toStdString(), PhaseType::Single));
+  const auto nodeAt = [&spec, &nodes](const QString &busId) {
+    return nodes.at(busIndex(spec, busId));
+  };
+
+  SystemComponentList components;
+  requireModel(spec.sourceKind, QStringLiteral("SP::Ph1::SSN::TheveninSource"),
+               spec.sourceId);
+  auto source = SP::Ph1::SSN::TheveninSource::make(spec.sourceId.toStdString(),
+                                                   Logger::Level::off);
+  source->setParameters(Complex(spec.voltage, 0.0), spec.sourceResistance);
+  source->connect({SP::SimNode::GND, nodeAt(spec.sourceBus)});
+  components.push_back(source);
+
+  for (const auto &line : spec.lines) {
+    const QString mapped =
+        componentModelForDomain(line.modelKind, QStringLiteral("SP"));
+    if (line.modelKind == QStringLiteral("ssn-rlc")) {
+      requireModel(line.modelKind, QStringLiteral("SP::Ph1::SSN::SeriesRLC"),
+                   line.id);
+      auto branch = SP::Ph1::SSN::SeriesRLC::make(line.id.toStdString(),
+                                                  Logger::Level::off);
+      branch->setParameters(line.resistance, line.inductance, line.capacitance);
+      branch->connect({nodeAt(line.from), nodeAt(line.to)});
+      components.push_back(branch);
+    } else {
+      requireModel(line.modelKind, QStringLiteral("SP::Ph1::SSN::PiLine"),
+                   line.id);
+      if (mapped != QStringLiteral("SP::Ph1::SSN::PiLine"))
+        throw std::invalid_argument("Unsupported SP line mapping.");
+      auto branch =
+          SP::Ph1::SSN::PiLine::make(line.id.toStdString(), Logger::Level::off);
+      branch->setParameters(line.resistance, line.inductance, line.capacitance,
+                            line.conductance);
+      branch->connect({nodeAt(line.from), nodeAt(line.to)});
+      components.push_back(branch);
+    }
+  }
+
+  for (const auto &resistor : spec.resistors) {
+    requireModel(QStringLiteral("resistor"),
+                 QStringLiteral("SP::Ph1::SSN::Resistor"), resistor.id);
+    auto branch = SP::Ph1::SSN::Resistor::make(resistor.id.toStdString(),
+                                               Logger::Level::off);
+    branch->setParameters(resistor.resistance);
+    const SP::SimNode::Ptr from =
+        resistor.from.isEmpty() ? SP::SimNode::GND : nodeAt(resistor.from);
+    const SP::SimNode::Ptr to =
+        resistor.to.isEmpty() ? SP::SimNode::GND : nodeAt(resistor.to);
+    if (from == SP::SimNode::GND && to == SP::SimNode::GND)
+      throw std::invalid_argument(
+          "SP resistor must connect to at least one bus.");
+    branch->connect({from, to});
+    components.push_back(branch);
+  }
+
+  for (const auto &passive : spec.passives) {
+    if (passive.kind == QStringLiteral("capacitor")) {
+      requireModel(passive.kind, QStringLiteral("SP::Ph1::SSN::Capacitor"),
+                   passive.id);
+      auto item = SP::Ph1::SSN::Capacitor::make(passive.id.toStdString(),
+                                                Logger::Level::off);
+      item->setParameters(passive.value);
+      item->connect({SP::SimNode::GND, nodeAt(passive.bus)});
+      components.push_back(item);
+    } else if (passive.kind == QStringLiteral("inductor")) {
+      requireModel(passive.kind, QStringLiteral("SP::Ph1::SSN::Inductor"),
+                   passive.id);
+      auto item = SP::Ph1::SSN::Inductor::make(passive.id.toStdString(),
+                                               Logger::Level::off);
+      item->setParameters(passive.value);
+      item->connect({SP::SimNode::GND, nodeAt(passive.bus)});
+      components.push_back(item);
+    } else {
+      throw std::invalid_argument("Unsupported single-phase passive kind: " +
+                                  passive.kind.toStdString());
+    }
+  }
+
+  for (const auto &shunt : spec.shunts) {
+    if (shunt.conductance > 0.0) {
+      auto item = SP::Ph1::SSN::Resistor::make(
+          (shunt.id + QStringLiteral("_G")).toStdString(), Logger::Level::off);
+      item->setParameters(1.0 / shunt.conductance);
+      item->connect({SP::SimNode::GND, nodeAt(shunt.bus)});
+      components.push_back(item);
+    }
+    const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
+    if (shunt.susceptance > 0.0) {
+      auto item = SP::Ph1::SSN::Capacitor::make(
+          (shunt.id + QStringLiteral("_B")).toStdString(), Logger::Level::off);
+      item->setParameters(shunt.susceptance / omega);
+      item->connect({SP::SimNode::GND, nodeAt(shunt.bus)});
+      components.push_back(item);
+    } else if (shunt.susceptance < 0.0) {
+      auto item = SP::Ph1::SSN::Inductor::make(
+          (shunt.id + QStringLiteral("_B")).toStdString(), Logger::Level::off);
+      item->setParameters(-1.0 / (omega * shunt.susceptance));
+      item->connect({SP::SimNode::GND, nodeAt(shunt.bus)});
+      components.push_back(item);
+    }
+  }
+
+  for (const auto &sw : spec.switches) {
+    requireModel(QStringLiteral("switch"),
+                 QStringLiteral("SP::Ph1::SSN::Switch"), sw.id);
+    auto item =
+        SP::Ph1::SSN::Switch::make(sw.id.toStdString(), Logger::Level::off);
+    item->setParameters(sw.openResistance, sw.closedResistance, sw.closed);
+    item->connect({nodeAt(sw.from), nodeAt(sw.to)});
+    components.push_back(item);
+  }
+
+  for (const auto &load : spec.loads) {
+    requireModel(load.modelKind, QStringLiteral("SP::Ph1::SSN::ImpedanceLoad"),
+                 load.id);
+    auto item = SP::Ph1::SSN::ImpedanceLoad::make(load.id.toStdString(),
+                                                  Logger::Level::off);
+    item->setParameters(load.activePower, load.reactivePower,
+                        nominalVoltageForBus(spec, load.bus));
+    item->connect({SP::SimNode::GND, nodeAt(load.bus)});
+    components.push_back(item);
+  }
+
+  for (const auto &generator : spec.generators) {
+    requireModel(generator.modelKind,
+                 QStringLiteral("SP::Ph1::SSN::PQInjection"), generator.id);
+    auto item = SP::Ph1::SSN::PQInjection::make(generator.id.toStdString(),
+                                                Logger::Level::off);
+    item->setParameters(
+        generator.activePower, generator.reactivePower,
+        Complex(nominalVoltageForBus(spec, generator.bus), 0.0));
+    item->connect({SP::SimNode::GND, nodeAt(generator.bus)});
+    components.push_back(item);
+  }
+
+  for (const auto &injection : spec.currentSources) {
+    auto item = SP::Ph1::SSN::PQInjection::make(injection.id.toStdString(),
+                                                Logger::Level::off);
+    item->setParameters(
+        injection.activePower, injection.reactivePower,
+        Complex(nominalVoltageForBus(spec, injection.bus), 0.0));
+    item->connect({SP::SimNode::GND, nodeAt(injection.bus)});
+    components.push_back(item);
+  }
+
+  SystemTopology topology(
+      spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
+  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
+  Simulation simulation(name.toStdString(), Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(Domain::SP);
+  simulation.setTimeStep(0.01);
+  simulation.setFinalTime(0.01);
+  simulation.run();
+
+  QVariantList labels, voltagePu, voltageAngleDeg;
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    const Complex voltage = nodes[i]->singleVoltage();
+    const Real magnitude = std::abs(voltage);
+    if (!std::isfinite(magnitude) || magnitude <= 0.0)
+      throw std::runtime_error("SP returned invalid bus voltage results.");
+    labels.push_back(spec.buses[i].name);
+    voltagePu.push_back(magnitude / spec.buses[i].nominalVoltage);
+    voltageAngleDeg.push_back(std::arg(voltage) * 180.0 / std::acos(-1.0));
+  }
+  return {
+      {QStringLiteral("mode"), QStringLiteral("SP")},
+      {QStringLiteral("caseName"), QStringLiteral("Editable DPsim network")},
+      {QStringLiteral("xAxisLabel"), QStringLiteral("Bus number")},
+      {QStringLiteral("labels"), labels},
+      {QStringLiteral("voltagePu"), voltagePu},
+      {QStringLiteral("voltageAngleDeg"), voltageAngleDeg},
+      {QStringLiteral("converged"), true}};
+}
+} // namespace
+
+QVariantMap run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
+                const QString &name) {
+  return runModel(spec, logDir, name);
+}
+
+} // namespace GuiNetworkSp

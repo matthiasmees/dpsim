@@ -12,6 +12,7 @@ Rectangle {
     property var plotWorkspaceState
     property var networkConfiguration: ({})
     property bool compact: false
+    readonly property bool staticProfileMode: plotResultState.resultMode() === "PF" || plotResultState.resultMode() === "SP"
     property color panelColor
     property color lineColor
     property color textColor
@@ -58,9 +59,9 @@ Rectangle {
 							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots()
 							Layout.preferredWidth: compact ? 120 : 145; Layout.preferredHeight: 30
 							objectName: "secondaryMetricPicker"
-							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : ["Current", "Active power", "Reactive power", "Frequency"]
+							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : (plotResultState.resultMode() === "SP" ? ["Voltage magnitude", "Voltage angle"] : ["Current", "Active power", "Reactive power", "Frequency"])
 							currentIndex: Math.max(0, model.indexOf(plotResultState.resultMetric))
-							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = plotResultState.resultMode() === "PF" ? "Active power" : "Current"
+							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = plotResultState.resultMode() === "PF" ? "Active power" : (plotResultState.resultMode() === "SP" ? "Voltage magnitude" : "Current")
 							onActivated: plotResultState.resultMetric = currentText
 						}
 						Label { visible: workspaceState.resultsExpanded && plotResultState.usesLoggedSignalPlots(); text: "Plot 2"; color: mutedColor; font.pixelSize: 9 }
@@ -78,7 +79,7 @@ Rectangle {
 							onSignalChosen: function(selected) { plotResultState.genericSecondaryIndex = selected }
 						}
 						ComboBox {
-							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() !== "PF" && plotResultState.resultMetric === "Current"
+							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots() && !resultsDock.staticProfileMode && plotResultState.resultMetric === "Current"
 							Layout.preferredWidth: compact ? 105 : 175; Layout.preferredHeight: 30
 							model: canvasSelectionState.lineChoices()
 							textRole: "label"
@@ -98,7 +99,7 @@ Rectangle {
 							visible: workspaceState.resultsExpanded
 							text: controller.resultsExporting ? "Saving CSV…" : "Save Run as CSV"
 							enabled: !controller.running && !controller.resultsExporting &&
-								(plotResultState.resultMode() === "PF"
+								(resultsDock.staticProfileMode
 									? (controller.results.voltagePu || []).length > 0
 									: (controller.results.plotSeries || []).length > 0 ||
 										(controller.results.time || []).length > 0)
@@ -135,21 +136,21 @@ Rectangle {
 						ResultPlot {
 							objectName: "compactPrimaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
-							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name : (plotResultState.resultMode() === "PF" ? "Voltage magnitude" : "Voltage · " + (controller.results.plotBusName || "selected bus")); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit : (plotResultState.resultMode() === "PF" ? "pu" : (plotResultState.resultMode() === "EMT" ? "V" : "V rms"))
-							values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).values : (plotResultState.resultMode() === "PF" ? (controller.results.voltagePu || []) : (controller.results.voltage || []))
+							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name : (resultsDock.staticProfileMode ? "Voltage magnitude" : "Voltage · " + (controller.results.plotBusName || "selected bus")); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit : (resultsDock.staticProfileMode ? "pu" : (plotResultState.resultMode() === "EMT" ? "V" : "V rms"))
+							values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).values : (resultsDock.staticProfileMode ? (controller.results.voltagePu || []) : (controller.results.voltage || []))
 							labels: controller.results.labels || []
-							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"
+							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && resultsDock.staticProfileMode
 							emptyMessage: plotResultState.usesLoggedSignalPlots() ? "No time-series CSV was produced by this example" : "Run a case to calculate results"
-							mode: plotResultState.resultMode(); barProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"; plotColor: accentColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
+							mode: plotResultState.resultMode(); barProfile: !plotResultState.usesLoggedSignalPlots() && resultsDock.staticProfileMode; plotColor: accentColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
 						}
 						ResultPlot {
 							objectName: "compactSecondaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
 							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).name : (plotResultState.resultMetric === "Current" && controller.results.plotLineName ? "Current · " + controller.results.plotLineName : plotResultState.resultMetric); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).unit : plotResultState.secondaryUnit(); values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).values : plotResultState.secondarySeries()
 							labels: controller.results.labels || []
-							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericSecondaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericSecondaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"
+							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericSecondaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericSecondaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && resultsDock.staticProfileMode
 							emptyMessage: plotResultState.usesLoggedSignalPlots() ? "Choose a logged signal to plot" : "Run a case to calculate results"
-							mode: plotResultState.resultMode(); barProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"; plotColor: blueColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
+							mode: plotResultState.resultMode(); barProfile: !plotResultState.usesLoggedSignalPlots() && resultsDock.staticProfileMode; plotColor: blueColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
 						}
 						Rectangle {
 							Layout.preferredWidth: compact ? 180 : 300; Layout.fillHeight: true; radius: 7; color: canvasColor; border.color: lineColor

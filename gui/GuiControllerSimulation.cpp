@@ -237,6 +237,7 @@ void GuiController::startPreparedSimulation(
   m_simulationRun.progress = 0.0;
   m_simulationRun.progressIndeterminate =
       m_model.mode == QStringLiteral("PF") ||
+      m_model.mode == QStringLiteral("SP") ||
       m_model.templateId.startsWith("cpp-");
   m_feedback.status =
       QStringLiteral("Running %1 simulation…").arg(m_model.mode);

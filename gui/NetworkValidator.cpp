@@ -89,6 +89,10 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     errors << QStringLiteral(
         "Scheduled events require DP or EMT because power flow has no time "
         "axis.");
+  if (mode == QStringLiteral("SP") && !events.isEmpty())
+    errors << QStringLiteral(
+        "Scheduled events are not supported in the single-phase steady-state "
+        "SP domain.");
 
   QSet<QString> allComponents;
   QSet<QString> loads;
@@ -232,10 +236,18 @@ QVariantMap NetworkValidator::validate(const QString &mode,
       if (busIds.contains(busId) && referenceKind)
         hasVoltageReference = true;
     }
-    if (mode == QStringLiteral("PF") && !hasVoltageReference)
-      errors << QStringLiteral(
-          "Power flow needs a voltage reference. Connect a voltage source, "
-          "generator, or grid-forming inverter to a bus.");
+    if ((mode == QStringLiteral("PF") || mode == QStringLiteral("SP")) &&
+        !hasVoltageReference)
+      errors
+          << (mode == QStringLiteral("PF")
+                  ? QStringLiteral(
+                        "Power flow needs a voltage reference. Connect a "
+                        "voltage source, generator, or grid-forming inverter "
+                        "to a bus.")
+                  : QStringLiteral(
+                        "SP needs a voltage reference. Connect a voltage "
+                        "source, generator, or grid-forming inverter to a "
+                        "bus."));
     for (const QString &busId : busIds)
       if (!connectedBusIds.contains(busId))
         warnings << QStringLiteral(

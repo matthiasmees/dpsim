@@ -58,7 +58,7 @@ void GuiController::finishSimulation(
         m_simulationResult.values.value(QStringLiteral("cancelled")).toBool();
     if (!stopped) {
       const bool validationSucceeded =
-          mode == QStringLiteral("PF")
+          (mode == QStringLiteral("PF") || mode == QStringLiteral("SP"))
               ? m_simulationResult.values
                         .value(QStringLiteral("converged"), true)
                         .toBool() &&
@@ -155,21 +155,31 @@ void GuiController::finishSimulation(
         !m_simulationResult.values.contains(QStringLiteral("converged")) ||
         m_simulationResult.values.value(QStringLiteral("converged")).toBool();
     m_feedback.status =
-        stopped ? QStringLiteral("Simulation stopped · %1 samples retained")
-                      .arg(samples)
-                : (mode == QStringLiteral("PF")
-                       ? (powerFlowConverged
-                              ? QStringLiteral(
-                                    "Power flow converged · results plotted")
-                              : QStringLiteral("Power flow did not converge · "
-                                               "last iterate plotted"))
-                       : QStringLiteral("%1 run complete · %2 plotted samples")
-                             .arg(mode)
-                             .arg(samples));
-    if (mode == QStringLiteral("PF") && !powerFlowConverged)
+        stopped
+            ? QStringLiteral("Simulation stopped · %1 samples retained")
+                  .arg(samples)
+            : ((mode == QStringLiteral("PF") || mode == QStringLiteral("SP"))
+                   ? (powerFlowConverged
+                          ? (mode == QStringLiteral("PF")
+                                 ? QStringLiteral("Power flow converged · "
+                                                  "results plotted")
+                                 : QStringLiteral("SP phasor solution "
+                                                  "converged · results "
+                                                  "plotted"))
+                          : (mode == QStringLiteral("PF")
+                                 ? QStringLiteral(
+                                       "Power flow did not converge · "
+                                       "last iterate plotted")
+                                 : QStringLiteral("SP phasor solution did not "
+                                                  "converge")))
+                   : QStringLiteral("%1 run complete · %2 plotted samples")
+                         .arg(mode)
+                         .arg(samples));
+    if ((mode == QStringLiteral("PF") || mode == QStringLiteral("SP")) &&
+        !powerFlowConverged)
       appendLog(QStringLiteral(
-          "Warning: the power-flow solver did not converge; plots show "
-          "its last iterate. Check reference selection, voltage bases, "
+          "Warning: the steady-state solver did not converge; plots show its "
+          "last iterate. Check reference selection, voltage bases, "
           "transformer data, and load/generator setpoints."));
     appendLog(stopped ? QStringLiteral(
                             "Run stopped; %1 partial result samples are ready.")
@@ -177,7 +187,8 @@ void GuiController::finishSimulation(
                       : QStringLiteral(
                             "%1 run complete; %2 result samples are ready.")
                             .arg(mode)
-                            .arg(mode == QStringLiteral("PF")
+                            .arg(mode == QStringLiteral("PF") ||
+                                         mode == QStringLiteral("SP")
                                      ? m_simulationResult.values
                                            .value(QStringLiteral("voltagePu"))
                                            .toList()

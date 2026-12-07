@@ -159,7 +159,7 @@ Rectangle {
 							if (entry.id === controller.templateId && entry.modes)
 								return entry.modes
 						}
-						return ["PF", "DP", "EMT"]
+						return ["PF", "SP", "DP", "EMT"]
 					}
 					currentIndex: model.indexOf(controller.mode)
 					onActivated: controller.mode = currentText
@@ -176,7 +176,7 @@ Rectangle {
 					ToolTip.text: applicationHeader.genericCxxExample ? "Build if needed and run this C++ example as authored" : "Run the selected C++ case in " + controller.mode + " mode"
 					ToolTip.visible: hovered
 				}
-				Button { text: controller.simulationPreflighting ? "Cancel" : (applicationHeader.compact ? "■" : "■   Stop"); enabled: controller.running && (controller.simulationPreflighting || applicationHeader.genericCxxExample || controller.mode !== "PF"); onClicked: controller.stopPreview(); ToolTip.text: controller.simulationPreflighting ? "Cancel simulation preparation" : (applicationHeader.genericCxxExample ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"); ToolTip.visible: hovered }
+				Button { text: controller.simulationPreflighting ? "Cancel" : (applicationHeader.compact ? "■" : "■   Stop"); enabled: controller.running && (controller.simulationPreflighting || applicationHeader.genericCxxExample || (controller.mode !== "PF" && controller.mode !== "SP")); onClicked: controller.stopPreview(); ToolTip.text: controller.simulationPreflighting ? "Cancel simulation preparation" : (applicationHeader.genericCxxExample ? "Stop the standalone C++ example" : "Stop DP/EMT at the next simulation step"); ToolTip.visible: hovered }
 				ProgressBar {
 					id: runProgress
 					visible: controller.running

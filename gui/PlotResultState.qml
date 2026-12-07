@@ -13,12 +13,13 @@ QtObject {
 	}
 
 	function resetMetricForMode() {
-		resultMetric = resultMode() === "PF" ? "Active power" : "Current"
+		resultMetric = resultMode() === "PF" ? "Active power"
+			: (resultMode() === "SP" ? "Voltage magnitude" : "Current")
 	}
 
 	function currentSeries() {
 		var result = controller.results
-		if (resultMode() === "PF") {
+		if (resultMode() === "PF" || resultMode() === "SP") {
 			if (resultMetric === "Active power") return result.activePowerMw || []
 			if (resultMetric === "Reactive power") return result.reactivePowerMvar || []
 			return result.voltagePu || []
@@ -31,7 +32,7 @@ QtObject {
 	}
 
 	function currentUnit() {
-		if (resultMode() !== "PF") {
+		if (resultMode() !== "PF" && resultMode() !== "SP") {
 			if (resultMetric === "Current") return "A"
 			if (resultMetric === "Active power") return "MW"
 			if (resultMetric === "Reactive power") return "Mvar"
@@ -44,7 +45,7 @@ QtObject {
 	}
 
 	function currentRange(values) {
-		if (resultMode() === "PF" && resultMetric === "Voltage magnitude") return [0.9, 1.1]
+		if ((resultMode() === "PF" || resultMode() === "SP") && resultMetric === "Voltage magnitude") return [0.9, 1.1]
 		if (!values || values.length === 0) return [-1, 1]
 		var low = Number(values[0]), high = Number(values[0])
 		for (var i = 1; i < values.length; i++) {
@@ -58,7 +59,7 @@ QtObject {
 
 	function secondarySeries() {
 		var result = controller.results
-		if (resultMode() === "PF") {
+		if (resultMode() === "PF" || resultMode() === "SP") {
 			if (resultMetric === "Voltage angle") return result.voltageAngleDeg || []
 			if (resultMetric === "Reactive power") return result.reactivePowerMvar || []
 			if (resultMetric === "Load consumption") return result.loadConsumptionMw || []
@@ -72,7 +73,7 @@ QtObject {
 	}
 
 	function secondaryUnit() {
-		if (resultMode() === "PF") {
+		if (resultMode() === "PF" || resultMode() === "SP") {
 			if (resultMetric === "Voltage angle") return "deg"
 			return resultMetric === "Reactive power" ? "Mvar" : "MW"
 		}

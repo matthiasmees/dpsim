@@ -79,7 +79,7 @@ SaveResult saveToDownloads(const QString &templateId, const QString &mode,
 
   // Display samples are decimated. Prefer the original solver CSV whenever it
   // is available so export retains the run's full resolution.
-  if (mode != QStringLiteral("PF")) {
+  if (mode != QStringLiteral("PF") && mode != QStringLiteral("SP")) {
     const QVariantList sources =
         results.value(QStringLiteral("rawDataSources")).toList();
     if (!sources.isEmpty()) {

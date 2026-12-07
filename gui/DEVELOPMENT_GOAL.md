@@ -5,13 +5,17 @@
 The component registry now keeps PF model selections separate from SP SSN
 selections. Existing single-phase SSN source, π-line, resistor, capacitor,
 inductor, impedance-load, series-RLC, switch, and P/Q-injection classes are
-published as SP-domain candidates for the shared canvas model kinds. The
-advanced component tooltip shows the SP mapping. The SP π-line was added as a
-composite from the same SSN primitives and its MNA voltage/current were
-compared against the legacy single-phase π-line. The model library and GUI
-target build. The canvas verifier currently reports a pre-existing Settings
-Escape assertion failure; the new SP runner and simulation-mode integration
-remain outstanding.
+registered separately from PF models for the shared canvas kinds. The blank
+canvas exposes an SP mode, filters the palette to SP-mapped devices, builds a
+single-phase `Domain::SP` SSN network, and plots its bus voltage magnitude and
+angle profiles. Its initial supported set includes Thevenin sources, π-lines,
+series RLC, resistors, capacitors, inductors, shunts, switches, impedance loads,
+and P/Q injections. Transformers are rejected with a clear message until an
+SP SSN transformer model exists. A focused GUI runner check passed against an
+analytical 230 V source and 6 Ω load (including the 0.35 Ω source resistance).
+The SP primitive comparison passed against legacy MNA equations; the existing
+EMT DC SSN validation suite also passed. The full canvas verifier still reports
+the previously observed Settings Escape assertion failure.
 
 ## Validate built-in IEEE 9-bus DP/EMT (2026-12-06)
 

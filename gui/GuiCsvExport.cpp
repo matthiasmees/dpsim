@@ -28,7 +28,7 @@ bool GuiCsvExport::writeRunResultsCsv(QTextStream &stream, const QString &mode,
                                       const QVariantMap &results,
                                       QString *error) {
   const QVariantList labels = results.value(QStringLiteral("labels")).toList();
-  if (mode == QStringLiteral("PF")) {
+  if (mode == QStringLiteral("PF") || mode == QStringLiteral("SP")) {
     const QVariantList voltage =
         results.value(QStringLiteral("voltagePu")).toList();
     const QVariantList active =

@@ -28,8 +28,14 @@ Mapping mappingFor(const QString &kind) {
   if (kind == QStringLiteral("voltage-source") ||
       kind == QStringLiteral("controlled-voltage-source") ||
       kind == QStringLiteral("voltage-source-norton"))
-    return {"Grid source", "SP::Ph1::NetworkInjection", "", "", "Sources",
-            false};
+    return {"Grid source",
+            "SP::Ph1::NetworkInjection",
+            "",
+            "",
+            "Sources",
+            false,
+            "",
+            "SP::Ph1::SSN::TheveninSource"};
   if (kind == QStringLiteral("resistive-branch"))
     return {"Resistor",
             "SP::Ph1::PiLine",
@@ -93,7 +99,9 @@ Mapping mappingFor(const QString &kind) {
                 : "",
             kind == QStringLiteral("inductor"),
             "",
-            "SP::Ph1::SSN::Inductor"};
+            kind == QStringLiteral("piecewise-linear-inductor")
+                ? ""
+                : "SP::Ph1::SSN::Inductor"};
   if (kind == QStringLiteral("ssn-rlc"))
     return {"Series RLC",
             "SP::Ph1::PiLine",

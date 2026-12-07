@@ -38,6 +38,8 @@ Rectangle {
 	}
 	function paletteComponents() {
 		var components = controller.emt3Components || []
+		if (controller.mode === "SP")
+			return components.filter(function(component) { return !!component.spSsnModel })
 		components = components.filter(function(component) {
 			return !!component.dpSsnModel && !!component.emtSsnModel
 		})

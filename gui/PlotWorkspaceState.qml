@@ -275,7 +275,7 @@ QtObject {
 		var assets = workspaceRunAssets()
 		if (index >= 0 && index < assets.length && assets[index].kind === "pf-init")
 			result = result.powerFlowInitialization || {}
-		if (mode === "PF") {
+		if (mode === "PF" || mode === "SP") {
 			var labels = result.labels || []
 			function add(name, unit, key, bars) {
 				var values = result[key] || []

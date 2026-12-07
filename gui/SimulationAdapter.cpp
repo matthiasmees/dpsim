@@ -66,9 +66,9 @@ QVariantList DpsimSimulationAdapter::templates() const {
                     {"pickerVisible", false},
                     {"executionKind", "read-only-cxx"}},
         QVariantMap{{"id", "emt3-canvas"},
-                    {"name", "New 3-phase EMT case"},
-                    {"source", "Generated C++ from the blank EMT canvas"},
-                    {"modes", QStringList{"PF", "DP", "EMT"}},
+                    {"name", "New SSN network canvas"},
+                    {"source", "Shared topology with registered domain models"},
+                    {"modes", QStringList{"PF", "SP", "DP", "EMT"}},
                     {"executionKind", "generated-emt3"}},
         QVariantMap{
             {"id", "ieee9-pf"},
@@ -122,11 +122,15 @@ QVariantList DpsimSimulationAdapter::templates() const {
       const bool multiDomain = modeSet.contains(QStringLiteral("PF")) &&
                                modeSet.contains(QStringLiteral("DP")) &&
                                modeSet.contains(QStringLiteral("EMT"));
-      entry.insert(QStringLiteral("modes"),
-                   multiDomain
-                       ? QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
-                                     QStringLiteral("EMT")}
-                       : QStringList{QStringLiteral("As authored")});
+      entry.insert(
+          QStringLiteral("modes"),
+          multiDomain
+              ? (modeSet.contains(QStringLiteral("SP"))
+                     ? QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                                   QStringLiteral("DP"), QStringLiteral("EMT")}
+                     : QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                                   QStringLiteral("EMT")})
+              : QStringList{QStringLiteral("As authored")});
       entry.insert(QStringLiteral("pickerVisible"), multiDomain);
       entry.insert(QStringLiteral("executionKind"),
                    QStringLiteral("standalone-cxx"));
@@ -160,7 +164,8 @@ QVariantMap DpsimSimulationAdapter::run(
     return network;
   };
   if (templateId == QStringLiteral("emt3-canvas")) {
-    if (mode == QStringLiteral("PF") || mode == QStringLiteral("DP")) {
+    if (mode == QStringLiteral("PF") || mode == QStringLiteral("SP") ||
+        mode == QStringLiteral("DP")) {
       const QVariantMap networkConfiguration = withLoggingOptions(
           configuration.value(QStringLiteral("_canvasNetworkConfiguration"))
               .toMap());

@@ -222,10 +222,11 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
 }
 
 void validateRunEvents(const CaseSpec &spec, const QString &mode) {
-  if (mode == QStringLiteral("PF") && !spec.events.empty())
+  if ((mode == QStringLiteral("PF") || mode == QStringLiteral("SP")) &&
+      !spec.events.empty())
     throw std::invalid_argument(
-        "Scheduled events require DP or EMT because power flow has no time "
-        "axis.");
+        "Scheduled events require DP or EMT because PF and SP are "
+        "steady-state modes without a time axis.");
   for (const auto &event : spec.events) {
     if (event.type != QStringLiteral("setpoint"))
       continue;

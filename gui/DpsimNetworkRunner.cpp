@@ -7,6 +7,7 @@
 #include "DpsimNetworkPowerFlow.h"
 #include "DpsimNetworkResultReader.h"
 #include "DpsimNetworkRunPolicy.h"
+#include "DpsimNetworkSpRunner.h"
 #include "GuiPaths.h"
 
 #include <DPsim.h>
@@ -159,6 +160,8 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
                QUuid::createUuid().toString(QUuid::WithoutBraces));
   if (mode == QStringLiteral("PF"))
     return GuiNetworkPowerFlow::run(spec, logDir, name);
+  if (mode == QStringLiteral("SP"))
+    return GuiNetworkSp::run(spec, logDir, name);
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
     return runDynamic(mode, spec, logDir, name, stopRequested, progress);
   throw std::invalid_argument("Unknown simulation mode.");
