@@ -48,6 +48,31 @@ bool validateTheveninNetwork() {
   return std::abs(actualVoltage - Complex(expectedVoltage, 0.0)) < 1e-8;
 }
 
+bool validateCurrentSourceNetwork() {
+  constexpr Real sourceCurrent = -2.0;
+  constexpr Real loadResistance = 6.0;
+  auto bus = SimNode<Complex>::make("ssn-current-bus", PhaseType::Single);
+  auto source = SP::Ph1::SSN::CurrentSource::make("ssn-network-current");
+  source->setParameters(Complex(sourceCurrent, 0.0));
+  source->connect({SP::SimNode::GND, bus});
+
+  auto load = SP::Ph1::SSN::Resistor::make("ssn-current-load");
+  load->setParameters(loadResistance);
+  load->connect({SP::SimNode::GND, bus});
+
+  SystemTopology topology(50.0, SystemNodeList{bus},
+                          SystemComponentList{source, load});
+  Simulation simulation("SP_SSN_CurrentSourceValidation", Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(Domain::SP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+
+  const Real expectedVoltage = -sourceCurrent * loadResistance;
+  return std::abs(bus->voltage()(0, 0) - Complex(expectedVoltage, 0.0)) < 1e-8;
+}
+
 template <typename Setter> bool rejectsInvalidParameter(Setter setter) {
   try {
     setter();
@@ -60,6 +85,10 @@ template <typename Setter> bool rejectsInvalidParameter(Setter setter) {
 int main() {
   if (!validateTheveninNetwork()) {
     std::cerr << "SP SSN Thevenin source MNA load-line check failed.\n";
+    return 1;
+  }
+  if (!validateCurrentSourceNetwork()) {
+    std::cerr << "SP SSN current-source MNA load-line check failed.\n";
     return 1;
   }
 
@@ -156,6 +185,11 @@ int main() {
   if (!rejectsInvalidParameter([&] { ssnR.setParameters(0.); }) ||
       !rejectsInvalidParameter(
           [&] { ssnSource.setParameters(sourceReference, 0.); }) ||
+      !rejectsInvalidParameter([&] {
+        SP::Ph1::SSN::CurrentSource invalidSource("invalid-current");
+        invalidSource.setParameters(
+            Complex(std::numeric_limits<Real>::infinity(), 0.0));
+      }) ||
       !rejectsInvalidParameter([&] { ssnL.setParameters(-inductance); }) ||
       !rejectsInvalidParameter(
           [&] { ssnC.setParameters(std::numeric_limits<Real>::infinity()); }) ||
@@ -173,8 +207,7 @@ int main() {
   }
 
   std::cout
-      << "SP SSN Thevenin source, passive primitives, switch, series RLC, and "
-         "impedance load match "
-         "their reference admittances and reject invalid parameters.\n";
+      << "SP SSN Thevenin/current sources and passives pass analytic terminal, "
+         "MNA load-line, legacy-admittance, and invalid-parameter checks.\n";
   return 0;
 }

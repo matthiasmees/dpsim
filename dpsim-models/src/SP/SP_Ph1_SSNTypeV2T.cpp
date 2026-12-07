@@ -97,7 +97,8 @@ void SP::Ph1::SSNTypeV2T::calculateAdmittance(Real omega) {
   mCurrentOffset = (mC.eval() * H * mE.eval() + mF.eval()).value();
 
   if (!Math::isFinite(mAdmittance) || !Math::isFinite(mCurrentOffset) ||
-      std::abs(mAdmittance) < DOUBLE_EPSILON)
+      (std::abs(mAdmittance) < DOUBLE_EPSILON &&
+       std::abs(mCurrentOffset) < DOUBLE_EPSILON))
     throw std::invalid_argument(
         "calculateAdmittance: Admittance is near zero or infinite.");
 }

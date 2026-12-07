@@ -26,6 +26,23 @@ private:
   const Attribute<Real>::Ptr mSeriesResistance;
 };
 
+/// Single-phase ideal current source represented as an affine V-type SSN port.
+class CurrentSource final : public SP::Ph1::SSNTypeV2T,
+                            public SharedFactory<CurrentSource> {
+public:
+  using SharedFactory<CurrentSource>::make;
+  CurrentSource(String uid, String name,
+                Logger::Level logLevel = Logger::Level::off);
+  CurrentSource(String name, Logger::Level logLevel = Logger::Level::off)
+      : CurrentSource(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Complex currentReference);
+  Complex currentAt(Complex terminalVoltage, Real omega);
+
+private:
+  const Attribute<Complex>::Ptr mCurrentReference;
+};
+
 /// Single-phase resistor expressed as a stateless SSN voltage-current map.
 class Resistor final : public SP::Ph1::SSNTypeV2T,
                        public SharedFactory<Resistor> {

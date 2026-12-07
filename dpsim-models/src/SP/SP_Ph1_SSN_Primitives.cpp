@@ -49,6 +49,35 @@ Complex SP::Ph1::SSN::TheveninSource::currentAt(Complex terminalVoltage,
   return SSNTypeV2T::currentAt(terminalVoltage, omega);
 }
 
+SP::Ph1::SSN::CurrentSource::CurrentSource(String uid, String name,
+                                           Logger::Level logLevel)
+    : SSNTypeV2T(uid, name, logLevel),
+      mCurrentReference(mAttributes->create<Complex>("I_ref")) {
+  **mCurrentReference = Complex(0.0, 0.0);
+}
+
+SimPowerComp<Complex>::Ptr SP::Ph1::SSN::CurrentSource::clone(String name) {
+  auto copy = SharedFactory<CurrentSource>::make(name, mLogLevel);
+  copy->setParameters(**mCurrentReference);
+  return copy;
+}
+
+void SP::Ph1::SSN::CurrentSource::setParameters(Complex currentReference) {
+  if (!Math::isFinite(currentReference))
+    throw std::invalid_argument("SP SSN source current must be finite.");
+
+  MatrixComp a(0, 0), b(0, 1), c(1, 0), d(1, 1), e(0, 1), f(1, 1);
+  d(0, 0) = Complex(0.0, 0.0);
+  f(0, 0) = currentReference;
+  SSNTypeV2T::setParameters(a, b, c, d, e, f);
+  **mCurrentReference = currentReference;
+}
+
+Complex SP::Ph1::SSN::CurrentSource::currentAt(Complex terminalVoltage,
+                                               Real omega) {
+  return SSNTypeV2T::currentAt(terminalVoltage, omega);
+}
+
 SP::Ph1::SSN::Resistor::Resistor(String uid, String name,
                                  Logger::Level logLevel)
     : SSNTypeV2T(uid, name, logLevel),
