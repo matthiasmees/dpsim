@@ -46,11 +46,40 @@ int verifyDpsimNetworkSpRunner() {
                 << " pu.\n";
       return 1;
     }
+
+    GuiNetworkCase::CaseSpec lineSpec;
+    lineSpec.buses.push_back(
+        {QStringLiteral("from"), QStringLiteral("Bus 1"), 0.3, 0.5, 230.0});
+    lineSpec.buses.push_back(
+        {QStringLiteral("to"), QStringLiteral("Bus 2"), 0.7, 0.5, 230.0});
+    lineSpec.sourceBus = QStringLiteral("from");
+    lineSpec.sourceId = QStringLiteral("source");
+    lineSpec.voltage = 230.0;
+    lineSpec.sourceResistance = 0.2;
+    lineSpec.lines.push_back({QStringLiteral("line"), QStringLiteral("from"),
+                              QStringLiteral("to"), 0.5, 2e-3, 10e-6,
+                              QStringLiteral("ssn-pi-line"),
+                              QStringLiteral("SSN PiLine"), 1e-6});
+    lineSpec.shunts.push_back({QStringLiteral("load"), QStringLiteral("to"),
+                               1.0 / 20.0, 0.0, QStringLiteral("20 ohm load")});
+    const QVariantMap lineResult = GuiNetworkSp::run(
+        lineSpec, output.path(), QStringLiteral("SP_SSNPILINE_VALIDATION"));
+    const QVariantList lineVoltages =
+        lineResult.value(QStringLiteral("voltagePu")).toList();
+    if (lineVoltages.size() != 2 ||
+        !std::isfinite(lineVoltages[0].toDouble()) ||
+        !std::isfinite(lineVoltages[1].toDouble()) ||
+        lineVoltages[0].toDouble() <= lineVoltages[1].toDouble() ||
+        lineVoltages[1].toDouble() <= 0.0) {
+      std::cerr << "SP SSN source/PiLine/load runner check failed.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "SP SSN runner threw: " << error.what() << '\n';
     return 1;
   }
 
-  std::cout << "SP single-phase SSN runner source/shunt validation passed.\n";
+  std::cout << "SP single-phase SSN runner source/shunt/pi-line validation "
+               "passed.\n";
   return 0;
 }

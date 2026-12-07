@@ -11,8 +11,10 @@ single-phase `Domain::SP` SSN network, and plots its bus voltage magnitude and
 angle profiles. Its initial supported set includes Thevenin sources, π-lines,
 series RLC, resistors, capacitors, inductors, shunts, switches, impedance loads,
 and P/Q injections. Transformers are rejected with a clear message until an
-SP SSN transformer model exists. A focused GUI runner check passed against an
-analytical 230 V source and 6 Ω load (including the 0.35 Ω source resistance).
+SP SSN transformer model exists. Focused GUI runner checks passed against an
+analytical 230 V source and 6 Ω load (including the 0.35 Ω source resistance),
+and a two-bus source/pi-line/load case with a finite downstream voltage below
+the sending-bus voltage.
 The SP primitive comparison passed against legacy MNA equations; the existing
 EMT DC SSN validation suite also passed. The full canvas verifier still reports
 the previously observed Settings Escape assertion failure.

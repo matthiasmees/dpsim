@@ -81,7 +81,7 @@ QVariantList DpsimSimulationAdapter::templates() const {
                     {"name", "Editable slack + PiLine + PQ network"},
                     {"source", "dpsim/examples/cxx/Circuits/"
                                "DP_Slack_PiLine_PQLoad_with_PF_Init.cpp"},
-                    {"modes", QStringList{"PF", "DP", "EMT"}}},
+                    {"modes", QStringList{"PF", "SP", "DP", "EMT"}}},
         QVariantMap{{"id", "ieee39"},
                     {"name", "IEEE 39-bus benchmark"},
                     {"source", "MATPOWER case39 · PF / DP / EMT"},
