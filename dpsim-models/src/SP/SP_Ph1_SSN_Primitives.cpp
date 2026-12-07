@@ -12,6 +12,43 @@ void requirePositiveFinite(Real value, const char *description) {
 }
 } // namespace
 
+SP::Ph1::SSN::TheveninSource::TheveninSource(String uid, String name,
+                                             Logger::Level logLevel)
+    : SSNTypeV2T(uid, name, logLevel),
+      mVoltageReference(mAttributes->create<Complex>("V_ref")),
+      mSeriesResistance(mAttributes->create<Real>("R")) {
+  **mVoltageReference = Complex(0.0, 0.0);
+  **mSeriesResistance = 0.0;
+}
+
+SimPowerComp<Complex>::Ptr SP::Ph1::SSN::TheveninSource::clone(String name) {
+  auto copy = SharedFactory<TheveninSource>::make(name, mLogLevel);
+  copy->setParameters(**mVoltageReference, **mSeriesResistance);
+  return copy;
+}
+
+void SP::Ph1::SSN::TheveninSource::setParameters(Complex voltageReference,
+                                                 Real seriesResistanceOhm) {
+  if (!Math::isFinite(voltageReference) ||
+      !Math::isFinite(seriesResistanceOhm) ||
+      seriesResistanceOhm <= std::numeric_limits<Real>::epsilon())
+    throw std::invalid_argument(
+        "SP SSN Thevenin source requires a finite voltage and positive "
+        "series resistance.");
+
+  MatrixComp a(0, 0), b(0, 1), c(1, 0), d(1, 1), e(0, 1), f(1, 1);
+  d(0, 0) = 1.0 / seriesResistanceOhm;
+  f(0, 0) = -voltageReference / seriesResistanceOhm;
+  SSNTypeV2T::setParameters(a, b, c, d, e, f);
+  **mVoltageReference = voltageReference;
+  **mSeriesResistance = seriesResistanceOhm;
+}
+
+Complex SP::Ph1::SSN::TheveninSource::currentAt(Complex terminalVoltage,
+                                                Real omega) {
+  return SSNTypeV2T::currentAt(terminalVoltage, omega);
+}
+
 SP::Ph1::SSN::Resistor::Resistor(String uid, String name,
                                  Logger::Level logLevel)
     : SSNTypeV2T(uid, name, logLevel),

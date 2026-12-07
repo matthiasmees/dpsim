@@ -8,6 +8,24 @@
 
 namespace CPS::SP::Ph1::SSN {
 
+/// Single-phase affine Thevenin source represented by the V-type SSN port.
+class TheveninSource final : public SP::Ph1::SSNTypeV2T,
+                             public SharedFactory<TheveninSource> {
+public:
+  using SharedFactory<TheveninSource>::make;
+  TheveninSource(String uid, String name,
+                 Logger::Level logLevel = Logger::Level::off);
+  TheveninSource(String name, Logger::Level logLevel = Logger::Level::off)
+      : TheveninSource(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Complex voltageReference, Real seriesResistanceOhm);
+  Complex currentAt(Complex terminalVoltage, Real omega);
+
+private:
+  const Attribute<Complex>::Ptr mVoltageReference;
+  const Attribute<Real>::Ptr mSeriesResistance;
+};
+
 /// Single-phase resistor expressed as a stateless SSN voltage-current map.
 class Resistor final : public SP::Ph1::SSNTypeV2T,
                        public SharedFactory<Resistor> {

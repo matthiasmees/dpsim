@@ -6,7 +6,8 @@
 using namespace CPS;
 
 SP::Ph1::SSNTypeV2T::SSNTypeV2T(String uid, String name, Logger::Level logLevel)
-    : MNASimPowerComp<Complex>(uid, name, false, true, logLevel) {
+    : MNASimPowerComp<Complex>(uid, name, false, true, logLevel),
+      mAdmittance(0.0), mCurrentOffset(0.0) {
   setTerminalNumber(2);
   **mIntfVoltage = Matrix::Zero(1, 1);
   **mIntfCurrent = Matrix::Zero(1, 1);
@@ -17,6 +18,14 @@ void SP::Ph1::SSNTypeV2T::setParameters(const MatrixComp &A,
                                         const MatrixComp &B,
                                         const MatrixComp &C,
                                         const MatrixComp &D) {
+
+  setParameters(A, B, C, D, MatrixComp::Zero(A.rows(), 1),
+                MatrixComp::Zero(C.rows(), 1));
+}
+
+void SP::Ph1::SSNTypeV2T::setParameters(
+    const MatrixComp &A, const MatrixComp &B, const MatrixComp &C,
+    const MatrixComp &D, const MatrixComp &E, const MatrixComp &F) {
 
   if (A.cols() != A.rows())
     throw std::invalid_argument("A needs to be square.");
@@ -48,10 +57,18 @@ void SP::Ph1::SSNTypeV2T::setParameters(const MatrixComp &A,
         "Columns of D do not match columns of B and rows of input vector u, "
         "which need to be one.");
 
+  if (E.rows() != A.rows() || E.cols() != 1)
+    throw std::invalid_argument("E has invalid dimensions.");
+
+  if (F.rows() != 1 || F.cols() != 1)
+    throw std::invalid_argument("F has invalid dimensions.");
+
   mA = A;
   mB = B;
   mC = C;
   mD = D;
+  mE = E;
+  mF = F;
 
   mX = Matrix::Zero(mA.rows(), 1);
   mU = Matrix::Zero(mB.cols(), 1);
@@ -62,7 +79,7 @@ void SP::Ph1::SSNTypeV2T::setParameters(const MatrixComp &A,
 
 SimPowerComp<Complex>::Ptr SP::Ph1::SSNTypeV2T::clone(String name) {
   auto copy = SSNTypeV2T::make(name, mLogLevel);
-  copy->setParameters(mA, mB, mC, mD);
+  copy->setParameters(mA, mB, mC, mD, mE, mF);
   return copy;
 }
 
@@ -72,13 +89,22 @@ void SP::Ph1::SSNTypeV2T::calculateAdmittance(Real omega) {
 
   MatrixComp H = MatrixComp(H_inv.rows(), H_inv.cols());
 
-  H = H_inv.inverse().eval();
+  if (H_inv.rows() > 0) {
+    H = H_inv.inverse().eval();
+  }
 
   mAdmittance = (mC.eval() * H * mB.eval() + mD.eval()).value();
+  mCurrentOffset = (mC.eval() * H * mE.eval() + mF.eval()).value();
 
-  if (!Math::isFinite(mAdmittance) || std::abs(mAdmittance) < DOUBLE_EPSILON)
+  if (!Math::isFinite(mAdmittance) || !Math::isFinite(mCurrentOffset) ||
+      std::abs(mAdmittance) < DOUBLE_EPSILON)
     throw std::invalid_argument(
         "calculateAdmittance: Admittance is near zero or infinite.");
+}
+
+Complex SP::Ph1::SSNTypeV2T::currentAt(Complex voltage, Real omega) {
+  calculateAdmittance(omega);
+  return mAdmittance * voltage + mCurrentOffset;
 }
 
 void SP::Ph1::SSNTypeV2T::initializeFromNodesAndTerminals(Real frequency) {
@@ -93,7 +119,7 @@ void SP::Ph1::SSNTypeV2T::initializeFromNodesAndTerminals(Real frequency) {
   calculateAdmittance(omega);
 
   (**mIntfVoltage)(0, 0) = initialSingleVoltage(1) - initialSingleVoltage(0);
-  **mIntfCurrent = mAdmittance * **mIntfVoltage;
+  (**mIntfCurrent)(0, 0) = currentAt((**mIntfVoltage)(0, 0), omega);
 
   SPDLOG_LOGGER_INFO(mSLog,
                      "\nImpedance [Ohm]: {:s}"
@@ -124,6 +150,7 @@ void SP::Ph1::SSNTypeV2T::mnaCompInitialize(Real omega, Real timeStep,
   updateMatrixNodeIndices();
 
   calculateAdmittance(omega);
+  mnaCompApplyRightSideVectorStamp(**mRightVector);
 
   SPDLOG_LOGGER_INFO(mSLog, "\nImpedance [Ohm]: {:s}",
                      Logger::complexToString(1. / mAdmittance));
@@ -142,6 +169,14 @@ void SP::Ph1::SSNTypeV2T::mnaCompApplySystemMatrixStamp(
   MNAStampUtils::stampAdmittance(mAdmittance, systemMatrix, matrixNodeIndex(0),
                                  matrixNodeIndex(1), terminalNotGrounded(0),
                                  terminalNotGrounded(1), mSLog);
+}
+
+void SP::Ph1::SSNTypeV2T::mnaCompApplyRightSideVectorStamp(
+    Matrix &rightVector) {
+  if (terminalNotGrounded(0))
+    Math::setVectorElement(rightVector, matrixNodeIndex(0), mCurrentOffset);
+  if (terminalNotGrounded(1))
+    Math::setVectorElement(rightVector, matrixNodeIndex(1), -mCurrentOffset);
 }
 
 void SP::Ph1::SSNTypeV2T::mnaCompAddPostStepDependencies(
@@ -173,5 +208,6 @@ void SP::Ph1::SSNTypeV2T::mnaCompUpdateVoltage(const Matrix &leftVector) {
 }
 
 void SP::Ph1::SSNTypeV2T::mnaCompUpdateCurrent(const Matrix &leftVector) {
-  **mIntfCurrent = mAdmittance * (**mIntfVoltage);
+  (**mIntfCurrent) = mAdmittance * (**mIntfVoltage);
+  (**mIntfCurrent)(0, 0) += mCurrentOffset;
 }

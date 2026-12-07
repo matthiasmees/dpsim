@@ -26,12 +26,15 @@ protected:
   MatrixComp mB;
   MatrixComp mC;
   MatrixComp mD;
+  MatrixComp mE;
+  MatrixComp mF;
 
   MatrixComp mX;
   MatrixComp mU;
   MatrixComp mUPrev;
 
   Complex mAdmittance;
+  Complex mCurrentOffset;
 
 public:
   /// Defines UID, name, component parameters and logging level
@@ -45,8 +48,12 @@ public:
 
   // #### General ####
   void calculateAdmittance(Real omega);
+  Complex currentAt(Complex voltage, Real omega);
   void setParameters(const MatrixComp &A, const MatrixComp &B,
                      const MatrixComp &C, const MatrixComp &D);
+  void setParameters(const MatrixComp &A, const MatrixComp &B,
+                     const MatrixComp &C, const MatrixComp &D,
+                     const MatrixComp &E, const MatrixComp &F);
   /// Initializes component from power flow data
   void initializeFromNodesAndTerminals(Real frequency) override;
 
@@ -56,6 +63,7 @@ public:
                          Attribute<Matrix>::Ptr leftVector) override;
   /// Stamps system matrix
   void mnaCompApplySystemMatrixStamp(SparseMatrixRow &systemMatrix) override;
+  void mnaCompApplyRightSideVectorStamp(Matrix &rightVector) override;
   /// Update interface voltage from MNA system result
   void mnaCompUpdateVoltage(const Matrix &leftVector) override;
   /// Update interface current from MNA system result

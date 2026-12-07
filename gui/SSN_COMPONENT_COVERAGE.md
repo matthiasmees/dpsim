@@ -245,11 +245,14 @@ the process ID so parallel invocations do not collide in their CSV output.
 
 Added standalone `SP::Ph1::SSN` resistor, inductor, capacitor, switch, and
 series-RLC components plus a P/Q-derived impedance load on the existing
-V-type/I-type state-space bases. The focused
-`SP_Ph1_SSN_Primitives_Validation` executable compares their 50 Hz admittances
-with the legacy SP component parameterizations and checks invalid parameter
-rejection. This establishes the port equations only; it does not yet register
-SP as a GUI simulation mode or exercise full SP network runs.
+V-type/I-type state-space bases. The V-type base now supports affine state and
+output offsets; `SP::Ph1::SSN::TheveninSource` uses that output offset to model
+`i = (v - Vref)/R` and stamps it into the MNA right-hand side. The focused
+`SP_Ph1_SSN_Primitives_Validation` executable compares passive admittances
+with the legacy SP component parameterizations, checks the source terminal
+equation, rejects invalid parameters, and runs an SP MNA Thevenin/load circuit
+against its analytic bus voltage. SP is not yet registered as a GUI simulation
+mode, and the MNA check covers only this source/load slice of an SP network.
 
 Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
 the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive

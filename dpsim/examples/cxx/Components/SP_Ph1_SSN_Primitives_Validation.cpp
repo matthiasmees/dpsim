@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Institute for Automation of Complex Power Systems, EONERC, RWTH Aachen University
 // SPDX-License-Identifier: MPL-2.0
+#include <DPsim.h>
 #include <dpsim-models/SP/SP_Ph1_Capacitor.h>
 #include <dpsim-models/SP/SP_Ph1_Inductor.h>
 #include <dpsim-models/SP/SP_Ph1_Load.h>
 #include <dpsim-models/SP/SP_Ph1_Resistor.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
 #include <dpsim-models/SP/SP_Ph1_Switch.h>
+#include <dpsim-models/SimNode.h>
 
 #include <cmath>
 #include <iostream>
@@ -13,6 +15,38 @@
 #include <stdexcept>
 
 using namespace CPS;
+using namespace DPsim;
+
+bool validateTheveninNetwork() {
+  constexpr Real voltageReference = 230.0;
+  constexpr Real sourceResistance = 0.35;
+  constexpr Real loadResistance = 6.0;
+  auto bus = SimNode<Complex>::make("ssn-source-bus", PhaseType::Single);
+  auto source = SP::Ph1::SSN::TheveninSource::make("ssn-network-source");
+  source->setParameters(Complex(voltageReference, 0.0), sourceResistance);
+  source->connect({SP::SimNode::GND, bus});
+
+  auto load = SP::Ph1::SSN::Resistor::make("ssn-network-load");
+  load->setParameters(loadResistance);
+  load->connect({SP::SimNode::GND, bus});
+
+  SystemTopology topology(50.0, SystemNodeList{bus},
+                          SystemComponentList{source, load});
+  Simulation simulation("SP_SSN_TheveninValidation", Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(Domain::SP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+
+  const Real expectedVoltage =
+      voltageReference * loadResistance / (sourceResistance + loadResistance);
+  const Complex actualVoltage = bus->voltage()(0, 0);
+  if (std::abs(actualVoltage - Complex(expectedVoltage, 0.0)) >= 1e-8)
+    std::cerr << "SP SSN source MNA voltage=" << actualVoltage
+              << " expected=" << expectedVoltage << '\n';
+  return std::abs(actualVoltage - Complex(expectedVoltage, 0.0)) < 1e-8;
+}
 
 template <typename Setter> bool rejectsInvalidParameter(Setter setter) {
   try {
@@ -24,6 +58,11 @@ template <typename Setter> bool rejectsInvalidParameter(Setter setter) {
 }
 
 int main() {
+  if (!validateTheveninNetwork()) {
+    std::cerr << "SP SSN Thevenin source MNA load-line check failed.\n";
+    return 1;
+  }
+
   constexpr Real omega = 2. * PI * 50.;
   constexpr Real resistance = 12.5;
   constexpr Real inductance = 0.025;
@@ -36,8 +75,12 @@ int main() {
   constexpr Real loadActivePower = 2400.;
   constexpr Real loadReactivePower = 900.;
   constexpr Real loadNominalVoltage = 400.;
+  const Complex sourceReference = std::polar(230., 0.12);
+  const Complex sourceTerminalVoltage = std::polar(225., 0.08);
+  constexpr Real sourceResistance = 0.35;
   constexpr Real tolerance = 1.e-10;
 
+  SP::Ph1::SSN::TheveninSource ssnSource("ssn-source");
   SP::Ph1::SSN::Resistor ssnR("ssn-r");
   SP::Ph1::SSN::Inductor ssnL("ssn-l");
   SP::Ph1::SSN::Capacitor ssnC("ssn-c");
@@ -50,6 +93,7 @@ int main() {
   SP::Ph1::Switch legacyS("legacy-s");
   SP::Ph1::Load legacyLoad("legacy-load");
 
+  ssnSource.setParameters(sourceReference, sourceResistance);
   ssnR.setParameters(resistance);
   ssnL.setParameters(inductance);
   ssnC.setParameters(capacitance);
@@ -67,6 +111,14 @@ int main() {
   const Complex expectedR(1. / **legacyR.mResistance, 0.);
   const Complex expectedL = 1. / Complex(0., omega * **legacyL.mInductance);
   const Complex expectedC(0., omega * **legacyC.mCapacitance);
+  const Complex expectedSourceCurrent =
+      (sourceTerminalVoltage - sourceReference) / sourceResistance;
+  if (std::abs(ssnSource.currentAt(sourceTerminalVoltage, omega) -
+               expectedSourceCurrent) > tolerance) {
+    std::cerr << "SP SSN Thevenin source current does not match its terminal "
+                 "equation.\n";
+    return 1;
+  }
   if (std::abs(ssnR.admittanceAt(omega) - expectedR) > tolerance ||
       std::abs(ssnL.admittanceAt(omega) - expectedL) > tolerance ||
       std::abs(ssnC.admittanceAt(omega) - expectedC) > tolerance) {
@@ -102,6 +154,8 @@ int main() {
   }
 
   if (!rejectsInvalidParameter([&] { ssnR.setParameters(0.); }) ||
+      !rejectsInvalidParameter(
+          [&] { ssnSource.setParameters(sourceReference, 0.); }) ||
       !rejectsInvalidParameter([&] { ssnL.setParameters(-inductance); }) ||
       !rejectsInvalidParameter(
           [&] { ssnC.setParameters(std::numeric_limits<Real>::infinity()); }) ||
@@ -118,8 +172,9 @@ int main() {
     return 1;
   }
 
-  std::cout << "SP SSN passive primitives, switch, series RLC, and "
-               "impedance load match "
-               "their reference admittances and reject invalid parameters.\n";
+  std::cout
+      << "SP SSN Thevenin source, passive primitives, switch, series RLC, and "
+         "impedance load match "
+         "their reference admittances and reject invalid parameters.\n";
   return 0;
 }
