@@ -12,6 +12,7 @@ struct Mapping {
   const char *paletteGroup = "";
   bool primaryPalette = false;
   const char *parameterLabel = "";
+  const char *spSsn = "";
 };
 
 Mapping mappingFor(const QString &kind) {
@@ -22,15 +23,22 @@ Mapping mappingFor(const QString &kind) {
             "EMT::Ph3::SSN::TheveninSource",
             "Sources",
             true,
-            "Grid source · SSN"};
+            "Grid source · SSN",
+            "SP::Ph1::SSN::TheveninSource"};
   if (kind == QStringLiteral("voltage-source") ||
       kind == QStringLiteral("controlled-voltage-source") ||
       kind == QStringLiteral("voltage-source-norton"))
     return {"Grid source", "SP::Ph1::NetworkInjection", "", "", "Sources",
             false};
   if (kind == QStringLiteral("resistive-branch"))
-    return {"Resistor", "SP::Ph1::PiLine", "DP::Ph3::SSN::Resistor",
-            "EMT::Ph3::SSN::Resistor"};
+    return {"Resistor",
+            "SP::Ph1::PiLine",
+            "DP::Ph3::SSN::Resistor",
+            "EMT::Ph3::SSN::Resistor",
+            "",
+            false,
+            "",
+            "SP::Ph1::SSN::Resistor"};
   if (kind == QStringLiteral("ssn-induction-motor"))
     return {"Induction motor",
             "SP::Ph1::Load",
@@ -38,7 +46,8 @@ Mapping mappingFor(const QString &kind) {
             "EMT::Ph3::SSN_InductionMotor",
             "Loads",
             true,
-            "Induction motor · SSN"};
+            "Induction motor · SSN",
+            "SP::Ph1::SSN::ImpedanceLoad"};
   if (kind == QStringLiteral("piecewise-linear-inductor"))
     return {"Saturable inductor",
             "SP::Ph1::Shunt",
@@ -53,7 +62,8 @@ Mapping mappingFor(const QString &kind) {
             "EMT::Ph3::SSN::ImpedanceLoad",
             "Loads",
             true,
-            "Impedance load · SSN"};
+            "Impedance load · SSN",
+            "SP::Ph1::SSN::ImpedanceLoad"};
   if (kind == QStringLiteral("ssn-pi-line"))
     return {"AC line",
             "SP::Ph1::PiLine",
@@ -61,14 +71,17 @@ Mapping mappingFor(const QString &kind) {
             "EMT::Ph3::SSN::PiLine",
             "Lines",
             true,
-            "AC line · SSN"};
+            "AC line · SSN",
+            "SP::Ph1::SSN::PiLine"};
   if (kind.contains(QStringLiteral("capacitor"), Qt::CaseInsensitive))
     return {"Capacitor",
             "SP::Ph1::Shunt",
             "DP::Ph3::SSN::Capacitor",
             "EMT::Ph3::SSN::Capacitor",
             kind == QStringLiteral("capacitor") ? "Passives" : "",
-            kind == QStringLiteral("capacitor")};
+            kind == QStringLiteral("capacitor"),
+            "",
+            "SP::Ph1::SSN::Capacitor"};
   if (kind.contains(QStringLiteral("inductor"), Qt::CaseInsensitive))
     return {"Inductor",
             "SP::Ph1::Shunt",
@@ -78,7 +91,9 @@ Mapping mappingFor(const QString &kind) {
                     kind == QStringLiteral("piecewise-linear-inductor")
                 ? "Passives"
                 : "",
-            kind == QStringLiteral("inductor")};
+            kind == QStringLiteral("inductor"),
+            "",
+            "SP::Ph1::SSN::Inductor"};
   if (kind == QStringLiteral("ssn-rlc"))
     return {"Series RLC",
             "SP::Ph1::PiLine",
@@ -86,7 +101,8 @@ Mapping mappingFor(const QString &kind) {
             "EMT::Ph3::SSN::Full_Serial_RLC",
             "Passives",
             true,
-            "Series RLC line · SSN"};
+            "Series RLC line · SSN",
+            "SP::Ph1::SSN::SeriesRLC"};
   if (kind.contains(QStringLiteral("transformer"), Qt::CaseInsensitive))
     return {"Transformer",
             "SP::Ph1::Transformer",
@@ -97,20 +113,42 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("ssn-transformer") ? "Transformer · SSN"
                                                       : ""};
   if (kind == QStringLiteral("pi-line") || kind == QStringLiteral("rx-line"))
-    return {"AC line", "SP::Ph1::PiLine", "DP::Ph3::SSN::PiLine",
-            "EMT::Ph3::SSN::PiLine"};
+    return {"AC line",
+            "SP::Ph1::PiLine",
+            "DP::Ph3::SSN::PiLine",
+            "EMT::Ph3::SSN::PiLine",
+            "",
+            false,
+            "",
+            "SP::Ph1::SSN::PiLine"};
   if (kind == QStringLiteral("half-decoupling-line"))
     return {"AC line", "SP::Ph1::PiLine", "", ""};
   if (kind.contains(QStringLiteral("line"), Qt::CaseInsensitive))
-    return {"AC line", "SP::Ph1::PiLine", "", "EMT::Ph3::SSN::PiLine"};
+    return {"AC line", "SP::Ph1::PiLine",
+            "",        "EMT::Ph3::SSN::PiLine",
+            "",        false,
+            "",        "SP::Ph1::SSN::PiLine"};
   if (kind == QStringLiteral("rx-load"))
-    return {"Load", "SP::Ph1::Load", "DP::Ph3::SSN::ImpedanceLoad",
-            "EMT::Ph3::SSN::ImpedanceLoad"};
+    return {"Load",
+            "SP::Ph1::Load",
+            "DP::Ph3::SSN::ImpedanceLoad",
+            "EMT::Ph3::SSN::ImpedanceLoad",
+            "",
+            false,
+            "",
+            "SP::Ph1::SSN::ImpedanceLoad"};
   if (kind == QStringLiteral("pq-load"))
-    return {"Load", "SP::Ph1::Load", "DP::Ph3::SSN::ImpedanceLoad",
-            "EMT::Ph3::SSN::ImpedanceLoad"};
+    return {"Load",
+            "SP::Ph1::Load",
+            "DP::Ph3::SSN::ImpedanceLoad",
+            "EMT::Ph3::SSN::ImpedanceLoad",
+            "",
+            false,
+            "",
+            "SP::Ph1::SSN::ImpedanceLoad"};
   if (kind.contains(QStringLiteral("load"), Qt::CaseInsensitive))
-    return {"Load", "SP::Ph1::Load", "", ""};
+    return {"Load", "SP::Ph1::Load", "", "",
+            "",     false,           "", "SP::Ph1::SSN::ImpedanceLoad"};
   if (kind.contains(QStringLiteral("synchronous-generator"),
                     Qt::CaseInsensitive) ||
       kind == QStringLiteral("ssn-synchronous-generator"))
@@ -122,7 +160,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("ssn-synchronous-generator"),
             kind == QStringLiteral("ssn-synchronous-generator")
                 ? "Synchronous generator · SSN"
-                : ""};
+                : "",
+            "SP::Ph1::SSN::PQInjection"};
   if (kind == QStringLiteral("ssn-gfm"))
     return {"Grid-forming converter",
             "SP::Ph1::SynchronGenerator",
@@ -130,7 +169,8 @@ Mapping mappingFor(const QString &kind) {
             "EMT::Ph3::SSN_GFM",
             "Converters",
             true,
-            "Grid-forming converter · SSN"};
+            "Grid-forming converter · SSN",
+            "SP::Ph1::SSN::PQInjection"};
   if (kind.startsWith(QStringLiteral("ssn-gfl")))
     return {"Grid-following converter",
             "SP::Ph1::SynchronGenerator",
@@ -139,7 +179,8 @@ Mapping mappingFor(const QString &kind) {
                                                     : "EMT::Ph3::SSN_GFL",
             "Converters",
             kind == QStringLiteral("ssn-gfl"),
-            "Grid-following converter · SSN"};
+            "Grid-following converter · SSN",
+            "SP::Ph1::SSN::PQInjection"};
   if (kind == QStringLiteral("vsi-state-space"))
     return {"Grid-following converter",
             "SP::Ph1::SynchronGenerator",
@@ -153,7 +194,9 @@ Mapping mappingFor(const QString &kind) {
             "DP::Ph3::SSN::Switch",
             "EMT::Ph3::SSN::Switch",
             kind == QStringLiteral("switch") ? "Switches" : "",
-            kind == QStringLiteral("switch")};
+            kind == QStringLiteral("switch"),
+            "",
+            "SP::Ph1::SSN::Switch"};
   if (kind.contains(QStringLiteral("resistor"), Qt::CaseInsensitive) ||
       kind == QStringLiteral("shunt"))
     return {"Resistor",
@@ -161,7 +204,9 @@ Mapping mappingFor(const QString &kind) {
             "DP::Ph3::SSN::Resistor",
             "EMT::Ph3::SSN::Resistor",
             kind == QStringLiteral("resistor") ? "Passives" : "",
-            kind == QStringLiteral("resistor")};
+            kind == QStringLiteral("resistor"),
+            "",
+            "SP::Ph1::SSN::Resistor"};
   return {"", "", "", ""};
 }
 } // namespace
@@ -171,6 +216,7 @@ QVariantMap componentModelMapping(const QString &kind) {
   const QString pf = QString::fromLatin1(mapping.pf);
   const QString dp = QString::fromLatin1(mapping.dpSsn);
   const QString emt = QString::fromLatin1(mapping.emtSsn);
+  const QString sp = QString::fromLatin1(mapping.spSsn);
   QStringList domains;
   if (!pf.isEmpty())
     domains << QStringLiteral("PF");
@@ -178,11 +224,14 @@ QVariantMap componentModelMapping(const QString &kind) {
     domains << QStringLiteral("DP");
   if (!emt.isEmpty())
     domains << QStringLiteral("EMT");
+  if (!sp.isEmpty())
+    domains << QStringLiteral("SP");
   return {{QStringLiteral("physicalType"),
            QString::fromLatin1(mapping.physicalType)},
           {QStringLiteral("pfModel"), pf},
           {QStringLiteral("dpSsnModel"), dp},
           {QStringLiteral("emtSsnModel"), emt},
+          {QStringLiteral("spSsnModel"), sp},
           {QStringLiteral("paletteGroup"),
            QString::fromLatin1(mapping.paletteGroup)},
           {QStringLiteral("primaryPalette"), mapping.primaryPalette},
@@ -199,6 +248,8 @@ QString componentModelForDomain(const QString &kind, const QString &domain) {
     return QString::fromLatin1(mapping.dpSsn);
   if (domain == QStringLiteral("EMT"))
     return QString::fromLatin1(mapping.emtSsn);
+  if (domain == QStringLiteral("SP"))
+    return QString::fromLatin1(mapping.spSsn);
   return {};
 }
 

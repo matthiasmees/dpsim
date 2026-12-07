@@ -1,5 +1,18 @@
 # DPsim GUI development goal
 
+## Register single-phase SSN model counterparts (2026-12-08)
+
+The component registry now keeps PF model selections separate from SP SSN
+selections. Existing single-phase SSN source, π-line, resistor, capacitor,
+inductor, impedance-load, series-RLC, switch, and P/Q-injection classes are
+published as SP-domain candidates for the shared canvas model kinds. The
+advanced component tooltip shows the SP mapping. The SP π-line was added as a
+composite from the same SSN primitives and its MNA voltage/current were
+compared against the legacy single-phase π-line. The model library and GUI
+target build. The canvas verifier currently reports a pre-existing Settings
+Escape assertion failure; the new SP runner and simulation-mode integration
+remain outstanding.
+
 ## Validate built-in IEEE 9-bus DP/EMT (2026-12-06)
 
 The native IEEE9 case now exposes PF, DP, and EMT through the existing

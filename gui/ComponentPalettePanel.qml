@@ -125,7 +125,7 @@ Rectangle {
 					Rectangle { width: 28; height: 28; radius: 5; color: palettePanel.accentSoftColor
 						Label { anchors.centerIn: parent; text: modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E"))); color: palettePanel.accentColor; font.pixelSize: 9; font.weight: Font.Bold }
 					}
-					Label { text: palettePanel.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title); color: palettePanel.textColor; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nPF: " + (modelData.pfModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") }
+					Label { text: palettePanel.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title); color: palettePanel.textColor; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nPF: " + (modelData.pfModel || "unsupported") + "\nSP SSN: " + (modelData.spSsnModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") }
 					Label { text: "⠿"; color: palettePanel.mutedColor; font.pixelSize: 16 }
 				}
 				MouseArea {

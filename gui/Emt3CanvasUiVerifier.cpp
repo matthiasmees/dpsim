@@ -3,6 +3,7 @@
 #include "Emt3CanvasUiVerifier.h"
 
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+#include "ComponentModelRegistry.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "GuiController.h"
 #include "GuiQmlTestSupport.h"
@@ -109,22 +110,22 @@ int verifyEmt3CanvasUi(GuiController &controller,
       window ? window->findChild<QObject *>(QStringLiteral("fileMenu"))
              : nullptr;
   QObject *importGridMenuItem =
-      fileMenu ? fileMenu->findChild<QObject *>(
-                     QStringLiteral("importGridMenuItem"))
-               : nullptr;
+      fileMenu
+          ? fileMenu->findChild<QObject *>(QStringLiteral("importGridMenuItem"))
+          : nullptr;
   QObject *importCppMenuItem =
       fileMenu ? fileMenu->findChild<QObject *>(
                      QStringLiteral("importDpsimCppMenuItem"))
                : nullptr;
   QObject *exportCimMenuItem =
-      fileMenu ? fileMenu->findChild<QObject *>(
-                     QStringLiteral("exportCimMenuItem"))
-               : nullptr;
+      fileMenu
+          ? fileMenu->findChild<QObject *>(QStringLiteral("exportCimMenuItem"))
+          : nullptr;
   const bool simulationMenuRemoved =
-      !window || (!findVisualItem(window->contentItem(),
-                                  QStringLiteral("simulationMenuButton")) &&
-                  !window->findChild<QObject *>(
-                      QStringLiteral("simulationMenu")));
+      !window ||
+      (!findVisualItem(window->contentItem(),
+                       QStringLiteral("simulationMenuButton")) &&
+       !window->findChild<QObject *>(QStringLiteral("simulationMenu")));
   fileMenuReady = fileMenu && fileMenu->property("visible").toBool() &&
                   importGridMenuItem && importCppMenuItem &&
                   exportCimMenuItem && simulationMenuRemoved && canvas &&
@@ -641,14 +642,13 @@ int verifyEmt3CanvasUi(GuiController &controller,
           value.toMap().value(QStringLiteral("templateId")).toString());
     networkLibraryModeFilterWorks =
         modeFilterInvoked && !dynamicExamples.isEmpty() &&
-        std::all_of(
-            dynamicExamples.cbegin(), dynamicExamples.cend(),
-            [](const QVariant &value) {
-              const QVariantMap entry = value.toMap();
-              return entry.value(QStringLiteral("availableModes"))
-                         .toStringList()
-                         .contains(QStringLiteral("DP"));
-            });
+        std::all_of(dynamicExamples.cbegin(), dynamicExamples.cend(),
+                    [](const QVariant &value) {
+                      const QVariantMap entry = value.toMap();
+                      return entry.value(QStringLiteral("availableModes"))
+                          .toStringList()
+                          .contains(QStringLiteral("DP"));
+                    });
     networkLibrary->setProperty("networkLibraryModeFilter",
                                 QStringLiteral("Any mode"));
   }
@@ -739,6 +739,31 @@ int verifyEmt3CanvasUi(GuiController &controller,
   int ssnPaletteCount = 0;
   bool uniquePrimaryPhysicalTypes = true;
   bool registryCoverageReady = true;
+  const bool spSsnRegistryReady =
+      componentModelForDomain(QStringLiteral("network-injection"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("ssn-pi-line"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::PiLine") &&
+      componentModelForDomain(QStringLiteral("capacitor"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::Capacitor") &&
+      componentModelForDomain(QStringLiteral("inductor"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::Inductor") &&
+      componentModelForDomain(QStringLiteral("resistor"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::Resistor") &&
+      componentModelForDomain(QStringLiteral("ssn-impedance-load"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::ImpedanceLoad") &&
+      componentModelForDomain(QStringLiteral("ssn-gfl"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::PQInjection") &&
+      componentModelForDomain(QStringLiteral("ssn-gfm"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::PQInjection");
   for (const QVariant &entry : componentCatalog) {
     const QVariantMap descriptor = entry.toMap();
     const QString dpSsnModel =
@@ -771,7 +796,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       palette ? palette->property("count").toInt() : 0;
   const bool physicalPaletteReady =
       palette && canvas && primaryCount == 14 && uniquePrimaryPhysicalTypes &&
-      registryCoverageReady && defaultPaletteCount == primaryCount + 1 &&
+      registryCoverageReady && spSsnRegistryReady &&
+      defaultPaletteCount == primaryCount + 1 &&
       findVisualItem(window->contentItem(),
                      QStringLiteral("componentPaletteBlock-bus")) &&
       window->findChild<QObject *>(
