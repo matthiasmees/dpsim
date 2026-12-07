@@ -13,6 +13,7 @@
 #include <dpsim-models/EMT/EMT_DC_SSN_Inductor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
 
 using namespace CPS;
@@ -87,6 +88,92 @@ void validateInvalidParameters() {
         currentSource->setParameters(std::numeric_limits<Real>::quiet_NaN());
       },
       "Non-finite DC SSN source current");
+
+  auto switchComponent = EMT::DC::SSN::Switch::make("invalid_switch");
+  requireInvalidParameter([&] { switchComponent->setParameters(0.0, 1.0); },
+                          "Zero DC SSN switch open resistance");
+}
+
+Real runSwitchLoad(Bool closed) {
+  constexpr Real supplyVoltage = 12.0;
+  constexpr Real openResistance = 1e8;
+  constexpr Real closedResistance = 1e-3;
+  constexpr Real loadResistance = 5.0;
+
+  auto supplyNode = EMT::SimNode::make(
+      closed ? "closed_switch_supply" : "open_switch_supply", PhaseType::DC);
+  auto loadNode = EMT::SimNode::make(
+      closed ? "closed_switch_load" : "open_switch_load", PhaseType::DC);
+  auto source = EMT::DC::VoltageSource::make(closed ? "closed_switch_source"
+                                                    : "open_switch_source");
+  source->setParameters(supplyVoltage);
+  source->connect({EMT::SimNode::GND, supplyNode});
+
+  auto switchComponent = EMT::DC::SSN::Switch::make(closed ? "closed_dc_switch"
+                                                           : "open_dc_switch");
+  switchComponent->setParameters(openResistance, closedResistance, closed);
+  switchComponent->connect({supplyNode, loadNode});
+
+  auto load = EMT::DC::SSN::Resistor::make(
+      closed ? "closed_switch_load_resistor" : "open_switch_load_resistor");
+  load->setParameters(loadResistance);
+  load->connect({EMT::SimNode::GND, loadNode});
+
+  SystemTopology system(0.0, SystemNodeList{supplyNode, loadNode},
+                        SystemComponentList{source, switchComponent, load});
+  Simulation simulation(closed ? "EMT_DC_SSN_SWITCH_CLOSED"
+                               : "EMT_DC_SSN_SWITCH_OPEN",
+                        Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::EMT);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-4);
+  simulation.run();
+  return load->intfCurrent()(0, 0);
+}
+
+void validateSwitch() {
+  constexpr Real supplyVoltage = 12.0;
+  constexpr Real openResistance = 1e8;
+  constexpr Real closedResistance = 1e-3;
+  constexpr Real loadResistance = 5.0;
+  requireNear(runSwitchLoad(true),
+              supplyVoltage / (loadResistance + closedResistance), 1e-10,
+              "Closed DC SSN switch load current");
+  requireNear(runSwitchLoad(false),
+              supplyVoltage / (loadResistance + openResistance), 1e-12,
+              "Open DC SSN switch leakage current");
+
+  auto supplyNode =
+      EMT::SimNode::make("transition_switch_supply", PhaseType::DC);
+  auto loadNode = EMT::SimNode::make("transition_switch_load", PhaseType::DC);
+  auto source = EMT::DC::VoltageSource::make("transition_switch_source");
+  source->setParameters(supplyVoltage);
+  source->connect({EMT::SimNode::GND, supplyNode});
+  auto switchComponent = EMT::DC::SSN::Switch::make("transition_dc_switch");
+  switchComponent->setParameters(openResistance, closedResistance, true);
+  switchComponent->connect({supplyNode, loadNode});
+  auto load = EMT::DC::SSN::Resistor::make("transition_switch_load_resistor");
+  load->setParameters(loadResistance);
+  load->connect({EMT::SimNode::GND, loadNode});
+  SystemTopology system(0.0, SystemNodeList{supplyNode, loadNode},
+                        SystemComponentList{source, switchComponent, load});
+  Simulation simulation("EMT_DC_SSN_SWITCH_TRANSITION", Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::EMT);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(3e-4);
+  simulation.start();
+  simulation.step();
+  requireNear(load->intfCurrent()(0, 0),
+              supplyVoltage / (loadResistance + closedResistance), 1e-10,
+              "DC SSN switch closed before switching");
+  switchComponent->openSwitch();
+  simulation.step();
+  requireNear(load->intfCurrent()(0, 0),
+              supplyVoltage / (loadResistance + openResistance), 1e-12,
+              "DC SSN switch open after switching");
+  simulation.stop();
 }
 
 Sample runRC(Real targetTime, Real timeStep, Real sourceVoltage,
@@ -573,6 +660,7 @@ void validatePiLineTransient() {
 int main() {
   try {
     validateInvalidParameters();
+    validateSwitch();
     validateResistorAndSources();
     validateRC();
     validateRL();

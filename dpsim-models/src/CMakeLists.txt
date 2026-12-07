@@ -127,6 +127,7 @@ list(APPEND MODELS_SOURCES
 	EMT/EMT_DC_SSN_PiLine.cpp
 	EMT/EMT_DC_SSN_TheveninSource.cpp
 	EMT/EMT_DC_SSN_CurrentSource.cpp
+	EMT/EMT_DC_SSN_Switch.cpp
 
 	EMT/EMT_Ph1_Capacitor.cpp
 	EMT/EMT_Ph1_CurrentSource.cpp

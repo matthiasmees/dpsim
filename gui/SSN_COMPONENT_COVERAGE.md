@@ -259,9 +259,11 @@ Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
 the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive
 signs, analytic RC/RL responses, and PiLine steady-state and source-step
 responses. Added a scalar affine SSN Thevenin source with a finite series
-resistance and an ideal affine SSN current source. Focused source/load tests
-compare source terminal values and power signs against the existing source
-classes and check invalid parameters. The built-in
+resistance, an ideal affine SSN current source, and a variable-conductance SSN
+switch. Focused source/load tests compare source terminal values and power
+signs against the existing source classes and check invalid parameters. The
+switch test checks open and closed load current and verifies that an open
+command during a run changes network current on the next step. The built-in
 `EMT_DC_PiLine_SourceStep` example now uses SSN Thevenin, resistor, and PiLine
 models and converges to the analytical final current and voltages within
 2.4e-5 V and 2e-5 A. The ideal DC voltage-source class remains non-SSN. These
