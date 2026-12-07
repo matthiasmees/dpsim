@@ -78,6 +78,59 @@ Complex SP::Ph1::SSN::CurrentSource::currentAt(Complex terminalVoltage,
   return SSNTypeV2T::currentAt(terminalVoltage, omega);
 }
 
+SP::Ph1::SSN::PQInjection::PQInjection(String uid, String name,
+                                       Logger::Level logLevel)
+    : SSNTypeV2T(uid, name, logLevel),
+      mActivePower(mAttributes->create<Real>("P")),
+      mReactivePower(mAttributes->create<Real>("Q")),
+      mNominalVoltage(mAttributes->create<Complex>("V_nom")),
+      mCurrentReference(mAttributes->create<Complex>("I_ref")) {
+  **mActivePower = 0.0;
+  **mReactivePower = 0.0;
+  **mNominalVoltage = Complex(1.0, 0.0);
+  **mCurrentReference = Complex(0.0, 0.0);
+}
+
+SimPowerComp<Complex>::Ptr SP::Ph1::SSN::PQInjection::clone(String name) {
+  auto copy = SharedFactory<PQInjection>::make(name, mLogLevel);
+  copy->setParameters(**mActivePower, **mReactivePower, **mNominalVoltage);
+  return copy;
+}
+
+void SP::Ph1::SSN::PQInjection::setParameters(Real activePowerW,
+                                              Real reactivePowerVar,
+                                              Complex nominalVoltage) {
+  if (!Math::isFinite(activePowerW) || !Math::isFinite(reactivePowerVar) ||
+      !Math::isFinite(nominalVoltage) ||
+      std::abs(nominalVoltage) <= std::numeric_limits<Real>::epsilon())
+    throw std::invalid_argument(
+        "SP SSN P/Q injection requires finite powers and a nonzero finite "
+        "nominal voltage.");
+
+  const Complex apparentPower(activePowerW, reactivePowerVar);
+  // The terminal current follows the passive component direction from
+  // terminal 0 to terminal 1. Negate the generator current so positive P/Q
+  // denote injection into the connected bus.
+  const Complex currentReference = -std::conj(apparentPower / nominalVoltage);
+  if (!Math::isFinite(currentReference))
+    throw std::invalid_argument(
+        "SP SSN P/Q injection produces a non-finite current.");
+
+  MatrixComp a(0, 0), b(0, 1), c(1, 0), d(1, 1), e(0, 1), f(1, 1);
+  d(0, 0) = Complex(0.0, 0.0);
+  f(0, 0) = currentReference;
+  SSNTypeV2T::setParameters(a, b, c, d, e, f);
+  **mActivePower = activePowerW;
+  **mReactivePower = reactivePowerVar;
+  **mNominalVoltage = nominalVoltage;
+  **mCurrentReference = currentReference;
+}
+
+Complex SP::Ph1::SSN::PQInjection::currentAt(Complex terminalVoltage,
+                                             Real omega) {
+  return SSNTypeV2T::currentAt(terminalVoltage, omega);
+}
+
 SP::Ph1::SSN::Resistor::Resistor(String uid, String name,
                                  Logger::Level logLevel)
     : SSNTypeV2T(uid, name, logLevel),

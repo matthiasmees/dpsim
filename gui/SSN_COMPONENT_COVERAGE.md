@@ -246,14 +246,16 @@ the process ID so parallel invocations do not collide in their CSV output.
 Added standalone `SP::Ph1::SSN` resistor, inductor, capacitor, switch, and
 series-RLC components plus a P/Q-derived impedance load on the existing
 V-type/I-type state-space bases. The V-type base now supports affine state and
-output offsets; `SP::Ph1::SSN::TheveninSource` models `i = (v - Vref)/R`, and
-`SP::Ph1::SSN::CurrentSource` models a constant terminal current. Both offset
-types are stamped into the MNA right-hand side. The focused
+output offsets; `SP::Ph1::SSN::TheveninSource` models `i = (v - Vref)/R`,
+`SP::Ph1::SSN::CurrentSource` models a constant terminal current, and
+`SP::Ph1::SSN::PQInjection` converts configured P/Q at a nominal phasor voltage
+to a constant bus-injection current with positive generation sign. Affine
+source offsets are stamped into the MNA right-hand side. The focused
 `SP_Ph1_SSN_Primitives_Validation` executable compares passive admittances
 with the legacy SP component parameterizations, checks invalid parameters,
-and runs Thevenin/load and current-source/load MNA circuits against analytic
-bus voltages. SP is not yet registered as a GUI simulation mode; the MNA checks
-cover only source/load network slices.
+checks the P/Q injection equation, and runs Thevenin/load and current-source/
+load MNA circuits against analytic bus voltages. SP is not yet registered as a
+GUI simulation mode; the MNA checks cover only source/load network slices.
 
 Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
 the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive

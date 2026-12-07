@@ -43,6 +43,27 @@ private:
   const Attribute<Complex>::Ptr mCurrentReference;
 };
 
+/// Single-phase constant-PQ source represented by its nominal-voltage phasor current.
+class PQInjection final : public SP::Ph1::SSNTypeV2T,
+                          public SharedFactory<PQInjection> {
+public:
+  using SharedFactory<PQInjection>::make;
+  PQInjection(String uid, String name,
+              Logger::Level logLevel = Logger::Level::off);
+  PQInjection(String name, Logger::Level logLevel = Logger::Level::off)
+      : PQInjection(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real activePowerW, Real reactivePowerVar,
+                     Complex nominalVoltage);
+  Complex currentAt(Complex terminalVoltage, Real omega);
+
+private:
+  const Attribute<Real>::Ptr mActivePower;
+  const Attribute<Real>::Ptr mReactivePower;
+  const Attribute<Complex>::Ptr mNominalVoltage;
+  const Attribute<Complex>::Ptr mCurrentReference;
+};
+
 /// Single-phase resistor expressed as a stateless SSN voltage-current map.
 class Resistor final : public SP::Ph1::SSNTypeV2T,
                        public SharedFactory<Resistor> {

@@ -110,6 +110,7 @@ int main() {
   constexpr Real tolerance = 1.e-10;
 
   SP::Ph1::SSN::TheveninSource ssnSource("ssn-source");
+  SP::Ph1::SSN::PQInjection ssnPqInjection("ssn-pq-injection");
   SP::Ph1::SSN::Resistor ssnR("ssn-r");
   SP::Ph1::SSN::Inductor ssnL("ssn-l");
   SP::Ph1::SSN::Capacitor ssnC("ssn-c");
@@ -123,6 +124,9 @@ int main() {
   SP::Ph1::Load legacyLoad("legacy-load");
 
   ssnSource.setParameters(sourceReference, sourceResistance);
+  const Complex pqNominalVoltage = std::polar(400.0, 0.15);
+  ssnPqInjection.setParameters(loadActivePower, loadReactivePower,
+                               pqNominalVoltage);
   ssnR.setParameters(resistance);
   ssnL.setParameters(inductance);
   ssnC.setParameters(capacitance);
@@ -146,6 +150,15 @@ int main() {
                expectedSourceCurrent) > tolerance) {
     std::cerr << "SP SSN Thevenin source current does not match its terminal "
                  "equation.\n";
+    return 1;
+  }
+  const Complex injectedPower =
+      -pqNominalVoltage *
+      std::conj(ssnPqInjection.currentAt(pqNominalVoltage, omega));
+  if (std::abs(injectedPower - Complex(loadActivePower, loadReactivePower)) >
+      tolerance) {
+    std::cerr << "SP SSN P/Q source does not inject its configured nominal "
+                 "complex power.\n";
     return 1;
   }
   if (std::abs(ssnR.admittanceAt(omega) - expectedR) > tolerance ||
@@ -186,6 +199,10 @@ int main() {
       !rejectsInvalidParameter(
           [&] { ssnSource.setParameters(sourceReference, 0.); }) ||
       !rejectsInvalidParameter([&] {
+        ssnPqInjection.setParameters(loadActivePower, loadReactivePower,
+                                     Complex(0.0, 0.0));
+      }) ||
+      !rejectsInvalidParameter([&] {
         SP::Ph1::SSN::CurrentSource invalidSource("invalid-current");
         invalidSource.setParameters(
             Complex(std::numeric_limits<Real>::infinity(), 0.0));
@@ -207,7 +224,8 @@ int main() {
   }
 
   std::cout
-      << "SP SSN Thevenin/current sources and passives pass analytic terminal, "
+      << "SP SSN Thevenin/current/PQ sources and passives pass analytic "
+         "terminal, "
          "MNA load-line, legacy-admittance, and invalid-parameter checks.\n";
   return 0;
 }
