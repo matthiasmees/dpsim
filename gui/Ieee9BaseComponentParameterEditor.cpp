@@ -8,6 +8,37 @@
 #include <cmath>
 
 namespace Ieee9BaseComponentParameterEditor {
+bool supports(const QVariantMap &component, const QString &key) {
+  const QString componentKind =
+      component.value(QStringLiteral("kind")).toString();
+  const QSet<QString> supported =
+      componentKind == QStringLiteral("load")
+          ? QSet<QString>{QStringLiteral("activePowerMw"),
+                          QStringLiteral("reactivePowerMvar")}
+      : componentKind == QStringLiteral("line")
+          ? QSet<QString>{QStringLiteral("resistanceOhm"),
+                          QStringLiteral("inductanceH"),
+                          QStringLiteral("capacitanceF"),
+                          QStringLiteral("conductanceS")}
+      : componentKind == QStringLiteral("transformer")
+          ? QSet<QString>{QStringLiteral("nominalVoltagePrimaryV"),
+                          QStringLiteral("nominalVoltageSecondaryV"),
+                          QStringLiteral("ratioAbs"),
+                          QStringLiteral("resistanceOhm"),
+                          QStringLiteral("inductanceH")}
+      : componentKind == QStringLiteral("source")
+          ? QSet<QString>{QStringLiteral("activePowerKw"),
+                          QStringLiteral("voltageV"),
+                          QStringLiteral("ratedPowerKVA")}
+          : QSet<QString>{};
+  if (componentKind == QStringLiteral("source") &&
+      key == QStringLiteral("activePowerKw") &&
+      component.value(QStringLiteral("busType")).toString() ==
+          QStringLiteral("Slack"))
+    return false;
+  return supported.contains(key);
+}
+
 ComponentParameterEditResult apply(QVariantMap &configuration,
                                    const QString &componentId,
                                    const QString &key, double value) {
@@ -20,33 +51,8 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
       continue;
     const QString componentKind =
         component.value(QStringLiteral("kind")).toString();
-    const QSet<QString> supported =
-        componentKind == QStringLiteral("load")
-            ? QSet<QString>{QStringLiteral("activePowerMw"),
-                            QStringLiteral("reactivePowerMvar")}
-        : componentKind == QStringLiteral("line")
-            ? QSet<QString>{QStringLiteral("resistanceOhm"),
-                            QStringLiteral("inductanceH"),
-                            QStringLiteral("capacitanceF"),
-                            QStringLiteral("conductanceS")}
-        : componentKind == QStringLiteral("transformer")
-            ? QSet<QString>{QStringLiteral("nominalVoltagePrimaryV"),
-                            QStringLiteral("nominalVoltageSecondaryV"),
-                            QStringLiteral("ratioAbs"),
-                            QStringLiteral("resistanceOhm"),
-                            QStringLiteral("inductanceH")}
-        : componentKind == QStringLiteral("source")
-            ? QSet<QString>{QStringLiteral("activePowerKw"),
-                            QStringLiteral("voltageV"),
-                            QStringLiteral("ratedPowerKVA")}
-            : QSet<QString>{};
-    if (componentKind == QStringLiteral("source") &&
-        key == QStringLiteral("activePowerKw") &&
-        component.value(QStringLiteral("busType")).toString() ==
-            QStringLiteral("Slack"))
-      return {};
     const bool signedReactivePower = key == QStringLiteral("reactivePowerMvar");
-    if (!supported.contains(key) || (!signedReactivePower && value < 0.0) ||
+    if (!supports(component, key) || (!signedReactivePower && value < 0.0) ||
         std::abs(value) > 1e12 ||
         ((key.contains(QStringLiteral("Voltage")) ||
           key == QStringLiteral("voltageV") ||

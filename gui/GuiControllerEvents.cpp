@@ -16,7 +16,6 @@ int GuiController::addCanvasEvent(const QString &type) {
       m_model.configuration.value(QStringLiteral("events")).toList();
   events.push_back(result.event);
   m_model.configuration.insert(QStringLiteral("events"), events);
-  invalidateResults();
   emit configurationChanged();
   appendLog(result.message);
   return events.size() - 1;
@@ -35,13 +34,11 @@ void GuiController::updateCanvasEvent(int index, const QString &key,
                                       const QVariant &value) {
   if (!CanvasEventEditor::update(m_model.configuration, index, key, value))
     return;
-  invalidateResults();
   emit configurationChanged();
 }
 
 void GuiController::removeCanvasEvent(int index) {
   if (!CanvasEventEditor::remove(m_model.configuration, index))
     return;
-  invalidateResults();
   emit configurationChanged();
 }

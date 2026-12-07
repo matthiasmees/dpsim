@@ -547,11 +547,15 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
   for (std::size_t i = 0; i < loads.size(); ++i) {
     const auto suffix = std::to_string(i + 1);
     if (inductionMotors[i]) {
-      if (spec.logPower) {
+      if (spec.logPowerMeasurements) {
         logger->logAttribute("p_load" + suffix,
                              inductionMotors[i]->attribute("active_power"));
         logger->logAttribute("q_load" + suffix,
                              inductionMotors[i]->attribute("reactive_power"));
+        logger->logAttribute("measure_v_load" + suffix,
+                             inductionMotors[i]->attribute("v_intf"));
+        logger->logAttribute("measure_i_load" + suffix,
+                             inductionMotors[i]->attribute("i_intf"));
       }
       if (spec.logDeviceState) {
         logger->logAttribute("mechanical_speed_" + inductionMotors[i]->name(),
@@ -563,10 +567,16 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
     }
     if (!loads[i])
       continue;
-    if (spec.logPower) {
+    if (spec.logPowerSetpoints) {
       logger->logAttribute("p_load" + suffix, loads[i]->mActivePowerAttribute);
       logger->logAttribute("q_load" + suffix,
                            loads[i]->mReactivePowerAttribute);
+    }
+    if (spec.logPowerMeasurements) {
+      logger->logAttribute("measure_v_load" + suffix,
+                           loads[i]->attribute("v_intf"));
+      logger->logAttribute("measure_i_load" + suffix,
+                           loads[i]->attribute("i_intf"));
     }
     if (spec.logComponentCurrents)
       logger->logAttribute("i_" + loads[i]->name(),
@@ -588,7 +598,7 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
         logger->logAttribute("controller_" + converter->name() + "_" + state,
                              converter->attribute("state_" + state));
     }
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + converter->name() + "_inst",
                            converter->attribute("active_power"));
       logger->logAttribute("q_" + converter->name() + "_inst",
@@ -616,7 +626,7 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
         logger->logAttribute("controller_" + converter->name() + "_" + state,
                              converter->attribute("state_" + state));
     }
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + converter->name() + "_inst",
                            converter->attribute("active_power"));
       logger->logAttribute("q_" + converter->name() + "_inst",
@@ -627,7 +637,7 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
                            converter->attribute("grid_frequency"));
   }
   for (const auto &converter : stateSpaceGridFollowingConverters) {
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + converter->name() + "_inst",
                            converter->attribute("p_inst"));
       logger->logAttribute("q_" + converter->name() + "_inst",

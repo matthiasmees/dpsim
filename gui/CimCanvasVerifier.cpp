@@ -5,6 +5,7 @@
 #include "DpsimNetworkCaseSpec.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiController.h"
+#include "GuiQmlTestSupport.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -46,6 +47,21 @@ namespace GuiCimCanvasVerifier {
 int run(QObject *root, GuiController &controller,
         const QStringList &arguments) {
   try {
+    QObject *geometryState =
+        root ? root->property("canvasGeometryState").value<QObject *>()
+             : nullptr;
+    QObject *selectionState =
+        root ? root->property("canvasSelectionState").value<QObject *>()
+             : nullptr;
+    QObject *propertiesEditorState =
+        root ? root->property("propertiesEditorState").value<QObject *>()
+             : nullptr;
+    QObject *viewportState =
+        root ? root->property("canvasViewportState").value<QObject *>()
+             : nullptr;
+    QObject *scheduledEventsState =
+        root ? root->property("scheduledEventsState").value<QObject *>()
+             : nullptr;
     const bool expectIncompleteProfileGuidance =
         arguments.contains(QStringLiteral("--expect-incomplete-cim-guidance"));
     struct SymbolStyleRestore {
@@ -171,16 +187,13 @@ int run(QObject *root, GuiController &controller,
       throw std::runtime_error(
           "The imported CIM Qt canvas did not finish its auto layout.");
 
-    const auto invokeRoot = [root](const char *method) {
-      QVariant value;
-      if (!QMetaObject::invokeMethod(root, method,
-                                     Q_RETURN_ARG(QVariant, value)))
-        throw std::runtime_error(
-            (std::string("Could not read canvas ") + method + ".").c_str());
-      return value;
-    };
-    const QVariantList buses = invokeRoot("diagramBuses").toList();
-    const QVariantList blocks = invokeRoot("componentBlocks").toList();
+    QVariantList buses;
+    QVariantList blocks;
+    if (!GuiQmlTestSupport::readNetworkDocumentSnapshot(
+            root, "diagramBusesSnapshot", &buses) ||
+        !GuiQmlTestSupport::readNetworkDocumentSnapshot(
+            root, "componentBlocksSnapshot", &blocks))
+      throw std::runtime_error("Could not read the network document snapshot.");
     const int captureIndex =
         arguments.indexOf(QStringLiteral("--capture-cim-canvas"));
     if (captureIndex >= 0) {
@@ -191,7 +204,7 @@ int run(QObject *root, GuiController &controller,
       if (window)
         window->resize(1920, 1080);
       QCoreApplication::processEvents(QEventLoop::AllEvents, 300);
-      QMetaObject::invokeMethod(root, "applyCanvasViewFit");
+      QMetaObject::invokeMethod(viewportState, "applyCanvasViewFit");
       QElapsedTimer loaderDeadline;
       loaderDeadline.start();
       const qsizetype expectedSymbols = buses.size() + blocks.size();
@@ -246,7 +259,8 @@ int run(QObject *root, GuiController &controller,
         throw std::runtime_error(
             "Could not capture the imported CIM canvas window.");
     }
-    const bool largeNetworkView = invokeRoot("largeNetworkView").toBool();
+    const bool largeNetworkView =
+        root->property("largeNetworkViewCached").toBool();
     const QVariantMap configuration = controller.configuration();
     QObject *canvas =
         root->findChild<QObject *>(QStringLiteral("networkCanvas"));
@@ -355,7 +369,8 @@ int run(QObject *root, GuiController &controller,
         controller.setMode(dynamicMode);
         QVariant targetsValue;
         if (!QMetaObject::invokeMethod(
-                root, "eventTargets", Q_RETURN_ARG(QVariant, targetsValue),
+                scheduledEventsState, "eventTargets",
+                Q_RETURN_ARG(QVariant, targetsValue),
                 Q_ARG(QVariant, QVariant(QStringLiteral("setpoint")))))
           throw std::runtime_error(
               "Could not query imported CIM event targets.");
@@ -446,10 +461,11 @@ int run(QObject *root, GuiController &controller,
                                     " references an unknown terminal bus.")
                                        .c_str());
       QVariant symbol;
-      if (!QMetaObject::invokeMethod(
-              root, "componentArtworkName", Q_RETURN_ARG(QVariant, symbol),
-              Q_ARG(QVariant, QVariant(kind)), Q_ARG(QVariant, QVariant(title)),
-              Q_ARG(QVariant, QVariant(symbolKind))) ||
+      if (!QMetaObject::invokeMethod(geometryState, "componentArtworkName",
+                                     Q_RETURN_ARG(QVariant, symbol),
+                                     Q_ARG(QVariant, QVariant(kind)),
+                                     Q_ARG(QVariant, QVariant(title)),
+                                     Q_ARG(QVariant, QVariant(symbolKind))) ||
           symbol.toString().isEmpty())
         throw std::runtime_error(("CIM canvas component " + id.toStdString() +
                                   " has no IEC artwork for kind " +
@@ -476,13 +492,20 @@ int run(QObject *root, GuiController &controller,
     if (root->findChild<QObject *>(QStringLiteral("parameterTableDock")))
       throw std::runtime_error(
           "The parameter overview window was created during app startup.");
-    root->setProperty("parameterTableExpanded", true);
-    root->setProperty("parameterTableTabIndex", 0);
+    QObject *parameterTableState =
+        root->property("parameterTableState").value<QObject *>();
+    if (!parameterTableState)
+      throw std::runtime_error("The parameter table state is unavailable.");
+    parameterTableState->setProperty("windowVisible", true);
+    parameterTableState->setProperty("tabIndex", 0);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     auto *overviewWindow = qobject_cast<QQuickWindow *>(
         root->findChild<QObject *>(QStringLiteral("parameterTableDock")));
-    const QVariantList parameterRows =
-        invokeRoot("allParameterTableRows").toList();
+    QVariant parameterRowsValue;
+    if (!QMetaObject::invokeMethod(parameterTableState, "allParameterTableRows",
+                                   Q_RETURN_ARG(QVariant, parameterRowsValue)))
+      throw std::runtime_error("Could not read parameter table rows.");
+    const QVariantList parameterRows = parameterRowsValue.toList();
     const QStringList overviewCategories{
         QStringLiteral("Buses"),      QStringLiteral("Transformers"),
         QStringLiteral("Lines"),      QStringLiteral("Loads"),
@@ -570,12 +593,12 @@ int run(QObject *root, GuiController &controller,
       const QString category =
           firstEditableParameter.value(QStringLiteral("category")).toString();
       const int tabIndex = overviewCategories.indexOf(category);
-      root->setProperty("parameterTableTabIndex", tabIndex);
+      parameterTableState->setProperty("tabIndex", tabIndex);
       const QString rowId =
           firstEditableParameter.value(QStringLiteral("id")).toString();
       // The parameter table uses a virtualized list, so filter to the row
       // under test before inspecting its editor and exact-value tooltip.
-      root->setProperty("parameterTableSearch", rowId);
+      parameterTableState->setProperty("search", rowId);
       QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
       const QString key =
           firstEditableParameter.value(QStringLiteral("key")).toString();
@@ -607,12 +630,14 @@ int run(QObject *root, GuiController &controller,
               .toStdString());
 
     const auto propertyRowsExposeEditableKeys =
-        [root](const QVariantMap &component, const QStringList &keys) {
-          if (!QMetaObject::invokeMethod(root, "selectComponent",
+        [selectionState, propertiesEditorState](const QVariantMap &component,
+                                                const QStringList &keys) {
+          if (!QMetaObject::invokeMethod(selectionState, "selectComponent",
                                          Q_ARG(QVariant, QVariant(component))))
             return false;
           QVariant rowsValue;
-          if (!QMetaObject::invokeMethod(root, "selectedParameterRows",
+          if (!QMetaObject::invokeMethod(propertiesEditorState,
+                                         "selectedParameterRows",
                                          Q_RETURN_ARG(QVariant, rowsValue)))
             return false;
           const QVariantList rows = rowsValue.toList();
@@ -629,18 +654,11 @@ int run(QObject *root, GuiController &controller,
           return true;
         };
     const auto applyThroughPropertiesEditor =
-        [root](const QVariantMap &component, const QString &key, double value) {
-          QVariant result;
-          return QMetaObject::invokeMethod(
-                     root, "applyComponentValue",
-                     Q_RETURN_ARG(QVariant, result),
-                     Q_ARG(QVariant,
-                           QVariant(component.value(QStringLiteral("kind")))),
-                     Q_ARG(QVariant,
-                           QVariant(component.value(QStringLiteral("id")))),
-                     Q_ARG(QVariant, QVariant(key)),
-                     Q_ARG(QVariant, QVariant(value))) &&
-                 result.toBool();
+        [&controller](const QVariantMap &component, const QString &key,
+                      double value) {
+          return controller.setComponentValue(
+              component.value(QStringLiteral("kind")).toString(),
+              component.value(QStringLiteral("id")).toString(), key, value);
         };
 
     const auto sourceBlock =
@@ -861,7 +879,7 @@ int run(QObject *root, GuiController &controller,
             "The imported CIM shunt edit did not reach the shared simulation "
             "case model.");
       QVariant rotated;
-      if (!QMetaObject::invokeMethod(root, "rotateSelectedComponent",
+      if (!QMetaObject::invokeMethod(selectionState, "rotateSelectedComponent",
                                      Q_RETURN_ARG(QVariant, rotated)) ||
           !rotated.toBool())
         throw std::runtime_error(
@@ -903,8 +921,8 @@ int run(QObject *root, GuiController &controller,
       const double originalTransformerRatio =
           transformerForEdit.value(QStringLiteral("ratioAbs")).toDouble();
       const double editedTransformerRatio = originalTransformerRatio * 1.01;
-      root->setProperty("parameterTableTabIndex", 1);
-      root->setProperty("parameterTableSearch", transformerEditId);
+      parameterTableState->setProperty("tabIndex", 1);
+      parameterTableState->setProperty("search", transformerEditId);
       QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
       QQuickItem *transformerRatioCell =
           !transformerEditId.isEmpty()
@@ -958,7 +976,7 @@ int run(QObject *root, GuiController &controller,
                 .arg(editedTransformerRatio)
                 .toStdString());
     }
-    root->setProperty("parameterTableExpanded", false);
+    parameterTableState->setProperty("windowVisible", false);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     if (root->findChild<QObject *>(QStringLiteral("parameterTableDock")))
       throw std::runtime_error(
@@ -1029,17 +1047,17 @@ int run(QObject *root, GuiController &controller,
         rotationBlock.value(QStringLiteral("rotationDeg")).toInt();
     QVariant rotationAvailableValue;
     const bool rotationSelectionPrepared =
-        QMetaObject::invokeMethod(root, "selectComponent",
+        QMetaObject::invokeMethod(selectionState, "selectComponent",
                                   Q_ARG(QVariant, rotationBlock)) &&
         QMetaObject::invokeMethod(
-            root, "canRotateSelectedComponent",
+            selectionState, "canRotateSelectedComponent",
             Q_RETURN_ARG(QVariant, rotationAvailableValue)) &&
         rotationAvailableValue.toBool();
     QVariant rotationTriggeredValue;
     const bool rotationActionTriggered =
         rotationSelectionPrepared &&
         QMetaObject::invokeMethod(
-            root, "rotateSelectedComponent",
+            selectionState, "rotateSelectedComponent",
             Q_RETURN_ARG(QVariant, rotationTriggeredValue)) &&
         rotationTriggeredValue.toBool();
     const QVariantMap afterRotation = controller.configuration();

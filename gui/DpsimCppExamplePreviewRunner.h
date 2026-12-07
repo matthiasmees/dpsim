@@ -12,7 +12,7 @@ namespace DpsimCppExamplePreviewRunner {
 
 QVariantMap run(const QVariantMap &entry, const QString &target,
                 const QString &executable, const QString &symbolDirectory,
-                const QString &buildDirectory,
+                const QString &buildDirectory, bool useBuildExecutable,
                 const std::shared_ptr<std::atomic_bool> &stopRequested);
 
 } // namespace DpsimCppExamplePreviewRunner

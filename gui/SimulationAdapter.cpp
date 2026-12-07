@@ -10,6 +10,7 @@
 
 #include "DpsimNetworkRunner.h"
 #include "DpsimPowerFlow.h"
+#include "GuiDefaultNetworkConfiguration.h"
 #include "GuiPaths.h"
 
 #include <QFile>
@@ -73,7 +74,9 @@ QVariantList DpsimSimulationAdapter::templates() const {
             {"id", "ieee9-pf"},
             {"name", "IEEE 9-bus system"},
             {"source", "dpsim/examples/cxx/Examples.h · IEEE9::ScenarioConfig"},
-            {"modes", QStringList{"PF"}}},
+            {"modes", QStringList{"PF", "DP", "EMT"}},
+            {"initialConfiguration",
+             GuiDefaultNetworkConfiguration::ieee9Network()}},
         QVariantMap{{"id", "slack-piline-load"},
                     {"name", "Editable slack + PiLine + PQ network"},
                     {"source", "dpsim/examples/cxx/Circuits/"

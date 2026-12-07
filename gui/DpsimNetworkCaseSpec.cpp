@@ -38,7 +38,17 @@ CaseSpec parse(const QVariantMap &config) {
       loggingOptions.value(QStringLiteral("busVoltages"), true).toBool();
   spec.logComponentCurrents =
       loggingOptions.value(QStringLiteral("componentCurrents"), true).toBool();
-  spec.logPower = loggingOptions.value(QStringLiteral("power"), true).toBool();
+  spec.logPowerSetpoints =
+      loggingOptions
+          .value(QStringLiteral("powerSetpoints"),
+                 loggingOptions.value(QStringLiteral("power"), true))
+          .toBool();
+  spec.logPowerMeasurements =
+      loggingOptions
+          .value(QStringLiteral("powerMeasurements"),
+                 loggingOptions.value(QStringLiteral("power"), true))
+          .toBool();
+  spec.logPower = spec.logPowerSetpoints || spec.logPowerMeasurements;
   spec.logDeviceState =
       loggingOptions.value(QStringLiteral("deviceState"), true).toBool();
   spec.logControllerStates =
@@ -48,7 +58,7 @@ CaseSpec parse(const QVariantMap &config) {
   spec.logVoltagePhases =
       loggingOptions.value(QStringLiteral("voltagePhases"), true).toBool();
   spec.logCurrentRms =
-      loggingOptions.value(QStringLiteral("currentRms"), false).toBool();
+      loggingOptions.value(QStringLiteral("currentRms"), true).toBool();
   spec.logCurrentPhases =
       loggingOptions.value(QStringLiteral("currentPhases"), true).toBool();
   spec.voltage =
@@ -60,6 +70,8 @@ CaseSpec parse(const QVariantMap &config) {
       1000.0;
   spec.resistance =
       config.value(QStringLiteral("lineResistance"), 0.05).toDouble();
+  spec.basePower =
+      config.value(QStringLiteral("baseMVA"), 100.0).toDouble() * 1.0e6;
   spec.frequency =
       config.value(QStringLiteral("frequencyHz"), kFrequency).toDouble();
   spec.timeStep =

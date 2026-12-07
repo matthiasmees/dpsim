@@ -20,6 +20,8 @@ int verifyLoggingSettings() {
   const QStringList optionKeys{QStringLiteral("busVoltages"),
                                QStringLiteral("componentCurrents"),
                                QStringLiteral("power"),
+                               QStringLiteral("powerSetpoints"),
+                               QStringLiteral("powerMeasurements"),
                                QStringLiteral("deviceState"),
                                QStringLiteral("controllerStates"),
                                QStringLiteral("voltageRms"),

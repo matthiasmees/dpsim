@@ -28,6 +28,15 @@ int verifyBenchmarkSwitching(GuiController &controller,
   const QString originalBenchmarkSymbolStyle = controller.symbolStyle();
   controller.setSymbolStyle(QStringLiteral("IEC"));
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  QObject *geometryState =
+      window ? window->property("canvasGeometryState").value<QObject *>()
+             : nullptr;
+  QObject *selectionState =
+      window ? window->property("canvasSelectionState").value<QObject *>()
+             : nullptr;
+  QObject *networkDocumentState =
+      window ? window->property("networkDocumentStateOwner").value<QObject *>()
+             : nullptr;
   const double guiBlockSizeScale =
       window ? window->property("blockSizeScale").toDouble() : 1.0;
   QQuickItem *canvas =
@@ -56,11 +65,12 @@ int verifyBenchmarkSwitching(GuiController &controller,
       {QStringLiteral("x"), 0.3},
       {QStringLiteral("y"), 0.3},
       {QStringLiteral("rotationDeg"), 0}};
-  const auto terminalSide = [window, &terminalFixture](int terminal) {
+  const auto terminalSide = [window, geometryState,
+                             &terminalFixture](int terminal) {
     QVariant result;
     if (!window ||
         !QMetaObject::invokeMethod(
-            window, "componentPortSide", Q_RETURN_ARG(QVariant, result),
+            geometryState, "componentPortSide", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, QVariant::fromValue(terminalFixture)),
             Q_ARG(QVariant, terminal)))
       return -1;
@@ -74,12 +84,12 @@ int verifyBenchmarkSwitching(GuiController &controller,
   const bool rotationQueriesWorked =
       window &&
       QMetaObject::invokeMethod(
-          window, "componentPortSide",
+          geometryState, "componentPortSide",
           Q_RETURN_ARG(QVariant, rotatedTerminalZero),
           Q_ARG(QVariant, QVariant::fromValue(rotatedTerminalFixture)),
           Q_ARG(QVariant, 0)) &&
       QMetaObject::invokeMethod(
-          window, "componentPortSide",
+          geometryState, "componentPortSide",
           Q_RETURN_ARG(QVariant, rotatedTerminalOne),
           Q_ARG(QVariant, QVariant::fromValue(rotatedTerminalFixture)),
           Q_ARG(QVariant, 1));
@@ -98,7 +108,7 @@ int verifyBenchmarkSwitching(GuiController &controller,
     sharedRotationRulesCorrect =
         sharedRotationRulesCorrect && window &&
         QMetaObject::invokeMethod(
-            window, "busRotationSteps", Q_RETURN_ARG(QVariant, qmlSteps),
+            geometryState, "busRotationSteps", Q_RETURN_ARG(QVariant, qmlSteps),
             Q_ARG(QVariant, QVariant::fromValue(busFixture))) &&
         qmlSteps.toInt() == steps;
     for (int side = 0; side < 4; ++side) {
@@ -110,7 +120,7 @@ int verifyBenchmarkSwitching(GuiController &controller,
           sharedRotationRulesCorrect &&
           controller.rotatePortSide(side, rotation) == expectedSide &&
           QMetaObject::invokeMethod(
-              window, "rotatePortSide", Q_RETURN_ARG(QVariant, qmlSide),
+              geometryState, "rotatePortSide", Q_RETURN_ARG(QVariant, qmlSide),
               Q_ARG(QVariant, side), Q_ARG(QVariant, rotation)) &&
           qmlSide.toInt() == expectedSide &&
           controller.componentPortsAreVertical(false, rotation) ==
@@ -131,60 +141,67 @@ int verifyBenchmarkSwitching(GuiController &controller,
       validTerminalSides && rotationQueriesWorked &&
       rotatedTerminalZero.toInt() == rotatedSides[terminalZeroSide] &&
       rotatedTerminalOne.toInt() == rotatedSides[terminalOneSide];
-  const auto busPortsForRotation = [window](int rotation) {
+  const auto busPortsForRotation = [window, geometryState](int rotation) {
     const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
                               {QStringLiteral("x"), 0.5},
                               {QStringLiteral("y"), 0.5},
                               {QStringLiteral("rotationDeg"), rotation}};
     QVariant result;
-    if (!window || !QMetaObject::invokeMethod(
-                       window, "busPortIndices", Q_RETURN_ARG(QVariant, result),
-                       Q_ARG(QVariant, QVariant::fromValue(fixture))))
+    if (!window ||
+        !QMetaObject::invokeMethod(
+            geometryState, "busPortIndices", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, QVariant::fromValue(fixture))))
       return QVariantList{};
     return result.toList();
   };
-  const auto busPortSideFor = [window](int rotation, double x, double y) {
+  const auto busPortSideFor = [window, geometryState](int rotation, double x,
+                                                      double y) {
     const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
                               {QStringLiteral("x"), 0.5},
                               {QStringLiteral("y"), 0.5},
                               {QStringLiteral("rotationDeg"), rotation}};
     QVariant result;
-    if (!window || !QMetaObject::invokeMethod(
-                       window, "busPortSide", Q_RETURN_ARG(QVariant, result),
-                       Q_ARG(QVariant, QVariant::fromValue(fixture)),
-                       Q_ARG(QVariant, x), Q_ARG(QVariant, y)))
+    if (!window ||
+        !QMetaObject::invokeMethod(
+            geometryState, "busPortSide", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, QVariant::fromValue(fixture)), Q_ARG(QVariant, x),
+            Q_ARG(QVariant, y)))
       return -1;
     return result.toInt();
   };
-  const auto busPortOffsetFor = [window](int rotation, int side) {
-    const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
-                              {QStringLiteral("rotationDeg"), rotation}};
-    QVariant result;
-    if (!window || !QMetaObject::invokeMethod(
-                       window, "busPortOffset", Q_RETURN_ARG(QVariant, result),
-                       Q_ARG(QVariant, QVariant::fromValue(fixture)),
-                       Q_ARG(QVariant, side), Q_ARG(QVariant, 1.0)))
-      return QPointF{};
-    return result.toPointF();
-  };
-  const auto busSymbolForRotation = [window](int rotation) {
-    const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
-                              {QStringLiteral("rotationDeg"), rotation}};
-    QVariant result;
-    if (!window || !QMetaObject::invokeMethod(
-                       window, "busSymbolUrl", Q_RETURN_ARG(QVariant, result),
-                       Q_ARG(QVariant, QVariant::fromValue(fixture))))
-      return QString{};
-    return result.toString();
-  };
-  const auto busConnectionBendFor = [window](int rotation, QPointF busPoint,
-                                             QPointF nextPoint) {
+  const auto busPortOffsetFor = [window, geometryState](int rotation,
+                                                        int side) {
     const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
                               {QStringLiteral("rotationDeg"), rotation}};
     QVariant result;
     if (!window ||
         !QMetaObject::invokeMethod(
-            window, "busConnectionBend", Q_RETURN_ARG(QVariant, result),
+            geometryState, "busPortOffset", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, QVariant::fromValue(fixture)),
+            Q_ARG(QVariant, side), Q_ARG(QVariant, 1.0)))
+      return QPointF{};
+    return result.toPointF();
+  };
+  const auto busSymbolForRotation = [window, geometryState](int rotation) {
+    const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
+                              {QStringLiteral("rotationDeg"), rotation}};
+    QVariant result;
+    if (!window ||
+        !QMetaObject::invokeMethod(
+            geometryState, "busSymbolUrl", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, QVariant::fromValue(fixture))))
+      return QString{};
+    return result.toString();
+  };
+  const auto busConnectionBendFor = [window, geometryState](int rotation,
+                                                            QPointF busPoint,
+                                                            QPointF nextPoint) {
+    const QVariantMap fixture{{QStringLiteral("id"), QStringLiteral("testBus")},
+                              {QStringLiteral("rotationDeg"), rotation}};
+    QVariant result;
+    if (!window ||
+        !QMetaObject::invokeMethod(
+            geometryState, "busConnectionBend", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, QVariant::fromValue(fixture)),
             Q_ARG(QVariant, QVariant::fromValue(busPoint)),
             Q_ARG(QVariant, QVariant::fromValue(nextPoint))))
@@ -222,28 +239,32 @@ int verifyBenchmarkSwitching(GuiController &controller,
       controller.templateId() == QStringLiteral("ieee9-pf")
           ? portTestConfiguration.value(QStringLiteral("layoutBuses")).toList()
           : portTestConfiguration.value(QStringLiteral("buses")).toList();
-  const auto oneTerminalPortFor = [window](const QVariantMap &fixture) {
-    QVariant result;
-    if (!window || !QMetaObject::invokeMethod(
-                       window, "onePortSide", Q_RETURN_ARG(QVariant, result),
-                       Q_ARG(QVariant, QVariant::fromValue(fixture))))
-      return -1;
-    return result.toInt();
-  };
-  const auto renderedComponentPortFor = [window](const QVariantMap &fixture) {
+  const auto oneTerminalPortFor = [window,
+                                   geometryState](const QVariantMap &fixture) {
     QVariant result;
     if (!window ||
         !QMetaObject::invokeMethod(
-            window, "componentPortSide", Q_RETURN_ARG(QVariant, result),
+            geometryState, "onePortSide", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, QVariant::fromValue(fixture))))
+      return -1;
+    return result.toInt();
+  };
+  const auto renderedComponentPortFor = [window, geometryState](
+                                            const QVariantMap &fixture) {
+    QVariant result;
+    if (!window ||
+        !QMetaObject::invokeMethod(
+            geometryState, "componentPortSide", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, QVariant::fromValue(fixture)), Q_ARG(QVariant, 0)))
       return -1;
     return result.toInt();
   };
-  const auto oneTerminalSymbolFor = [window](const QVariantMap &fixture) {
+  const auto oneTerminalSymbolFor = [window, geometryState](
+                                        const QVariantMap &fixture) {
     QVariant result;
     if (!window ||
         !QMetaObject::invokeMethod(
-            window, "componentSymbolUrl", Q_RETURN_ARG(QVariant, result),
+            geometryState, "componentSymbolUrl", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, fixture.value(QStringLiteral("kind"))),
             Q_ARG(QVariant, QString{}),
             Q_ARG(QVariant, fixture.value(QStringLiteral("symbolKind"))),
@@ -264,9 +285,10 @@ int verifyBenchmarkSwitching(GuiController &controller,
         configuredBuses.first().toMap().value(QStringLiteral("id")).toString();
     QVariant liveBusValue;
     const bool liveBusFound =
-        window && QMetaObject::invokeMethod(
-                      window, "findBus", Q_RETURN_ARG(QVariant, liveBusValue),
-                      Q_ARG(QVariant, busId));
+        networkDocumentState &&
+        QMetaObject::invokeMethod(networkDocumentState, "findBus",
+                                  Q_RETURN_ARG(QVariant, liveBusValue),
+                                  Q_ARG(QVariant, busId));
     const QVariantMap bus = liveBusValue.toMap();
     const double busX = bus.value(QStringLiteral("x")).toDouble();
     const double busY = bus.value(QStringLiteral("y")).toDouble();
@@ -325,8 +347,8 @@ int verifyBenchmarkSwitching(GuiController &controller,
     failures.push_back(QStringLiteral(
         "A quarter-turn must rotate an IEC one-terminal source symbol and "
         "its rendered port together."));
-  const auto symbolSide = [window](const QString &kind, int rotation,
-                                   int terminal) {
+  const auto symbolSide = [window, geometryState](const QString &kind,
+                                                  int rotation, int terminal) {
     QVariantMap fixture{{QStringLiteral("kind"), kind},
                         {QStringLiteral("terminalCount"), 2},
                         {QStringLiteral("x"), 0.3},
@@ -335,64 +357,68 @@ int verifyBenchmarkSwitching(GuiController &controller,
     QVariant result;
     if (!window ||
         !QMetaObject::invokeMethod(
-            window, "componentPortSide", Q_RETURN_ARG(QVariant, result),
+            geometryState, "componentPortSide", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, QVariant::fromValue(fixture)),
             Q_ARG(QVariant, terminal)))
       return -1;
     return result.toInt();
   };
   const auto symbolBoxDimension =
-      [window](const QString &kind, const QString &dimension, int rotation) {
+      [window, geometryState](const QString &kind, const QString &dimension,
+                              int rotation) {
         const QVariantMap fixture{{QStringLiteral("kind"), kind},
                                   {QStringLiteral("rotationDeg"), rotation}};
         QVariant result;
         if (!window || !QMetaObject::invokeMethod(
-                           window, dimension.toUtf8().constData(),
+                           geometryState, dimension.toUtf8().constData(),
                            Q_RETURN_ARG(QVariant, result),
                            Q_ARG(QVariant, QVariant::fromValue(fixture))))
           return -1.0;
         return result.toDouble();
       };
-  const auto symbolUrlFor = [window](const QString &kind, int rotation) {
+  const auto symbolUrlFor = [window, geometryState](const QString &kind,
+                                                    int rotation) {
     QVariant result;
     if (!window || !QMetaObject::invokeMethod(
-                       window, "componentSymbolUrl",
+                       geometryState, "componentSymbolUrl",
                        Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, kind),
                        Q_ARG(QVariant, QString{}), Q_ARG(QVariant, QString{}),
                        Q_ARG(QVariant, rotation), Q_ARG(QVariant, QVariant{})))
       return QString{};
     return result.toString();
   };
-  const auto symbolRotationFor = [window](const QString &kind, int rotation) {
+  const auto symbolRotationFor = [window, geometryState](const QString &kind,
+                                                         int rotation) {
     QVariant result;
-    if (!window ||
-        !QMetaObject::invokeMethod(
-            window, "componentSymbolRotation", Q_RETURN_ARG(QVariant, result),
-            Q_ARG(QVariant, kind), Q_ARG(QVariant, QString{}),
-            Q_ARG(QVariant, QString{}), Q_ARG(QVariant, rotation)))
+    if (!window || !QMetaObject::invokeMethod(
+                       geometryState, "componentSymbolRotation",
+                       Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, kind),
+                       Q_ARG(QVariant, QString{}), Q_ARG(QVariant, QString{}),
+                       Q_ARG(QVariant, rotation)))
       return -1.0;
     return result.toDouble();
   };
-  const auto symbolPortOffset =
-      [window, &symbolSide](const QString &kind, int rotation, int terminal,
-                            int forcedSide = -1, double additionalScale = 1.0) {
-        const QVariantMap fixture{{QStringLiteral("kind"), kind},
-                                  {QStringLiteral("terminalCount"), 2},
-                                  {QStringLiteral("x"), 0.5},
-                                  {QStringLiteral("y"), 0.5},
-                                  {QStringLiteral("rotationDeg"), rotation}};
-        QVariant result;
-        const int side =
-            forcedSide >= 0 ? forcedSide : symbolSide(kind, rotation, terminal);
-        if (!window ||
-            !QMetaObject::invokeMethod(
-                window, "componentPortOffset", Q_RETURN_ARG(QVariant, result),
-                Q_ARG(QVariant, QVariant::fromValue(fixture)),
-                Q_ARG(QVariant, terminal), Q_ARG(QVariant, additionalScale),
-                Q_ARG(QVariant, side)))
-          return QPointF(0.0, 0.0);
-        return result.toPointF();
-      };
+  const auto symbolPortOffset = [window, geometryState,
+                                 &symbolSide](const QString &kind, int rotation,
+                                              int terminal, int forcedSide = -1,
+                                              double additionalScale = 1.0) {
+    const QVariantMap fixture{{QStringLiteral("kind"), kind},
+                              {QStringLiteral("terminalCount"), 2},
+                              {QStringLiteral("x"), 0.5},
+                              {QStringLiteral("y"), 0.5},
+                              {QStringLiteral("rotationDeg"), rotation}};
+    QVariant result;
+    const int side =
+        forcedSide >= 0 ? forcedSide : symbolSide(kind, rotation, terminal);
+    if (!window || !QMetaObject::invokeMethod(
+                       geometryState, "componentPortOffset",
+                       Q_RETURN_ARG(QVariant, result),
+                       Q_ARG(QVariant, QVariant::fromValue(fixture)),
+                       Q_ARG(QVariant, terminal),
+                       Q_ARG(QVariant, additionalScale), Q_ARG(QVariant, side)))
+      return QPointF(0.0, 0.0);
+    return result.toPointF();
+  };
   const double transformerGlyphWidth = symbolBoxDimension(
       QStringLiteral("transformer"), QStringLiteral("componentGlyphWidth"), 0);
   const double transformerGlyphHeight = symbolBoxDimension(
@@ -933,19 +959,18 @@ int verifyBenchmarkSwitching(GuiController &controller,
       repeatedBenchmarkLayoutVerified = true;
     }
   }
-  const auto rotateBuiltInThroughGui = [&controller, window,
+  const auto rotateBuiltInThroughGui = [&controller, window, selectionState,
                                         canvas](const QString &templateId) {
     controller.setTemplateId(templateId);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     if (canvas)
       canvas->forceActiveFocus(Qt::OtherFocusReason);
-    QVariant blocksValue;
-    if (!window ||
-        !QMetaObject::invokeMethod(window, "componentBlocks",
-                                   Q_RETURN_ARG(QVariant, blocksValue)))
+    QVariantList blocksValue;
+    if (!GuiQmlTestSupport::readNetworkDocumentSnapshot(
+            window, "componentBlocksSnapshot", &blocksValue))
       return false;
     QVariantMap selectedBlock;
-    for (const QVariant &blockValue : blocksValue.toList()) {
+    for (const QVariant &blockValue : blocksValue) {
       const QVariantMap block = blockValue.toMap();
       if (block.value(QStringLiteral("rotationSupported")).toBool()) {
         selectedBlock = block;
@@ -959,18 +984,18 @@ int verifyBenchmarkSwitching(GuiController &controller,
     const int originalRotation =
         selectedBlock.value(QStringLiteral("rotationDeg")).toInt();
     if (!QMetaObject::invokeMethod(
-            window, "selectComponent",
+            selectionState, "selectComponent",
             Q_ARG(QVariant, QVariant::fromValue(selectedBlock))))
       return false;
     QVariant actionAvailable;
     const bool canRotate =
-        QMetaObject::invokeMethod(window, "canRotateSelectedComponent",
+        QMetaObject::invokeMethod(selectionState, "canRotateSelectedComponent",
                                   Q_RETURN_ARG(QVariant, actionAvailable)) &&
         actionAvailable.toBool();
     QVariant actionTriggered;
     const bool triggered =
         canRotate &&
-        QMetaObject::invokeMethod(window, "rotateSelectedComponent",
+        QMetaObject::invokeMethod(selectionState, "rotateSelectedComponent",
                                   Q_RETURN_ARG(QVariant, actionTriggered)) &&
         actionTriggered.toBool();
     const QVariantMap position = controller.configuration()
@@ -1062,16 +1087,14 @@ int verifyBenchmarkSwitching(GuiController &controller,
           QStringLiteral("test project load failed: %1")
               .arg(controller.errorDetails()));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    QVariant blocksValue;
-    extendedComponentRotation =
-        window &&
-        QMetaObject::invokeMethod(window, "componentBlocks",
-                                  Q_RETURN_ARG(QVariant, blocksValue));
+    QVariantList blocksValue;
+    extendedComponentRotation = GuiQmlTestSupport::readNetworkDocumentSnapshot(
+        window, "componentBlocksSnapshot", &blocksValue);
     for (const QString &id :
          {QStringLiteral("testCurrentSource"), QStringLiteral("testSwitch"),
           QStringLiteral("testResistor"), QStringLiteral("testPassive")}) {
       QVariantMap selectedBlock;
-      for (const QVariant &blockValue : blocksValue.toList()) {
+      for (const QVariant &blockValue : blocksValue) {
         const QVariantMap block = blockValue.toMap();
         if (block.value(QStringLiteral("id")).toString() == id &&
             block.value(QStringLiteral("rotationSupported")).toBool()) {
@@ -1083,22 +1106,22 @@ int verifyBenchmarkSwitching(GuiController &controller,
         extendedRotationDetails.push_back(
             QStringLiteral("no projected, rotatable block for %1 (%2 blocks)")
                 .arg(id)
-                .arg(blocksValue.toList().size()));
+                .arg(blocksValue.size()));
       QVariant available;
       QVariant triggered;
       const bool selected =
           !selectedBlock.isEmpty() &&
           QMetaObject::invokeMethod(
-              window, "selectComponent",
+              selectionState, "selectComponent",
               Q_ARG(QVariant, QVariant::fromValue(selectedBlock)));
-      const bool canRotate =
-          selected &&
-          QMetaObject::invokeMethod(window, "canRotateSelectedComponent",
-                                    Q_RETURN_ARG(QVariant, available)) &&
-          available.toBool();
+      const bool canRotate = selected &&
+                             QMetaObject::invokeMethod(
+                                 selectionState, "canRotateSelectedComponent",
+                                 Q_RETURN_ARG(QVariant, available)) &&
+                             available.toBool();
       const bool rotated =
           canRotate &&
-          QMetaObject::invokeMethod(window, "rotateSelectedComponent",
+          QMetaObject::invokeMethod(selectionState, "rotateSelectedComponent",
                                     Q_RETURN_ARG(QVariant, triggered)) &&
           triggered.toBool();
       const int appliedRotation = controller.configuration()

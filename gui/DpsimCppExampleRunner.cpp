@@ -32,6 +32,17 @@ QString resolveExecutablePath(const QVariantMap &entry) {
 
 QString resolveSymbolDirectory() { return GuiPaths::symbolDirectory(); }
 
+QString findBuildDirectoryForExecutable(const QString &executable) {
+  QDir directory(QFileInfo(executable).absolutePath());
+  while (directory.exists()) {
+    if (QFileInfo::exists(directory.filePath(QStringLiteral("CMakeCache.txt"))))
+      return directory.absolutePath();
+    if (!directory.cdUp())
+      break;
+  }
+  return {};
+}
+
 } // namespace
 
 QVariantMap run(const QVariantList &availableTemplates,
@@ -68,6 +79,14 @@ QVariantMap run(const QVariantList &availableTemplates,
         entry.value(QStringLiteral("buildDirectory")).toString();
     if (buildDirectory.isEmpty() && GuiPaths::runningFromBuildTree())
       buildDirectory = QStringLiteral(DPSIM_GUI_BUILD_DIR);
+    const QString canonicalBuildExecutable =
+        QFileInfo(entry.value(QStringLiteral("executable")).toString())
+            .canonicalFilePath();
+    const bool useBuildExecutable =
+        !canonicalBuildExecutable.isEmpty() &&
+        canonicalBuildExecutable == QFileInfo(executable).canonicalFilePath();
+    if (buildDirectory.isEmpty() && useBuildExecutable)
+      buildDirectory = findBuildDirectoryForExecutable(executable);
     const bool canBuildFromRegisteredSource =
         !entry.value(QStringLiteral("sourceRoot")).toString().isEmpty() &&
         !buildDirectory.isEmpty();
@@ -148,7 +167,8 @@ QVariantMap run(const QVariantList &availableTemplates,
         GuiPaths::currentPlatformBuildName());
     if (previewOnly)
       return DpsimCppExamplePreviewRunner::run(
-          entry, target, executable, symbolDir, buildDirectory, stopRequested);
+          entry, target, executable, symbolDir, buildDirectory,
+          useBuildExecutable, stopRequested);
 
     const QString runRoot = QStringLiteral("cxx-runs");
     const QString runDirectory =

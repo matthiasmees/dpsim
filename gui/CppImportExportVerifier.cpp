@@ -24,6 +24,14 @@
 int verifyCppImportExport(GuiController &controller,
                           QQmlApplicationEngine &engine) {
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  QObject *parameterTableState =
+      window ? window->property("parameterTableState").value<QObject *>()
+             : nullptr;
+  if (!parameterTableState) {
+    QTextStream(stderr)
+        << "C++ import/export verification: parameter table state missing\n";
+    return EXIT_FAILURE;
+  }
   const bool importMenuPresent =
       window &&
       window->findChild<QObject *>(QStringLiteral("importDpsimCppMenuItem"));
@@ -143,7 +151,7 @@ int verifyCppImportExport(GuiController &controller,
           .toMap();
   QVariant parameterRowsValue;
   const bool parameterRowsRead =
-      QMetaObject::invokeMethod(window, "allParameterTableRows",
+      QMetaObject::invokeMethod(parameterTableState, "allParameterTableRows",
                                 Q_RETURN_ARG(QVariant, parameterRowsValue));
   const QVariantList parameterRows = parameterRowsValue.toList();
   bool hasImportedParameters = false;
@@ -159,14 +167,14 @@ int verifyCppImportExport(GuiController &controller,
   if (parameterCategory >= 0) {
     // Opening the overview on a C++ import should skip its empty bus tab
     // and land on the first class category with exposed parameter values.
-    window->setProperty("parameterTableTabIndex", 0);
-    window->setProperty("parameterTableExpanded", true);
+    parameterTableState->setProperty("tabIndex", 0);
+    parameterTableState->setProperty("windowVisible", true);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
   }
-  const int cxxOverviewTab = window->property("parameterTableTabIndex").toInt();
+  const int cxxOverviewTab = parameterTableState->property("tabIndex").toInt();
   QVariant parameterColumnsValue;
   const bool parameterColumnsRead =
-      QMetaObject::invokeMethod(window, "parameterTableColumns",
+      QMetaObject::invokeMethod(parameterTableState, "parameterTableColumns",
                                 Q_RETURN_ARG(QVariant, parameterColumnsValue));
   const bool cxxLayoutApplied =
       !controller.layouting() &&

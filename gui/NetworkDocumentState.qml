@@ -46,9 +46,6 @@ Item {
 			(!genericCxxExample && (id === "ieee39" || id === "ieee118"))
 	}
 
-	function diagramBuses() {
-		return diagramBusesSnapshot
-	}
 	function findBus(busId) {
 		return busLookupById[busId] || null
 	}

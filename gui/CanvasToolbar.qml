@@ -44,7 +44,9 @@ RowLayout {
                         : (controller.templateId === "cim-import"
                            ? (networkConfiguration.demoName ||
                               "Imported CIM demo network")
-                           : "Editable network")))
+                           : (currentTemplate && currentTemplate.name
+                              ? currentTemplate.name
+                              : "Editable network"))))
             color: textColor
             font.pixelSize: 15
             font.weight: Font.DemiBold

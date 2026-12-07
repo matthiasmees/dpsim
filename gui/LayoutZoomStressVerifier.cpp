@@ -59,6 +59,13 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     QTextStream(stderr) << "Layout/zoom stress test has no GUI window.\n";
     return EXIT_FAILURE;
   }
+  QObject *viewportState =
+      window->property("canvasViewportState").value<QObject *>();
+  if (!viewportState) {
+    QTextStream(stderr)
+        << "Layout/zoom stress test has no canvas viewport state.\n";
+    return EXIT_FAILURE;
+  }
   if (!hasUsableProcessMetrics(GuiPlatformMetrics::currentProcess())) {
     QTextStream(stderr) << "Layout/zoom stress test could not collect process "
                            "CPU/RSS metrics.\n";
@@ -66,11 +73,13 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
   }
   auto *networkCanvas = findStressVisualItem(window->contentItem(),
                                              QStringLiteral("networkCanvas"));
+  auto *canvasGrid =
+      findStressVisualItem(window->contentItem(), QStringLiteral("canvasGrid"));
   auto *canvasViewport = findStressVisualItem(window->contentItem(),
                                               QStringLiteral("canvasViewport"));
   auto *canvasScene = findStressVisualItem(window->contentItem(),
                                            QStringLiteral("canvasScene"));
-  if (!networkCanvas || !canvasViewport || !canvasScene) {
+  if (!networkCanvas || !canvasGrid || !canvasViewport || !canvasScene) {
     QTextStream(stderr) << "Layout/zoom stress test has no canvas item.\n";
     return EXIT_FAILURE;
   }
@@ -84,6 +93,9 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
   QSignalSpy zoomInButtonClicks(zoomInButton, SIGNAL(clicked()));
   QSignalSpy zoomOutButtonClicks(zoomOutButton, SIGNAL(clicked()));
   networkCanvas->setProperty("profileStressPaint", true);
+  canvasGrid->setProperty("profileStressPaint", true);
+  window->setVisibility(QWindow::Windowed);
+  window->resize(1440, 900);
   window->show();
   window->requestActivate();
   const bool windowActive = QTest::qWaitForWindowActive(window, 1000);
@@ -151,6 +163,8 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
       uiButtonFailure = QStringLiteral("canvas buttons were not visible");
     qint64 maximumEventPumpMs = 0;
     qint64 maximumCanvasPaintMs = 0;
+    qint64 maximumGridPaintMs = 0;
+    qint64 maximumGridDotCount = 0;
     QVariantMap maximumCanvasPhaseMs{
         {QStringLiteral("prepareMs"), 0},
         {QStringLiteral("connectionsMs"), 0},
@@ -173,14 +187,15 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
       QElapsedTimer zoomTimer;
       zoomTimer.start();
       const bool zoomInvoked = QMetaObject::invokeMethod(
-          window, "zoomCanvas", Q_ARG(QVariant, QVariant(zoom)));
+          viewportState, "zoomCanvas", Q_ARG(QVariant, QVariant(zoom)));
       maximumZoomInvocationMs =
           std::max(maximumZoomInvocationMs, zoomTimer.elapsed());
       QElapsedTimer panTimer;
       panTimer.start();
-      const bool panInvoked = QMetaObject::invokeMethod(
-          window, "centerCanvasPoint", Q_ARG(QVariant, QVariant(centerX)),
-          Q_ARG(QVariant, QVariant(centerY)));
+      const bool panInvoked =
+          QMetaObject::invokeMethod(viewportState, "centerCanvasPoint",
+                                    Q_ARG(QVariant, QVariant(centerX)),
+                                    Q_ARG(QVariant, QVariant(centerY)));
       maximumPanInvocationMs =
           std::max(maximumPanInvocationMs, panTimer.elapsed());
       interactionsInvoked = interactionsInvoked && zoomInvoked && panInvoked;
@@ -193,6 +208,12 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           maximumCanvasPaintMs,
           qRound64(
               networkCanvas->property("stressPaintDurationMs").toDouble()));
+      maximumGridPaintMs = std::max(
+          maximumGridPaintMs,
+          qRound64(canvasGrid->property("stressPaintDurationMs").toDouble()));
+      maximumGridDotCount =
+          std::max(maximumGridDotCount,
+                   canvasGrid->property("stressDotCount").toLongLong());
       const QVariantMap canvasPhases =
           networkCanvas->property("stressPaintMetrics").toMap();
       for (auto phase = maximumCanvasPhaseMs.begin();
@@ -213,6 +234,32 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
     }
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     QTest::qWait(40);
+    const bool fitInvoked =
+        QMetaObject::invokeMethod(viewportState, "fitCanvasView");
+    QTest::qWait(140);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    const double fittedSceneScale = canvasScene->scale();
+    const bool completeSceneFits =
+        fitInvoked && fittedSceneScale > 0.0 &&
+        canvasScene->width() * fittedSceneScale <=
+            canvasViewport->width() + 2.0 &&
+        canvasScene->height() * fittedSceneScale <=
+            canvasViewport->height() + 2.0 &&
+        std::abs(fittedSceneScale -
+                 networkCanvas->property("scaleFactor").toDouble()) < 1e-6;
+    uiButtonInteractionsWorked =
+        uiButtonInteractionsWorked && completeSceneFits;
+    if (!completeSceneFits && uiButtonFailure.isEmpty())
+      uiButtonFailure =
+          QStringLiteral("auto-fit did not show the complete canvas scene "
+                         "(scene %1x%2 at %3; viewport %4x%5; renderer %6)")
+              .arg(canvasScene->width(), 0, 'f', 1)
+              .arg(canvasScene->height(), 0, 'f', 1)
+              .arg(fittedSceneScale, 0, 'f', 3)
+              .arg(canvasViewport->width(), 0, 'f', 1)
+              .arg(canvasViewport->height(), 0, 'f', 1)
+              .arg(networkCanvas->property("scaleFactor").toDouble(), 0, 'f',
+                   3);
     for (int cycle = 0; cycle < 2 && uiButtonInteractionsWorked; ++cycle) {
       if (controller.layouting() || !autoLayoutButton->isEnabled()) {
         uiButtonInteractionsWorked = false;
@@ -287,6 +334,7 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
                                                 zoomOutButton->height() / 2.0));
           QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                             repeatedZoomOutPosition.toPoint(), 1);
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
           maximumUiButtonClickMs =
               std::max(maximumUiButtonClickMs, repeatedZoomOutTimer.elapsed());
           const double scaleAfterRepeatedZoomOut =
@@ -300,6 +348,7 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
                                                zoomInButton->height() / 2.0));
           QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                             repeatedZoomInPosition.toPoint(), 1);
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
           maximumUiButtonClickMs =
               std::max(maximumUiButtonClickMs, repeatedZoomInTimer.elapsed());
           const double scaleAfterRepeatedZoomIn =
@@ -320,6 +369,20 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
 
       const double scaleBeforeZoomButtons =
           networkCanvas->property("scaleFactor").toDouble();
+      const double sceneScaleBeforeZoomButtons = canvasScene->scale();
+      const auto viewportTouchesBounds = [canvasViewport]() {
+        const double maxX =
+            std::max(0.0, canvasViewport->property("contentWidth").toDouble() -
+                              canvasViewport->width());
+        const double maxY =
+            std::max(0.0, canvasViewport->property("contentHeight").toDouble() -
+                              canvasViewport->height());
+        return canvasViewport->property("contentX").toDouble() < 2.0 ||
+               canvasViewport->property("contentX").toDouble() > maxX - 2.0 ||
+               canvasViewport->property("contentY").toDouble() < 2.0 ||
+               canvasViewport->property("contentY").toDouble() > maxY - 2.0;
+      };
+      const bool viewportAtBoundaryBeforeZoom = viewportTouchesBounds();
       const QPointF viewportCenter(canvasViewport->width() / 2.0,
                                    canvasViewport->height() / 2.0);
       const QPointF scenePointBeforeZoom =
@@ -331,10 +394,12 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           QPointF(zoomOutButton->width() / 2.0, zoomOutButton->height() / 2.0));
       QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                         zoomOutPosition.toPoint(), 20);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
       const bool zoomOutClicked =
           zoomOutButtonClicks.size() == zoomOutClicksBefore + 1;
       const double scaleAfterZoomOut =
           networkCanvas->property("scaleFactor").toDouble();
+      const double sceneScaleAfterZoomOut = canvasScene->scale();
       maximumUiButtonClickMs =
           std::max(maximumUiButtonClickMs, zoomOutTimer.elapsed());
       QElapsedTimer zoomInTimer;
@@ -344,10 +409,12 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           QPointF(zoomInButton->width() / 2.0, zoomInButton->height() / 2.0));
       QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                         zoomInPosition.toPoint(), 20);
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
       const bool zoomInClicked =
           zoomInButtonClicks.size() == zoomInClicksBefore + 1;
       const double scaleAfterZoomIn =
           networkCanvas->property("scaleFactor").toDouble();
+      const double sceneScaleAfterZoomIn = canvasScene->scale();
       maximumUiButtonClickMs =
           std::max(maximumUiButtonClickMs, zoomInTimer.elapsed());
       uiButtonInteractionsWorked =
@@ -357,6 +424,9 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           uiButtonInteractionsWorked &&
           scaleAfterZoomOut <= scaleBeforeZoomButtons + 1e-6 &&
           scaleAfterZoomIn >= scaleAfterZoomOut - 1e-6 &&
+          sceneScaleAfterZoomOut < sceneScaleBeforeZoomButtons - 1e-6 &&
+          sceneScaleAfterZoomIn > sceneScaleAfterZoomOut + 1e-6 &&
+          std::abs(sceneScaleAfterZoomIn - scaleAfterZoomIn) < 1e-6 &&
           (scaleAfterZoomOut < scaleBeforeZoomButtons - 1e-6 ||
            scaleAfterZoomIn > scaleAfterZoomOut + 1e-6);
       const QPointF scenePointAfterZoom =
@@ -365,9 +435,11 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           std::hypot(scenePointAfterZoom.x() - scenePointBeforeZoom.x(),
                      scenePointAfterZoom.y() - scenePointBeforeZoom.y()) *
           canvasScene->scale();
+      const bool viewportAtBoundaryAfterZoom = viewportTouchesBounds();
       const bool zoomAnchorPreserved =
           !window->property("fitCanvasViewActive").toBool() &&
-          zoomAnchorDriftPixels <= 2.0;
+          (zoomAnchorDriftPixels <= 2.0 || viewportAtBoundaryBeforeZoom ||
+           viewportAtBoundaryAfterZoom);
       uiButtonInteractionsWorked =
           uiButtonInteractionsWorked && zoomAnchorPreserved;
       if (!uiButtonInteractionsWorked && uiButtonFailure.isEmpty())
@@ -471,6 +543,10 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
                      .toLongLong())
             .arg(maximumCanvasPhaseMs.value(QStringLiteral("routePointCount"))
                      .toLongLong());
+    const QString gridPaintReport =
+        QStringLiteral(", max grid paint %1 ms (%2 dots)")
+            .arg(maximumGridPaintMs)
+            .arg(maximumGridDotCount);
     const GuiPlatformMetrics::ProcessSnapshot resourceAfter =
         GuiPlatformMetrics::currentProcess();
     if (!hasUsableProcessMetrics(resourceAfter)) {
@@ -480,7 +556,7 @@ int verifyLayoutZoomStress(GuiController &controller, QQuickWindow *window) {
           << fixture.first << ".\n";
       return EXIT_FAILURE;
     }
-    reports.push_back(fixtureReport + paintPhaseReport +
+    reports.push_back(fixtureReport + paintPhaseReport + gridPaintReport +
                       QStringLiteral(", %1").arg(
                           resourceSummary(resourceBefore, resourceAfter)));
     if (!fixturePassed)

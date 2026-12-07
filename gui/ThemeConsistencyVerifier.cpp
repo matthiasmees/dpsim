@@ -28,11 +28,24 @@ int verifyThemeConsistency(QObject *root, GuiController &controller) {
 
   const QString originalTheme = controller.theme();
   const auto snapshot = [root]() {
-    QVariant value;
-    if (!QMetaObject::invokeMethod(root, "themePaletteSnapshot",
-                                   Q_RETURN_ARG(QVariant, value)))
-      throw std::runtime_error("Could not read the QML control palette.");
-    return value.toMap();
+    QObject *geometry =
+        root->property("canvasGeometryState").value<QObject *>();
+    const auto symbolTint = [geometry](const QString &kind) {
+      QVariant value;
+      if (!geometry ||
+          !QMetaObject::invokeMethod(geometry, "componentSymbolTint",
+                                     Q_RETURN_ARG(QVariant, value),
+                                     Q_ARG(QVariant, QVariant(kind)),
+                                     Q_ARG(QVariant, QVariant(QString{})),
+                                     Q_ARG(QVariant, QVariant(QString{}))))
+        throw std::runtime_error("Could not read canvas symbol tint.");
+      return value;
+    };
+    return QVariantMap{
+        {QStringLiteral("base"), root->property("colorInput")},
+        {QStringLiteral("text"), root->property("colorText")},
+        {QStringLiteral("busSymbol"), symbolTint(QStringLiteral("bus"))},
+        {QStringLiteral("loadSymbol"), symbolTint(QStringLiteral("load"))}};
   };
 
   controller.setTheme(QStringLiteral("Light"));

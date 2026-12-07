@@ -15,7 +15,6 @@ ColumnLayout {
 	required property var contextMenus
 	required property bool compact
 	required property string genericCxxReadOnlyExplanation
-	required property real canvasGlyphScale
 	signal plotWorkspaceRequested()
 	property alias networkCanvas: canvasView.canvasItem
 	property alias canvasViewport: canvasView.viewportItem
@@ -113,8 +112,8 @@ ColumnLayout {
 				genericCxxExample: workspaceRoot.stateOwner.genericCxxExample
 				cppReadonly: workspaceRoot.controller.templateId === "cpp-readonly"
 				emtCanvas: workspaceRoot.controller.templateId === "emt3-canvas"
-				iecSymbolStyle: (workspaceRoot.controller.symbolStyle === "IEC" || workspaceRoot.controller.symbolStyle === "IEEE")
-				canvasGlyphScale: workspaceRoot.canvasGlyphScale
+				iecSymbolStyle: workspaceRoot.stateOwner.iecSymbolStyle
+				canvasGlyphScale: workspaceRoot.stateOwner.canvasGlyphScale
 				canvasFontScale: workspaceRoot.controller.canvasFontScale
 				blockSizeScale: workspaceRoot.stateOwner.blockSizeScale
 				windowColor: workspaceRoot.theme.colorWindow

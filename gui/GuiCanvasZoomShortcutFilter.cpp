@@ -35,8 +35,8 @@ bool GuiCanvasZoomShortcutFilter::eventFilter(QObject *watched, QEvent *event) {
     return QObject::eventFilter(watched, event);
 
   QVariant textEditorFocused;
-  if (m_window &&
-      QMetaObject::invokeMethod(m_window, "textEditorHasFocus",
+  if (m_selectionState &&
+      QMetaObject::invokeMethod(m_selectionState, "textEditorHasFocus",
                                 Qt::DirectConnection,
                                 Q_RETURN_ARG(QVariant, textEditorFocused)) &&
       textEditorFocused.toBool())
@@ -48,9 +48,9 @@ bool GuiCanvasZoomShortcutFilter::eventFilter(QObject *watched, QEvent *event) {
   }
 
   const QVariant factor = zoomIn ? 1.2 : (1.0 / 1.2);
-  if (m_window &&
-      QMetaObject::invokeMethod(m_window, "zoomCanvas", Qt::DirectConnection,
-                                Q_ARG(QVariant, factor))) {
+  if (m_viewportState && QMetaObject::invokeMethod(
+                             m_viewportState, "zoomCanvas",
+                             Qt::DirectConnection, Q_ARG(QVariant, factor))) {
     keyEvent->accept();
     return true;
   }

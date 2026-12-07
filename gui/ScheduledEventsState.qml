@@ -7,11 +7,20 @@ QtObject {
 	function eventSupportAvailable() {
 		return controller.canvasEventsSupported()
 	}
+	function addEvent(type) {
+		return controller.addCanvasEvent(type)
+	}
+	function removeEvent(index) {
+		controller.removeCanvasEvent(index)
+	}
 	function applyEventValue(index, key, value) {
 		controller.updateCanvasEvent(index, key, value)
 		var events = networkConfiguration.events || []
 		if (index < 0 || index >= events.length || events[index][key] === undefined) return false
-		return Number(events[index][key]) === Number(value)
+		var current = events[index][key]
+		if (typeof current === "number" || typeof value === "number")
+			return Number(current) === Number(value)
+		return current === value
 	}
 	function eventValue(index, key) {
 		var events = networkConfiguration.events || []

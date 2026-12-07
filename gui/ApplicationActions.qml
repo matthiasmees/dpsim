@@ -11,6 +11,7 @@ Item {
 	property var editingState
 	property var documentActionState
 	property var projectDialogView
+	property var networkLibraryWindow
 	property var componentSearchField
 	property var connectionState
 	property var viewportState
@@ -20,6 +21,7 @@ Item {
 
 	property alias saveProjectAction: saveAction
 	property alias openProjectAction: openAction
+	property alias networkLibraryAction: networkLibraryActionItem
 	property alias undoAction: undoActionItem
 	property alias redoAction: redoActionItem
 	property alias findComponentAction: findAction
@@ -37,6 +39,7 @@ Item {
 
 	property alias saveShortcutHint: saveShortcutHintItem
 	property alias openShortcutHint: openShortcutHintItem
+	property alias networkLibraryShortcutHint: networkLibraryShortcutHintItem
 	property alias undoShortcutHint: undoShortcutHintItem
 	property alias redoShortcutHint: redoShortcutHintItem
 	property alias findShortcutHint: findShortcutHintItem
@@ -62,6 +65,17 @@ Item {
 		text: "Open…"
 		shortcut: StandardKey.Open
 		onTriggered: actionSet.projectDialogView.openCaseDialog.open()
+	}
+	Action {
+		id: networkLibraryActionItem
+		text: "Network Library…"
+		shortcut: actionSet.primaryShortcutModifier + "Shift+L"
+		onTriggered: {
+			if (!actionSet.networkLibraryWindow) return
+			actionSet.networkLibraryWindow.show()
+			actionSet.networkLibraryWindow.raise()
+			actionSet.networkLibraryWindow.requestActivate()
+		}
 	}
 	Action {
 		id: undoActionItem
@@ -171,6 +185,7 @@ Item {
 
 	Shortcut { id: saveShortcutHintItem; sequences: [saveAction.shortcut]; enabled: false }
 	Shortcut { id: openShortcutHintItem; sequences: [openAction.shortcut]; enabled: false }
+	Shortcut { id: networkLibraryShortcutHintItem; sequences: [networkLibraryActionItem.shortcut]; enabled: false }
 	Shortcut { id: undoShortcutHintItem; sequences: [undoActionItem.shortcut]; enabled: false }
 	Shortcut { id: redoShortcutHintItem; sequences: [redoActionItem.shortcut]; enabled: false }
 	Shortcut { id: findShortcutHintItem; sequences: [findAction.shortcut]; enabled: false }

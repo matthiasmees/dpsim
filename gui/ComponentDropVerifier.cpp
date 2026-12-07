@@ -31,18 +31,30 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
     QTextStream(stderr) << "Component drop verification: no Quick window\n";
     return EXIT_FAILURE;
   }
+  QObject *selectionState =
+      window->property("canvasSelectionState").value<QObject *>();
+  QObject *editingState =
+      window->property("canvasEditingState").value<QObject *>();
+  QObject *palettePanel =
+      window->property("componentPalettePanel").value<QObject *>();
+  if (!selectionState || !editingState || !palettePanel) {
+    QTextStream(stderr)
+        << "Component drop verification: canvas interaction state missing\n";
+    return EXIT_FAILURE;
+  }
   window->requestActivate();
   QTest::qWait(150);
-  if (!QMetaObject::invokeMethod(window, "setAdvancedPaletteVisible",
+  if (!QMetaObject::invokeMethod(palettePanel, "setAdvancedPaletteVisible",
                                  Q_ARG(QVariant, QVariant(true))))
     return EXIT_FAILURE;
   QCoreApplication::processEvents();
   const bool networkFolderOpened = QMetaObject::invokeMethod(
-      window, "togglePaletteGroup",
+      palettePanel, "togglePaletteGroup",
       Q_ARG(QVariant, QVariant(QStringLiteral("Network"))));
   QVariant networkCollapsed;
   QMetaObject::invokeMethod(
-      window, "paletteGroupCollapsed", Q_RETURN_ARG(QVariant, networkCollapsed),
+      palettePanel, "paletteGroupCollapsed",
+      Q_RETURN_ARG(QVariant, networkCollapsed),
       Q_ARG(QVariant, QVariant(QStringLiteral("Network"))));
   QCoreApplication::processEvents();
   QTest::qWait(80);
@@ -69,19 +81,21 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
     return EXIT_FAILURE;
   }
   QVariant searchBusResult, searchComponentResult;
-  const bool searchBusInvoked = QMetaObject::invokeMethod(
-      window, "findCanvasComponent", Q_RETURN_ARG(QVariant, searchBusResult),
-      Q_ARG(QVariant, QStringLiteral("BUS5")));
+  const bool searchBusInvoked =
+      QMetaObject::invokeMethod(selectionState, "findCanvasComponent",
+                                Q_RETURN_ARG(QVariant, searchBusResult),
+                                Q_ARG(QVariant, QStringLiteral("BUS5")));
   const bool busSearchSelected =
       searchBusInvoked && searchBusResult.toBool() &&
-      window->property("selectedBusId").toString() == QStringLiteral("BUS5");
+      selectionState->property("selectedBusId").toString() ==
+          QStringLiteral("BUS5");
   const bool searchComponentInvoked =
-      QMetaObject::invokeMethod(window, "findCanvasComponent",
+      QMetaObject::invokeMethod(selectionState, "findCanvasComponent",
                                 Q_RETURN_ARG(QVariant, searchComponentResult),
                                 Q_ARG(QVariant, QStringLiteral("baseLoad5")));
   const bool componentSearchSelected =
       searchComponentInvoked && searchComponentResult.toBool() &&
-      window->property("selectedComponentId").toString() ==
+      selectionState->property("selectedComponentId").toString() ==
           QStringLiteral("baseLoad5");
   const qsizetype before = controller.configuration()
                                .value(QStringLiteral("layoutBuses"))
@@ -132,7 +146,7 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
                               .toList()
                               .size();
   QMetaObject::invokeMethod(
-      window, "togglePaletteGroup",
+      palettePanel, "togglePaletteGroup",
       Q_ARG(QVariant, QVariant(QStringLiteral("Sources"))));
   QCoreApplication::processEvents();
   QTest::qWait(80);
@@ -161,12 +175,12 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
   window->setProperty("contextCanvasPosition",
                       QVariant::fromValue(QPointF(0.72, 0.38)));
   const bool placementStarted =
-      QMetaObject::invokeMethod(window, "beginPalettePlacementAtContext");
+      QMetaObject::invokeMethod(editingState, "beginPalettePlacementAtContext");
   const bool palettePlacementArmed =
       placementStarted && window->property("awaitingPaletteComponent").toBool();
   QVariant placedComponentId;
   const bool placementFinished = QMetaObject::invokeMethod(
-      window, "finishPalettePlacementAtContext",
+      editingState, "finishPalettePlacementAtContext",
       Q_RETURN_ARG(QVariant, placedComponentId),
       Q_ARG(QVariant, QVariant(QStringLiteral("resistor"))));
   bool componentPlacedAtContext = false;
@@ -208,7 +222,7 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       QStringLiteral("canvasPasteComponentAction"));
   QVariant pastedComponentId;
   const bool pasteInvoked = QMetaObject::invokeMethod(
-      window, "pasteCopiedComponentAt",
+      selectionState, "pasteCopiedComponentAt",
       Q_RETURN_ARG(QVariant, pastedComponentId),
       Q_ARG(QVariant, QVariant(0.82)), Q_ARG(QVariant, QVariant(0.44)));
   bool pastedComponentCorrectly = false;
@@ -237,7 +251,7 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
               .value(QStringLiteral("emt3Components"))
               .toList()
               .size() == beforePaste + 1 &&
-      window->property("selectedComponentId").toString() ==
+      selectionState->property("selectedComponentId").toString() ==
           pastedComponentId.toString();
   auto busX = [&controller]() {
     for (const QVariant &value : controller.configuration()
@@ -296,8 +310,8 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
   controller.createStarterModel();
   QCoreApplication::processEvents();
   const bool staleSelectionCleared =
-      window->property("selectedBusId").toString().isEmpty() &&
-      window->property("selectedComponentId").toString().isEmpty() &&
+      selectionState->property("selectedBusId").toString().isEmpty() &&
+      selectionState->property("selectedComponentId").toString().isEmpty() &&
       window->property("selectedName").toString().isEmpty() &&
       window->property("selectedType").toString().isEmpty();
   const QVariantList starterComponents =
@@ -310,11 +324,12 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
                                                .toMap()
                                                .value(QStringLiteral("id"))
                                                .toString();
-  QVariant projectedBlocksValue;
-  const bool projectedBlocksRead = QMetaObject::invokeMethod(
-      window, "componentBlocks", Q_RETURN_ARG(QVariant, projectedBlocksValue));
+  QVariantList projectedBlocksValue;
+  const bool projectedBlocksRead =
+      GuiQmlTestSupport::readNetworkDocumentSnapshot(
+          window, "componentBlocksSnapshot", &projectedBlocksValue);
   QVariantMap starterComponentBlock;
-  for (const QVariant &blockValue : projectedBlocksValue.toList()) {
+  for (const QVariant &blockValue : projectedBlocksValue) {
     const QVariantMap block = blockValue.toMap();
     if (block.value(QStringLiteral("id")).toString() == starterComponentId) {
       starterComponentBlock = block;
@@ -324,20 +339,20 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
   const bool starterComponentSelected =
       projectedBlocksRead && !starterComponentBlock.isEmpty() &&
       QMetaObject::invokeMethod(
-          window, "selectComponent",
+          selectionState, "selectComponent",
           Q_ARG(QVariant, QVariant::fromValue(starterComponentBlock)));
   QVariant rotationAvailableValue;
   const bool blankCanvasRotationAvailable =
       starterComponentSelected &&
       QMetaObject::invokeMethod(
-          window, "canRotateSelectedComponent",
+          selectionState, "canRotateSelectedComponent",
           Q_RETURN_ARG(QVariant, rotationAvailableValue)) &&
       rotationAvailableValue.toBool();
   QVariant rotationTriggeredValue;
   const bool blankCanvasRotationTriggered =
       blankCanvasRotationAvailable &&
       QMetaObject::invokeMethod(
-          window, "rotateSelectedComponent",
+          selectionState, "rotateSelectedComponent",
           Q_RETURN_ARG(QVariant, rotationTriggeredValue)) &&
       rotationTriggeredValue.toBool();
   const QVariantList rotatedStarterComponents =
@@ -396,7 +411,7 @@ int verifyComponentDrop(GuiController &controller, QQuickWindow *window) {
       << ", copied=" << placedComponentId.toString()
       << ", pasted=" << pastedComponentId.toString()
       << ", model=" << pastedComponentCorrectly << ", selected="
-      << (window->property("selectedComponentId").toString() ==
+      << (selectionState->property("selectedComponentId").toString() ==
           pastedComponentId.toString())
       << ")"
       << " (buses " << before << " -> " << after << ", components "

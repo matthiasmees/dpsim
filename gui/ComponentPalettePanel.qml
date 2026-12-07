@@ -44,6 +44,13 @@ Rectangle {
 		if (showAdvancedModelVariants) return components
 		return components.filter(function(component) { return !!component.primaryPalette })
 	}
+	function paletteTitleForKind(kind) {
+		if (kind === "bus") return "Bus"
+		var items = paletteComponents()
+		for (var i = 0; i < items.length; i++)
+			if (items[i].kind === kind) return items[i].title || kind
+		return kind || "Component"
+	}
 	function togglePaletteGroup(group) {
 		var key = String(group), state = {}
 		for (var existing in collapsedGroups)

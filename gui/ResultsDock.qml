@@ -40,57 +40,45 @@ Rectangle {
 						Rectangle { visible: workspaceState.resultsExpanded; width: 1; height: 16; color: lineColor }
 						Label { visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots(); text: "Voltage"; color: textColor; font.pixelSize: 10 }
 						Label { visible: workspaceState.resultsExpanded && plotResultState.usesLoggedSignalPlots(); text: "Plot 1"; color: textColor; font.pixelSize: 10 }
-						ComboBox {
+						PlotSignalPicker {
 							id: genericPrimarySignalPicker
 							objectName: "genericPrimarySignalPicker"
 							visible: workspaceState.resultsExpanded && plotResultState.usesLoggedSignalPlots()
 							Layout.preferredWidth: compact ? 120 : 190; Layout.preferredHeight: 30
-							model: plotWorkspaceState.signalPickerModel(plotResultState.genericSeriesList())
-							textRole: "label"
-							currentIndex: plotWorkspaceState.signalPickerIndex(model, plotResultState.genericPrimaryIndex)
-							displayText: plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name + (plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit ? " (" + plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit + ")" : "")
-							delegate: ItemDelegate {
-								required property var modelData
-								width: genericPrimarySignalPicker.width
-								enabled: modelData.kind === "signal"
-								text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
-								font.pixelSize: modelData.kind === "category" ? 11 : 10
-								font.bold: modelData.kind !== "signal"
-							}
-							onActivated: function(selected) { var signalIndex = plotWorkspaceState.pickerSignalIndex(model, selected); if (signalIndex >= 0) plotResultState.genericPrimaryIndex = signalIndex }
+							plotState: plotWorkspaceState
+							pickerScope: "results-primary"
+							pickerModel: plotWorkspaceState.signalPickerModel(plotResultState.genericSeriesList(), null, pickerScope)
+							signalIndex: plotResultState.genericPrimaryIndex
+							selectedSignalText: plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name + (plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit ? " (" + plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit + ")" : "")
+							placeholderText: "Choose voltage or current…"
+							onSignalChosen: function(selected) { plotResultState.genericPrimaryIndex = selected }
 						}
 						Label { visible: workspaceState.resultsExpanded && !compact && !plotResultState.usesLoggedSignalPlots(); text: "Second plot"; color: mutedColor; font.pixelSize: 9 }
 						ComboBox {
 							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots()
 							Layout.preferredWidth: compact ? 120 : 145; Layout.preferredHeight: 30
 							objectName: "secondaryMetricPicker"
-							model: controller.mode === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : ["Current", "Active power", "Reactive power", "Frequency"]
+							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : ["Current", "Active power", "Reactive power", "Frequency"]
 							currentIndex: Math.max(0, model.indexOf(plotResultState.resultMetric))
-							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = controller.mode === "PF" ? "Active power" : "Current"
+							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = plotResultState.resultMode() === "PF" ? "Active power" : "Current"
 							onActivated: plotResultState.resultMetric = currentText
 						}
 						Label { visible: workspaceState.resultsExpanded && plotResultState.usesLoggedSignalPlots(); text: "Plot 2"; color: mutedColor; font.pixelSize: 9 }
-						ComboBox {
+						PlotSignalPicker {
 							id: genericSecondarySignalPicker
 							objectName: "genericSecondarySignalPicker"
 							visible: workspaceState.resultsExpanded && plotResultState.usesLoggedSignalPlots()
 							Layout.preferredWidth: compact ? 120 : 190; Layout.preferredHeight: 30
-							model: plotWorkspaceState.signalPickerModel(plotResultState.genericSeriesList())
-							textRole: "label"
-							currentIndex: plotWorkspaceState.signalPickerIndex(model, plotResultState.genericSecondaryIndex)
-							displayText: plotResultState.genericSeries(plotResultState.genericSecondaryIndex).name + (plotResultState.genericSeries(plotResultState.genericSecondaryIndex).unit ? " (" + plotResultState.genericSeries(plotResultState.genericSecondaryIndex).unit + ")" : "")
-							delegate: ItemDelegate {
-								required property var modelData
-								width: genericSecondarySignalPicker.width
-								enabled: modelData.kind === "signal"
-								text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
-								font.pixelSize: modelData.kind === "category" ? 11 : 10
-								font.bold: modelData.kind !== "signal"
-							}
-							onActivated: function(selected) { var signalIndex = plotWorkspaceState.pickerSignalIndex(model, selected); if (signalIndex >= 0) plotResultState.genericSecondaryIndex = signalIndex }
+							plotState: plotWorkspaceState
+							pickerScope: "results-secondary"
+							pickerModel: plotWorkspaceState.signalPickerModel(plotResultState.genericSeriesList(), null, pickerScope)
+							signalIndex: plotResultState.genericSecondaryIndex
+							selectedSignalText: plotResultState.genericSeries(plotResultState.genericSecondaryIndex).name + (plotResultState.genericSeries(plotResultState.genericSecondaryIndex).unit ? " (" + plotResultState.genericSeries(plotResultState.genericSecondaryIndex).unit + ")" : "")
+							placeholderText: "Choose voltage or current…"
+							onSignalChosen: function(selected) { plotResultState.genericSecondaryIndex = selected }
 						}
 						ComboBox {
-							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots() && controller.mode !== "PF" && plotResultState.resultMetric === "Current"
+							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() !== "PF" && plotResultState.resultMetric === "Current"
 							Layout.preferredWidth: compact ? 105 : 175; Layout.preferredHeight: 30
 							model: canvasSelectionState.lineChoices()
 							textRole: "label"
@@ -110,7 +98,7 @@ Rectangle {
 							visible: workspaceState.resultsExpanded
 							text: controller.resultsExporting ? "Saving CSV…" : "Save Run as CSV"
 							enabled: !controller.running && !controller.resultsExporting &&
-								(controller.mode === "PF"
+								(plotResultState.resultMode() === "PF"
 									? (controller.results.voltagePu || []).length > 0
 									: (controller.results.plotSeries || []).length > 0 ||
 										(controller.results.time || []).length > 0)
@@ -147,21 +135,21 @@ Rectangle {
 						ResultPlot {
 							objectName: "compactPrimaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
-							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name : (controller.mode === "PF" ? "Voltage magnitude" : "Voltage · " + (controller.results.plotBusName || "selected bus")); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit : (controller.mode === "PF" ? "pu" : (controller.mode === "EMT" ? "V" : "V rms"))
-							values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).values : (controller.mode === "PF" ? (controller.results.voltagePu || []) : (controller.results.voltage || []))
+							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name : (plotResultState.resultMode() === "PF" ? "Voltage magnitude" : "Voltage · " + (controller.results.plotBusName || "selected bus")); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit : (plotResultState.resultMode() === "PF" ? "pu" : (plotResultState.resultMode() === "EMT" ? "V" : "V rms"))
+							values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).values : (plotResultState.resultMode() === "PF" ? (controller.results.voltagePu || []) : (controller.results.voltage || []))
 							labels: controller.results.labels || []
-							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).times : (controller.results.time || []); busProfile: !plotResultState.usesLoggedSignalPlots() && controller.mode === "PF"
+							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"
 							emptyMessage: plotResultState.usesLoggedSignalPlots() ? "No time-series CSV was produced by this example" : "Run a case to calculate results"
-							mode: controller.mode; barProfile: !plotResultState.usesLoggedSignalPlots() && controller.mode === "PF"; plotColor: accentColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
+							mode: plotResultState.resultMode(); barProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"; plotColor: accentColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
 						}
 						ResultPlot {
 							objectName: "compactSecondaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
 							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).name : (plotResultState.resultMetric === "Current" && controller.results.plotLineName ? "Current · " + controller.results.plotLineName : plotResultState.resultMetric); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).unit : plotResultState.secondaryUnit(); values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).values : plotResultState.secondarySeries()
 							labels: controller.results.labels || []
-							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).times : (controller.results.time || []); busProfile: !plotResultState.usesLoggedSignalPlots() && controller.mode === "PF"
+							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericSecondaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericSecondaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericSecondaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"
 							emptyMessage: plotResultState.usesLoggedSignalPlots() ? "Choose a logged signal to plot" : "Run a case to calculate results"
-							mode: controller.mode; barProfile: !plotResultState.usesLoggedSignalPlots() && controller.mode === "PF"; plotColor: blueColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
+							mode: plotResultState.resultMode(); barProfile: !plotResultState.usesLoggedSignalPlots() && plotResultState.resultMode() === "PF"; plotColor: blueColor; textColor: mutedColor; gridColor: lineColor; backgroundColor: canvasColor; tooltipBackgroundColor: panelColor
 						}
 						Rectangle {
 							Layout.preferredWidth: compact ? 180 : 300; Layout.fillHeight: true; radius: 7; color: canvasColor; border.color: lineColor

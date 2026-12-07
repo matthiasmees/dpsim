@@ -398,7 +398,11 @@ int verifyCimImport(const QStringList &arguments) {
               signal.value(QStringLiteral("name")).toString();
           const bool loadPowerSignal =
               signalName.startsWith(QStringLiteral("Active power · ")) ||
-              signalName.startsWith(QStringLiteral("Reactive power · "));
+              signalName.startsWith(QStringLiteral("Reactive power · ")) ||
+              signalName.startsWith(
+                  QStringLiteral("Measured active power · ")) ||
+              signalName.startsWith(
+                  QStringLiteral("Measured reactive power · "));
           if (loadPowerSignal &&
               std::any_of(loadDisplayNames.cbegin(), loadDisplayNames.cend(),
                           [&signalName](const QString &loadName) {

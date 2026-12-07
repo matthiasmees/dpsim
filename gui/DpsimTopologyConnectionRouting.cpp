@@ -5,9 +5,9 @@
 #include "ComponentGeometry.h"
 #include "DpsimTopologyBusLayout.h"
 #include "DpsimTopologyRouter.h"
+#include "DpsimTopologySpatialIndex.h"
 #include "DpsimTopologySymbolGeometry.h"
 
-#include <QHash>
 #include <QLineF>
 
 #include <algorithm>
@@ -21,22 +21,9 @@ namespace DpsimTopologyConnectionRouting {
 namespace {
 
 struct IndexedRoutingObstacle {
-  QRectF bounds;
   QString id;
   bool isBus = false;
 };
-
-constexpr double obstacleBucketSize = 256.0;
-
-qint64 obstacleBucketKey(int x, int y) {
-  return static_cast<qint64>(
-      (static_cast<quint64>(static_cast<quint32>(x)) << 32) |
-      static_cast<quint32>(y));
-}
-
-int obstacleBucketCoordinate(double coordinate) {
-  return static_cast<int>(std::floor(coordinate / obstacleBucketSize));
-}
 
 } // namespace
 
@@ -98,19 +85,11 @@ Result route(const QVector<DpsimTopologyLayoutModel::LayoutDevice> &devices,
   // Escape checks only inspect obstacles close to a short axis-aligned lead.
   // Bucket the fixed rectangles once so each candidate can preserve the same
   // exact intersection test without scanning every symbol in a large case.
-  QVector<IndexedRoutingObstacle> indexedObstacles;
-  QHash<qint64, QVector<int>> obstacleBuckets;
+  DpsimTopologySpatialIndex::RectangleIndex<IndexedRoutingObstacle>
+      obstacleIndex;
   auto indexObstacle = [&](const QRectF &bounds, const QString &id,
                            bool isBus) {
-    const int obstacleIndex = indexedObstacles.size();
-    indexedObstacles.push_back({bounds, id, isBus});
-    const int left = obstacleBucketCoordinate(bounds.left());
-    const int right = obstacleBucketCoordinate(bounds.right());
-    const int top = obstacleBucketCoordinate(bounds.top());
-    const int bottom = obstacleBucketCoordinate(bounds.bottom());
-    for (int x = left; x <= right; ++x)
-      for (int y = top; y <= bottom; ++y)
-        obstacleBuckets[obstacleBucketKey(x, y)].push_back(obstacleIndex);
+    obstacleIndex.insert(bounds, {id, isBus});
   };
   for (auto obstacle = busRoutingObstacles.cbegin();
        obstacle != busRoutingObstacles.cend(); ++obstacle)
@@ -122,28 +101,20 @@ Result route(const QVector<DpsimTopologyLayoutModel::LayoutDevice> &devices,
   auto segmentIsClear = [&](const QPointF &first, const QPointF &second,
                             const QString &ignoredBusId,
                             const QString &ignoredComponentId) {
-    const int left = obstacleBucketCoordinate(std::min(first.x(), second.x()));
-    const int right = obstacleBucketCoordinate(std::max(first.x(), second.x()));
-    const int top = obstacleBucketCoordinate(std::min(first.y(), second.y()));
-    const int bottom =
-        obstacleBucketCoordinate(std::max(first.y(), second.y()));
-    for (int x = left; x <= right; ++x) {
-      for (int y = top; y <= bottom; ++y) {
-        const auto bucket = obstacleBuckets.constFind(obstacleBucketKey(x, y));
-        if (bucket == obstacleBuckets.cend())
-          continue;
-        for (const int index : bucket.value()) {
-          const IndexedRoutingObstacle &obstacle = indexedObstacles[index];
-          if ((obstacle.isBus && obstacle.id == ignoredBusId) ||
-              (!obstacle.isBus && obstacle.id == ignoredComponentId))
-            continue;
-          if (DpsimTopologySymbolGeometry::axisAlignedSegmentIntersectsRect(
-                  first, second, obstacle.bounds))
-            return false;
-        }
-      }
-    }
-    return true;
+    const QRectF searchArea(QPointF(std::min(first.x(), second.x()),
+                                    std::min(first.y(), second.y())),
+                            QPointF(std::max(first.x(), second.x()),
+                                    std::max(first.y(), second.y())));
+    return !obstacleIndex.intersectsAny(
+        searchArea,
+        [&](const IndexedRoutingObstacle &obstacle) {
+          return !((obstacle.isBus && obstacle.id == ignoredBusId) ||
+                   (!obstacle.isBus && obstacle.id == ignoredComponentId));
+        },
+        [&](const QRectF &, const QRectF &bounds) {
+          return DpsimTopologySymbolGeometry::axisAlignedSegmentIntersectsRect(
+              first, second, bounds);
+        });
   };
   // Rasterize once for the full layout; routes share the same fixed symbol
   // obstacles while only their wire-crossing costs change.

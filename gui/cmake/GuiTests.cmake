@@ -305,6 +305,14 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 					"--check-pf-initialized-dynamic")
 			set_tests_properties("dpsim-gui-cim-${domain_lower}-pf-initialization-ieee${case_number}"
 				PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+			if(case_number EQUAL 9)
+				add_test(NAME "dpsim-gui-network-library-ieee9-${domain_lower}"
+					COMMAND $<TARGET_FILE:dpsim-gui>
+						"--verify-cim-library-run" "${domain}" "ieee9"
+						"--check-pf-initialized-dynamic")
+				set_tests_properties("dpsim-gui-network-library-ieee9-${domain_lower}"
+					PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+			endif()
 		endforeach()
 		add_test(NAME "dpsim-gui-cim-pf-reference-ieee${case_number}"
 			COMMAND $<TARGET_FILE:dpsim-gui>

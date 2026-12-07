@@ -45,7 +45,7 @@ Canvas {
 	scale: viewportTiled ? 1 / Math.max(0.01, diagram.scaleFactor) : 1
 	transformOrigin: Item.TopLeft
 	z: 1
-	property real scaleFactor: diagram.scaleFactor
+	readonly property real scaleFactor: diagram.scaleFactor
 	onXChanged: requestPaint()
 	onYChanged: requestPaint()
 	onWidthChanged: requestPaint()

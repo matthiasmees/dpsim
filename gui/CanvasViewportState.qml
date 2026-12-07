@@ -10,7 +10,6 @@ QtObject {
 	property var diagram
 	property var diagramBusesSnapshot: []
 	property var projectWorkspaceState
-	property bool largeNetworkView: false
 	property bool fitCanvasAfterLayout: false
 	property bool fitCanvasViewActive: false
 	property int interactionGeneration: 0
@@ -21,8 +20,8 @@ QtObject {
 	}
 
 	function centerCanvasPoint(x, y) {
-		var targetX = canvasScene.x + x * networkCanvas.sceneWidth * networkCanvas.scaleFactor
-		var targetY = canvasScene.y + y * networkCanvas.sceneHeight * networkCanvas.scaleFactor
+		var targetX = canvasScene.x + x * networkCanvas.sceneWidth * diagram.scaleFactor
+		var targetY = canvasScene.y + y * networkCanvas.sceneHeight * diagram.scaleFactor
 		canvasViewport.contentX = Math.max(0, Math.min(canvasViewport.contentWidth - canvasViewport.width,
 			targetX - canvasViewport.width / 2))
 		canvasViewport.contentY = Math.max(0, Math.min(canvasViewport.contentHeight - canvasViewport.height,
@@ -33,18 +32,23 @@ QtObject {
 		// The initial-fit content-size handlers must not recenter on this scale
 		// change; restore the point under the viewport center after zooming.
 		cancelCanvasAutoFit()
-		var oldScale = Math.max(0.01, networkCanvas.scaleFactor)
-		var centerX = (canvasViewport.contentX + canvasViewport.width / 2 - canvasScene.x) / oldScale
-		var centerY = (canvasViewport.contentY + canvasViewport.height / 2 - canvasScene.y) / oldScale
-		networkCanvas.scaleFactor = Math.max(0.02, Math.min(2.0, oldScale * factor))
+		var oldScale = Math.max(0.01, diagram.scaleFactor)
+		var centerPoint = canvasViewport.mapToItem(
+			canvasScene, Qt.point(canvasViewport.width / 2, canvasViewport.height / 2))
+		diagram.scaleFactor = Math.max(0.02, Math.min(2.0, oldScale * factor))
 		Qt.callLater(function() {
-			viewportState.centerCanvasPoint(centerX / Math.max(1, networkCanvas.sceneWidth),
-				centerY / Math.max(1, networkCanvas.sceneHeight))
+			var mappedCenter = canvasScene.mapToItem(canvasViewport, centerPoint)
+			canvasViewport.contentX = Math.max(0, Math.min(
+				canvasViewport.contentWidth - canvasViewport.width,
+				canvasViewport.contentX + mappedCenter.x - canvasViewport.width / 2))
+			canvasViewport.contentY = Math.max(0, Math.min(
+				canvasViewport.contentHeight - canvasViewport.height,
+				canvasViewport.contentY + mappedCenter.y - canvasViewport.height / 2))
 		})
 	}
 
 	function resetCanvasZoom() {
-		networkCanvas.scaleFactor = 1.0
+		diagram.scaleFactor = 1.0
 		canvasViewport.contentX = 0
 		canvasViewport.contentY = 0
 	}
@@ -65,12 +69,9 @@ QtObject {
 		var safeHeight = Math.max(120, canvasViewport.height - 24)
 		var fitScale = Math.min(safeWidth / diagram.layoutWidth,
 			safeHeight / diagram.layoutHeight)
-		if (largeNetworkView) {
-			// Preserve a readable glyph floor on large cases; users can zoom in.
-			networkCanvas.scaleFactor = Math.max(0.05, Math.min(0.5, fitScale))
-		} else {
-			networkCanvas.scaleFactor = Math.max(0.05, Math.min(0.9, fitScale))
-		}
+		// Auto layout must fit the entire model, including IEEE 39/118. Keep a
+		// useful upper bound while allowing large canvases to zoom out enough.
+		diagram.scaleFactor = Math.max(0.02, Math.min(0.9, fitScale))
 		centerFittedCanvasViewport()
 		Qt.callLater(function() { viewportState.centerFittedCanvasViewport() })
 	}

@@ -41,7 +41,7 @@ QtObject {
 			resultsExpanded: resultsExpanded,
 			parameterTableExpanded: parameterTableState.windowVisible,
 			parameterTableTabIndex: parameterTableState.tabIndex,
-			canvasScale: networkCanvas.scaleFactor,
+			canvasScale: canvasViewportState.diagram.scaleFactor,
 			canvasX: canvasViewport.contentX, canvasY: canvasViewport.contentY}
 	}
 
@@ -129,7 +129,7 @@ QtObject {
 		if (state.parameterTableTabIndex !== undefined && isFinite(Number(state.parameterTableTabIndex)))
 			parameterTableState.tabIndex = Math.max(0, Math.min(7, Number(state.parameterTableTabIndex)))
 		Qt.callLater(function() {
-			if (state.canvasScale !== undefined && isFinite(Number(state.canvasScale))) networkCanvas.scaleFactor = Math.max(0.02, Math.min(2.0, Number(state.canvasScale)))
+			if (state.canvasScale !== undefined && isFinite(Number(state.canvasScale))) canvasViewportState.diagram.scaleFactor = Math.max(0.02, Math.min(2.0, Number(state.canvasScale)))
 			if (state.canvasX !== undefined && isFinite(Number(state.canvasX))) canvasViewport.contentX = Math.max(0, Number(state.canvasX))
 			if (state.canvasY !== undefined && isFinite(Number(state.canvasY))) canvasViewport.contentY = Math.max(0, Number(state.canvasY))
 			stateRoot.applying = false

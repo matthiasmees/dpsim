@@ -7,9 +7,11 @@
 
 class GuiCanvasZoomShortcutFilter final : public QObject {
 public:
-  void setWindow(QObject *window) { m_window = window; }
+  void setViewportState(QObject *state) { m_viewportState = state; }
+  void setSelectionState(QObject *state) { m_selectionState = state; }
   bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-  QPointer<QObject> m_window;
+  QPointer<QObject> m_viewportState;
+  QPointer<QObject> m_selectionState;
 };

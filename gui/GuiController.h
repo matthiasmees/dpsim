@@ -350,6 +350,7 @@ private:
                    const QString &runId, quint64 runSequence,
                    const QVariantMap &configuration, QTimer *progressTimer,
                    const std::shared_ptr<std::atomic<double>> &pendingProgress);
+  void markCaseChanged();
   void invalidateResults();
   void applyCimImportResult(const GuiCimImportJob::Result &result);
   void applyCppExampleImportResult(const GuiCppExampleImport::Result &imported);

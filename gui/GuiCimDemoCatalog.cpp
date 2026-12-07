@@ -17,7 +17,7 @@ namespace {
 const QMap<QString, Demo> &demos() {
   static const QMap<QString, Demo> value{
       {QStringLiteral("ieee9"),
-       {QStringLiteral("IEEE 9-bus CIM demo"),
+       {QStringLiteral("IEEE 9-bus benchmark"),
         QStringLiteral("demo-ieee9.xml")}},
       {QStringLiteral("ieee39"),
        {QStringLiteral("IEEE 39-bus CIM demo"),
@@ -32,6 +32,82 @@ const QMap<QString, Demo> &demos() {
 const Demo *find(const QString &demoId) {
   const auto it = demos().constFind(demoId);
   return it == demos().cend() ? nullptr : &it.value();
+}
+
+QVariantList networkLibraryEntries() {
+  QVariantList result;
+  for (const QString &demoId :
+       {QStringLiteral("ieee9"), QStringLiteral("ieee39"),
+        QStringLiteral("ieee118")}) {
+    const Demo *demo = find(demoId);
+    if (!demo)
+      continue;
+
+    QVariantList previewBuses;
+    QVariantList previewLines;
+    const QString profilePath = GuiPaths::dataFile(demo->profileFile);
+    QFile profile(profilePath);
+    QFile cache(
+        GuiPaths::dataFile(QStringLiteral("layout-cache/%1.json").arg(demoId)));
+    if (profile.open(QIODevice::ReadOnly) && cache.open(QIODevice::ReadOnly)) {
+      const QByteArray profileHash =
+          QCryptographicHash::hash(profile.readAll(),
+                                   QCryptographicHash::Sha256)
+              .toHex();
+      QJsonParseError error;
+      const QJsonDocument document =
+          QJsonDocument::fromJson(cache.readAll(), &error);
+      const QVariantMap cached = document.object().toVariantMap();
+      if (error.error == QJsonParseError::NoError &&
+          cached.value(QStringLiteral("schemaVersion")).toInt() == 1 &&
+          cached.value(QStringLiteral("profileSha256")).toByteArray() ==
+              profileHash &&
+          !cached.value(QStringLiteral("diagramRoutes")).toMap().isEmpty()) {
+        previewBuses = cached.value(QStringLiteral("buses")).toList();
+        const QVariantMap positions =
+            cached.value(QStringLiteral("diagramPositions")).toMap();
+        const QVariantMap routes =
+            cached.value(QStringLiteral("diagramRoutes")).toMap();
+        for (auto route = routes.cbegin(); route != routes.cend(); ++route) {
+          QVariantList path = route.value().toList();
+          const QString componentId =
+              route.key().section(QLatin1Char('|'), 0, 0);
+          const QVariantMap position = positions.value(componentId).toMap();
+          if (path.size() < 2 || position.isEmpty())
+            continue;
+          path.push_back(QVariantMap{
+              {QStringLiteral("x"), position.value(QStringLiteral("x"))},
+              {QStringLiteral("y"), position.value(QStringLiteral("y"))}});
+          previewLines.push_back(QVariantMap{{QStringLiteral("path"), path}});
+        }
+      }
+    }
+
+    result.push_back(QVariantMap{
+        {QStringLiteral("id"), QStringLiteral("cim-demo-") + demoId},
+        {QStringLiteral("templateId"), QStringLiteral("cim-import")},
+        {QStringLiteral("cimDemoId"), demoId},
+        {QStringLiteral("name"), demo->name},
+        {QStringLiteral("category"), QStringLiteral("Examples")},
+        {QStringLiteral("description"),
+         demoId == QStringLiteral("ieee9")
+             ? QStringLiteral("IEEE benchmark network with CIM dynamic models")
+             : QStringLiteral("Built-in CGMES CIM reference network")},
+        {QStringLiteral("path"), QString{}},
+        {QStringLiteral("current"), false},
+        {QStringLiteral("isCimDemo"), true},
+        {QStringLiteral("busCount"), previewBuses.size()},
+        {QStringLiteral("componentCount"), 0},
+        {QStringLiteral("availableModes"),
+         QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                     QStringLiteral("EMT")}},
+        {QStringLiteral("validatedModes"), QStringList{}},
+        {QStringLiteral("validationStatus"), QStringLiteral("Not run")},
+        {QStringLiteral("previewBuses"), previewBuses},
+        {QStringLiteral("previewLines"), previewLines},
+        {QStringLiteral("previewTransformers"), QVariantList{}}});
+  }
+  return result;
 }
 
 bool applyLayoutCache(const QString &demoId, QVariantMap &configuration) {

@@ -22,33 +22,70 @@ QtObject {
 	property bool syncingX: false
 	property var charts: []
 	property string selectedLayout: ""
+	property var expandedSignalCategories: ({})
 
 	function signalCategory(signal) {
 		var name = String(signal.name || "").toLowerCase()
 		var unit = String(signal.unit || "").toLowerCase()
+		if (/control|setpoint|reference|command|integrator|state/.test(name)) return "Control states"
 		if (/frequency|rotor speed|speed ·|slip|angle|pll|delta/.test(name)) return "Frequency & Dynamics"
-		if (/reactive power|reactive ·/.test(name)) return "Reactive Power"
-		if (/active power|active ·/.test(name)) return "Active Power"
+		if (/reactive power|reactive ·|active power|active ·|\bpower\b/.test(name)) return "Powers"
 		if (/current|current magnitude/.test(name) || ["a", "ka", "ma"].includes(unit)) return "Currents"
 		if (/voltage|voltage magnitude/.test(name) || ["v", "kv", "mv", "pu"].includes(unit)) return "Voltages"
 		return "Other"
 	}
-	function signalGroup(signal) {
-		var signalName = String(signal.name || "")
-		if (/^Voltage RMS · pu · Node \d+$/.test(signalName)) return "RMS voltages (pu)"
-		var parts = signalName.split(" · ")
-		if (parts.length > 1) return parts.slice(1).join(" · ").trim() || "Network"
-		var name = String(signal.name || "").trim()
-		var atIndex = name.lastIndexOf(" @ ")
-		return atIndex >= 0 ? name.slice(atIndex + 3).trim() : "Network"
+	function isDpPhaseSignal(signal) {
+		return /\bphase\s*[abc]\b/i.test(String(signal && signal.name || ""))
 	}
 	function signalPickerLabel(signal) {
 		var name = String(signal.name || "")
-		var match = name.match(/^Voltage RMS · pu · Node (\d+)$/)
-		return match ? "Node " + match[1] : name
+		// Keep full component and terminal identity for branches and loads.
+		// Reformatting around only the first bus hid the far end of lines and
+		// made load-terminal phases look like duplicate bus signals.
+		if (/^(?:Voltage|Current)(?: RMS)? .*\b(?:Load|Line)\b/i.test(name)) return name
+		var busMatch = name.match(/\b(?:bus|node)\s*[-_ ]?(\d+)\b/i)
+		if (!busMatch) return name
+		var busLabel = "Bus " + busMatch[1]
+		if (/^Voltage RMS · pu · Node \d+$/i.test(name)) return busLabel
+		var detail = name
+			.replace(/\s*[-–·]\s*(?:bus|node)\s*[-_ ]?\d+\b/ig, "")
+			.replace(/\b(?:at\s+)?(?:bus|node)\s*[-_ ]?\d+\b/ig, "")
+			.replace(/^\s*(?:voltage|current)\s+(?:rms\s*)?/i, "")
+			.replace(/^\s*(?:at\s+)?[·–-]\s*/, "")
+			.replace(/^\s*at\s+/i, "")
+			.replace(/\s+/g, " ")
+			.trim()
+		return busLabel + (detail ? " · " + detail : "")
 	}
-	function signalPickerModel(signals, allowedIndices) {
-		var source = signals || [], categories = ["Voltages", "Currents", "Active Power", "Reactive Power", "Frequency & Dynamics", "Other"]
+	function tileSignalIndex(index) {
+		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
+		if (config.signal >= 0 && config.signal < signals.length) {
+			if (workspaceRunMode(config.run) !== "DP" ||
+				!isDpPhaseSignal(signals[config.signal])) return config.signal
+		}
+		var preferredPrefix = index === 0 ? "Voltage RMS ·"
+			: (index === 1 ? "Current RMS ·" : "")
+		for (var i = 0; preferredPrefix && i < signals.length; i++)
+			if (String(signals[i].name || "").indexOf(preferredPrefix) === 0) return i
+		if (workspaceRunMode(config.run) === "DP") {
+			for (var j = 0; j < signals.length; j++)
+				if (/^Voltage RMS ·|^Current RMS ·/.test(String(signals[j].name || ""))) return j
+		}
+		return signals.length ? 0 : -1
+	}
+	function signalBusNumber(signal) {
+		var name = String(signal.name || "")
+		var match = name.match(/\b(?:bus|node)\s*[-_ ]?(\d+)\b/i)
+		return match ? Number(match[1]) : 2147483647
+	}
+	function toggleSignalCategory(pickerScope, category) {
+		var expanded = Object.assign({}, expandedSignalCategories)
+		var key = pickerScope + "|" + category
+		expanded[key] = !expanded[key]
+		expandedSignalCategories = expanded
+	}
+	function signalPickerModel(signals, allowedIndices, pickerScope, mode) {
+		var source = signals || [], categories = ["Voltages", "Currents", "Powers", "Control states", "Frequency & Dynamics", "Other"]
 		var selected = null
 		if (allowedIndices instanceof Array) {
 			selected = ({})
@@ -56,33 +93,30 @@ QtObject {
 		}
 		var result = []
 		for (var ci = 0; ci < categories.length; ci++) {
-			var category = categories[ci], groups = ({}), groupNames = []
+			var category = categories[ci], entries = []
 			for (var si = 0; si < source.length; si++) {
 				if (selected && !selected[String(si)]) continue
+				if (mode === "DP" && isDpPhaseSignal(source[si])) continue
 				if (signalCategory(source[si]) !== category) continue
-				var group = signalGroup(source[si])
-				if (!groups[group]) { groups[group] = []; groupNames.push(group) }
-				groups[group].push({signalIndex:si, signal:source[si]})
+				entries.push({signalIndex:si, signal:source[si]})
 			}
-			if (!groupNames.length) continue
-			result.push({kind:"category", label:category})
-			groupNames.sort(function(a, b) { return a.localeCompare(b) })
-			for (var gi = 0; gi < groupNames.length; gi++) {
-				var groupName = groupNames[gi]
-				result.push({kind:"group", label:groupName})
-				var entries = groups[groupName]
-				if (groupName === "RMS voltages (pu)")
-					entries.sort(function(a, b) {
-						var an = Number((String(a.signal.name).match(/Node (\d+)$/) || [0, 0])[1])
-						var bn = Number((String(b.signal.name).match(/Node (\d+)$/) || [0, 0])[1])
-						return an - bn
-					})
-				for (var ei = 0; ei < entries.length; ei++) {
-					var entry = entries[ei], signal = entry.signal
-					result.push({kind:"signal", signalIndex:entry.signalIndex,
-						label:signalPickerLabel(signal) || ("Signal " + (entry.signalIndex + 1)),
-						unit:String(signal.unit || "")})
-				}
+			if (!entries.length) continue
+			var categoryKey = pickerScope + "|" + category
+			var expanded = expandedSignalCategories[categoryKey] === true
+			result.push({kind:"category", key:categoryKey, expanded:expanded, label:category, count:entries.length})
+			if (!expanded) continue
+			entries.sort(function(a, b) {
+				var busOrder = signalBusNumber(a.signal) - signalBusNumber(b.signal)
+				if (busOrder) return busOrder
+				var aName = signalPickerLabel(a.signal).toLowerCase()
+				var bName = signalPickerLabel(b.signal).toLowerCase()
+				return aName < bName ? -1 : (aName > bName ? 1 : 0)
+			})
+			for (var ei = 0; ei < entries.length; ei++) {
+				var entry = entries[ei], signal = entry.signal
+				result.push({kind:"signal", signalIndex:entry.signalIndex,
+					label:signalPickerLabel(signal) || ("Signal " + (entry.signalIndex + 1)),
+					unit:String(signal.unit || "")})
 			}
 		}
 		return result
@@ -97,10 +131,12 @@ QtObject {
 			if (items[i].kind === "signal") return i
 		return -1
 	}
-	function workspaceSignalPickerModel(runIndex) { return signalPickerModel(workspaceSignals(runIndex)) }
+	function workspaceSignalPickerModel(runIndex, pickerScope) {
+		return signalPickerModel(workspaceSignals(runIndex), null, pickerScope, workspaceRunMode(runIndex))
+	}
 	function workspaceOverlayPickerModel(tileIndex) {
 		var config = tileConfiguration(tileIndex)
-		return signalPickerModel(workspaceSignals(config.run), tileOverlayOptions(tileIndex).map(function(option) { return option.index }))
+		return signalPickerModel(workspaceSignals(config.run), tileOverlayOptions(tileIndex).map(function(option) { return option.index }), "tile-" + tileIndex + "-overlay", workspaceRunMode(config.run))
 	}
 	function pickerSignalIndex(items, pickerIndex) {
 		return pickerIndex >= 0 && pickerIndex < (items || []).length && items[pickerIndex].kind === "signal"
@@ -118,7 +154,7 @@ QtObject {
 		var previousAssets = workspaceRunAssetsFor(previousRuns)
 		var resultReference = controller.archivePlotRunSnapshot(runId, result)
 		var updated = [{runId: runId, sequence: result.runSequence || 0,
-			mode: controller.mode, templateId: controller.templateId,
+			mode: result.mode || controller.mode, templateId: controller.templateId,
 			resultReference: resultReference, available: true, loaded: true, result: result}]
 		for (var i = 0; i < previousRuns.length && updated.length < maximumRuns; i++) {
 			if (previousRuns[i].runId === runId) continue
@@ -258,6 +294,7 @@ QtObject {
 			var item = series[s]
 			list.push({name: item.name || ("Signal " + (s + 1)), unit: item.unit || "",
 				values: item.values || [], times: item.times || [], labels: [],
+				timeStart: Number(item.timeStart), timeEnd: Number(item.timeEnd),
 				barProfile: false, busProfile: false})
 		}
 		return list
@@ -265,7 +302,26 @@ QtObject {
 	function tileConfiguration(index) {
 		if (index < tileConfigurations.length && tileConfigurations[index])
 			return tileConfigurations[index]
-		return {run: 0, signal: index, overlay: -1, compareRun: -1, title: ""}
+		var assets = workspaceRunAssets()
+		var defaultRun = assets.length > 1 && assets[0].kind === "pf-init" ? 1 : 0
+		var signals = workspaceSignals(defaultRun)
+		var preferredPrefix = index === 0 ? "Voltage RMS ·"
+			: (index === 1 ? "Current RMS ·" : "")
+		var preferredSignal = -1
+		for (var i = 0; preferredPrefix && i < signals.length; i++)
+			if (String(signals[i].name || "").indexOf(preferredPrefix) === 0) {
+				preferredSignal = i
+				break
+			}
+		if (preferredSignal < 0 && workspaceRunMode(defaultRun) === "DP")
+			for (var dpIndex = 0; dpIndex < signals.length; dpIndex++)
+				if (!isDpPhaseSignal(signals[dpIndex])) {
+					preferredSignal = dpIndex
+					break
+				}
+		return {run: defaultRun,
+			signal: preferredSignal >= 0 ? preferredSignal : Math.min(index, Math.max(0, signals.length - 1)),
+			overlay: -1, compareRun: -1, title: ""}
 	}
 	function setTileConfiguration(index, key, value) {
 		var updated = tileConfigurations.slice(0)
@@ -281,22 +337,32 @@ QtObject {
 	}
 	function tileSignal(index) {
 		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
-		return config.signal >= 0 && config.signal < signals.length ? signals[config.signal]
+		var signalIndex = tileSignalIndex(index)
+		return signalIndex >= 0 && signalIndex < signals.length ? signals[signalIndex]
 			: {name: "Simulation output", unit: "", values: [], times: [], labels: [], barProfile: false, busProfile: false}
 	}
 	function tileOverlayOptions(index) {
 		var config = tileConfiguration(index), signals = workspaceSignals(config.run)
 		var primary = tileSignal(index), options = []
+		var primaryIndex = tileSignalIndex(index)
 		if (primary.barProfile) return options
 		for (var i = 0; i < signals.length; i++)
-			if (i !== config.signal && signals[i].unit === primary.unit && !signals[i].barProfile)
+			if (i !== primaryIndex && signals[i].unit === primary.unit && !signals[i].barProfile &&
+				(workspaceRunMode(config.run) !== "DP" || !isDpPhaseSignal(signals[i])))
 				options.push({index: i, name: signals[i].name})
 		return options
 	}
 	function tileOverlaySignalIndices(index) {
 		var config = tileConfiguration(index)
-		if (config.overlaySignals instanceof Array) return config.overlaySignals.slice(0)
-		return config.overlay >= 0 ? [config.overlay] : []
+		var selected = config.overlaySignals instanceof Array
+			? config.overlaySignals.slice(0)
+			: (config.overlay >= 0 ? [config.overlay] : [])
+		if (workspaceRunMode(config.run) !== "DP") return selected
+		var signals = workspaceSignals(config.run)
+		return selected.filter(function(signalIndex) {
+			return signalIndex >= 0 && signalIndex < signals.length &&
+				!isDpPhaseSignal(signals[signalIndex])
+		})
 	}
 	function addTileOverlay(index, signalIndex) {
 		var options = tileOverlayOptions(index), isAvailable = false
@@ -332,7 +398,10 @@ QtObject {
 	function signalTimeBounds(signal) {
 		var times = signal ? signal.times || [] : []
 		if (times.length < 2) return {valid: false, start: 0, end: 0}
-		var first = Number(times[0]), last = Number(times[times.length - 1])
+		var first = isFinite(Number(signal.timeStart))
+			? Number(signal.timeStart) : Number(times[0])
+		var last = isFinite(Number(signal.timeEnd))
+			? Number(signal.timeEnd) : Number(times[times.length - 1])
 		if (!isFinite(first) || !isFinite(last) || last <= first)
 			return {valid: false, start: 0, end: 0}
 		return {valid: true, start: first, end: last}
@@ -368,9 +437,28 @@ QtObject {
 		else chart.resetView()
 	}
 	function clearTileTimeRange(index, chart) {
-		setTileConfiguration(index, "timeRangeStart", null)
-		setTileConfiguration(index, "timeRangeEnd", null)
+		var updated = tileConfigurations.slice(0), config = tileConfiguration(index), copy = {}
+		for (var key in config) copy[key] = config[key]
+		copy.timeRangeStart = null
+		copy.timeRangeEnd = null
+		updated[index] = copy
+		tileConfigurations = updated
+		if (chart) chart.resetView()
+		projectWorkspaceState.persist()
+	}
+	function resetTileZoom(index, chart) {
+		// Reset only this chart. Keep the run and selected signal intact, and do
+		// not let synchronized X axes fan the reset out to every other tile.
+		var wasSyncing = syncingX
+		syncingX = true
 		chart.resetView()
+		syncingX = wasSyncing
+		var updated = tileConfigurations.slice(0), config = tileConfiguration(index), copy = {}
+		for (var key in config) copy[key] = config[key]
+		copy.timeRangeStart = null
+		copy.timeRangeEnd = null
+		updated[index] = copy
+		tileConfigurations = updated
 	}
 	function tileEmptyMessage(index) {
 		var assets = workspaceRunAssets()
@@ -412,7 +500,7 @@ QtObject {
 			var compareSignals = workspaceSignals(config.compareRun), match = -1
 			for (var i = 0; i < compareSignals.length; i++)
 				if (compareSignals[i].name === primary.name && compareSignals[i].unit === primary.unit) { match = i; break }
-			if (match >= 0) overlays.push({name: workspaceRunLabels()[config.compareRun],
+			if (match >= 0) overlays.push({name: workspaceRunLabels()[config.compareRun] + " · " + compareSignals[match].name,
 				unit: compareSignals[match].unit, values: compareSignals[match].values,
 				times: compareSignals[match].times, labels: compareSignals[match].labels || [],
 				runIndex: config.compareRun,

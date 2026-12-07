@@ -28,6 +28,8 @@ int verifyPlotWorkspace(GuiController &controller,
   try {
     controller.setTemplateId(QStringLiteral("ieee39"));
     controller.setMode(QStringLiteral("EMT"));
+    controller.setLoggingOption(QStringLiteral("voltageRms"), true);
+    controller.setLoggingOption(QStringLiteral("currentRms"), true);
     controller.setConfigurationValue(QStringLiteral("timeStepSeconds"), 5e-5);
     controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
                                      0.005);
@@ -79,6 +81,94 @@ int verifyPlotWorkspace(GuiController &controller,
         firstLoad.value(QStringLiteral("activePowerKw")).toDouble() * 1.35);
     const QVariantMap second = runAndWait();
     QObject *root = engine.rootObjects().first();
+    QObject *plotWorkspaceState =
+        root->property("plotWorkspaceState").value<QObject *>();
+    if (!plotWorkspaceState)
+      throw std::runtime_error("The plot workspace state is unavailable.");
+    const QVariantList pickerSignals{
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Voltage RMS · pu · Node 10")},
+                    {QStringLiteral("unit"), QStringLiteral("pu")}},
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Voltage RMS · pu · Node 2")},
+                    {QStringLiteral("unit"), QStringLiteral("pu")}},
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Voltage at Load 1 at Bus 1")},
+                    {QStringLiteral("unit"), QStringLiteral("V")}},
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Current RMS · A · line10 · Bus 10")},
+                    {QStringLiteral("unit"), QStringLiteral("A")}},
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Active power · generator2")},
+                    {QStringLiteral("unit"), QStringLiteral("MW")}},
+        QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Controller integrator state")},
+                    {QStringLiteral("unit"), QStringLiteral("pu")}},
+        QVariantMap{
+            {QStringLiteral("name"), QStringLiteral("Frequency · generator1")},
+            {QStringLiteral("unit"), QStringLiteral("Hz")}}};
+    const QVariantList pickerSignalIndices{0, 1, 2, 3, 4, 5, 6};
+    const auto pickerModel = [&]() {
+      QVariant result;
+      const bool invoked = QMetaObject::invokeMethod(
+          plotWorkspaceState, "signalPickerModel",
+          Q_RETURN_ARG(QVariant, result),
+          Q_ARG(QVariant, QVariant::fromValue(pickerSignals)),
+          Q_ARG(QVariant, QVariant::fromValue(pickerSignalIndices)),
+          Q_ARG(QVariant, QStringLiteral("plot-workspace-verifier")));
+      if (!invoked)
+        throw std::runtime_error("Could not build the plot signal picker.");
+      return result.toList();
+    };
+    const QVariantList collapsedPickerModel = pickerModel();
+    bool signalCategoriesGrouped = collapsedPickerModel.size() == 5;
+    bool voltageCategoryCollapsed = false;
+    for (const QVariant &entry : collapsedPickerModel) {
+      const QVariantMap row = entry.toMap();
+      signalCategoriesGrouped = signalCategoriesGrouped &&
+                                row.value(QStringLiteral("kind")).toString() ==
+                                    QStringLiteral("category");
+      if (row.value(QStringLiteral("label")).toString() ==
+          QStringLiteral("Voltages")) {
+        voltageCategoryCollapsed =
+            !row.value(QStringLiteral("expanded")).toBool() &&
+            row.value(QStringLiteral("count")).toInt() == 3;
+      }
+    }
+    if (!signalCategoriesGrouped || !voltageCategoryCollapsed)
+      throw std::runtime_error(
+          "Plot signals were not grouped into initially folded categories.");
+    if (!QMetaObject::invokeMethod(
+            plotWorkspaceState, "toggleSignalCategory",
+            Q_ARG(QVariant, QStringLiteral("plot-workspace-verifier")),
+            Q_ARG(QVariant, QStringLiteral("Voltages"))))
+      throw std::runtime_error("Could not expand the plot voltage category.");
+    const QVariantList expandedVoltageModel = pickerModel();
+    const QVariantList expectedVoltageIndices{2, 1, 0};
+    QVariantList actualVoltageIndices;
+    QStringList voltagePickerLabels;
+    bool readingVoltageEntries = false;
+    for (const QVariant &entry : expandedVoltageModel) {
+      const QVariantMap row = entry.toMap();
+      if (row.value(QStringLiteral("kind")).toString() ==
+          QStringLiteral("category")) {
+        readingVoltageEntries = row.value(QStringLiteral("label")).toString() ==
+                                QStringLiteral("Voltages");
+        continue;
+      }
+      if (readingVoltageEntries) {
+        actualVoltageIndices.push_back(
+            row.value(QStringLiteral("signalIndex")));
+        voltagePickerLabels.push_back(
+            row.value(QStringLiteral("label")).toString());
+      }
+    }
+    if (actualVoltageIndices != expectedVoltageIndices ||
+        voltagePickerLabels != QStringList{QStringLiteral("Bus 1 · Load 1"),
+                                           QStringLiteral("Bus 2"),
+                                           QStringLiteral("Bus 10")})
+      throw std::runtime_error(
+          "Expanded voltage signals were not listed by numeric bus number.");
     QCoreApplication::processEvents();
     const QVariantList recordedRuns = root->property("plotRuns").toList();
     if (first.value(QStringLiteral("plotSeries")).toList().isEmpty() ||
@@ -110,13 +200,28 @@ int verifyPlotWorkspace(GuiController &controller,
           return static_cast<int>(i);
       return -1;
     };
-    const int expectedPrimary = firstSeriesForUnit(QStringLiteral("V")) >= 0
-                                    ? firstSeriesForUnit(QStringLiteral("V"))
-                                    : 0;
+    const auto firstSeriesForPrefix = [&secondSeries](const QString &prefix) {
+      for (qsizetype i = 0; i < secondSeries.size(); ++i)
+        if (secondSeries[i]
+                .toMap()
+                .value(QStringLiteral("name"))
+                .toString()
+                .startsWith(prefix))
+          return static_cast<int>(i);
+      return -1;
+    };
+    const int expectedPrimary =
+        firstSeriesForPrefix(QStringLiteral("Voltage RMS ·")) >= 0
+            ? firstSeriesForPrefix(QStringLiteral("Voltage RMS ·"))
+            : (firstSeriesForUnit(QStringLiteral("V")) >= 0
+                   ? firstSeriesForUnit(QStringLiteral("V"))
+                   : 0);
     const int expectedSecondary =
-        firstSeriesForUnit(QStringLiteral("A")) >= 0
-            ? firstSeriesForUnit(QStringLiteral("A"))
-            : std::min(1, std::max(0, secondSeriesCount - 1));
+        firstSeriesForPrefix(QStringLiteral("Current RMS ·")) >= 0
+            ? firstSeriesForPrefix(QStringLiteral("Current RMS ·"))
+            : (firstSeriesForUnit(QStringLiteral("A")) >= 0
+                   ? firstSeriesForUnit(QStringLiteral("A"))
+                   : std::min(1, std::max(0, secondSeriesCount - 1)));
     if (root->property("genericPrimaryIndex").toInt() != expectedPrimary ||
         root->property("genericSecondaryIndex").toInt() != expectedSecondary)
       throw std::runtime_error(
@@ -145,10 +250,10 @@ int verifyPlotWorkspace(GuiController &controller,
             "Component result selection did not update PlotResultState.");
     }
     const bool assignedFirstRun = QMetaObject::invokeMethod(
-        root, "setTileConfiguration", Q_ARG(QVariant, 0),
+        plotWorkspaceState, "setTileConfiguration", Q_ARG(QVariant, 0),
         Q_ARG(QVariant, QStringLiteral("run")), Q_ARG(QVariant, 3));
     const bool assignedSecondRunComparison = QMetaObject::invokeMethod(
-        root, "setTileConfiguration", Q_ARG(QVariant, 0),
+        plotWorkspaceState, "setTileConfiguration", Q_ARG(QVariant, 0),
         Q_ARG(QVariant, QStringLiteral("compareRun")), Q_ARG(QVariant, 1));
     if (!assignedFirstRun || !assignedSecondRunComparison)
       throw std::runtime_error(
@@ -214,13 +319,13 @@ int verifyPlotWorkspace(GuiController &controller,
     QTimer archivedRunLoadPoll, archivedRunLoadTimeout;
     archivedRunLoadPoll.setInterval(20);
     archivedRunLoadTimeout.setSingleShot(true);
-    const auto selectedTileRunsLoaded = [&root]() {
+    const auto selectedTileRunsLoaded = [&root, &plotWorkspaceState]() {
       const QVariantList runs = root->property("plotRuns").toList();
       const QVariantList configurations =
           root->property("plotTileConfigurations").toList();
       QVariant assetsValue;
       if (runs.size() < 3 || configurations.isEmpty() ||
-          !QMetaObject::invokeMethod(root, "workspaceRunAssets",
+          !QMetaObject::invokeMethod(plotWorkspaceState, "workspaceRunAssets",
                                      Q_RETURN_ARG(QVariant, assetsValue)))
         return false;
       const QVariantList assets = assetsValue.toList();
@@ -320,7 +425,7 @@ int verifyPlotWorkspace(GuiController &controller,
     const QString pngPath =
         exportFolder.filePath(QStringLiteral("workspace.png"));
     QVariant exportStarted;
-    if (!QMetaObject::invokeMethod(root, "exportPlotWorkspace",
+    if (!QMetaObject::invokeMethod(plotWorkspaceState, "exportWorkspace",
                                    Q_RETURN_ARG(QVariant, exportStarted),
                                    Q_ARG(QVariant, pngPath)) ||
         !exportStarted.toBool())
@@ -442,17 +547,17 @@ int verifyPlotWorkspace(GuiController &controller,
     if (!rectangleZoomWorked)
       throw std::runtime_error(
           "Rectangle zoom did not restrict the plot ranges.");
-    QMetaObject::invokeMethod(root, "setTileConfiguration", Q_ARG(QVariant, 0),
-                              Q_ARG(QVariant, QStringLiteral("compareRun")),
-                              Q_ARG(QVariant, 1));
+    QMetaObject::invokeMethod(
+        plotWorkspaceState, "setTileConfiguration", Q_ARG(QVariant, 0),
+        Q_ARG(QVariant, QStringLiteral("compareRun")), Q_ARG(QVariant, 1));
     QVariant signalListValue;
     QVariant overlayListValue;
     const bool signalsInvoked = QMetaObject::invokeMethod(
-        root, "workspaceSignals", Q_RETURN_ARG(QVariant, signalListValue),
-        Q_ARG(QVariant, 0));
+        plotWorkspaceState, "workspaceSignals",
+        Q_RETURN_ARG(QVariant, signalListValue), Q_ARG(QVariant, 0));
     const bool overlaysInvoked = QMetaObject::invokeMethod(
-        root, "tileOverlays", Q_RETURN_ARG(QVariant, overlayListValue),
-        Q_ARG(QVariant, 0));
+        plotWorkspaceState, "tileOverlays",
+        Q_RETURN_ARG(QVariant, overlayListValue), Q_ARG(QVariant, 0));
     if (!signalsInvoked || !overlaysInvoked ||
         signalListValue.toList().isEmpty() ||
         overlayListValue.toList().isEmpty())
@@ -490,7 +595,7 @@ int verifyPlotWorkspace(GuiController &controller,
                        .toBool())
               .toStdString());
     QVariant primarySignalValue;
-    if (!QMetaObject::invokeMethod(root, "tileSignal",
+    if (!QMetaObject::invokeMethod(plotWorkspaceState, "tileSignal",
                                    Q_RETURN_ARG(QVariant, primarySignalValue),
                                    Q_ARG(QVariant, 0)))
       throw std::runtime_error(
@@ -501,12 +606,16 @@ int verifyPlotWorkspace(GuiController &controller,
     if (primaryTimes.size() < 2)
       throw std::runtime_error(
           "The selected transient signal has no usable time range.");
-    const double firstTime = primaryTimes.first().toDouble();
-    const double lastTime = primaryTimes.last().toDouble();
+    const double firstTime =
+        primarySignal.value(QStringLiteral("timeStart"), primaryTimes.first())
+            .toDouble();
+    const double lastTime =
+        primarySignal.value(QStringLiteral("timeEnd"), primaryTimes.last())
+            .toDouble();
     const double requestedStart = firstTime + (lastTime - firstTime) * 0.2;
     const double requestedEnd = firstTime + (lastTime - firstTime) * 0.8;
     QVariant normalizedRangeValue;
-    if (!QMetaObject::invokeMethod(root, "normalizedTimeRange",
+    if (!QMetaObject::invokeMethod(plotWorkspaceState, "normalizedTimeRange",
                                    Q_RETURN_ARG(QVariant, normalizedRangeValue),
                                    Q_ARG(QVariant, primarySignalValue),
                                    Q_ARG(QVariant, requestedStart),
@@ -523,7 +632,7 @@ int verifyPlotWorkspace(GuiController &controller,
           "The workspace transient time range did not map to its plot axes.");
     QVariant appliedTimeRangeValue;
     if (!QMetaObject::invokeMethod(
-            root, "applyTileTimeRange",
+            plotWorkspaceState, "applyTileTimeRange",
             Q_RETURN_ARG(QVariant, appliedTimeRangeValue), Q_ARG(QVariant, 0),
             Q_ARG(QVariant, QVariant::fromValue(static_cast<QObject *>(chart))),
             Q_ARG(QVariant, requestedStart), Q_ARG(QVariant, requestedEnd)) ||
@@ -533,7 +642,7 @@ int verifyPlotWorkspace(GuiController &controller,
       throw std::runtime_error("Applying a transient time-range selection "
                                "did not update the subplot.");
     QVariant overlayOptionsValue;
-    if (!QMetaObject::invokeMethod(root, "tileOverlayOptions",
+    if (!QMetaObject::invokeMethod(plotWorkspaceState, "tileOverlayOptions",
                                    Q_RETURN_ARG(QVariant, overlayOptionsValue),
                                    Q_ARG(QVariant, 0)))
       throw std::runtime_error(
@@ -546,8 +655,8 @@ int verifyPlotWorkspace(GuiController &controller,
     for (int optionIndex = 0; optionIndex < 2; ++optionIndex) {
       QVariant addedOverlay;
       if (!QMetaObject::invokeMethod(
-              root, "addTileOverlay", Q_RETURN_ARG(QVariant, addedOverlay),
-              Q_ARG(QVariant, 0),
+              plotWorkspaceState, "addTileOverlay",
+              Q_RETURN_ARG(QVariant, addedOverlay), Q_ARG(QVariant, 0),
               Q_ARG(QVariant, overlayOptions.at(optionIndex)
                                   .toMap()
                                   .value(QStringLiteral("index")))) ||
@@ -558,12 +667,13 @@ int verifyPlotWorkspace(GuiController &controller,
     QVariant selectedOverlayIndicesValue;
     QVariant multiOverlayListValue;
     if (!QMetaObject::invokeMethod(
-            root, "tileOverlaySignalIndices",
+            plotWorkspaceState, "tileOverlaySignalIndices",
             Q_RETURN_ARG(QVariant, selectedOverlayIndicesValue),
             Q_ARG(QVariant, 0)) ||
         selectedOverlayIndicesValue.toList().size() != 2 ||
         !QMetaObject::invokeMethod(
-            root, "tileOverlays", Q_RETURN_ARG(QVariant, multiOverlayListValue),
+            plotWorkspaceState, "tileOverlays",
+            Q_RETURN_ARG(QVariant, multiOverlayListValue),
             Q_ARG(QVariant, 0)) ||
         multiOverlayListValue.toList().size() < 3)
       throw std::runtime_error(
@@ -572,14 +682,14 @@ int verifyPlotWorkspace(GuiController &controller,
     root->setProperty("plotWorkspaceRows", 1);
     root->setProperty("plotWorkspaceColumns", 2);
     const bool secondTileRunAssigned = QMetaObject::invokeMethod(
-        root, "setTileConfiguration", Q_ARG(QVariant, 1),
+        plotWorkspaceState, "setTileConfiguration", Q_ARG(QVariant, 1),
         Q_ARG(QVariant, QStringLiteral("run")),
         Q_ARG(QVariant, firstTileConfiguration.value(QStringLiteral("run"))));
     QCoreApplication::processEvents();
     QVariant secondTileOverlayOptionsValue;
     if (!secondTileRunAssigned ||
         !QMetaObject::invokeMethod(
-            root, "tileOverlayOptions",
+            plotWorkspaceState, "tileOverlayOptions",
             Q_RETURN_ARG(QVariant, secondTileOverlayOptionsValue),
             Q_ARG(QVariant, 1)) ||
         secondTileOverlayOptionsValue.toList().isEmpty())
@@ -592,7 +702,7 @@ int verifyPlotWorkspace(GuiController &controller,
                                           .toInt();
     QVariant secondTileOverlayAdded;
     if (!QMetaObject::invokeMethod(
-            root, "addTileOverlay",
+            plotWorkspaceState, "addTileOverlay",
             Q_RETURN_ARG(QVariant, secondTileOverlayAdded), Q_ARG(QVariant, 1),
             Q_ARG(QVariant, secondTileSignalIndex)) ||
         !secondTileOverlayAdded.toBool())
@@ -614,7 +724,7 @@ int verifyPlotWorkspace(GuiController &controller,
           "The second subplot overlay controls were not available.");
     QVariant secondTileConfiguration;
     if (!QMetaObject::invokeMethod(
-            root, "tileConfiguration",
+            plotWorkspaceState, "tileConfiguration",
             Q_RETURN_ARG(QVariant, secondTileConfiguration),
             Q_ARG(QVariant, 1)) ||
         secondTileConfiguration.toMap()
@@ -630,7 +740,7 @@ int verifyPlotWorkspace(GuiController &controller,
           "The second subplot overlay remove action could not be invoked.");
     QVariant secondTileOverlayIndicesAfterRemove;
     if (!QMetaObject::invokeMethod(
-            root, "tileOverlaySignalIndices",
+            plotWorkspaceState, "tileOverlaySignalIndices",
             Q_RETURN_ARG(QVariant, secondTileOverlayIndicesAfterRemove),
             Q_ARG(QVariant, 1)) ||
         !secondTileOverlayIndicesAfterRemove.toList().isEmpty())
@@ -638,14 +748,14 @@ int verifyPlotWorkspace(GuiController &controller,
           "Removing a second-subplot overlay changed the wrong tile.");
     QVariant workspaceColumnsValue;
     const bool workspaceColumnsInvoked = QMetaObject::invokeMethod(
-        root, "plotWorkspaceCsvColumns",
+        plotWorkspaceState, "csvColumns",
         Q_RETURN_ARG(QVariant, workspaceColumnsValue));
     const QString csvPath =
         exportFolder.filePath(QStringLiteral("workspace.csv"));
     QVariant csvExportValue;
     const bool csvExportInvoked = QMetaObject::invokeMethod(
-        root, "exportPlotWorkspace", Q_RETURN_ARG(QVariant, csvExportValue),
-        Q_ARG(QVariant, csvPath));
+        plotWorkspaceState, "exportWorkspace",
+        Q_RETURN_ARG(QVariant, csvExportValue), Q_ARG(QVariant, csvPath));
     if (!workspaceColumnsInvoked || workspaceColumnsValue.toList().isEmpty() ||
         !csvExportInvoked || !csvExportValue.toBool())
       throw std::runtime_error(
@@ -678,13 +788,15 @@ int verifyPlotWorkspace(GuiController &controller,
           "The Plot Workspace CSV did not contain its selected signal data.");
     const QString layoutName =
         QStringLiteral("workspace-test-%1").arg(QUuid::createUuid().toString());
-    QMetaObject::invokeMethod(root, "setTileConfiguration", Q_ARG(QVariant, 0),
+    QMetaObject::invokeMethod(plotWorkspaceState, "setTileConfiguration",
+                              Q_ARG(QVariant, 0),
                               Q_ARG(QVariant, QStringLiteral("plotColor")),
                               Q_ARG(QVariant, QStringLiteral("Purple")));
     QVariant plotColorValue;
-    const bool colorSelectionWorked = QMetaObject::invokeMethod(
-        root, "plotColorValue", Q_RETURN_ARG(QVariant, plotColorValue),
-        Q_ARG(QVariant, QStringLiteral("Purple")));
+    const bool colorSelectionWorked =
+        QMetaObject::invokeMethod(plotWorkspaceState, "plotColorValue",
+                                  Q_RETURN_ARG(QVariant, plotColorValue),
+                                  Q_ARG(QVariant, QStringLiteral("Purple")));
     if (!colorSelectionWorked ||
         plotColorValue.value<QColor>() != QColor(QStringLiteral("#a65ad1")))
       throw std::runtime_error(
@@ -692,12 +804,12 @@ int verifyPlotWorkspace(GuiController &controller,
     root->setProperty("plotWorkspaceLayoutName", layoutName);
     root->setProperty("plotWorkspaceRows", 2);
     root->setProperty("plotWorkspaceColumns", 2);
-    const bool layoutSaved =
-        QMetaObject::invokeMethod(root, "saveCurrentPlotWorkspaceLayout");
+    const bool layoutSaved = QMetaObject::invokeMethod(
+        plotWorkspaceState, "saveCurrentPlotWorkspaceLayout");
     root->setProperty("selectedPlotWorkspaceLayout", layoutName);
     root->setProperty("plotWorkspaceRows", 1);
-    const bool layoutLoaded =
-        QMetaObject::invokeMethod(root, "loadSelectedPlotWorkspaceLayout");
+    const bool layoutLoaded = QMetaObject::invokeMethod(
+        plotWorkspaceState, "loadSelectedPlotWorkspaceLayout");
     const QVariantMap savedLayout = controller.plotWorkspaceLayout(layoutName);
     const bool layoutRoundTrip =
         layoutSaved && layoutLoaded &&
@@ -711,8 +823,8 @@ int verifyPlotWorkspace(GuiController &controller,
                 .toMap()
                 .value(QStringLiteral("plotColor"))
                 .toString() == QStringLiteral("Purple");
-    const bool layoutRemoved =
-        QMetaObject::invokeMethod(root, "removeSelectedPlotWorkspaceLayout");
+    const bool layoutRemoved = QMetaObject::invokeMethod(
+        plotWorkspaceState, "removeSelectedPlotWorkspaceLayout");
     if (!layoutRemoved)
       controller.removePlotWorkspaceLayout(layoutName);
     if (!layoutRoundTrip ||
@@ -720,13 +832,16 @@ int verifyPlotWorkspace(GuiController &controller,
       throw std::runtime_error(
           "Saved plot workspace layouts did not persist correctly.");
     QVariant workspaceStateValue;
-    if (!QMetaObject::invokeMethod(root, "currentProjectWorkspaceState",
+    QObject *projectWorkspaceState =
+        root->property("projectWorkspaceState").value<QObject *>();
+    if (!projectWorkspaceState ||
+        !QMetaObject::invokeMethod(projectWorkspaceState, "currentState",
                                    Q_RETURN_ARG(QVariant, workspaceStateValue)))
       throw std::runtime_error(
           "Could not capture the current plot run references.");
     controller.setWorkspaceState(workspaceStateValue.toMap());
     root->setProperty("plotRuns", QVariantList{});
-    if (!QMetaObject::invokeMethod(root, "restoreProjectWorkspaceState"))
+    if (!QMetaObject::invokeMethod(projectWorkspaceState, "restore"))
       throw std::runtime_error(
           "Could not reload archived plot result references.");
     QCoreApplication::processEvents();
@@ -757,7 +872,7 @@ int verifyPlotWorkspace(GuiController &controller,
     QObject::connect(
         &restoredRunLoadPoll, &QTimer::timeout, &restoredRunLoadLoop, [&]() {
           QVariant ignored;
-          QMetaObject::invokeMethod(root, "workspaceRunResult",
+          QMetaObject::invokeMethod(plotWorkspaceState, "workspaceRunResult",
                                     Q_RETURN_ARG(QVariant, ignored),
                                     Q_ARG(QVariant, restoredRunIndex));
           if (restoredSelectedRunLoaded())
@@ -818,8 +933,8 @@ int verifyPlotWorkspace(GuiController &controller,
     }
     QVariant emptyMessageValue;
     const bool emptyMessageRead = QMetaObject::invokeMethod(
-        root, "tileEmptyMessage", Q_RETURN_ARG(QVariant, emptyMessageValue),
-        Q_ARG(QVariant, 0));
+        plotWorkspaceState, "tileEmptyMessage",
+        Q_RETURN_ARG(QVariant, emptyMessageValue), Q_ARG(QVariant, 0));
     const QVariantList missingRestoredRuns =
         root->property("plotRuns").toList();
     if (!emptyMessageRead || missingRunIndex >= missingRestoredRuns.size() ||

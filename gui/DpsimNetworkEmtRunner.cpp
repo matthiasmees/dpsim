@@ -531,7 +531,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       logger->logAttribute("i_" + gfm->name() + "_grid_q",
                            gfm->attribute("i_grid_q"));
     }
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + gfm->name() + "_inst",
                            gfm->attribute("p_inst"));
       logger->logAttribute("q_" + gfm->name() + "_inst",
@@ -550,7 +550,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         logger->logAttribute("controller_" + gfl->name() + "_" + state,
                              gfl->attribute("state_" + state));
     }
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + gfl->name() + "_inst",
                            gfl->attribute("p_inst"));
       logger->logAttribute("q_" + gfl->name() + "_inst",
@@ -571,7 +571,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         logger->logAttribute("controller_" + gfl->name() + "_" + state,
                              gfl->attribute("state_" + state));
     }
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + gfl->name() + "_inst",
                            gfl->attribute("p_inst"));
       logger->logAttribute("q_" + gfl->name() + "_inst",
@@ -584,7 +584,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
     }
   }
   for (const auto &converter : stateSpaceGridFollowingConverters) {
-    if (spec.logPower) {
+    if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + converter->name() + "_inst",
                            converter->attribute("p_inst"));
       logger->logAttribute("q_" + converter->name() + "_inst",
@@ -622,11 +622,17 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   for (std::size_t i = 0; i < spec.loads.size(); ++i) {
     const auto suffix = std::to_string(i + 1);
     if (ssnLoads[i]) {
-      if (spec.logPower) {
+      if (spec.logPowerSetpoints) {
         logger->logAttribute("p_load" + suffix,
                              ssnLoads[i]->mActivePowerAttribute);
         logger->logAttribute("q_load" + suffix,
                              ssnLoads[i]->mReactivePowerAttribute);
+      }
+      if (spec.logPowerMeasurements) {
+        logger->logAttribute("measure_v_load" + suffix,
+                             ssnLoads[i]->attribute("v_intf"));
+        logger->logAttribute("measure_i_load" + suffix,
+                             ssnLoads[i]->attribute("i_intf"));
       }
       if (spec.logComponentCurrents)
         logger->logAttribute("i_" + ssnLoads[i]->name(),
@@ -635,11 +641,15 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         logger->logAttribute("v_" + ssnLoads[i]->name(),
                              ssnLoads[i]->attribute("v_intf"));
     } else if (inductionMotors[i]) {
-      if (spec.logPower) {
+      if (spec.logPowerMeasurements) {
         logger->logAttribute("p_load" + suffix,
                              inductionMotors[i]->attribute("electrical_power"));
         logger->logAttribute("q_load" + suffix,
                              inductionMotors[i]->attribute("reactive_power"));
+        logger->logAttribute("measure_v_load" + suffix,
+                             inductionMotors[i]->attribute("v_intf"));
+        logger->logAttribute("measure_i_load" + suffix,
+                             inductionMotors[i]->attribute("i_intf"));
       }
       if (spec.logDeviceState) {
         logger->logAttribute("mechanical_speed_" + inductionMotors[i]->name(),

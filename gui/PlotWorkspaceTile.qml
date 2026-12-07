@@ -51,6 +51,7 @@ Rectangle {
 					plotState.setTileConfiguration(tileIndex, "overlay", -1);
 					plotState.setTileConfiguration(tileIndex, "overlaySignals", []);
 					plotState.setTileConfiguration(tileIndex, "overlayColors", ({}));
+					overlaySignalPicker.retainedSignalIndex = -1;
 					plotState.setTileConfiguration(tileIndex, "timeRangeStart", null);
 					plotState.setTileConfiguration(tileIndex, "timeRangeEnd", null);
 					workspaceTile.timeRangeError = "";
@@ -62,28 +63,18 @@ Rectangle {
 				color: workspaceTile.mutedColor
 				font.pixelSize: 10
 			}
-			ComboBox {
+			PlotSignalPicker {
 				id: workspaceSignalPicker
 				objectName: "workspaceSignalPicker_" + tileIndex
 				Layout.fillWidth: true
-				model: plotState.workspaceSignalPickerModel(workspaceTile.tileConfig.run)
-				textRole: "label"
-				currentIndex: plotState.signalPickerIndex(model, workspaceTile.tileConfig.signal)
-				displayText: workspaceTile.tileSignal.name + (workspaceTile.tileSignal.unit ? " (" + workspaceTile.tileSignal.unit + ")" : "")
+				plotState: workspaceTile.plotState
+				pickerScope: "tile-" + tileIndex + "-primary"
+				pickerModel: plotState.workspaceSignalPickerModel(workspaceTile.tileConfig.run, pickerScope)
+				signalIndex: plotState.tileSignalIndex(tileIndex)
+				selectedSignalText: workspaceTile.tileSignal.name + (workspaceTile.tileSignal.unit ? " (" + workspaceTile.tileSignal.unit + ")" : "")
 				enabled: workspaceTile.tileSignals.length > 0
-				delegate: ItemDelegate {
-					required property var modelData
-					width: workspaceSignalPicker.width
-					enabled: modelData.kind === "signal"
-					text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
-					font.pixelSize: modelData.kind === "category" ? 11 : 10
-					font.bold: modelData.kind !== "signal"
-				}
-				onActivated: function (selected) {
-					var signalIndex = plotState.pickerSignalIndex(model, selected);
-					if (signalIndex < 0)
-						return;
-					plotState.setTileConfiguration(tileIndex, "signal", signalIndex);
+				onSignalChosen: function (selectedSignal) {
+					plotState.setTileConfiguration(tileIndex, "signal", selectedSignal);
 					plotState.clearTileTimeRange(tileIndex, workspaceChart);
 					workspaceTile.timeRangeError = "";
 				}
@@ -103,32 +94,25 @@ Rectangle {
 				color: workspaceTile.mutedColor
 				font.pixelSize: 10
 			}
-			ComboBox {
+			PlotSignalPicker {
 				id: overlaySignalPicker
 				Layout.fillWidth: true
 				objectName: "workspaceOverlaySignalPicker_" + tileIndex
-				model: plotState.workspaceOverlayPickerModel(tileIndex)
-				textRole: "label"
-				currentIndex: plotState.firstSignalPickerIndex(model)
-				displayText: "Select signal…"
-				enabled: model.length > 0
-				delegate: ItemDelegate {
-					required property var modelData
-					width: overlaySignalPicker.width
-					enabled: modelData.kind === "signal"
-					text: modelData.kind === "category" ? modelData.label : (modelData.kind === "group" ? "  " + modelData.label : "    " + modelData.label + (modelData.unit ? " (" + modelData.unit + ")" : ""))
-					font.pixelSize: modelData.kind === "category" ? 11 : 10
-					font.bold: modelData.kind !== "signal"
-				}
+				plotState: workspaceTile.plotState
+				pickerScope: "tile-" + tileIndex + "-overlay"
+				pickerModel: plotState.workspaceOverlayPickerModel(tileIndex)
+				retainSelectionInternally: true
+				placeholderText: "Select signal…"
+				selectedSignalText: ""
 				Accessible.name: "Choose another signal to overlay"
 			}
 			Button {
 				text: "Add"
-				enabled: overlaySignalPicker.enabled && overlaySignalPicker.currentIndex >= 0
+				enabled: overlaySignalPicker.enabled && overlaySignalPicker.selectedSignalIndex >= 0
 				onClicked: {
-					var signalIndex = plotState.pickerSignalIndex(overlaySignalPicker.model, overlaySignalPicker.currentIndex);
-					if (signalIndex >= 0)
-						plotState.addTileOverlay(tileIndex, signalIndex);
+					if (overlaySignalPicker.selectedSignalIndex >= 0)
+						plotState.addTileOverlay(tileIndex, overlaySignalPicker.selectedSignalIndex);
+					overlaySignalPicker.retainedSignalIndex = -1;
 				}
 			}
 			Label {
@@ -173,7 +157,7 @@ Rectangle {
 						objectName: "workspaceOverlayColor_" + tileIndex + "_" + index
 						Layout.preferredWidth: 82
 						model: ["Orange", "Purple", "Blue", "Green", "Accent"]
-						currentIndex: Math.max(0, model.indexOf(workspaceTile.tileConfig.overlayColors ? workspaceTile.tileConfig.overlayColors[String(parent.signalIndex)] : "Orange"))
+						currentIndex: Math.max(0, model.indexOf(plotState.tileOverlayColorName(tileIndex, parent.signalIndex)))
 						onActivated: plotState.setTileOverlayColor(tileIndex, parent.signalIndex, currentText)
 					}
 					ToolButton {
@@ -223,9 +207,39 @@ Rectangle {
 				ToolTip.text: "Reset plot zoom"
 				ToolTip.visible: hovered
 				onClicked: {
-					plotState.clearTileTimeRange(tileIndex, workspaceChart);
+						plotState.resetTileZoom(tileIndex, workspaceChart);
 					workspaceTile.timeRangeError = "";
 				}
+			}
+			CheckBox {
+				id: plotXGridCheckBox
+				objectName: "plotWorkspaceXGrid_" + tileIndex
+				text: "X-axis grid"
+				font.pixelSize: 10
+				palette.text: workspaceTile.textColor
+				Accessible.name: "Show numeric x-axis ticks and vertical grid lines"
+				ToolTip.text: "Show numeric x-axis ticks and vertical grid lines"
+				ToolTip.visible: hovered
+				checked: workspaceTile.tileConfig.xGrid === true
+				enabled: !workspaceTile.tileSignal.barProfile && !workspaceTile.tileSignal.busProfile
+				indicator: Rectangle {
+					implicitWidth: 16
+					implicitHeight: 16
+					x: plotXGridCheckBox.leftPadding
+					y: (plotXGridCheckBox.height - height) / 2
+					radius: 3
+					color: plotXGridCheckBox.checked ? workspaceTile.textColor : workspaceTile.panelColor
+					border.color: plotXGridCheckBox.checked ? workspaceTile.textColor : workspaceTile.mutedColor
+					Text {
+						anchors.centerIn: parent
+						text: "✓"
+						color: workspaceTile.canvasColor
+						visible: plotXGridCheckBox.checked
+						font.pixelSize: 12
+						font.bold: true
+					}
+				}
+				onToggled: plotState.setTileConfiguration(tileIndex, "xGrid", checked)
 			}
 			Label {
 				text: "Line"
@@ -325,12 +339,16 @@ Rectangle {
 			Layout.fillWidth: true
 			Layout.fillHeight: true
 			title: workspaceTile.tileConfig.title || workspaceTile.tileSignal.name
+			primaryLegendName: workspaceTile.tileSignal.name || ""
 			unit: workspaceTile.tileSignal.unit || ""
 			values: workspaceTile.tileSignal.values || []
 			times: workspaceTile.tileSignal.times || []
+			timeDomainStart: Number(workspaceTile.tileSignal.timeStart)
+			timeDomainEnd: Number(workspaceTile.tileSignal.timeEnd)
 			labels: workspaceTile.tileSignal.labels || []
 			barProfile: !!workspaceTile.tileSignal.barProfile
 			busProfile: !!workspaceTile.tileSignal.busProfile
+			xGridEnabled: workspaceTile.tileConfig.xGrid === true
 			mode: plotState.workspaceRunMode(workspaceTile.tileConfig.run)
 			emptyMessage: plotState.tileEmptyMessage(tileIndex)
 			overlays: plotState.tileOverlays(tileIndex)

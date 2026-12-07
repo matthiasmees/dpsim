@@ -55,7 +55,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
     throw std::runtime_error(
         "DP SSN capacitor or inductor construction/parameter smoke failed.");
   QTest::qWait(100);
-  auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  QObject *root = engine.rootObjects().first();
+  auto *window = qobject_cast<QQuickWindow *>(root);
+  QObject *contextMenus =
+      root->property("canvasContextMenuState").value<QObject *>();
+  QObject *selectionState =
+      root->property("canvasSelectionState").value<QObject *>();
+  QObject *scheduledEventsState =
+      root->property("scheduledEventsState").value<QObject *>();
+  QObject *palettePanel =
+      root->property("componentPalettePanel").value<QObject *>();
   QObject *startupErrorDialog =
       engine.rootObjects().first()->findChild<QObject *>(
           QStringLiteral("simulationErrorDialog"));
@@ -109,7 +118,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                     : nullptr;
   simulationMenuReady =
       simulationMenu && simulationMenu->property("visible").toBool() &&
-      loadBuiltInMenu && importGridMenuItem && canvas && canvas->isVisible();
+      !loadBuiltInMenu && importGridMenuItem && canvas && canvas->isVisible();
   if (eventsButton)
     QMetaObject::invokeMethod(eventsButton, "click");
   QCoreApplication::processEvents();
@@ -755,8 +764,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
                      QStringLiteral("componentPaletteBlock-bus")) &&
       window->findChild<QObject *>(
           QStringLiteral("advancedModelVariantsSwitch"));
-  const bool advancedPaletteEnabled = QMetaObject::invokeMethod(
-      window, "setAdvancedPaletteVisible", Q_ARG(QVariant, QVariant(true)));
+  const bool advancedPaletteEnabled =
+      QMetaObject::invokeMethod(palettePanel, "setAdvancedPaletteVisible",
+                                Q_ARG(QVariant, QVariant(true)));
   QCoreApplication::processEvents();
   const bool advancedPaletteReady =
       advancedPaletteEnabled && palette &&
@@ -837,15 +847,17 @@ int verifyEmt3CanvasUi(GuiController &controller,
                               1);
   controller.connectComponent(QStringLiteral("ssn-rlc"), ssnRlc, bus1, 0);
   controller.connectComponent(QStringLiteral("ssn-rlc"), ssnRlc, bus2, 1);
-  auto contextCanReceive = [window](const QString &id, const QString &kind,
-                                    const QString &eventType) {
-    window->setProperty("contextComponent",
-                        QVariantMap{{QStringLiteral("id"), id},
-                                    {QStringLiteral("kind"), kind},
-                                    {QStringLiteral("emt3"), true},
-                                    {QStringLiteral("removable"), true}});
+  auto contextCanReceive = [contextMenus, selectionState](
+                               const QString &id, const QString &kind,
+                               const QString &eventType) {
+    selectionState->setProperty(
+        "contextComponent", QVariantMap{{QStringLiteral("id"), id},
+                                        {QStringLiteral("kind"), kind},
+                                        {QStringLiteral("emt3"), true},
+                                        {QStringLiteral("removable"), true}});
     QVariant supported;
-    return QMetaObject::invokeMethod(window, "contextComponentSupportsEvent",
+    return QMetaObject::invokeMethod(contextMenus,
+                                     "contextComponentSupportsEvent",
                                      Q_RETURN_ARG(QVariant, supported),
                                      Q_ARG(QVariant, QVariant(eventType))) &&
            supported.toBool();
@@ -874,15 +886,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
                         QStringLiteral("switch")) &&
       !contextCanReceive(testSwitch, QStringLiteral("switch"),
                          QStringLiteral("setpoint"));
-  const auto gfmTargetOfferedIn = [window, &controller,
+  const auto gfmTargetOfferedIn = [scheduledEventsState, &controller,
                                    &ssnGfm](const QString &mode) {
-    if (!window || ssnGfm.isEmpty())
+    if (!scheduledEventsState || ssnGfm.isEmpty())
       return false;
     controller.setMode(mode);
     QCoreApplication::processEvents();
     QVariant targetsValue;
     if (!QMetaObject::invokeMethod(
-            window, "eventTargets", Q_RETURN_ARG(QVariant, targetsValue),
+            scheduledEventsState, "eventTargets",
+            Q_RETURN_ARG(QVariant, targetsValue),
             Q_ARG(QVariant, QVariant(QStringLiteral("setpoint")))))
       return false;
     const QVariantList targets = targetsValue.toList();

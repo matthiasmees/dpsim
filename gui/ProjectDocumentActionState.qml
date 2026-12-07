@@ -8,6 +8,7 @@ QtObject {
 	property var selectionState
 	property var projectWorkspaceState
 	signal closeRequested()
+	signal networkLibraryCloseRequested()
 	signal saveDialogRequested()
 	signal unsavedChangesDialogRequested()
 	property string pendingDocumentAction: ""
@@ -85,6 +86,36 @@ QtObject {
 			pendingDocumentUrl = url
 			showUnsavedChangesDialog()
 		} else controller.loadCaseAsync(url)
+	}
+
+	function openNetworkLibraryEntry(entry) {
+		networkLibraryCloseRequested()
+		if (!entry || entry.current) return
+		if (entry.cimDemoId) {
+			requestCimDemoLoad(entry.cimDemoId)
+			return
+		}
+		if (entry.category === "Examples") {
+			if (entry.templateId === "emt3-canvas")
+				requestNewModel(false)
+			else
+				requestTemplateChange(entry.templateId)
+			return
+		}
+		if (entry.fileUrl) openProjectFile(entry.fileUrl)
+	}
+
+	function requestWindowClose(operationInProgress) {
+		if (operationInProgress) return false
+		projectWorkspaceState.persist()
+		if (allowCloseWithoutSave) {
+			allowCloseWithoutSave = false
+			return true
+		}
+		if (!controller.modified) return true
+		pendingDocumentAction = "close"
+		showUnsavedChangesDialog()
+		return false
 	}
 
 	function cancelPendingDocumentAction() {

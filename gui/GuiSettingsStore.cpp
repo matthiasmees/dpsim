@@ -38,6 +38,12 @@ Preferences loadPreferences() {
        settings.value(QStringLiteral("logging/componentCurrents"), true)},
       {QStringLiteral("power"),
        settings.value(QStringLiteral("logging/power"), true)},
+      {QStringLiteral("powerSetpoints"),
+       settings.value(QStringLiteral("logging/powerSetpoints"),
+                      settings.value(QStringLiteral("logging/power"), true))},
+      {QStringLiteral("powerMeasurements"),
+       settings.value(QStringLiteral("logging/powerMeasurements"),
+                      settings.value(QStringLiteral("logging/power"), true))},
       {QStringLiteral("deviceState"),
        settings.value(QStringLiteral("logging/deviceState"), true)},
       {QStringLiteral("controllerStates"),
@@ -47,7 +53,7 @@ Preferences loadPreferences() {
       {QStringLiteral("voltagePhases"),
        settings.value(QStringLiteral("logging/voltagePhases"), true)},
       {QStringLiteral("currentRms"),
-       settings.value(QStringLiteral("logging/currentRms"), false)},
+       settings.value(QStringLiteral("logging/currentRms"), true)},
       {QStringLiteral("currentPhases"),
        settings.value(QStringLiteral("logging/currentPhases"), false)}};
 
@@ -116,6 +122,20 @@ bool setLoggingOption(QVariantMap &options, const QString &key, bool enabled) {
   options.insert(key, enabled);
   QSettings settings;
   settings.setValue(QStringLiteral("logging/") + key, enabled);
+  if (key == QStringLiteral("power")) {
+    for (const QString &child : {QStringLiteral("powerSetpoints"),
+                                 QStringLiteral("powerMeasurements")}) {
+      options.insert(child, enabled);
+      settings.setValue(QStringLiteral("logging/") + child, enabled);
+    }
+  } else if (key == QStringLiteral("powerSetpoints") ||
+             key == QStringLiteral("powerMeasurements")) {
+    const bool anyPower =
+        options.value(QStringLiteral("powerSetpoints")).toBool() ||
+        options.value(QStringLiteral("powerMeasurements")).toBool();
+    options.insert(QStringLiteral("power"), anyPower);
+    settings.setValue(QStringLiteral("logging/power"), anyPower);
+  }
   if (!enabled && (key == QStringLiteral("busVoltages") ||
                    key == QStringLiteral("componentCurrents"))) {
     const QStringList children =

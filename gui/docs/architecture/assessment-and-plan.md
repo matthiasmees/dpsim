@@ -1,5 +1,270 @@
 # DPsim GUI architecture audit and staged plan
 
+## Measure large-network grid paint cost (2026-12-06)
+
+The layout/zoom stress verifier now reads grid paint duration and dot count
+separately from network Canvas timing. One macOS offscreen run measured 0 ms
+for IEEE9 (3,476 dots) and 1 ms for IEEE39/IEEE118 (1,638 dots); the workflow
+passed. This single run is not controlled and does not justify batching. The
+IEEE118 heartbeat gap remained 105 ms, indicating the canvas grid is not the
+measured interaction bottleneck; visible desktop and Linux profiling remain
+open.
+
+## Remove the second-looking canvas lattice (2026-12-06)
+
+The large-network canvas uses a single `CanvasGrid`, but its dashed horizontal
+and vertical strokes produced a second-looking square lattice at low zoom.
+Changed the grid painter to draw one zoom-aware pattern of pixel-sized dots.
+The macOS IEEE9/39/118 layout/zoom stress workflow passes (1/1), including
+repeated layout, zoom, and pan; Linux and Windows validation remain pending.
+A desktop screenshot comparison was unavailable in this run.
+
+## Direct-owner wiring at the application composition root (2026-12-06)
+
+Reduced internal `Main.qml` forwarding by passing canvas items and palette
+coordinates from `ApplicationWorkspace`, theme/controller values from their
+owners, and selection, editing, document, plot, event, and viewport states
+directly from `ApplicationState`. Root aliases remain available for the
+existing integration surface, while normal component wiring now follows the
+state ownership model. The macOS Release GUI target builds, and focused
+built-in switching, palette component-drop, and theme-consistency workflows
+pass (3/3). Linux and Windows validation remain pending.
+
+## Remove duplicate network-classification alias (2026-12-06)
+
+`ApplicationActions` and `CanvasContextMenus` now read the cached C++ example
+classification directly from `NetworkDocumentState`. Removed the redundant
+`Main.qml` alias that forwarded the same value back into those components.
+The macOS Release GUI target builds; Linux and Windows validation remain
+pending.
+
+## Shared shortcut menu item (2026-12-06)
+
+Extracted the File menu's three shortcut-bearing rows into
+`ShortcutMenuItem.qml`. A single component now owns fixed-column shortcut
+alignment, text elision, and highlighted/normal colors instead of repeating
+that presentation logic in `ApplicationHeader.qml`. The macOS Release GUI
+target builds; Linux and Windows validation remain pending.
+
+## Remove root-window theme verifier bridge (2026-12-06)
+
+`Main.qml` no longer provides a theme-palette snapshot helper used only by
+verification. The theme consistency verifier reads the root's public theme
+colors and queries `CanvasGeometryState` for the same bus/load tints used by
+the canvas delegates. The macOS Release target builds and the focused theme
+workflow passes (1/1). This reduces test-only root coupling; Linux and Windows
+validation remain pending.
+
+## Shared spatial index for layout obstacles (2026-12-06)
+
+Introduced `DpsimTopologySpatialIndex::RectangleIndex` and used it for both
+SVG-aware component placement and route lead clearance. Candidate component
+placements inspect only rectangles sharing spatial buckets with the candidate
+instead of walking all placed geometry; connection routing retains its
+axis-aligned segment/rectangle narrow-phase check. The macOS Release target
+builds, and benchmark switching, layout persistence, IEEE9/39/118 layout/zoom
+stress, and imported-C++ layout workflows pass (4/4). No end-to-end speedup is
+claimed. Linux and Windows validation remain pending.
+
+## Direct bus-degree accumulation in layout (2026-12-06)
+
+`DpsimTopologyBusLayout` now counts a device against only its unique incident
+bus IDs rather than comparing that device with every bus. The same three
+references (`from`, `to`, `bus`) preserve the prior rule that one device adds
+at most one degree to a given bus. Hash lookup makes this adjacency/counting
+stage expected linear in the number of device endpoints instead of
+buses-times-devices. The macOS Release target builds; layout-persistence,
+IEEE9/39/118 layout/zoom stress, and imported-C++ layout workflows pass (3/3).
+No end-to-end speedup is claimed; Linux and Windows validation remain pending.
+
+## Platform-specific behavior boundary audit (2026-12-06)
+
+OS-specific GUI behavior is contained in the path/package resolver
+(`GuiPaths`), process-tree adapter (`GuiProcessControl`), macOS Dock setup
+(`GuiPlatformIntegration`), and optional platform metrics. No other POSIX
+process or dynamic-library calls were found in the GUI source. Dock setup now
+uses Qt's `Q_OS_MACOS` macro instead of the compiler-specific `__APPLE__`.
+The macOS Release target builds; this audit is not a native Linux or Windows
+validation, which remains pending.
+
+## Shared editable-parameter support policy (2026-12-06)
+
+Property editability and accepted updates now share the same component/key
+support policy for built-in/imported loads, sources, lines, and shunts, plus
+IEEE9 base components. CIM transformer support continues to use its existing
+shared key definition. Updated the CIM canvas verifier to invoke the current
+controller edit action instead of a removed `Main.qml` forwarding method.
+The macOS Release target builds; focused power-flow-role, IEEE9/39/118 CIM
+canvas, and Network Library IEEE9 DP/EMT workflows pass (6/6). This removes
+policy drift without expanding the supported CIM parameter surface. Linux and
+Windows validation remain pending; the Dock app bundle was not refreshed.
+
+## Result CSV validation scan allocation reduction (2026-12-06)
+
+The result reader's initial row-count pass now token-scans delimiters and
+parses only the time column and available voltage/current validation columns,
+avoiding per-cell string allocations across every row. The macOS Release GUI
+target builds and the focused CSV result-sampling workflow passes (1/1). This
+reduces allocations in the validation pass; no end-to-end timing improvement
+has been measured. Linux and Windows validation remain pending; the Dock app
+bundle was not refreshed.
+
+## Current macOS large-network responsiveness snapshot (2026-12-06)
+
+The focused offscreen stress workflow completed for IEEE9/39/118. IEEE118
+measured 3.48 s for layout, 522 ms for the zoom/pan batch, 7 ms maximum Canvas
+JavaScript paint, 37 ms maximum combined interaction iteration, a 107 ms
+maximum GUI heartbeat gap, and 486 MiB peak process RSS. This single run is not
+a controlled benchmark. Canvas JavaScript paint was not the dominant measured
+stall; native visible-session and Linux reproduction remain open.
+
+## Network Library topology preview fidelity (2026-12-06)
+
+Removed the fallback that positioned buses around a circle when real preview
+coordinates were unavailable. The library now renders only supplied bus and
+connection geometry and labels an unusable preview rather than drawing a
+misleading ring. The macOS Release target builds, and the IEEE9 Network Library
+DP/EMT open-and-run workflows pass (2/2). Linux and Windows validation remain
+pending; the Dock app bundle was not refreshed.
+
+## Network Library entry routing ownership (2026-12-06)
+
+Moved Network Library row interpretation from the root window into
+`ProjectDocumentActionState`. The document owner dispatches example, CIM,
+starter, and saved-project actions; the root handles only the window-close
+signal. The macOS Release target builds, and the actual IEEE9 Network Library
+DP and EMT run workflows pass (2/2). Linux and Windows validation remain
+pending; the Dock app bundle was not refreshed.
+
+## Large-network IEC low-zoom rendering (2026-12-06)
+
+IEC symbol delegates now use the same 8% zoom boundary as the canvas's
+compact busbar/component rendering. Detailed SVG delegates and labels are
+inactive below that threshold, preventing overlap between both rendering
+levels. The symbol-assets workflow verifies that both delegate types are
+inactive below the threshold before checking the detailed rendered assets. The
+macOS Release target builds and the focused workflow passes (1/1). Linux and
+Windows validation remain pending; the Dock app bundle was not refreshed.
+
+## Shared electrical-symbol style state (2026-12-06)
+
+IEC/IEEE symbol-style selection is now derived in `ApplicationState` from the
+controller preference. Canvas and settings views use that shared value,
+removing the root-window method and duplicate workspace calculation. The
+macOS Release target builds, and focused canvas-settings and symbol-assets
+workflows pass (2/2). Linux and Windows validation remain pending; the Dock app
+bundle was not refreshed.
+
+## Canvas glyph-scale ownership (2026-12-06)
+
+Moved the large-network inverse-zoom glyph scale policy out of `Main.qml` and
+into `ApplicationState`, where it derives from the shared view and canvas
+state. The renderer, connection geometry, and symbol delegates use the same
+value. The macOS Release target builds, and focused component-port,
+large-network interaction, and symbol-asset workflows pass (3/3). Linux and
+Windows validation remain pending; the Dock app bundle was not refreshed.
+
+## Scheduled-event lifecycle ownership (2026-12-06)
+
+Scheduled-event creation, removal, and field updates now go through the
+`ScheduledEventsState` owner. The Events popup and canvas context menu share
+that lifecycle boundary. The macOS Release target builds, and focused EMT
+canvas UI and inverter setpoint-event workflows pass (2/2). The reported Linux
+Auto-Layout/zoom freeze has not been reproduced on Linux; Linux and Windows
+validation remain pending.
+
+## Scheduled-event edit ownership (2026-12-06)
+
+Scheduled event target, parameter, unit, value, and switch edits now use the
+`ScheduledEventsState` owner. The state read-back check compares numbers
+numerically and identifiers as strings. Unused event, configuration, and
+component-name functions were removed from `Main.qml`. The macOS Release GUI
+target builds; focused EMT canvas UI and inverter setpoint-event workflows
+pass (2/2). Linux and Windows validation remain pending; the Dock app bundle
+was not refreshed.
+
+## Direct project workspace persistence ownership (2026-12-06)
+
+Removed the root-window forwarding methods for project workspace capture,
+restore, persistence, and delayed canvas persistence. Application lifecycle
+handlers call `ProjectWorkspaceState` directly, and the plot-workspace
+verifier exercises its `currentState` and `restore` operations on that owner.
+The macOS Release target builds, and focused layout-persistence and
+plot-workspace workflows pass (2/2). Linux and Windows validation remain
+pending; the Dock app bundle was not refreshed.
+
+## Direct palette, context-menu, and project-action ownership (2026-12-06)
+
+Removed the remaining `Main.qml` forwarding layer for palette operations,
+canvas context menus, and project document actions. QML and C++ callers now
+invoke `ComponentPalettePanel`, `CanvasSelectionState`,
+`CanvasContextMenus`, and `ProjectDocumentActionState` directly. The macOS
+Release target builds, and the focused component-drop, EMT canvas UI,
+large-network interaction, and power-flow-role workflows pass (4/4). Linux
+and Windows validation remain pending; the Dock app bundle was not refreshed.
+
+## Canvas state API cleanup (2026-12-06)
+
+Removed the remaining `Main.qml` forwarding methods for canvas editing,
+selection, geometry, viewport, palette placement, and event queries. QML and C++
+callers now use the owning state objects directly; the application zoom filter
+receives `CanvasViewportState` rather than calling a root-window method. The
+layout/zoom verifier uses a fixed windowed size for offscreen execution. The
+macOS Release target builds, and the focused component, EMT canvas, layout/zoom,
+large-network, symbol, C++ import, and CIM canvas group passes (7/7). The
+visible Linux freeze and native Linux/Windows behavior remain pending.
+
+## Plot signal picker grouping and bus ordering (2026-12-06)
+
+The plot workspace picker groups signals into foldable quantity categories and
+orders numbered bus signals numerically without adding a heading for each bus.
+RMS node voltages display as concise `Bus N` entries; bus-specific component
+signals retain identifying detail. The plot-workspace verifier checks category
+folding, no per-bus groups, and Bus 1/2/10 order. The macOS Release target
+builds and the focused plot-workspace workflow passes (1/1). Linux and Windows
+validation remain pending.
+
+## Network document snapshot ownership (2026-12-06)
+
+Removed `Main.qml` forwarding methods for bus and component snapshots. The
+`NetworkDocumentState` object owns the snapshots; C++ GUI verifiers access that
+owner through a shared helper instead of depending on root-window methods.
+Related verifiers now call the canvas connection/document state directly, and
+the overview symbol check verifies effective screen scale. The macOS Release
+target builds; the focused component, canvas, symbol, rotation, and import
+group passes (8/8). Fresh Network Library IEEE9 DP and EMT runs pass (2/2).
+Linux and Windows validation remain pending.
+
+## IEEE9 Network Library run-button refresh (2026-12-06)
+
+After asynchronous built-in CIM loading, the run control could remain disabled
+even though the topology was runnable. Its binding called the C++ eligibility
+function without directly depending on the selected template and network
+configuration, so QML had no model-change dependency to refresh. Added a
+reactive eligibility property that observes those properties and keeps the
+shared controller policy. Focused end-to-end checks load IEEE9 through the
+Network Library, activate the actual Run button, and verify DP and EMT PF
+initialization (2/2). The macOS Release GUI target builds; Linux and Windows
+validation remain pending.
+
+## Plot-state ownership (2026-12-06)
+
+Removed the root-window forwarding layer for plot results and plot workspace
+operations. Application result delivery now records and publishes snapshots
+through `PlotWorkspaceState`; plot views and focused verifiers call the plot
+state owners directly. The macOS Release GUI target builds. The focused
+plot-workspace and IEEE9 DP/EMT initialization checks pass (3/3). Linux and
+Windows validation remain pending.
+
+## Canvas geometry ownership (2026-12-06)
+
+Removed the root-window forwarding methods for bus and component symbol
+geometry. Rendering delegates already consume `CanvasGeometryState` directly;
+the focused C++ verifiers now query that owner through the application's
+explicit `canvasGeometryState` alias. The macOS Release GUI target builds, and
+benchmark rotation, component-port connection, and SVG symbol checks pass
+(3/3). Linux and Windows validation remain pending.
+
 ## Shared GFM cutoff-unit conversion (2026-12-06)
 
 The shared GFM controller scaler converts the editor's reactive-droop cutoff
@@ -218,7 +483,6 @@ rotation; canvas focus rotates the selected Blank Canvas component by 90°.
 The focused macOS workflow passes (1/1); Linux and Windows validation remain
 pending.
 
-
 ## Shared GFM parameter defaults (2026-12-06)
 
 GFM default values now have one definition in `GfmParameterScaling.h` and are
@@ -235,7 +499,6 @@ The selected Light, Dark, or System theme is now stored and loaded through
 unsupported assignments. The macOS GUI target builds. Settings-store,
 canvas-settings, logging-settings, and theme integration checks pass (4/4).
 Linux and Windows validation remain pending.
-
 
 ## UI preference ownership (2026-12-06)
 
@@ -673,7 +936,6 @@ generated component aliases and share a finite/non-zero verifier across model
 families. The macOS Release build and the focused regression set pass (4/4);
 Linux and Windows validation remain pending.
 
-
 ## Benchmark switching and rotation verifier boundary (2026-12-05)
 
 The 1,034-line `--verify-benchmark-switching` workflow now lives in
@@ -684,7 +946,6 @@ overview loaders instantiate only viewport-visible symbols synchronously, so
 rapid template changes no longer cancel in-flight QML incubations. The focused
 large-network interaction and layout/zoom stress CTests pass with this path;
 Linux and Windows validation remain pending.
-
 
 ## Canvas selection keyboard focus (2026-12-05)
 
@@ -3051,7 +3312,6 @@ check passed with 2 buses, 4 routes and 8 signals, and the C++ import-path check
 passed with rotation and `.sim` save/load. Linux and Windows validation remain
 pending.
 
-
 ## Imported CIM simulation verifier boundary (2026-12-05)
 
 The integrated `--verify-cim-run` and legacy `--verify-cim-emt` workflows now
@@ -3072,7 +3332,6 @@ which retains event processing without requiring Qt Test. A syntax-only compile
 of `main.cpp` with the test define removed passes; the macOS Release target and
 focused `dpsim-gui-symbol-assets` verifier also pass.
 
-
 ## SVG asset verifier boundary (2026-12-05)
 
 The legacy and oriented electrical SVG checks, tint validation, and live QML
@@ -3082,7 +3341,6 @@ interactive inspection under `DPSIM_GUI_ENABLE_QML_TESTS`, while its remaining
 asset checks compile without Qt Test. The macOS Release target builds, the
 focused verifier passes (1/1), and syntax-only checks of the entrypoint and
 verifier without the test define pass.
-
 
 ## Native EMT canvas verifier boundary (2026-12-05)
 
@@ -3111,7 +3369,6 @@ setter APIs, while both use the same timing, target matching, and value capture
 path. The macOS Release GUI builds and the focused DP/EMT GFM event verifier
 passes. Linux and Windows validation remain pending.
 
-
 ## Source-free Canvas voltage reference (2026-12-05)
 
 Blank Canvas PF/DP translation now chooses a registered SSN synchronous
@@ -3125,7 +3382,6 @@ EMT path retains a separate eligible-model list, including its transient-
 stability generators and existing voltage-forming PF slack coverage. The
 Release GUI builds, and the canvas multidomain and generated EMT ground/source
 smokes pass (2/2); Linux and Windows runtime validation remain pending.
-
 
 ## Bounded network result summaries (2026-12-05)
 
@@ -3142,7 +3398,6 @@ fixture and confirms that all six convenience arrays remain aligned and capped
 at 2,000 samples while preserving the first and last time values and the full
 raw sample count.
 
-
 ## Plot Workspace verifier boundary (2026-12-05)
 
 The 748-line `--verify-plot-workspace` scenario now lives in
@@ -3153,7 +3408,6 @@ layout restoration, and independent/synchronized plot zoom. The macOS Release
 target builds and the focused verifier passes. Linux and Windows validation
 remain pending.
 
-
 ## Power-flow role verifier boundary (2026-12-05)
 
 The focused power-flow context-menu workflow now lives in
@@ -3162,7 +3416,6 @@ It continues to verify PQ/PV/VD role actions, generator voltage anchoring
 without network injection, and the port geometry and artwork after component
 rotation. The macOS Release target builds and the focused verifier passes;
 Linux and Windows validation remain pending.
-
 
 ## Cross-platform process-tree cancellation (2026-12-05)
 
@@ -3176,14 +3429,12 @@ macOS Release target and CTest pass; Linux and Windows execution remain pending
 the platform CI workflow. Platform-specific termination mechanisms stay
 isolated in this adapter.
 
-
 ## Canvas settings verifier boundary (2026-12-05)
 
 The canvas display settings verifier now lives in `CanvasSettingsVerifier`;
 `main.cpp` keeps the existing `--verify-canvas-settings` route. Persistence and
 scale-clamping behavior are unchanged. The macOS Release target builds and the
 focused CTest passes; Linux and Windows validation remain pending.
-
 
 ## Saved-project rerun verifier boundary (2026-12-05)
 
@@ -3194,7 +3445,6 @@ document and run lifecycle ownership. The macOS Release target builds; the
 IEEE9 CIM DP PF-initialization test passes through this subprocess path. Linux
 and Windows validation remain pending.
 
-
 ## Shared canvas toolbar boundary (2026-12-05)
 
 The network-source title, auto-layout action, search field, zoom controls, and
@@ -3204,7 +3454,6 @@ continues to call shared host actions across Blank Canvas, built-in, imported
 C++, and CIM-backed networks. The macOS Release target builds, and focused
 source-interaction plus large-network layout/zoom checks pass (5/5). Linux and
 Windows validation remain pending.
-
 
 ## EMT canvas property editor boundary (2026-12-05)
 
@@ -3217,7 +3466,6 @@ parameter read/write references. The macOS Release target builds, and focused
 component-drop, EMT Canvas UI, and multidomain smoke checks pass (3/3). Linux
 and Windows validation remain pending.
 
-
 ## International zoom shortcut coverage (2026-12-05)
 
 The focused large-network interaction verifier now checks the shared zoom
@@ -3226,7 +3474,6 @@ It asserts each event applies exactly one zoom step and confirms text-editor
 focus still suppresses zoom. The macOS Release target builds and the focused
 CTest passes. These synthetic key events do not replace native keyboard
 validation on Linux and Windows, which remains pending.
-
 
 ## Windows process cancellation result handling (2026-12-05)
 
@@ -3239,7 +3486,6 @@ allows 30 seconds for slower CI hosts. The shared macOS Release target builds
 and the focused process-control CTest passes; native Windows behavior remains
 pending Windows CI.
 
-
 ## Cross-platform layout stress resource reporting (2026-12-05)
 
 CPU and resident-memory sampling now lives behind `GuiPlatformMetrics`. Linux
@@ -3249,7 +3495,6 @@ stress workflow remains shared and now requires usable metrics before and
 after each fixture. Its verbose macOS run emitted RSS and CPU values across
 IEEE9, IEEE39, and IEEE118, and the focused CTest passes with the assertions
 enabled. Linux and Windows native reporting remain pending their CI runs.
-
 
 ## Cross-platform CI functional coverage (2026-12-05)
 
@@ -3266,7 +3511,6 @@ from the installed macOS `.app` executable. This covers bundle-relative assets
 and deployed Qt runtime loading in addition to the shared build-tree CTests.
 The change is reviewed locally; hosted macOS execution remains pending.
 
-
 ## IEEE9 legacy runner cleanup (2026-12-05)
 
 The unused conventional IEEE9 DP/EMT network assembly was removed from
@@ -3276,7 +3520,6 @@ migrated to registered SSN models. The GUI continues to open Blank Canvas, and
 selecting the IEEE9 template selects PF. The domain-policy verifier is
 registered as a focused CTest. The macOS Release build and that CTest pass;
 Linux and Windows validation remain pending.
-
 
 ## Standard-network component delegate boundary (2026-12-05)
 
@@ -3288,7 +3531,6 @@ build and component-drop, port-connection/rotation, and large-network
 interaction checks pass (3/3). Linux and Windows runtime validation remain
 pending.
 
-
 ## Standard-network bus delegate boundary (2026-12-05)
 
 The regular-network bus visuals, port markers and hit areas, drag preview and
@@ -3297,7 +3539,6 @@ commit, bus selection, wiring, and context-menu action now live in
 controller, preserving the existing model and edit policy. The macOS Release
 build and component-drop, port-connection/rotation, and large-network
 interaction checks pass (3/3). Linux and Windows validation remain pending.
-
 
 ## Large-network SVG delegate boundary (2026-12-05)
 
@@ -3309,7 +3550,6 @@ markers, and labels. The macOS Release build and symbol-assets,
 large-network-interactions, and layout-zoom-stress checks pass (3/3). Linux and
 Windows runtime validation remain pending.
 
-
 ## Topology backbone layout boundary (2026-12-05)
 
 The bus graph's deterministic two-core extraction, simple-cycle placement,
@@ -3320,7 +3560,6 @@ connection routing. The macOS Release target builds; layout persistence and
 IEEE118 layout/zoom stress pass (2/2). Linux and Windows validation remain
 pending.
 
-
 ## Topology bus layout boundary (2026-12-05)
 
 Busbar footprint geometry, orientation derivation, and deterministic overlap
@@ -3329,7 +3568,6 @@ layout consumes the resulting bus positions and rotations as it places
 components and routes connections. The macOS Release target builds, and layout
 persistence plus IEEE118 layout/zoom stress pass (2/2). Linux and Windows
 validation remain pending.
-
 
 ## Topology symbol geometry boundary (2026-12-05)
 
@@ -3340,7 +3578,6 @@ component collision geometry used during placement and route validation. The
 macOS Release target builds, and layout persistence plus IEEE118 layout/zoom
 stress pass (2/2). Linux and Windows validation remain pending.
 
-
 ## Topology component placement boundary (2026-12-05)
 
 Component collision resolution, terminal-corridor reservation, and the
@@ -3349,7 +3586,6 @@ topology orchestration uses the resolved positions to build route obstacles
 and apply the existing layout invariants. The macOS Release target builds, and
 layout persistence plus IEEE118 layout/zoom stress pass (2/2). Linux and
 Windows validation remain pending.
-
 
 ## Topology layout finalization boundary (2026-12-05)
 
@@ -3360,7 +3596,6 @@ resolved geometry to this final stage. The macOS Release target builds, and
 layout persistence plus IEEE118 layout/zoom stress pass (2/2). Linux and
 Windows validation remain pending.
 
-
 ## Topology connection-routing boundary (2026-12-05)
 
 Route obstacle generation and rasterization, port selection, PiLine terminal
@@ -3369,7 +3604,6 @@ pairing, orthogonal path search, and route connectivity checks now live in
 cells to the finalizer. The macOS Release target builds, and layout persistence
 plus IEEE118 layout/zoom stress pass (2/2). Linux and Windows validation remain
 pending.
-
 
 ## QML verifier command boundary (2026-12-05)
 
@@ -3381,7 +3615,6 @@ no verifier command matches. The macOS Release target builds, and layout-menu
 plus light/dark brand-icon commands pass (2/2). Linux and Windows validation
 remain pending.
 
-
 ## Result signal-naming boundary (2026-12-05)
 
 Bus/component display names and human-readable solver-signal labels now live in
@@ -3389,7 +3622,6 @@ Bus/component display names and human-readable solver-signal labels now live in
 streaming, bounded signal sampling, and aggregation. The macOS Release target
 builds, and focused plot-workspace plus EMT simulation/result checks pass
 (2/2). Linux and Windows validation remain pending.
-
 
 ## Network case validation boundary (2026-12-05)
 
@@ -3399,7 +3631,6 @@ scheduled-event validation now live in `DpsimNetworkCaseValidation`. Parsing
 invokes validation before returning a runnable case. The macOS Release target
 builds, and focused network-validator plus EMT simulation/result checks pass
 (2/2). Linux and Windows validation remain pending.
-
 
 ## Imported CIM grid-source editing (2026-12-05)
 
@@ -3418,7 +3649,6 @@ its refs. `codex/gui-mvp` remains on `94e5f22` and is 188 commits ahead, zero
 behind `origin/codex/gui-mvp`; no fast-forward or integration was needed.
 Existing uncommitted changes were preserved.
 
-
 ## Controller layout dependency boundary (2026-12-05)
 
 `GuiController` no longer owns a stateless `DpsimTopologyLayout` instance; the
@@ -3428,7 +3658,6 @@ also no longer includes topology-layout and EMT catalog implementation
 headers, and the EMT catalog property getter is defined out of line. The
 macOS Release target builds and the focused layout-persistence CTest passes.
 Linux and Windows validation remain pending.
-
 
 ## Controller component-orientation boundary (2026-12-05)
 
@@ -3441,7 +3670,6 @@ builds, and focused Blank Canvas, built-in, imported C++, and CIM rotation plus
 project-persistence checks pass (6/6). Linux and Windows validation remain
 pending.
 
-
 ## Canvas grid presentation boundary (2026-12-05)
 
 Viewport-aware grid drawing and the tiled-view scene origin now live in
@@ -3451,7 +3679,6 @@ painting to the same tiled-view state, avoiding duplicate origin calculations.
 The macOS Release target builds and the focused layout/zoom stress workflow
 passes. Linux and Windows validation remain pending.
 
-
 ## Cross-platform CSV result discovery (2026-12-05)
 
 Time-series CSV discovery now sorts files by normalized relative path before
@@ -3459,7 +3686,6 @@ reading them and recognizes `.csv` extensions case-insensitively. This removes
 filesystem enumeration order from signal ordering and makes uppercase CSV
 outputs visible on case-sensitive filesystems. The macOS Release target and
 focused reader CTest pass; Linux and Windows validation remain pending.
-
 
 ## Streaming time-series CSV sampling (2026-12-05)
 
@@ -3472,7 +3698,6 @@ CTest compares large-file samples, times, complex magnitudes, and source counts
 against the batch decimator and passes on macOS. The extra pass trades some
 read time for lower peak memory; Linux and Windows validation remain pending.
 
-
 ## Simulation error dialog boundary (2026-12-05)
 
 The expandable simulation error presentation now lives in
@@ -3481,7 +3706,6 @@ window explicitly, while `Main.qml` continues to decide when an error opens.
 The macOS Release target builds and the existing EMT canvas UI verifier passes,
 including its technical-details and activity-log assertions. Linux and Windows
 validation remain pending.
-
 
 ## Bulk parameter dialog boundary (2026-12-05)
 
@@ -3493,7 +3717,6 @@ target builds and the EMT canvas UI verifier passes its selection, preview,
 invalid-edit, and apply assertions. Linux and Windows validation remain
 pending.
 
-
 ## C++ export options boundary (2026-12-05)
 
 The standalone-versus-integrated C++ export options, checkout path display, and
@@ -3502,7 +3725,6 @@ responsible for export state and project save destination. The existing EMT
 canvas UI verifier now opens the extracted dialog and checks that integration
 controls appear only in integrated mode; the macOS Release build and focused
 verifier pass. Linux and Windows validation remain pending.
-
 
 ## Lazy built-in network configuration (2026-12-05)
 
@@ -3517,7 +3739,6 @@ pass across startup and built-in network workflows. This removes unneeded
 startup construction; no timing improvement is claimed without a controlled
 measurement. Linux and Windows validation remain pending.
 
-
 ## Shared canvas middle-button pan (2026-12-05)
 
 Middle-button panning now lives in the reusable `CanvasPanHandler.qml`, which
@@ -3530,7 +3751,6 @@ CIM canvas alongside component movement and zoom, and also checks IEEE39;
 builds and all three focused CTests pass; Linux and Windows validation remain
 pending.
 
-
 ## Large-network interaction boundary (2026-12-05)
 
 The large-network canvas hit area now lives in
@@ -3539,7 +3759,6 @@ and network canvas through explicit properties; its selection, drag
 preview/commit, and context-menu behavior remain unchanged. The macOS Release
 target builds, and component-drop, large-network-interactions, and C++
 import-path checks pass (3/3). Linux and Windows validation remain pending.
-
 
 ## C++ result project round-trip (2026-12-05)
 
@@ -3550,7 +3769,6 @@ sampled signals and materializes both full-resolution CSV sources from the
 portable project attachments. The focused macOS run passes; broader C++
 example/domain, Linux, and Windows validation remain pending.
 
-
 ## C++ canvas source overlays (2026-12-05)
 
 The generic C++ example's empty-topology message and the imported source's
@@ -3560,7 +3778,6 @@ stacking, and source-view object-name behavior. The macOS Release target builds,
 and `cpp-readonly-import` plus `cpp-import-path` pass (2/2). Linux and Windows
 validation remain pending.
 
-
 ## Shared palette drag labels (2026-12-05)
 
 The canvas drag preview now gets component names from the same registered
@@ -3568,7 +3785,6 @@ palette entries used by the component panel, rather than a second hard-coded
 QML map. Bus remains an explicit special case because it is not part of the
 registered component catalog. The macOS Release build and component-drop plus
 EMT canvas UI checks pass (2/2). Linux and Windows validation remain pending.
-
 
 ## Canvas state-space inverter events (2026-12-05)
 
@@ -3581,7 +3797,6 @@ converter setpoint capability check. The macOS build and focused network
 validator plus multi-domain canvas smoke pass; Linux and Windows validation
 remain pending. Broader parameter and long-run stability sweeps remain open.
 
-
 ## C++ layout dirty-state persistence (2026-12-05)
 
 C++ imported topology snapshots serve as runtime previews until the user edits
@@ -3592,7 +3807,6 @@ untouched preview. Focused macOS project-document and C++ import-path checks
 pass, including rotation dirty-state and project round-trip behavior. Linux and
 Windows validation remain pending.
 
-
 ## Plot render-data boundary (2026-12-05)
 
 `PlotRenderData.js` now owns pixel-envelope sampling and common axis tick/step
@@ -3600,7 +3814,6 @@ formatting. `ResultPlot.qml` keeps its Canvas drawing and pointer interactions,
 while delegating the reusable data calculations. The macOS Release GUI build
 and focused `plot-workspace` check pass. Linux and Windows validation remain
 pending.
-
 
 ## Seeded topology layout fast path (2026-12-05)
 
@@ -3612,7 +3825,6 @@ The offscreen IEEE118 stress workflow remained about 6.7 seconds, so no overall
 IEEE118 speedup is claimed. Direct visible mouse validation and Linux/Windows
 runs remain pending.
 
-
 ## Plot range-cache separation (2026-12-05)
 
 `ResultPlot.qml` now separates full-series range and engineering-unit
@@ -3623,7 +3835,6 @@ plot-cache verifier checks range-cache stability during zoom, and both it and
 the plot-workspace CTest pass on the macOS Release build. Linux and Windows
 validation remain pending.
 
-
 ## Indexed large-plot extrema (2026-12-05)
 
 Large plot series now build a compact block/segment-tree extrema index when
@@ -3633,7 +3844,6 @@ work during zoom and pan while preserving isolated peaks and troughs. The
 100,000-point verifier checks full-range and zoomed extrema, a narrow overlay
 peak, and range-cache stability. Plot-cache and plot-workspace checks pass on
 the macOS Release build; Linux and Windows validation remain pending.
-
 
 ## Activity log state ownership (2026-12-06)
 
@@ -3647,7 +3857,6 @@ covers warning/error/activity classification, newest-first order, the 100-entry
 cap, and message-view consistency. macOS Release build and the focused check
 pass; Linux and Windows validation remain pending.
 
-
 ## Background layout and preview exception safety (2026-12-06)
 
 The asynchronous Graphviz layout and C++ topology-preview watchers now handle
@@ -3658,7 +3867,6 @@ entry point also converts unexpected exceptions into a controller error. The
 macOS Release target builds, and layout/zoom stress plus C++ import-path checks
 pass (2/2). Linux and Windows validation remain pending; this does not claim to
 reproduce or resolve the previously reported visible-session freeze.
-
 
 ## Aggregate CSV plot sampling budget (2026-12-06)
 
@@ -3673,7 +3881,6 @@ endpoints and narrow extrema, and raw file paths/sample counts are unchanged.
 The focused two-file regression (160 signals per file, 10,001 rows each) and
 macOS Release build pass. Linux and Windows validation remain pending.
 
-
 ## Canvas GFM adapter defaults (2026-12-06)
 
 The regular PF/DP Canvas adapter and the in-process EMT Canvas adapter now use
@@ -3685,7 +3892,6 @@ a clear boundary between common generator data and GFM controller parameters.
 The macOS Release GUI build, network-validator workflow, and multi-domain
 Canvas smoke pass. Linux and Windows validation remain pending. This does not
 resolve the separately tracked long-run GFM setpoint-tracking issue.
-
 
 ## Indexed routing escape checks (2026-12-06)
 
@@ -3699,7 +3905,6 @@ benchmark export completed in 2.98 seconds; its positions and all 525 routes
 exactly match the previously captured layout metadata. This is a current
 measurement, not a controlled before/after speedup claim. Linux and Windows
 validation remain pending.
-
 
 ## Asynchronous simulation preflight (2026-12-06)
 
@@ -3716,7 +3921,6 @@ sequential-run, and EMT simulation-matrix checks pass (4/4), including
 cancellation and stale-input cases. Linux and Windows validation remain
 pending.
 
-
 ## Plot workspace helper ownership (2026-12-06)
 
 `PlotWorkspaceState` now calls its own signal-catalog and tile/run helpers
@@ -3730,7 +3934,6 @@ aliases available to other views. The macOS Release GUI target builds and the
 focused `dpsim-gui-plot-workspace` CTest passes (1/1). Linux and Windows
 validation remain pending.
 
-
 ## GFM virtual-reactance diagnostic (2026-12-06)
 
 Short P-only DP/EMT runs at 100 μs/50 μs with virtual reactance values of
@@ -3741,7 +3944,6 @@ frequency above nominal. This confirms the plant impedance affects active
 power response but that a virtual-reactance default change alone is not a
 validated fix; defaults remain unchanged and the shared control/plant mismatch
 remains open.
-
 
 ## Canvas selection action boundary (2026-12-06)
 
@@ -3759,7 +3961,6 @@ Release GUI target builds; component-drop, large-network interaction, and
 imported C++ path CTests pass (3/3), covering paste, rotation focus, and project
 layout behavior. Linux and Windows validation remain pending.
 
-
 ## Canvas editing dependency boundary (2026-12-06)
 
 `CanvasEditingState` no longer receives the root window. Canvas, scene, large
@@ -3770,7 +3971,6 @@ operations through this state directly instead of routing through
 `Main.qml`. macOS Release build plus component-drop, large-network interaction,
 and imported-C++ path CTests pass (3/3). Linux and Windows validation remain
 pending.
-
 
 ## Canvas geometry dependency boundary (2026-12-06)
 
@@ -3784,7 +3984,6 @@ dependency on `Main.qml`. The macOS Release GUI target builds; component-drop,
 component-port-connection, and large-network-interaction CTests pass (3/3).
 Linux and Windows validation remain pending.
 
-
 ## Canvas connection dependency boundary (2026-12-06)
 
 `CanvasConnectionState` now owns the pending-wire value; the root window exposes
@@ -3795,7 +3994,6 @@ large-network hit testing, selection, and wire start/finish no longer call
 back through `Main.qml`. The macOS Release GUI target builds; component-drop,
 component-port-connection, and large-network-interaction CTests pass (3/3).
 Linux and Windows validation remain pending.
-
 
 ## Network run eligibility boundary (2026-12-06)
 
@@ -3809,7 +4007,6 @@ the focused `dpsim-gui-network-validator` verifier. The macOS Release target
 builds and that CTest passes (1/1). Linux and Windows validation remain
 pending.
 
-
 ## Properties editor dependency boundary (2026-12-06)
 
 `PropertiesEditorState` no longer receives or calls through the root window.
@@ -3822,7 +4019,6 @@ import-path checks pass (3/3), covering editable Blank Canvas properties and
 the read-only imported C++ property view. Linux and Windows validation remain
 pending.
 
-
 ## Parameter table dependency boundary (2026-12-06)
 
 `ParameterTableState` no longer receives or calls through the root window.
@@ -3834,7 +4030,6 @@ The macOS Release target builds, and EMT Canvas UI plus C++ import-path checks
 pass (2/2), covering native parameter and bulk editing and the imported C++
 read-only overview. Linux and Windows validation remain pending.
 
-
 ## Plot workspace dependency boundary (2026-12-06)
 
 `PlotWorkspaceState` no longer receives or calls through the root window. It
@@ -3843,7 +4038,6 @@ plot palette colors are injected. This retains asynchronous image export and
 workspace persistence while removing the broad `Main.qml` dependency. The
 macOS Release target builds, and focused plot-workspace and project-persistence
 checks pass (2/2). Linux and Windows validation remain pending.
-
 
 ## Canvas viewport dependency boundary (2026-12-06)
 
@@ -3855,7 +4049,6 @@ Release target builds; layout-persistence, layout/zoom stress, and
 project-persistence checks pass (3/3). Linux and Windows validation remain
 pending.
 
-
 ## Project workspace dependency boundary (2026-12-06)
 
 `ProjectWorkspaceState` no longer receives or calls through the root window.
@@ -3865,7 +4058,6 @@ workspace snapshot. The existing restore migration and deferred viewport
 restore remain intact. The macOS Release target builds; project-persistence,
 plot-workspace, and layout-persistence checks pass (3/3). Linux and Windows
 validation remain pending.
-
 
 ## Project document action dependency boundary (2026-12-06)
 
@@ -3877,7 +4069,6 @@ interfaces for save/unsaved-change dialogs and close handling. The macOS
 Release target builds; component-drop, project-persistence, and C++
 import-path checks pass (3/3). Linux and Windows validation remain pending.
 
-
 ## Application action dependency boundary (2026-12-06)
 
 `ApplicationActions` no longer receives the root window. Save/continue and open
@@ -3888,7 +4079,6 @@ modifier are explicit values. The macOS Release target builds; component-drop,
 project-persistence, and large-network-interaction checks pass (3/3). Linux and
 Windows validation remain pending.
 
-
 ## Canvas context menu dependency boundary (2026-12-06)
 
 `CanvasContextMenus` no longer receives the root window. It reads context
@@ -3898,7 +4088,6 @@ model changes. It emits one UI signal to Main when an event menu action should
 open the events panel. The macOS Release target builds; component-drop, EMT
 Canvas UI, and large-network interaction checks pass (3/3). Linux and Windows
 validation remain pending.
-
 
 ## Application state composition boundary (2026-12-06)
 
@@ -3912,7 +4101,6 @@ construction. The macOS Release target builds; component-drop, EMT Canvas UI,
 large-network interaction, project-persistence, and plot-workspace checks pass
 (5/5). Linux and Windows validation remain pending.
 
-
 ## Settings and error dialog boundaries (2026-12-06)
 
 `SimulationSettingsPopup` now receives its owning window, controller, theme
@@ -3923,7 +4111,6 @@ needs; it no longer reads through `Main.qml`. The macOS Release target builds,
 and the focused EMT canvas UI verifier passes, including settings and error
 dialog interactions. Linux and Windows validation remain pending.
 
-
 ## Logging popup dependency boundary (2026-12-06)
 
 `LoggingSettingsPopup` now receives only its owning window, controller, and
@@ -3931,7 +4118,6 @@ theme colors. It no longer reaches through `Main.qml` for geometry or
 appearance. The macOS Release GUI target builds; logging-checkbox,
 logging-settings, and EMT canvas UI verifiers pass (3/3). Linux and Windows
 validation remain pending.
-
 
 ## Bulk parameter dialog boundary (2026-12-06)
 
@@ -3942,7 +4128,6 @@ explicit theme colors. It no longer calls root-window helper functions. The
 macOS Release target builds and the EMT canvas UI verifier passes, including
 bulk-edit preview, apply, undo, and redo coverage. Linux and Windows
 validation remain pending.
-
 
 ## Application header dependency boundary (2026-12-06)
 
@@ -3955,7 +4140,6 @@ GUI target builds; component-drop, EMT canvas UI, large-network interactions,
 and logging-checkbox/settings checks pass (5/5). Linux and Windows validation
 remain pending.
 
-
 ## Canvas toolbar dependency boundary (2026-12-06)
 
 `CanvasToolbar` now uses `CanvasSelectionState` for find,
@@ -3965,7 +4149,6 @@ values are explicit inputs; it no longer reads or mutates `Main.qml`. The
 macOS Release GUI target builds, and component-drop, EMT canvas UI, and
 large-network interaction checks pass (3/3). Linux and Windows validation
 remain pending.
-
 
 ## Results dock dependency boundary (2026-12-06)
 
@@ -3977,7 +4160,6 @@ explicit inputs, and opening the plot workspace is a signal to the application
 composition. The macOS Release target builds; CSV export, plot workspace, and
 C++ layout/plots checks pass (3/3). Linux and Windows validation remain
 pending.
-
 
 ## Property editor owner boundaries (2026-12-06)
 
@@ -3992,7 +4174,6 @@ context and are the next boundary to extract. The macOS Release target builds;
 EMT canvas UI, IEEE9 edits, and component-drop checks pass (3/3). Linux and
 Windows validation remain pending.
 
-
 ## EMT source editor dependency boundary (2026-12-06)
 
 `EmtCanvasSourceProperties` now receives network configuration, selection,
@@ -4004,7 +4185,6 @@ transitional context and are still pending extraction. The macOS Release target
 builds; EMT canvas UI and component-drop checks pass (2/2). Linux and Windows
 validation remain pending.
 
-
 ## EMT transformer editor dependency boundary (2026-12-06)
 
 `EmtTransformerProperties` now receives the controller, selected component,
@@ -4014,7 +4194,6 @@ domain checks, transformer values, or edits. The macOS Release target builds;
 EMT canvas UI, component-drop, and Blank Canvas EMT transformer smoke checks
 pass (3/3). Linux and Windows validation remain pending.
 
-
 ## EMT branch and load editor dependency boundary (2026-12-06)
 
 `EmtBranchAndLoadProperties` now receives the controller, selected component,
@@ -4022,7 +4201,6 @@ pass (3/3). Linux and Windows validation remain pending.
 and edits no longer depend on root-window helpers. The macOS Release target
 builds; EMT canvas UI, component-drop, and Canvas multi-domain smoke checks
 pass (3/3). Linux and Windows validation remain pending.
-
 
 ## EMT converter editor dependency boundary (2026-12-06)
 
@@ -4032,7 +4210,6 @@ are read from the editor state, and edits go to the controller without
 root-window access. The macOS Release target builds; EMT canvas UI, Blank
 Canvas EMT, and Canvas multi-domain smoke checks pass (3/3). Linux and Windows
 validation remain pending.
-
 
 ## EMT passive and generator editor boundaries (2026-12-06)
 
@@ -4046,7 +4223,6 @@ and `PropertiesEditor`. The entire EMT-specific property subtree now has no
 Canvas EMT, Blank Canvas transformer, and Canvas multi-domain smoke checks pass
 (4/4). Linux and Windows validation remain pending.
 
-
 ## Scheduled events popup dependency boundary (2026-12-06)
 
 `ScheduledEventsPopup` no longer reads root-window state. Event collections and
@@ -4055,7 +4231,6 @@ changes go to the controller. Window geometry, theme colors, and open/close
 state signaling are explicit popup inputs/outputs. The macOS Release target
 builds; EMT canvas UI and inverter setpoint-event checks pass (2/2). Linux and
 Windows validation remain pending.
-
 
 ## Network component delegate dependency boundary (2026-12-06)
 
@@ -4069,7 +4244,6 @@ component-drop, EMT canvas UI, and large-network interactions pass (3/3),
 including rotation and context-menu workflows. Linux and Windows validation
 remain pending.
 
-
 ## Network bus delegate dependency boundary (2026-12-06)
 
 `NetworkBusDelegate` now uses `CanvasGeometryState` for symbol/port layout,
@@ -4082,7 +4256,6 @@ component-drop, EMT canvas UI, and large-network interactions pass (3/3),
 including bus/component rotation and context-menu workflows. Linux and Windows
 validation remain pending.
 
-
 ## Large-network interaction dependency boundary (2026-12-06)
 
 `CanvasLargeNetworkInteraction` now uses `CanvasEditingState` for movable-item
@@ -4094,7 +4267,6 @@ component-drop, layout/zoom stress, and large-network interactions pass (3/3),
 including selection, drag, connection, rotation, and context-menu flows. Linux
 and Windows validation remain pending.
 
-
 ## Canvas helper dependency boundaries (2026-12-06)
 
 `CanvasGrid` now receives tiling mode and theme as explicit inputs, while
@@ -4105,7 +4277,6 @@ Release target builds; C++ import and layout/zoom stress checks pass (2/2).
 signal so the view can cancel auto-fit. Linux and Windows validation remain
 pending.
 
-
 ## Component palette dependency boundary (2026-12-06)
 
 `ComponentPalettePanel` now receives palette visibility, example classification,
@@ -4114,7 +4285,6 @@ the palette, changing advanced variants, and canceling context placement rather
 than mutating `Main.qml`. Drag/drop and palette grouping remain local to the
 view. The macOS Release target builds; component-drop, EMT canvas UI, and C++
 import-path checks pass (3/3). Linux and Windows validation remain pending.
-
 
 ## Plot workspace view dependency boundary (2026-12-06)
 
@@ -4125,7 +4295,6 @@ window updates the owning state. Neither view reads through `Main.qml`. The
 macOS Release target builds; plot-workspace and CSV-export checks pass (2/2).
 Linux and Windows validation remain pending.
 
-
 ## Parameter table view dependency boundary (2026-12-06)
 
 `ParameterTableWindow` and `ParameterTableRow` now use `ParameterTableState`
@@ -4134,7 +4303,6 @@ the controller directly for component edits. Theme values and the transient
 parent are explicit inputs; neither view accesses `Main.qml`. The macOS Release
 target builds; CSV export, component-drop, EMT canvas UI, plot-workspace, and
 C++ import checks pass (5/5). Linux and Windows validation remain pending.
-
 
 ## Project dialog dependency boundary (2026-12-06)
 
@@ -4147,7 +4315,6 @@ root-window access. The macOS Release target builds; component-drop, project
 persistence, and C++ import/export checks pass (3/3). Linux and Windows
 validation remain pending.
 
-
 ## Canvas view state-owner boundary (2026-12-06)
 
 `NetworkCanvasView` now receives geometry, connection, selection, editing, and
@@ -4158,7 +4325,6 @@ auto-fit, canvas context menus, and appearance updates no longer call through
 `Main.qml`; the view has no `hostWindow` dependency. The macOS Release target
 builds; EMT canvas, large-network interaction/rotation, and imported C++ canvas
 checks pass (3/3). Linux and Windows validation remain pending.
-
 
 ## Workspace composition boundary (2026-12-06)
 
@@ -4292,6 +4458,29 @@ and vector snapshot exports it creates the temporary target path and emits
 CSV export remains on the data-state path. The macOS Release target builds;
 plot-workspace and CSV-export checks pass (2/2). Linux and Windows validation
 remain pending.
+
+## DP voltage summary under phase logging (2026-12-06)
+
+When DP phase logging is disabled while bus-voltage RMS logging remains
+enabled, `DpsimNetworkResultReader` now derives one three-phase voltage RMS
+per-unit series for each bus from its three complex phasors. This preserves a
+useful plot selection for the saved logging configuration instead of silently
+dropping all bus-voltage traces. The CIM run verifier now temporarily enables
+the phase signals it needs and restores the user's logging settings. The
+macOS Release target builds; focused IEEE 9-bus DP and EMT PF-initialization
+checks pass. Linux and Windows validation remain pending.
+
+## Project close and library-open ownership (2026-12-06)
+
+`ProjectDocumentActionState` now owns the close decision, including operation
+guards, workspace persistence, the unsaved-changes prompt, and the explicit
+discard-close continuation. Opening a saved network from the Network Library
+uses the same project-open transition as the File dialog. `Main.qml` now only
+translates the close event and library selection into those state-owner calls.
+The macOS Release target builds and project-persistence verification passes;
+interactive close-dialog validation and Linux/Windows validation remain
+pending.
+
 ## Platform-standard delete shortcuts (2026-12-06)
 
 Component and bus deletion now use Qt's `StandardKey.Delete`, so the native
@@ -4325,3 +4514,38 @@ represented by stale data during painting. It is a targeted lookup/snapshot
 cleanup; no frame-time gain is claimed. The macOS Release build,
 component-drop, and layout/zoom stress checks pass. Linux and Windows validation
 remain pending.
+
+## Parameter-table state ownership (2026-12-06)
+
+`ParameterTableState` now owns the parameter table API used by the interface and
+focused C++ verifiers. `Main.qml` no longer republishes its formatting, row,
+column, selection, bulk-edit, and refresh methods as root-window wrappers. The
+macOS Release target builds, and targeted IEEE118-open, C++ import/export, and
+IEEE9 CIM-canvas checks pass. The large-network verifier confirms all parameter
+tabs populate but still fails its separate IEEE118 middle-button pan check.
+Linux and Windows validation remain pending.
+
+## Canvas-selection state ownership (2026-12-06)
+
+Search, selection, rotation, clipboard, deletion, and text-focus operations now
+run through `CanvasSelectionState` instead of root-window forwarding methods.
+The global zoom shortcut filter receives the selection state explicitly. The
+macOS Release target builds, and component-drop, benchmark-switching, C++ import
+path, and IEEE9 CIM-canvas checks pass.
+
+## Large-network overview visibility (2026-12-06)
+
+Large-network IEC bus and component delegates remain active at the supported
+2% minimum zoom, and their glyph scaling keeps symbols visible when the full
+network is fitted. The pan verifier now zooms before dragging, because a fully
+fitted canvas has no scroll extent, and asserts visible IEEE118 symbols. The
+macOS Release target builds; large-network interaction, benchmark-switching,
+and IEEE118-open checks pass. Linux and Windows validation remain pending.
+
+## Property-editor state ownership (2026-12-06)
+
+Removed root-window forwarding for selected component data, parameter rows,
+setpoint support, title, and value lookup. QML and C++ verification callers now
+query `PropertiesEditorState`; selection mutations still go through
+`CanvasSelectionState` so its bindings remain intact. The macOS Release target
+builds, and engineering-units plus IEEE39 CIM-canvas checks pass.

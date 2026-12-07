@@ -3,11 +3,11 @@
 The optional Qt Quick application runs DPsim power-flow, dynamic-phasor (DP),
 and electromagnetic-transient (EMT) simulations through a small C++ adapter.
 It opens idle on a blank three-phase canvas; simulations start only when the
-user presses Run. The toolbar has no case selector. Choose **Simulation → Load
-built-in** to open the IEEE 9-, 39-, or 118-bus network, or use **Simulation →
-Import grid…** to load a CIM/CGMES profile. IEEE9 currently supports PF only.
-DP and EMT are rejected for that template until it is migrated to three-phase
-SSN models. The editable
+user presses Run. The toolbar has no case selector. Choose **File → Network
+Library → Open** to open built-in reference networks, or use **Simulation →
+Import grid…** to load a CIM/CGMES profile.
+The Network Library's IEEE 9-bus benchmark uses its CIM-backed model and
+supports PF, DP, and EMT. The legacy C++ IEEE9 template remains PF-only. The editable
 canvas palette shows physical types with registered PF initialization and DP
 Ph3 SSN plus EMT SSN models. Connect component terminals to buses by clicking
 either end first, then the other. Thin wires show the connections.
@@ -124,9 +124,9 @@ resistor, grounded capacitor and inductor, switch, impedance load, synchronous
 generator, induction motor, GFM, and GFL models. Load, switch, and converter
 setpoint events and automatic output logging are supported where each SSN
 model provides them. The development-only generated-C++ verifier is not used
-for user simulations. The Network Library keeps the built-in IEEE 9-bus and
-editable network templates; IEEE9 currently supports PF only until its dynamic
-network is migrated to three-phase SSN. Repository
+for user simulations. The Network Library includes the native built-in IEEE
+9-bus case alongside the editable network templates. Its PF/DP/EMT paths use
+the three-phase network adapter and registered SSN dynamic models. Repository
 C++ executables appear only when their manifest explicitly declares support for
 all three domains; the current executable manifest has no such domain metadata,
 so single-domain executables are hidden. The blank canvas shares physical
@@ -141,11 +141,11 @@ its plots. Scheduled load steps, SSN impedance-load P/Q changes, converter P/Q
 setpoints, synchronous-generator mechanical-power steps, and switch events are
 supported only for model/event combinations
 registered by the DP/EMT runner. Power flow rejects events because it has no
-time axis. The IEEE9 template remains PF-only until a three-phase SSN dynamic
-network is available; editable and imported networks are also subject to the
+time axis. The IEEE9 template exposes PF, DP, and EMT through the converted
+three-phase SSN network; editable and imported networks are also subject to the
 same SSN mapping gate.
 The domain selector follows each template's declared support: the built-in
-IEEE 9-bus case offers PF only, and the blank SSN canvas offers PF, DP, and EMT.
+IEEE 9-bus case and the blank SSN canvas offer PF, DP, and EMT.
 
 The installed runner has a separate source/load/event check confirming that
 the SSN reference source and SSN impedance-load P/Q events alter plotted result
@@ -201,6 +201,10 @@ currents, active/reactive power, and frequency/device state. These preferences
 are saved for the current app user and do not modify the network project. The
 selected voltage and current plot signals are always retained so the standard
 result charts continue to work; the checkboxes control the additional signals.
+EMT voltage RMS uses the three phase waveforms over a one-cycle window and
+reports the phase RMS magnitude in per-unit. EMT current RMS combines the
+three phase RMS values as a vector magnitude rather than reporting one phase
+or averaging the phase magnitudes.
 
 ## Network Library
 
@@ -306,9 +310,9 @@ QT_QPA_PLATFORM=offscreen "$HOME/.local/bin/dpsim-gui" \
   --verify-recovery-snapshot
 ```
 
-Dirty projects are autosaved to a recovery `.sim` while the GUI is idle. On the
-next launch, choose whether to restore the draft as an unsaved project or
-discard it; the existing saved project is not replaced by recovery.
+The GUI does not periodically autosave recovery `.sim` files. A recovery copy
+left by an earlier version can still be restored as an unsaved project or
+discarded at startup; normal project saving remains explicit.
 
 The toolbar selects PF, DP, or EMT for the active editable or imported grid.
 The Network Library includes the C++ executable targets registered
@@ -521,9 +525,10 @@ mismatch.
   being silently omitted. Installed builds run the exact subset described
   above through the in-process EMT runner; other generated-C++ models require a
   development build tree.
-- The built-in IEEE9 template supports PF and has no DP/EMT runner until its
-  network is migrated to Ph3 SSN models. Editable canvas networks are separate
-  projects and use their registered models in each supported domain.
+- The Network Library's IEEE 9-bus benchmark uses the CIM-backed model for PF,
+  DP, and EMT. The legacy C++ IEEE9 template remains PF-only. Editable canvas
+  networks are separate projects and use their registered models in each
+  supported domain.
 - The editable network supports 2–20 buses, 1–32 lines, and bounded loads,
   generators, and converter counts. PF uses the registered PF equivalents;
   DP/EMT accept only components mapped to three-phase SSN models. Unsupported

@@ -8,13 +8,14 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QtGlobal>
 
-#if defined(__APPLE__)
+#if defined(Q_OS_MACOS)
 #include "MacDockIcon.h"
 #endif
 
 void GuiPlatformIntegration::initialize(QGuiApplication &application) {
-#if defined(__APPLE__)
+#if defined(Q_OS_MACOS)
   // Qt's macOS Dock tile can keep the icon it discovered before the app bundle
   // was refreshed. Set the current branded mark directly on NSApplication via
   // Qt as well as declaring the bundle's .icns icon in Info.plist.
@@ -25,7 +26,7 @@ void GuiPlatformIntegration::initialize(QGuiApplication &application) {
   setMacDockIcon();
 #endif
 
-#if defined(WITH_GRAPHVIZ)
+#if defined(DPSIM_GUI_WITH_GRAPHVIZ)
   const QString graphvizPluginDirectory =
       GuiPaths::resolveGraphvizPluginDirectory(
           QCoreApplication::applicationDirPath(), {}, false,

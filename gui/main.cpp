@@ -142,7 +142,11 @@ int main(int argc, char *argv[]) {
   engine.loadFromModule("DPsim.Gui", "Main");
   if (engine.rootObjects().isEmpty())
     return EXIT_FAILURE;
-  canvasZoomShortcutFilter.setWindow(engine.rootObjects().first());
+  QObject *rootObject = engine.rootObjects().first();
+  canvasZoomShortcutFilter.setViewportState(
+      rootObject->property("canvasViewportState").value<QObject *>());
+  canvasZoomShortcutFilter.setSelectionState(
+      rootObject->property("canvasSelectionState").value<QObject *>());
   if (const auto result =
           dispatchGuiQmlVerifierCommands(controller, engine, app.arguments()))
     return *result;

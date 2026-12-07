@@ -8,10 +8,25 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 
+#include <algorithm>
 #include <cmath>
 
 namespace GuiQmlTestSupport {
+inline bool readNetworkDocumentSnapshot(QObject *rootWindow,
+                                        const char *propertyName,
+                                        QVariantList *snapshot) {
+  if (!rootWindow || !propertyName || !snapshot)
+    return false;
+  QObject *documentState =
+      rootWindow->property("networkDocumentStateOwner").value<QObject *>();
+  if (!documentState)
+    return false;
+  *snapshot = documentState->property(propertyName).toList();
+  return true;
+}
+
 inline bool waitForSimulationPreflight(QObject *controller,
                                        int timeoutMilliseconds = 30000) {
   if (!controller || !controller->property("simulationPreflighting").toBool())
@@ -43,13 +58,26 @@ inline bool dragViewportByMiddleButton(QQuickWindow *window,
                                        QQuickItem *viewport) {
   if (!window || !viewport)
     return false;
-  const qreal maximumX =
-      viewport->property("contentWidth").toReal() - viewport->width();
-  if (maximumX <= 1.0)
+  const qreal maximumX = std::max(
+      0.0, viewport->property("contentWidth").toReal() - viewport->width());
+  const qreal maximumY = std::max(
+      0.0, viewport->property("contentHeight").toReal() - viewport->height());
+  if (maximumX <= 1.0 && maximumY <= 1.0)
     return false;
 
   const qreal contentX = viewport->property("contentX").toReal();
-  const qreal deltaX = contentX > 1.0 ? 48.0 : -48.0;
+  const qreal contentY = viewport->property("contentY").toReal();
+  const bool panHorizontally = maximumX >= maximumY;
+  const qreal current = panHorizontally ? contentX : contentY;
+  const qreal maximum = panHorizontally ? maximumX : maximumY;
+  const qreal remaining = maximum - current;
+  qreal delta = -48.0;
+  if (current <= 1.0)
+    delta = -48.0;
+  else if (remaining <= 1.0 || remaining < 48.0)
+    delta = 48.0;
+  const QPointF translation =
+      panHorizontally ? QPointF(delta, 0.0) : QPointF(0.0, delta);
   const QPointF start(viewport->width() / 2.0, viewport->height() / 2.0);
   const QPointF windowStart = viewport->mapToScene(start);
   QMouseEvent press(QEvent::MouseButtonPress, windowStart,
@@ -57,7 +85,7 @@ inline bool dragViewportByMiddleButton(QQuickWindow *window,
                     Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
   QCoreApplication::sendEvent(window, &press);
   for (int step = 1; step <= 4; ++step) {
-    const QPointF position = start + QPointF(deltaX * step / 4.0, 0.0);
+    const QPointF position = start + translation * (step / 4.0);
     const QPointF windowPosition = viewport->mapToScene(position);
     QMouseEvent move(QEvent::MouseMove, windowPosition,
                      window->mapToGlobal(windowPosition.toPoint()),
@@ -65,7 +93,7 @@ inline bool dragViewportByMiddleButton(QQuickWindow *window,
     QCoreApplication::sendEvent(window, &move);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
   }
-  const QPointF end = start + QPointF(deltaX, 0.0);
+  const QPointF end = start + translation;
   const QPointF windowEnd = viewport->mapToScene(end);
   QMouseEvent release(QEvent::MouseButtonRelease, windowEnd,
                       window->mapToGlobal(windowEnd.toPoint()),
@@ -73,7 +101,12 @@ inline bool dragViewportByMiddleButton(QQuickWindow *window,
   QCoreApplication::sendEvent(window, &release);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
   const qreal contentAfter = viewport->property("contentX").toReal();
-  return std::abs(contentAfter - contentX) > 1.0 && contentAfter >= 0.0 &&
-         contentAfter <= maximumX + 1.0;
+  const qreal contentAfterY = viewport->property("contentY").toReal();
+  const bool moved = std::abs(contentAfter - contentX) > 1.0 ||
+                     std::abs(contentAfterY - contentY) > 1.0;
+  const bool withinBounds =
+      contentAfter >= -1.0 && contentAfter <= maximumX + 1.0 &&
+      contentAfterY >= -1.0 && contentAfterY <= maximumY + 1.0;
+  return moved && withinBounds;
 }
 } // namespace GuiQmlTestSupport

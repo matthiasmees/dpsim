@@ -13,19 +13,28 @@ Loader {
     required property var viewportItem
     required property var modelData
     readonly property var block: modelData
-    property real glyphScale: canvasGlyphScale * canvasItem.scaleFactor
+    // This delegate is parented to canvasScene, which already applies the
+    // diagram zoom. Keep its geometry in scene coordinates and let that one
+    // parent transform perform the zoom.
+    property real glyphScale: canvasGlyphScale
+    property real viewportScale: canvasItem.scaleFactor
+    property point viewportPosition: Qt.point(
+        canvasItem.parent.x - viewportItem.contentX + x * viewportScale,
+        canvasItem.parent.y - viewportItem.contentY + y * viewportScale)
 
     objectName: "overviewComponent-" + block.id
-    // Keep off-screen equipment delegates dormant until the user pans them into
-    // view. This is especially important for IEEE118 imports.
-    active: canvasItem.scaleFactor >= 0.08 &&
-            x + width >= 0 && y + height >= 0 &&
-            x <= viewportItem.width && y <= viewportItem.height
+    // The canvas renderer switches to compact dots below this scale. Keep the
+    // SVG delegates inactive there so the detailed symbols are not overdrawn.
+    active: viewportScale >= 0.08 &&
+            viewportPosition.x + width * viewportScale >= 0 &&
+            viewportPosition.y + height * viewportScale >= 0 &&
+            viewportPosition.x <= viewportItem.width &&
+            viewportPosition.y <= viewportItem.height
     asynchronous: false
     width: geometryState.componentGlyphWidth(block) * glyphScale
     height: geometryState.componentGlyphHeight(block) * glyphScale
-    x: (block.x * canvasItem.sceneWidth - canvasItem.viewOriginX) * canvasItem.scaleFactor - width / 2
-    y: (block.y * canvasItem.sceneHeight - canvasItem.viewOriginY) * canvasItem.scaleFactor - height / 2
+    x: block.x * canvasItem.sceneWidth - width / 2
+    y: block.y * canvasItem.sceneHeight - height / 2
 
     sourceComponent: Component {
         Item {
@@ -49,8 +58,8 @@ Loader {
                     width: Math.max(2, 7 * parent.glyphScale)
                     height: width
                     radius: width / 2
-                    x: parent.width / 2 + offset.x * canvasItem.scaleFactor - width / 2
-                    y: parent.height / 2 + offset.y * canvasItem.scaleFactor - height / 2
+                    x: parent.width / 2 + offset.x - width / 2
+                    y: parent.height / 2 + offset.y - height / 2
                     color: block.kind === "transformer" || block.kind === "source"
                            ? blueColor : accentColor
                 }
@@ -59,16 +68,13 @@ Loader {
                 property bool verticalPorts: geometryState.componentHasVerticalPorts(block)
                 x: verticalPorts ? parent.width + 2 : (parent.width - width) / 2
                 y: verticalPorts ? (parent.height - height) / 2 : parent.height
-                visible: !true || canvasItem.scaleFactor >= 0.08
+                visible: canvasItem.scaleFactor >= 0.08
                 text: block.title || block.id
                 color: textColor
-                font.pixelSize: true
-                             ? Math.max(9, 11 * canvasFontScale)
-                             : 11 * canvasFontScale * parent.glyphScale
+                font.pixelSize: Math.max(9, 11 * canvasFontScale)
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
-                width: Math.max(parent.width, true
-                                ? 88 : 88 * parent.glyphScale)
+                width: Math.max(parent.width, 88 * parent.glyphScale)
                 horizontalAlignment: Text.AlignHCenter
             }
         }

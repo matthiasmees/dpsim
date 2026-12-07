@@ -4,13 +4,29 @@
 
 #include "ComponentGeometry.h"
 #include "DpsimTopologyBusLayout.h"
+#include "DpsimTopologySpatialIndex.h"
 #include "DpsimTopologySymbolGeometry.h"
+
+#include <QRectF>
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <stdexcept>
 
 namespace DpsimTopologyComponentPlacement {
+namespace {
+enum class ObstacleKind { Bus, Component, RoutingSymbol, TerminalCorridor };
+
+using ObstacleIndex = DpsimTopologySpatialIndex::RectangleIndex<ObstacleKind>;
+
+bool intersectsAny(const ObstacleIndex &index, const QRectF &bounds,
+                   std::initializer_list<ObstacleKind> kinds) {
+  return index.intersectsAny(bounds, [kinds](ObstacleKind kind) {
+    return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
+  });
+}
+} // namespace
 
 QMap<QString, QPointF> resolveCollisions(
     const QVector<DpsimTopologyLayoutModel::LayoutDevice> &devices,
@@ -36,13 +52,14 @@ QMap<QString, QPointF> resolveCollisions(
                ? QRectF{}
                : geometry->occupiedBounds.translated(center);
   };
-  QVector<QRectF> fixedObstacles;
+  ObstacleIndex obstacleIndex;
   for (auto bus = busPositions.cbegin(); bus != busPositions.cend(); ++bus)
-    fixedObstacles.push_back(
+    obstacleIndex.insert(
         DpsimTopologyBusLayout::busbarBounds(bus.value(),
                                              busRotations.value(bus.key(), 0),
                                              busbarLengths.value(bus.key()))
-            .adjusted(-clearance, -clearance, clearance, clearance));
+            .adjusted(-clearance, -clearance, clearance, clearance),
+        ObstacleKind::Bus);
 
   const QStringList componentOrder = [&] {
     QStringList ids = preferredPositions.keys();
@@ -50,9 +67,6 @@ QMap<QString, QPointF> resolveCollisions(
     return ids;
   }();
   QMap<QString, QPointF> resolvedPositions = preferredPositions;
-  QVector<QRectF> placedComponents;
-  QVector<QRectF> placedRoutingSymbols;
-  QVector<QRectF> placedTerminalCorridors;
   auto terminalCorridors = [&](const QString &id, const QPointF &center) {
     QVector<QRectF> corridors;
     if (!devicesById.contains(id))
@@ -109,23 +123,15 @@ QMap<QString, QPointF> resolveCollisions(
     QPointF chosen = preferred;
     auto isFree = [&](const QPointF &candidate) {
       const QRectF bounds = componentBounds(id, candidate);
-      for (const QRectF &obstacle : fixedObstacles)
-        if (bounds.intersects(obstacle))
-          return false;
-      for (const QRectF &obstacle : placedComponents)
-        if (bounds.intersects(obstacle))
-          return false;
-      for (const QRectF &corridor : placedTerminalCorridors)
-        if (bounds.intersects(corridor))
-          return false;
+      if (intersectsAny(obstacleIndex, bounds,
+                        {ObstacleKind::Bus, ObstacleKind::Component,
+                         ObstacleKind::TerminalCorridor}))
+        return false;
       const auto corridors = terminalCorridors(id, candidate);
       for (const QRectF &corridor : corridors) {
-        for (const QRectF &obstacle : fixedObstacles)
-          if (corridor.intersects(obstacle))
-            return false;
-        for (const QRectF &obstacle : placedRoutingSymbols)
-          if (corridor.intersects(obstacle))
-            return false;
+        if (intersectsAny(obstacleIndex, corridor,
+                          {ObstacleKind::Bus, ObstacleKind::RoutingSymbol}))
+          return false;
       }
       return true;
     };
@@ -151,17 +157,17 @@ QMap<QString, QPointF> resolveCollisions(
             "SVG-aware grid placement could not resolve component collisions.");
     }
     resolvedPositions[id] = chosen;
-    placedComponents.push_back(componentBounds(id, chosen));
+    obstacleIndex.insert(componentBounds(id, chosen), ObstacleKind::Component);
     const auto geometry = geometryAtOriginById.constFind(id);
-    placedRoutingSymbols.push_back(
-        geometry->symbolBounds.translated(chosen).adjusted(
-            -clearance, -clearance, clearance, clearance));
-    placedRoutingSymbols.push_back(
-        geometry->labelBounds.translated(chosen).adjusted(
-            -clearance, -clearance, clearance, clearance));
+    obstacleIndex.insert(geometry->symbolBounds.translated(chosen).adjusted(
+                             -clearance, -clearance, clearance, clearance),
+                         ObstacleKind::RoutingSymbol);
+    obstacleIndex.insert(geometry->labelBounds.translated(chosen).adjusted(
+                             -clearance, -clearance, clearance, clearance),
+                         ObstacleKind::RoutingSymbol);
     const auto corridors = terminalCorridors(id, chosen);
     for (const QRectF &corridor : corridors)
-      placedTerminalCorridors.push_back(corridor);
+      obstacleIndex.insert(corridor, ObstacleKind::TerminalCorridor);
   }
   return resolvedPositions;
 }

@@ -23,6 +23,15 @@ int verifyCppImportPath(GuiController &controller,
                         QQmlApplicationEngine &engine) {
   const QString sourcePath = qEnvironmentVariable("DPSIM_GUI_TEST_CPP_PATH");
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  QObject *selectionState =
+      window ? window->property("canvasSelectionState").value<QObject *>()
+             : nullptr;
+  QObject *editingState =
+      window ? window->property("canvasEditingState").value<QObject *>()
+             : nullptr;
+  QObject *viewportState =
+      window ? window->property("canvasViewportState").value<QObject *>()
+             : nullptr;
   QEventLoop importLoop;
   QObject::connect(&controller, &GuiController::cppImportingChanged,
                    &importLoop, [&controller, &importLoop]() {
@@ -87,7 +96,7 @@ int verifyCppImportPath(GuiController &controller,
                              displacedX, originalY);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     const bool autoLayoutTriggered =
-        QMetaObject::invokeMethod(window, "performAutoLayout");
+        QMetaObject::invokeMethod(editingState, "performAutoLayout");
     QEventLoop layoutLoop;
     QObject::connect(&controller, &GuiController::layoutingChanged, &layoutLoop,
                      [&controller, &layoutLoop]() {
@@ -133,13 +142,12 @@ int verifyCppImportPath(GuiController &controller,
                                          .toMap()
                                          .value(QStringLiteral("rotationDeg"))
                                          .toInt();
-  QVariant projectedBlocksValue;
+  QVariantList projectedBlocksValue;
   const bool projectedBlocksRead =
-      window &&
-      QMetaObject::invokeMethod(window, "componentBlocks",
-                                Q_RETURN_ARG(QVariant, projectedBlocksValue));
+      GuiQmlTestSupport::readNetworkDocumentSnapshot(
+          window, "componentBlocksSnapshot", &projectedBlocksValue);
   QVariantMap projectedRotationBlock;
-  for (const QVariant &blockValue : projectedBlocksValue.toList()) {
+  for (const QVariant &blockValue : projectedBlocksValue) {
     const QVariantMap block = blockValue.toMap();
     if (block.value(QStringLiteral("id")).toString() != rotationComponentId)
       continue;
@@ -149,20 +157,20 @@ int verifyCppImportPath(GuiController &controller,
   const bool rotationSelectionInvoked =
       projectedBlocksRead && !projectedRotationBlock.isEmpty() &&
       QMetaObject::invokeMethod(
-          window, "selectComponent",
+          selectionState, "selectComponent",
           Q_ARG(QVariant, QVariant::fromValue(projectedRotationBlock)));
   QVariant rotationAvailableValue;
   const bool rotationAvailable =
       rotationSelectionInvoked &&
       QMetaObject::invokeMethod(
-          window, "canRotateSelectedComponent",
+          selectionState, "canRotateSelectedComponent",
           Q_RETURN_ARG(QVariant, rotationAvailableValue)) &&
       rotationAvailableValue.toBool();
   QVariant rotationTriggeredValue;
   const bool rotationTriggerInvoked =
       rotationAvailable &&
       QMetaObject::invokeMethod(
-          window, "rotateSelectedComponent",
+          selectionState, "rotateSelectedComponent",
           Q_RETURN_ARG(QVariant, rotationTriggeredValue)) &&
       rotationTriggeredValue.toBool();
   topology = controller.configuration()
@@ -195,9 +203,9 @@ int verifyCppImportPath(GuiController &controller,
   QElapsedTimer zoomTimer;
   zoomTimer.start();
   const bool invokedZoom =
-      window &&
-      QMetaObject::invokeMethod(window, "zoomCanvas", Qt::DirectConnection,
-                                Q_ARG(QVariant, QVariant(1.2)));
+      viewportState && QMetaObject::invokeMethod(
+                           viewportState, "zoomCanvas", Qt::DirectConnection,
+                           Q_ARG(QVariant, QVariant(1.2)));
   QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
   if (window)
     window->grabWindow();

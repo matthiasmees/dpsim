@@ -60,9 +60,12 @@ int verifyIeee118Open(GuiController &controller,
       hitArea->isVisible() && busRepeater &&
       busRepeater->property("count").toInt() == 0 && componentRepeater &&
       componentRepeater->property("count").toInt() == 0 && elapsed < 6000;
+  QObject *parameterTableState =
+      window ? window->property("parameterTableState").value<QObject *>()
+             : nullptr;
   QVariant parameterRowsValue;
   const bool parameterRowsRead =
-      QMetaObject::invokeMethod(window, "allParameterTableRows",
+      QMetaObject::invokeMethod(parameterTableState, "allParameterTableRows",
                                 Q_RETURN_ARG(QVariant, parameterRowsValue));
   bool ieee118LoadParametersVisible = false;
   bool ieee118GeneratorParametersVisible = false;

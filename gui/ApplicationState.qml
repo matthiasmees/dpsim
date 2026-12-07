@@ -21,9 +21,13 @@ Item {
 	property bool genericCxxExample: networkState.genericCxxExample
 	property bool largeNetworkView: networkState.largeNetworkView
 	property bool showAdvancedModelVariants: false
-	property real canvasGlyphScale: 1
+	// SVG symbols share the same scene transform as their connection geometry.
+	// Keep one scene-space size in every canvas mode; viewport zoom then scales
+	// symbols, ports, and wires together instead of pinning overview glyphs.
+	readonly property real canvasGlyphScale: 1
 	property real blockSizeScale: 1
-	property bool iecSymbolStyle: false
+	readonly property bool iecSymbolStyle: controller &&
+		(controller.symbolStyle === "IEC" || controller.symbolStyle === "IEEE")
 	property color colorBlue: "#3b82f6"
 	property color colorAccent: "#64748b"
 	property bool eventsPanelOpen: false
@@ -124,6 +128,7 @@ Item {
 
 	CanvasGeometryState {
 		id: canvasGeometryState
+		objectName: "canvasGeometryState"
 		controller: stateRoot.controller
 		networkCanvas: stateRoot.networkCanvasItem
 		networkConfiguration: stateRoot.controller.configuration
@@ -221,6 +226,5 @@ Item {
 		diagram: stateRoot.diagramItem
 		diagramBusesSnapshot: stateRoot.canvasSelection.diagramBusesSnapshot
 		projectWorkspaceState: stateRoot.projectWorkspace
-		largeNetworkView: stateRoot.largeNetworkView
 	}
 }

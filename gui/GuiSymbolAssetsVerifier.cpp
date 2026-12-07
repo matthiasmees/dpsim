@@ -3,6 +3,7 @@
 #include "GuiSymbolAssetsVerifier.h"
 
 #include "GuiController.h"
+#include "GuiQmlTestSupport.h"
 #include "SvgSymbolImageProvider.h"
 
 #include <QCoreApplication>
@@ -54,6 +55,10 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
         const QStringList &arguments) {
   if (arguments.contains(QStringLiteral("--verify-symbol-assets"))) {
     QObject *root = engine.rootObjects().first();
+    QObject *viewportState =
+        root->property("canvasViewportState").value<QObject *>();
+    QObject *geometryState =
+        root->property("canvasGeometryState").value<QObject *>();
     auto *symbolVerificationWindow = qobject_cast<QQuickWindow *>(root);
     if (symbolVerificationWindow) {
       symbolVerificationWindow->setVisibility(QWindow::Windowed);
@@ -80,16 +85,20 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
     controller.setTemplateId(QStringLiteral("ieee39"));
     QCoreApplication::processEvents();
     waitForLayout();
-    QVariant largeGlyphScale;
-    QVariant largeView;
-    if (!QMetaObject::invokeMethod(root, "canvasGlyphScale",
-                                   Q_RETURN_ARG(QVariant, largeGlyphScale)) ||
-        !QMetaObject::invokeMethod(root, "largeNetworkView",
-                                   Q_RETURN_ARG(QVariant, largeView)) ||
-        !largeView.toBool() || largeGlyphScale.toDouble() < 1.5)
+    const double largeGlyphScale =
+        root->property("canvasGlyphScale").toDouble();
+    const bool largeView = root->property("largeNetworkViewCached").toBool();
+    QObject *largeNetworkCanvas =
+        root->findChild<QObject *>(QStringLiteral("networkCanvas"));
+    const double overviewScale =
+        largeNetworkCanvas
+            ? largeNetworkCanvas->property("scaleFactor").toDouble()
+            : 0.0;
+    if (!largeView || overviewScale <= 0.0 ||
+        largeGlyphScale * overviewScale < 0.14)
       throw std::runtime_error("Large-network IEC symbols must retain readable "
                                "screen size at the overview zoom.");
-    if (!QMetaObject::invokeMethod(root, "fitCanvasView"))
+    if (!QMetaObject::invokeMethod(viewportState, "fitCanvasView"))
       throw std::runtime_error("Could not fit the large-network canvas view.");
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     QEventLoop canvasSettleLoop;
@@ -136,10 +145,50 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
         QStringLiteral("networkCanvas"));
     if (!networkCanvas)
       throw std::runtime_error("The live canvas item is missing.");
+    const QVariantList buses =
+        controller.configuration().value(QStringLiteral("buses")).toList();
+    QVariantList overviewComponentBlocks;
+    if (buses.isEmpty() ||
+        !GuiQmlTestSupport::readNetworkDocumentSnapshot(
+            root, "componentBlocksSnapshot", &overviewComponentBlocks) ||
+        overviewComponentBlocks.isEmpty())
+      throw std::runtime_error(
+          "Could not inspect large-network symbols at low zoom.");
+    const QString firstBusId =
+        buses.first().toMap().value(QStringLiteral("id")).toString();
+    const QString firstOverviewComponentId = overviewComponentBlocks.first()
+                                                 .toMap()
+                                                 .value(QStringLiteral("id"))
+                                                 .toString();
+    QQuickItem *lowZoomBusDelegate =
+        findVisualItem(symbolVerificationWindow->contentItem(),
+                       QStringLiteral("overviewBus-") + firstBusId);
+    QQuickItem *lowZoomComponentDelegate = findVisualItem(
+        symbolVerificationWindow->contentItem(),
+        QStringLiteral("overviewComponent-") + firstOverviewComponentId);
+    if (!lowZoomBusDelegate || !lowZoomComponentDelegate)
+      throw std::runtime_error(
+          "Large-network IEC delegates are missing from the low-zoom view.");
+    int zoomOutSteps = 0;
+    while (networkCanvas->property("scaleFactor").toDouble() >= 0.08 &&
+           zoomOutSteps < 16) {
+      if (!QMetaObject::invokeMethod(viewportState, "zoomCanvas",
+                                     Q_ARG(QVariant, QVariant(1.0 / 1.2))))
+        throw std::runtime_error("Could not zoom out to the compact canvas.");
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+      ++zoomOutSteps;
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    if (networkCanvas->property("scaleFactor").toDouble() >= 0.08 ||
+        lowZoomBusDelegate->property("active").toBool() ||
+        lowZoomComponentDelegate->property("active").toBool())
+      throw std::runtime_error(
+          "Detailed IEC delegates must be inactive below the 8% compact-"
+          "rendering threshold.");
     int zoomSteps = 0;
     while (networkCanvas->property("scaleFactor").toDouble() < 0.08 &&
            zoomSteps < 12) {
-      if (!QMetaObject::invokeMethod(root, "zoomCanvas",
+      if (!QMetaObject::invokeMethod(viewportState, "zoomCanvas",
                                      Q_ARG(QVariant, QVariant(1.2))))
         throw std::runtime_error("Could not zoom into the symbol canvas.");
       QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
@@ -215,12 +264,10 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
     controller.setTemplateId(QStringLiteral("ieee9-pf"));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     waitForLayout();
-    QVariant componentBlocksValue;
-    if (!QMetaObject::invokeMethod(
-            root, "componentBlocks",
-            Q_RETURN_ARG(QVariant, componentBlocksValue)))
+    QVariantList componentBlocks;
+    if (!GuiQmlTestSupport::readNetworkDocumentSnapshot(
+            root, "componentBlocksSnapshot", &componentBlocks))
       throw std::runtime_error("Could not inspect the regular IEC canvas.");
-    const QVariantList componentBlocks = componentBlocksValue.toList();
     if (componentBlocks.isEmpty())
       throw std::runtime_error("The regular IEC canvas has no components.");
     const QString firstComponentId =
@@ -251,7 +298,7 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
          ++it) {
       QVariant result;
       const bool invoked = QMetaObject::invokeMethod(
-          root, "componentSymbolName", Q_RETURN_ARG(QVariant, result),
+          geometryState, "componentSymbolName", Q_RETURN_ARG(QVariant, result),
           Q_ARG(QVariant, QVariant(it.key())),
           Q_ARG(QVariant, QVariant(QString{})));
       if (!invoked || result.toString() != it.value().toString())
@@ -263,7 +310,8 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
     }
     QVariant linearArtwork;
     if (!QMetaObject::invokeMethod(
-            root, "componentSymbolName", Q_RETURN_ARG(QVariant, linearArtwork),
+            geometryState, "componentSymbolName",
+            Q_RETURN_ARG(QVariant, linearArtwork),
             Q_ARG(QVariant, QVariant(QStringLiteral("linear-control"))),
             Q_ARG(QVariant, QVariant(QStringLiteral("Linear control")))) ||
         !linearArtwork.toString().isEmpty())
@@ -280,7 +328,7 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
          QStringLiteral("generator")}};
     for (const QVariantList &testCase : kindFirstSymbolCases) {
       QVariant actualArtwork;
-      if (!QMetaObject::invokeMethod(root, "componentSymbolName",
+      if (!QMetaObject::invokeMethod(geometryState, "componentSymbolName",
                                      Q_RETURN_ARG(QVariant, actualArtwork),
                                      Q_ARG(QVariant, testCase[0]),
                                      Q_ARG(QVariant, testCase[1])) ||
@@ -293,7 +341,7 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
     }
     QVariant cimGeneratorArtwork;
     if (!QMetaObject::invokeMethod(
-            root, "componentArtworkName",
+            geometryState, "componentArtworkName",
             Q_RETURN_ARG(QVariant, cimGeneratorArtwork),
             Q_ARG(QVariant, QVariant(QStringLiteral("source"))),
             Q_ARG(QVariant, QVariant(QStringLiteral("Machine 1"))),
@@ -303,7 +351,7 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
           "A CIM generator hint must select the generator artwork.");
     QVariant conflictingArtworkHint;
     if (!QMetaObject::invokeMethod(
-            root, "componentArtworkName",
+            geometryState, "componentArtworkName",
             Q_RETURN_ARG(QVariant, conflictingArtworkHint),
             Q_ARG(QVariant, QVariant(QStringLiteral("transformer"))),
             Q_ARG(QVariant, QVariant(QStringLiteral("Line 12"))),
@@ -313,7 +361,7 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
           "An artwork hint must not replace a recognized component model.");
     QVariant generatorSymbol;
     if (!QMetaObject::invokeMethod(
-            root, "componentSymbolName",
+            geometryState, "componentSymbolName",
             Q_RETURN_ARG(QVariant, generatorSymbol),
             Q_ARG(QVariant, QVariant(QStringLiteral("source"))),
             Q_ARG(QVariant, QVariant(QStringLiteral("Generator")))) ||
@@ -334,9 +382,10 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
       const QString emtSsnModel =
           descriptor.value(QStringLiteral("emtSsnModel")).toString();
       QVariant symbolValue;
-      if (!QMetaObject::invokeMethod(
-              root, "componentSymbolName", Q_RETURN_ARG(QVariant, symbolValue),
-              Q_ARG(QVariant, kind), Q_ARG(QVariant, title)) ||
+      if (!QMetaObject::invokeMethod(geometryState, "componentSymbolName",
+                                     Q_RETURN_ARG(QVariant, symbolValue),
+                                     Q_ARG(QVariant, kind),
+                                     Q_ARG(QVariant, title)) ||
           symbolValue.toString().isEmpty())
         throw std::runtime_error(("The EMT palette component " +
                                   kind.toStdString() +
@@ -439,12 +488,11 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
       controller.setTemplateId(benchmarkId);
       QCoreApplication::processEvents();
       waitForLayout();
-      QVariant blocksValue;
-      if (!QMetaObject::invokeMethod(root, "componentBlocks",
-                                     Q_RETURN_ARG(QVariant, blocksValue)))
+      QVariantList blocks;
+      if (!GuiQmlTestSupport::readNetworkDocumentSnapshot(
+              root, "componentBlocksSnapshot", &blocks))
         throw std::runtime_error(
             "Could not read benchmark canvas component blocks.");
-      const QVariantList blocks = blocksValue.toList();
       QSet<QString> resolvedSymbols;
       QMap<QString, int> symbolsByKind;
       for (const QVariant &blockValue : blocks) {
@@ -460,7 +508,7 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
                " is missing its explicit artwork kind.")
                   .c_str());
         QVariant symbolValue;
-        if (!QMetaObject::invokeMethod(root, "componentArtworkName",
+        if (!QMetaObject::invokeMethod(geometryState, "componentArtworkName",
                                        Q_RETURN_ARG(QVariant, symbolValue),
                                        Q_ARG(QVariant, QVariant(kind)),
                                        Q_ARG(QVariant, QVariant(title)),

@@ -1,4 +1,5 @@
 #include "ComponentPortConnectionVerifier.h"
+#include "GuiQmlTestSupport.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -13,14 +14,13 @@
 
 namespace {
 QQuickItem *findComponentPortConnectionVisualItem(QQuickItem *parent,
-                                                   const QString &name) {
+                                                  const QString &name) {
   if (!parent)
     return nullptr;
   if (parent->objectName() == name)
     return parent;
   for (QQuickItem *child : parent->childItems())
-    if (QQuickItem *match =
-            findComponentPortConnectionVisualItem(child, name))
+    if (QQuickItem *match = findComponentPortConnectionVisualItem(child, name))
       return match;
   return nullptr;
 }
@@ -37,6 +37,12 @@ int verifyComponentPortConnection(GuiController &controller,
       controller.createComponent(QStringLiteral("gfl"), 0.50, 0.40);
   controller.rotateComponent(gfl);
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  QObject *geometryState =
+      window ? window->property("canvasGeometryState").value<QObject *>()
+             : nullptr;
+  QObject *connectionState =
+      window ? window->property("canvasConnectionState").value<QObject *>()
+             : nullptr;
   if (window) {
     window->setVisibility(QWindow::Windowed);
     window->resize(1920, 1080);
@@ -44,27 +50,26 @@ int verifyComponentPortConnection(GuiController &controller,
   }
   QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
   QQuickItem *componentItem =
-      window ? findComponentPortConnectionVisualItem(window->contentItem(),
-                              QStringLiteral("networkComponent-%1").arg(gfl))
+      window ? findComponentPortConnectionVisualItem(
+                   window->contentItem(),
+                   QStringLiteral("networkComponent-%1").arg(gfl))
              : nullptr;
-  QQuickItem *componentPortItem =
-      nullptr;
+  QQuickItem *componentPortItem = nullptr;
   QQuickItem *componentDragArea =
       window ? findComponentPortConnectionVisualItem(
                    window->contentItem(),
                    QStringLiteral("networkComponentDragArea-%1").arg(gfl))
              : nullptr;
-  QQuickItem *busItem =
-      window ? findComponentPortConnectionVisualItem(window->contentItem(),
-                              QStringLiteral("networkBus-%1").arg(leftBus))
-             : nullptr;
-  QVariant blocksValue;
-  const bool blocksRead = window && QMetaObject::invokeMethod(
-                                        window, "componentBlocks",
-                                        Q_RETURN_ARG(QVariant, blocksValue));
+  QQuickItem *busItem = window
+                            ? findComponentPortConnectionVisualItem(
+                                  window->contentItem(),
+                                  QStringLiteral("networkBus-%1").arg(leftBus))
+                            : nullptr;
+  QVariantList blocksValue;
+  const bool blocksRead = GuiQmlTestSupport::readNetworkDocumentSnapshot(
+      window, "componentBlocksSnapshot", &blocksValue);
   window->requestActivate();
-  const bool windowActive =
-      window && QTest::qWaitForWindowActive(window, 1000);
+  const bool windowActive = window && QTest::qWaitForWindowActive(window, 1000);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
   QVariantMap componentBeforeDrag;
   for (const QVariant &entry : controller.configuration()
@@ -92,8 +97,8 @@ int verifyComponentPortConnection(GuiController &controller,
     QTest::qWait(80);
     for (int step = 1; step <= 6; ++step) {
       const QPoint point = start + (target - start) * step / 6;
-      const QPointF areaPoint = componentDragArea->mapFromGlobal(
-          window->mapToGlobal(point));
+      const QPointF areaPoint =
+          componentDragArea->mapFromGlobal(window->mapToGlobal(point));
       QMouseEvent moveEvent(QEvent::MouseMove, areaPoint,
                             componentDragArea->mapToGlobal(areaPoint).toPoint(),
                             Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
@@ -119,8 +124,8 @@ int verifyComponentPortConnection(GuiController &controller,
         std::abs(componentDuringDrag.value(QStringLiteral("y")).toDouble() -
                  componentBeforeDrag.value(QStringLiteral("y")).toDouble()) <
             1e-9;
-    const QPointF areaTarget = componentDragArea->mapFromGlobal(
-        window->mapToGlobal(target));
+    const QPointF areaTarget =
+        componentDragArea->mapFromGlobal(window->mapToGlobal(target));
     QMouseEvent releaseEvent(
         QEvent::MouseButtonRelease, areaTarget,
         componentDragArea->mapToGlobal(areaTarget).toPoint(), Qt::LeftButton,
@@ -195,10 +200,10 @@ int verifyComponentPortConnection(GuiController &controller,
   QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
   QVariant pendingActiveValue, pendingIdValue;
   const bool pendingStateReadable =
-      window &&
-      QMetaObject::invokeMethod(window, "hasPendingWire",
+      connectionState &&
+      QMetaObject::invokeMethod(connectionState, "hasPendingWire",
                                 Q_RETURN_ARG(QVariant, pendingActiveValue)) &&
-      QMetaObject::invokeMethod(window, "pendingWireComponentId",
+      QMetaObject::invokeMethod(connectionState, "pendingWireComponentId",
                                 Q_RETURN_ARG(QVariant, pendingIdValue));
   const bool componentPortStartedWire = pendingStateReadable &&
                                         pendingActiveValue.toBool() &&
@@ -210,10 +215,9 @@ int verifyComponentPortConnection(GuiController &controller,
       busMap = entry.toMap();
   const bool busTargetReady = window && busItem && !busMap.isEmpty();
   const QPointF busPort =
-      busTargetReady
-          ? busItem->mapToScene(QPointF(busItem->width() / 2.0,
-                                        busItem->height() / 2.0))
-          : QPointF{};
+      busTargetReady ? busItem->mapToScene(QPointF(busItem->width() / 2.0,
+                                                   busItem->height() / 2.0))
+                     : QPointF{};
   if (window && busItem && componentPortStartedWire && busTargetReady)
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                       busPort.toPoint());
@@ -232,8 +236,8 @@ int verifyComponentPortConnection(GuiController &controller,
   }
   pendingActiveValue = false;
   const bool pendingCleared =
-      window &&
-      QMetaObject::invokeMethod(window, "hasPendingWire",
+      connectionState &&
+      QMetaObject::invokeMethod(connectionState, "hasPendingWire",
                                 Q_RETURN_ARG(QVariant, pendingActiveValue)) &&
       !pendingActiveValue.toBool();
   const bool connected = connectedBus == leftBus && pendingCleared;
@@ -281,19 +285,17 @@ int verifyComponentPortConnection(GuiController &controller,
     // Place verifier endpoints in a reserved corner of the IEEE39 canvas so
     // the overview's enlarged hit radius cannot select neighboring ports.
     controller.moveBus(largeBus, 0.95, 0.92);
-    controller.moveComponent(QStringLiteral("ssn-gfl"), largeGfl, 0.95,
-                             0.68);
+    controller.moveComponent(QStringLiteral("ssn-gfl"), largeGfl, 0.95, 0.68);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    QVariant largeBlocksValue, largeOffsetValue, largePortSideValue,
-        largeScaleValue;
+    QVariantList largeBlocksValue;
+    QVariant largeOffsetValue, largePortSideValue;
+    const QVariant largeScaleValue = window->property("canvasGlyphScale");
     const bool largeSetup =
         !largeBus.isEmpty() && !largeGfl.isEmpty() &&
-        QMetaObject::invokeMethod(window, "componentBlocks",
-                                  Q_RETURN_ARG(QVariant, largeBlocksValue)) &&
-        QMetaObject::invokeMethod(window, "canvasGlyphScale",
-                                  Q_RETURN_ARG(QVariant, largeScaleValue));
+        GuiQmlTestSupport::readNetworkDocumentSnapshot(
+            window, "componentBlocksSnapshot", &largeBlocksValue);
     QVariantMap largeBlock, largeBusMap;
-    for (const QVariant &entry : largeBlocksValue.toList())
+    for (const QVariant &entry : largeBlocksValue)
       if (entry.toMap().value(QStringLiteral("id")).toString() == largeGfl)
         largeBlock = entry.toMap();
     for (const QVariant &entry :
@@ -303,14 +305,13 @@ int verifyComponentPortConnection(GuiController &controller,
     const int busPortIndex = 2;
     const bool largePortSideReady =
         largeSetup && !largeBlock.isEmpty() &&
-        QMetaObject::invokeMethod(
-            window, "componentPortSide",
-            Q_RETURN_ARG(QVariant, largePortSideValue),
-            Q_ARG(QVariant, QVariant(largeBlock)),
-            Q_ARG(QVariant, QVariant(0)));
+        QMetaObject::invokeMethod(geometryState, "componentPortSide",
+                                  Q_RETURN_ARG(QVariant, largePortSideValue),
+                                  Q_ARG(QVariant, QVariant(largeBlock)),
+                                  Q_ARG(QVariant, QVariant(0)));
     const bool largePortsReady =
         largePortSideReady && !largeBusMap.isEmpty() &&
-        QMetaObject::invokeMethod(window, "componentPortOffset",
+        QMetaObject::invokeMethod(geometryState, "componentPortOffset",
                                   Q_RETURN_ARG(QVariant, largeOffsetValue),
                                   Q_ARG(QVariant, QVariant(largeBlock)),
                                   Q_ARG(QVariant, QVariant(0)),
@@ -319,19 +320,19 @@ int verifyComponentPortConnection(GuiController &controller,
     QVariant largeBusOffsetValue;
     const bool largeBusOffsetReady =
         largePortsReady &&
-        QMetaObject::invokeMethod(window, "busPortOffset",
+        QMetaObject::invokeMethod(geometryState, "busPortOffset",
                                   Q_RETURN_ARG(QVariant, largeBusOffsetValue),
                                   Q_ARG(QVariant, QVariant(largeBusMap)),
                                   Q_ARG(QVariant, QVariant(busPortIndex)),
                                   Q_ARG(QVariant, largeScaleValue));
-    auto *largeCanvas = findComponentPortConnectionVisualItem(window->contentItem(),
-                                       QStringLiteral("networkCanvas"));
-    auto invokeLargeClick = [window](double x, double y) {
+    auto *largeCanvas = findComponentPortConnectionVisualItem(
+        window->contentItem(), QStringLiteral("networkCanvas"));
+    auto invokeLargeClick = [connectionState](double x, double y) {
       QVariant handled;
-      return QMetaObject::invokeMethod(window, "handleLargeNetworkClick",
-                                       Q_RETURN_ARG(QVariant, handled),
-                                       Q_ARG(QVariant, QVariant(x)),
-                                       Q_ARG(QVariant, QVariant(y))) &&
+      return QMetaObject::invokeMethod(
+                 connectionState, "handleLargeNetworkClick",
+                 Q_RETURN_ARG(QVariant, handled), Q_ARG(QVariant, QVariant(x)),
+                 Q_ARG(QVariant, QVariant(y))) &&
              handled.toBool();
     };
     if (largeBusOffsetReady && largeCanvas) {
@@ -350,16 +351,14 @@ int verifyComponentPortConnection(GuiController &controller,
                largeCanvas->property("sceneHeight").toDouble() +
            componentOffset.y() - originY) *
           scale;
-      const double busX =
-          (largeBusMap.value(QStringLiteral("x")).toDouble() *
-               largeCanvas->property("sceneWidth").toDouble() +
-           busOffset.x() - originX) *
-          scale;
-      const double busY =
-          (largeBusMap.value(QStringLiteral("y")).toDouble() *
-               largeCanvas->property("sceneHeight").toDouble() +
-           busOffset.y() - originY) *
-          scale;
+      const double busX = (largeBusMap.value(QStringLiteral("x")).toDouble() *
+                               largeCanvas->property("sceneWidth").toDouble() +
+                           busOffset.x() - originX) *
+                          scale;
+      const double busY = (largeBusMap.value(QStringLiteral("y")).toDouble() *
+                               largeCanvas->property("sceneHeight").toDouble() +
+                           busOffset.y() - originY) *
+                          scale;
       const bool largeWireStarted = invokeLargeClick(componentX, componentY);
       const bool largeBusClicked =
           largeWireStarted && invokeLargeClick(busX, busY);
@@ -379,13 +378,12 @@ int verifyComponentPortConnection(GuiController &controller,
       }
     }
   }
-  if (leftBus.isEmpty() || rightBus.isEmpty() || gfl.isEmpty() ||
-      !blocksRead || !componentItem || !componentDragArea ||
-      !dragPreviewStayedLocal || !dragCommittedOnRelease ||
-      !movementUndoRedoWorked || !componentPortItem || !busItem ||
-      !componentPortStartedWire || !busTargetReady ||
-      !connected || !connectionUndoCleared || !connectionRedoRestored ||
-      !largeNetworkConnected) {
+  if (leftBus.isEmpty() || rightBus.isEmpty() || gfl.isEmpty() || !blocksRead ||
+      !componentItem || !componentDragArea || !dragPreviewStayedLocal ||
+      !dragCommittedOnRelease || !movementUndoRedoWorked ||
+      !componentPortItem || !busItem || !componentPortStartedWire ||
+      !busTargetReady || !connected || !connectionUndoCleared ||
+      !connectionRedoRestored || !largeNetworkConnected) {
     QTextStream(stderr)
         << "Component port connection verification failed: terminal item="
         << (componentPortItem != nullptr)
@@ -393,10 +391,11 @@ int verifyComponentPortConnection(GuiController &controller,
         << ", window-active=" << windowActive
         << ", bus target=" << busTargetReady << ", connected=" << connected
         << ", rotated drag preview/commit=" << dragPreviewStayedLocal << "/"
-        << dragCommittedOnRelease << ", move undo/redo="
-        << movementUndoRedoWorked << ", connection undo/redo="
-        << connectionUndoCleared << "/" << connectionRedoRestored
-        << ", large-network=" << largeNetworkConnected << '\n';
+        << dragCommittedOnRelease
+        << ", move undo/redo=" << movementUndoRedoWorked
+        << ", connection undo/redo=" << connectionUndoCleared << "/"
+        << connectionRedoRestored << ", large-network=" << largeNetworkConnected
+        << '\n';
     return EXIT_FAILURE;
   }
   QTextStream(stdout)
@@ -404,5 +403,4 @@ int verifyComponentPortConnection(GuiController &controller,
          "and busbar midpoint connection passed on blank and large-network "
          "canvases\n";
   return EXIT_SUCCESS;
-
 }

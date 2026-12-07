@@ -40,10 +40,10 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   m_uiPreferences.canvasFontScale = preferences.canvasFontScale;
   m_uiPreferences.blockSizeScale = preferences.blockSizeScale;
   m_uiPreferences.symbolStyle = preferences.symbolStyle;
-  const auto invalidate = [this]() { invalidateResults(); };
-  connect(this, &GuiController::modeChanged, this, invalidate);
-  connect(this, &GuiController::templateChanged, this, invalidate);
-  connect(this, &GuiController::configurationChanged, this, invalidate);
+  const auto caseChanged = [this]() { markCaseChanged(); };
+  connect(this, &GuiController::modeChanged, this, caseChanged);
+  connect(this, &GuiController::templateChanged, this, caseChanged);
+  connect(this, &GuiController::configurationChanged, this, caseChanged);
   connect(this, &GuiController::modeChanged, this,
           [this]() { updateProjectModified(); });
   connect(this, &GuiController::templateChanged, this,
@@ -61,7 +61,7 @@ GuiController::GuiController(QObject *parent) : QObject(parent) {
   connect(&m_editHistory.stack, &QUndoStack::canRedoChanged, this,
           [this]() { emit undoStateChanged(); });
   // Start with an empty editable canvas. Built-in grids are loaded explicitly
-  // from Simulation → Load built-in, so opening the application never builds
+  // from File → Network Library, so startup never builds
   // or lays out a benchmark network before the user asks for one.
   setTemplateId(QStringLiteral("emt3-canvas"));
   m_editHistory.initializing = false;

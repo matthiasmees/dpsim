@@ -6,6 +6,8 @@
 #include "DpsimIeee9Runner.h"
 #include "DpsimSimulationVerifier.h"
 #include "GuiController.h"
+#include "GuiDefaultNetworkConfiguration.h"
+#include "GuiSimulationPreflight.h"
 #include "Ieee9EditsVerifier.h"
 #include "LayoutPersistenceVerifier.h"
 #include "NetworkValidatorVerifier.h"
@@ -20,6 +22,7 @@
 #include "SequentialRunsVerifier.h"
 #endif
 
+#include <QSet>
 #include <QTextStream>
 
 #include <cmath>
@@ -194,51 +197,82 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
         return QStringList{};
       };
       if (modesFor(QStringLiteral("ieee9-pf")) !=
-              QStringList{QStringLiteral("PF")} ||
+              QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
+                          QStringLiteral("EMT")} ||
           modesFor(QStringLiteral("emt3-canvas")) !=
               QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
                           QStringLiteral("EMT")})
         throw std::runtime_error(
-            "The GUI domain selector does not match template SSN support.");
+            "The GUI domain selector does not match the supported run modes.");
       GuiController startupDefaults;
       startupDefaults.setTemplateId(QStringLiteral("ieee9-pf"));
       if (startupDefaults.mode() != QStringLiteral("PF"))
         throw std::runtime_error("Selecting the IEEE9 template did not select "
                                  "its supported PF domain.");
-      for (const char *mode : {"DP", "EMT"}) {
-        bool rejected = false;
-        try {
-          DpsimSimulationAdapter{}.run(mode, "ieee9-pf", {});
-        } catch (const std::runtime_error &error) {
-          rejected = std::string(error.what()).find("not been migrated") !=
-                     std::string::npos;
-        }
-        if (!rejected)
+      const QVariantMap configuration =
+          GuiDefaultNetworkConfiguration::ieee9Network();
+      const QVariantMap loggingOptions{
+          {QStringLiteral("busVoltages"), true},
+          {QStringLiteral("componentCurrents"), true},
+          {QStringLiteral("voltageRms"), true},
+          {QStringLiteral("voltagePhases"), false},
+          {QStringLiteral("currentRms"), true},
+          {QStringLiteral("currentPhases"), false}};
+      for (const QString &mode :
+           {QStringLiteral("DP"), QStringLiteral("EMT")}) {
+        const auto preflight = GuiSimulationPreflight::prepare(
+            mode, QStringLiteral("ieee9-pf"), configuration, loggingOptions);
+        if (!preflight.errors.isEmpty() ||
+            !preflight.benchmarkNetworkTranslated)
           throw std::runtime_error(
-              std::string("Built-in IEEE9 ") + mode +
-              " simulation did not reject its non-SSN legacy model.");
-      }
-      DpsimIeee9Runner legacyRunner;
-      for (const char *mode : {"DP", "EMT"}) {
-        bool rejected = false;
-        try {
-          legacyRunner.run(mode, {});
-        } catch (const std::invalid_argument &error) {
-          rejected = std::string(error.what())
-                         .find("registered three-phase SSN models") !=
-                     std::string::npos;
+              (mode + QStringLiteral(" IEEE9 preflight failed: ") +
+               preflight.errors.join(QStringLiteral(" | ")))
+                  .toStdString());
+        const QVariantMap result = DpsimSimulationAdapter{}.run(
+            mode, QStringLiteral("ieee9-pf"), preflight.configuration);
+        const QVariantList plotSeries =
+            result.value(QStringLiteral("plotSeries")).toList();
+        QSet<QString> voltageRmsNames;
+        bool hasFiniteCurrentRms = false;
+        for (const QVariant &value : plotSeries) {
+          const QVariantMap signal = value.toMap();
+          const QString name = signal.value(QStringLiteral("name")).toString();
+          if (name.startsWith(QStringLiteral("Voltage RMS · pu · Node ")))
+            voltageRmsNames.insert(name);
+          if (mode == QStringLiteral("EMT") &&
+              name.startsWith(QStringLiteral("Current RMS · A · "))) {
+            for (const QVariant &sample :
+                 signal.value(QStringLiteral("values")).toList())
+              hasFiniteCurrentRms =
+                  hasFiniteCurrentRms ||
+                  (std::isfinite(sample.toDouble()) && sample.toDouble() > 0.0);
+          }
         }
-        if (!rejected)
+        bool hasAllBusVoltageRmsSignals = true;
+        for (int busNumber = 1; busNumber <= 9; ++busNumber)
+          hasAllBusVoltageRmsSignals =
+              hasAllBusVoltageRmsSignals &&
+              voltageRmsNames.contains(
+                  QStringLiteral("Voltage RMS · pu · Node %1").arg(busNumber));
+        if (result.value(QStringLiteral("mode")).toString() != mode ||
+            result.value(QStringLiteral("rawSampleCount")).toLongLong() < 2 ||
+            !result.value(QStringLiteral("powerFlowInitialization"))
+                 .toMap()
+                 .value(QStringLiteral("converged"))
+                 .toBool() ||
+            !hasAllBusVoltageRmsSignals || voltageRmsNames.size() != 9 ||
+            (mode == QStringLiteral("EMT") && !hasFiniteCurrentRms))
           throw std::runtime_error(
-              std::string("The direct IEEE9 ") + mode +
-              " runner still allows its conventional dynamic assembly.");
+              (mode +
+               QStringLiteral(" IEEE9 run returned incomplete RMS results."))
+                  .toStdString());
+        std::cout << "Built-in IEEE9 " << mode.toStdString() << " passed with "
+                  << result.value(QStringLiteral("rawSampleCount")).toLongLong()
+                  << " samples.\n";
       }
-      std::cout << "Built-in IEEE9 DP/EMT requests reject legacy dynamic "
-                   "models at both the adapter and runner entry points.\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
-      std::cerr << "IEEE9 SSN-only gate verification failed: " << error.what()
-                << '\n';
+      std::cerr << "IEEE9 dynamic validation failed: " << error.what() << '\n';
       return EXIT_FAILURE;
     }
   }

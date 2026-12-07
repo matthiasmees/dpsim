@@ -145,27 +145,104 @@ Window {
 								Layout.fillHeight: true
 								property var networkEntry: modelData
 								onPaint: {
-									var ctx = getContext("2d"), buses = networkEntry.previewBuses || [], lines = (networkEntry.previewLines || []).concat(networkEntry.previewTransformers || [])
-									ctx.clearRect(0, 0, width, height); ctx.strokeStyle = lineColor; ctx.lineWidth = 1.5
+									var ctx = getContext("2d")
+									var buses = networkEntry.previewBuses || []
+									var lines = (networkEntry.previewLines || []).concat(networkEntry.previewTransformers || [])
+									ctx.clearRect(0, 0, width, height)
+									ctx.strokeStyle = lineColor
+									ctx.lineWidth = 1.5
+
 									var positions = []
-									for (var i = 0; i < buses.length; i++) {
-										var bus = buses[i], x = Number(bus.x), y = Number(bus.y)
-										if (!isFinite(x) || !isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) { var angle = 2 * Math.PI * i / Math.max(1, buses.length); x = 0.5 + 0.42 * Math.cos(angle); y = 0.5 + 0.42 * Math.sin(angle) }
-										positions.push({id: bus.id, x: 9 + x * (width - 18), y: 9 + y * (height - 18)})
+									var positionsById = Object.create(null)
+									for (var busIndex = 0; busIndex < buses.length; busIndex++) {
+										var bus = buses[busIndex]
+										var x = Number(bus.x)
+										var y = Number(bus.y)
+										if (!isFinite(x) || !isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
+											continue
+										var point = {
+											id: String(bus.id || ""),
+											x: 9 + x * (width - 18),
+											y: 9 + y * (height - 18)
+										}
+										positions.push(point)
+										if (point.id)
+											positionsById[point.id] = point
 									}
-									var edgeCount = 0
-									for (var j = 0; j < lines.length; j++) {
-										var edge = lines[j], from = edge.from || (edge.connections || [])[0], to = edge.to || (edge.connections || [])[1], a = -1, b = -1
-										for (var k = 0; k < positions.length; k++) { if (positions[k].id === from) a = k; if (positions[k].id === to) b = k }
-										if (a < 0 || b < 0) continue
-										ctx.beginPath(); ctx.moveTo(positions[a].x, positions[a].y); ctx.lineTo(positions[b].x, positions[b].y); ctx.stroke(); edgeCount++
+									if (buses.length > 0 && positions.length !== buses.length) {
+										ctx.fillStyle = mutedColor
+										ctx.font = "10px sans-serif"
+										ctx.textAlign = "center"
+										ctx.textBaseline = "middle"
+										ctx.fillText("Topology preview unavailable", width / 2, height / 2)
+										return
 									}
-									if (edgeCount === 0 && positions.length > 1) for (var p = 0; p < positions.length - 1; p++) { ctx.beginPath(); ctx.moveTo(positions[p].x, positions[p].y); ctx.lineTo(positions[p + 1].x, positions[p + 1].y); ctx.stroke() }
+
+									var renderedEdges = 0
+									for (var edgeIndex = 0; edgeIndex < lines.length; edgeIndex++) {
+										var edge = lines[edgeIndex]
+										if (edge.path && edge.path.length > 1) {
+											var firstPoint = edge.path[0]
+											var firstX = Number(firstPoint.x)
+											var firstY = Number(firstPoint.y)
+											if (!isFinite(firstX) || !isFinite(firstY) || firstX < 0 || firstX > 1 || firstY < 0 || firstY > 1)
+												continue
+											ctx.beginPath()
+											ctx.moveTo(9 + firstX * (width - 18), 9 + firstY * (height - 18))
+											var validPath = true
+											for (var pathIndex = 1; pathIndex < edge.path.length; pathIndex++) {
+												var pathPoint = edge.path[pathIndex]
+												var pathX = Number(pathPoint.x)
+												var pathY = Number(pathPoint.y)
+												if (!isFinite(pathX) || !isFinite(pathY) || pathX < 0 || pathX > 1 || pathY < 0 || pathY > 1) {
+													validPath = false
+													break
+												}
+												ctx.lineTo(9 + pathX * (width - 18), 9 + pathY * (height - 18))
+												}
+											if (validPath) {
+												ctx.stroke()
+												++renderedEdges
+											}
+											continue
+										}
+										var connections = edge.connections || []
+										var from = String(edge.from || connections[0] || "")
+										var to = String(edge.to || connections[1] || "")
+										var fromPosition = positionsById[from]
+										var toPosition = positionsById[to]
+										if (!fromPosition || !toPosition) continue
+										ctx.beginPath()
+										ctx.moveTo(fromPosition.x, fromPosition.y)
+										ctx.lineTo(toPosition.x, toPosition.y)
+										ctx.stroke()
+										++renderedEdges
+									}
+
 									ctx.fillStyle = accentColor
-									for (var n = 0; n < positions.length; n++) { ctx.beginPath(); ctx.arc(positions[n].x, positions[n].y, buses.length > 60 ? 2 : 3.2, 0, 2 * Math.PI); ctx.fill() }
+									for (var pointIndex = 0; pointIndex < positions.length; pointIndex++) {
+										var position = positions[pointIndex]
+										ctx.beginPath()
+										ctx.arc(position.x, position.y, buses.length > 60 ? 2 : 3.2, 0, 2 * Math.PI)
+										ctx.fill()
+									}
+									if (buses.length === 0 && renderedEdges === 0) {
+										ctx.fillStyle = mutedColor
+										ctx.font = "10px sans-serif"
+										ctx.textAlign = "center"
+										ctx.textBaseline = "middle"
+										ctx.fillText("Topology preview unavailable", width / 2, height / 2)
+									}
 								}
 								Component.onCompleted: requestPaint()
-								Connections { target: networkLibraryWindow; function onNetworkLibraryModelChanged() { parent.requestPaint() } }
+								onWidthChanged: requestPaint()
+								onHeightChanged: requestPaint()
+								Connections {
+									target: networkLibraryWindow
+									function onNetworkLibraryModelChanged() { parent.requestPaint() }
+									function onLineColorChanged() { parent.requestPaint() }
+									function onAccentColorChanged() { parent.requestPaint() }
+								}
 							}
 							ColumnLayout {
 								Layout.fillWidth: true
@@ -173,7 +250,7 @@ Window {
 								spacing: 5
 								RowLayout { Layout.fillWidth: true; Label { Layout.fillWidth: true; text: modelData.name; color: textColor; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight } Label { text: modelData.category === "Examples" ? "EXAMPLE" : (modelData.category === "Imported Networks" ? "IMPORTED" : "SAVED"); color: accentColor; font.pixelSize: 9; font.weight: Font.Bold } }
 								Label { Layout.fillWidth: true; text: modelData.description || ""; color: mutedColor; font.pixelSize: 10; elide: Text.ElideMiddle }
-								Label { Layout.fillWidth: true; text: modelData.busCount + " buses · " + modelData.componentCount + " components · available: " + (modelData.availableModes || []).join(" / "); color: textColor; font.pixelSize: 10; elide: Text.ElideRight }
+								Label { Layout.fillWidth: true; text: modelData.isCimDemo ? modelData.busCount + " buses · " + (modelData.cimDemoId === "ieee9" ? "benchmark" : "built-in CIM demo") + " · available: " + (modelData.availableModes || []).join(" / ") : modelData.busCount + " buses · " + modelData.componentCount + " components · available: " + (modelData.availableModes || []).join(" / "); color: textColor; font.pixelSize: 10; elide: Text.ElideRight }
 								Label { Layout.fillWidth: true; text: "Validated: " + ((modelData.validatedModes || []).length ? modelData.validatedModes.join(" / ") : "—") + "   Last status: " + (modelData.validationStatus || "Not run"); color: mutedColor; font.pixelSize: 10; elide: Text.ElideRight }
 							}
 							Button { text: "Open"; enabled: !modelData.current; highlighted: !modelData.current; onClicked: networkLibraryWindow.openEntryRequested(modelData) }

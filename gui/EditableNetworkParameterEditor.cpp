@@ -16,6 +16,69 @@ bool isSignedReactivePowerKey(const QString &key) {
 } // namespace
 
 namespace EditableNetworkParameterEditor {
+bool supports(const QString &templateId, const QString &kind,
+              const QString &componentId, const QString &key) {
+  if (kind == QStringLiteral("shunt"))
+    return key == QStringLiteral("conductanceS") ||
+           key == QStringLiteral("susceptanceS");
+  if (kind == QStringLiteral("load")) {
+    if (templateId == QStringLiteral("ieee9-pf"))
+      return key == QStringLiteral("activePowerMw") ||
+             key == QStringLiteral("reactivePowerMvar") ||
+             key == QStringLiteral("activePowerKw") ||
+             key == QStringLiteral("reactivePowerKvar");
+    static const QSet<QString> keys{QStringLiteral("activePowerW"),
+                                    QStringLiteral("activePowerKw"),
+                                    QStringLiteral("activePowerMw"),
+                                    QStringLiteral("reactivePowerVar"),
+                                    QStringLiteral("reactivePowerKvar"),
+                                    QStringLiteral("reactivePowerMvar"),
+                                    QStringLiteral("resistanceOhm"),
+                                    QStringLiteral("reactanceOhm")};
+    return keys.contains(key);
+  }
+  if (kind == QStringLiteral("source")) {
+    if (templateId == QStringLiteral("cim-import") &&
+        componentId == QStringLiteral("source") &&
+        (key == QStringLiteral("sourceVoltageKv") ||
+         key == QStringLiteral("sourceResistanceOhm")))
+      return true;
+    if (templateId == QStringLiteral("ieee9-pf"))
+      return false;
+    static const QSet<QString> keys{QStringLiteral("activePowerW"),
+                                    QStringLiteral("activePowerKw"),
+                                    QStringLiteral("activePowerMw"),
+                                    QStringLiteral("reactivePowerVar"),
+                                    QStringLiteral("reactivePowerKvar"),
+                                    QStringLiteral("reactivePowerMvar"),
+                                    QStringLiteral("activePowerSetpointW"),
+                                    QStringLiteral("activePowerSetpointKw"),
+                                    QStringLiteral("activePowerSetpointMw"),
+                                    QStringLiteral("reactivePowerSetpointVar"),
+                                    QStringLiteral("reactivePowerSetpointKvar"),
+                                    QStringLiteral("reactivePowerSetpointMvar"),
+                                    QStringLiteral("voltageV"),
+                                    QStringLiteral("voltageSetpointV"),
+                                    QStringLiteral("ratedPowerVA"),
+                                    QStringLiteral("ratedPowerKVA"),
+                                    QStringLiteral("ratedPowerMVA"),
+                                    QStringLiteral("resistanceOhm"),
+                                    QStringLiteral("reactanceOhm"),
+                                    QStringLiteral("reactancePu")};
+    return keys.contains(key);
+  }
+  if (kind == QStringLiteral("line"))
+    return key == QStringLiteral("resistanceOhm") ||
+           key == QStringLiteral("inductanceH") ||
+           key == QStringLiteral("capacitanceF") ||
+           key == QStringLiteral("conductanceS");
+  if (kind == QStringLiteral("transformer") &&
+      templateId == QStringLiteral("ieee9-pf"))
+    return key == QStringLiteral("resistanceOhm") ||
+           key == QStringLiteral("inductanceH");
+  return false;
+}
+
 ComponentParameterEditResult apply(QVariantMap &configuration,
                                    const QString &templateId,
                                    const QString &kind,
@@ -26,7 +89,7 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
       componentId == QStringLiteral("source")) {
     const bool voltage = key == QStringLiteral("sourceVoltageKv");
     const bool resistance = key == QStringLiteral("sourceResistanceOhm");
-    if ((!voltage && !resistance) || value <= 0.0 ||
+    if (!supports(templateId, kind, componentId, key) || value <= 0.0 ||
         (voltage && value > 1000.0) || (resistance && value > 1e12))
       return {};
     if (configuration.contains(key) &&
@@ -39,8 +102,7 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
                 .arg(key)};
   }
   if (kind == QStringLiteral("shunt")) {
-    if ((key != QStringLiteral("conductanceS") &&
-         key != QStringLiteral("susceptanceS")) ||
+    if (!supports(templateId, kind, componentId, key) ||
         (key == QStringLiteral("conductanceS") && value < 0.0) ||
         std::abs(value) > 1e12)
       return {};
@@ -62,17 +124,9 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
   }
   if (kind == QStringLiteral("load") &&
       templateId != QStringLiteral("ieee9-pf")) {
-    const QSet<QString> supportedKeys = {QStringLiteral("activePowerW"),
-                                         QStringLiteral("activePowerKw"),
-                                         QStringLiteral("activePowerMw"),
-                                         QStringLiteral("reactivePowerVar"),
-                                         QStringLiteral("reactivePowerKvar"),
-                                         QStringLiteral("reactivePowerMvar"),
-                                         QStringLiteral("resistanceOhm"),
-                                         QStringLiteral("reactanceOhm")};
     const bool signedReactivePower = isSignedReactivePowerKey(key);
-    if (!supportedKeys.contains(key) || (!signedReactivePower && value < 0.0) ||
-        std::abs(value) > 1e12)
+    if (!supports(templateId, kind, componentId, key) ||
+        (!signedReactivePower && value < 0.0) || std::abs(value) > 1e12)
       return {};
     QVariantList loads = configuration.value(QStringLiteral("loads")).toList();
     for (QVariant &entry : loads) {
@@ -94,30 +148,9 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
   }
   if (kind == QStringLiteral("source") &&
       templateId != QStringLiteral("ieee9-pf")) {
-    const QSet<QString> supportedKeys = {
-        QStringLiteral("activePowerW"),
-        QStringLiteral("activePowerKw"),
-        QStringLiteral("activePowerMw"),
-        QStringLiteral("reactivePowerVar"),
-        QStringLiteral("reactivePowerKvar"),
-        QStringLiteral("reactivePowerMvar"),
-        QStringLiteral("activePowerSetpointW"),
-        QStringLiteral("activePowerSetpointKw"),
-        QStringLiteral("activePowerSetpointMw"),
-        QStringLiteral("reactivePowerSetpointVar"),
-        QStringLiteral("reactivePowerSetpointKvar"),
-        QStringLiteral("reactivePowerSetpointMvar"),
-        QStringLiteral("voltageV"),
-        QStringLiteral("voltageSetpointV"),
-        QStringLiteral("ratedPowerVA"),
-        QStringLiteral("ratedPowerKVA"),
-        QStringLiteral("ratedPowerMVA"),
-        QStringLiteral("resistanceOhm"),
-        QStringLiteral("reactanceOhm"),
-        QStringLiteral("reactancePu")};
     const bool signedReactivePower = isSignedReactivePowerKey(key);
-    if (!supportedKeys.contains(key) || (!signedReactivePower && value < 0.0) ||
-        std::abs(value) > 1e12 ||
+    if (!supports(templateId, kind, componentId, key) ||
+        (!signedReactivePower && value < 0.0) || std::abs(value) > 1e12 ||
         ((key.contains(QStringLiteral("voltage"), Qt::CaseInsensitive) ||
           key.startsWith(QStringLiteral("ratedPower"))) &&
          value <= 0.0))
@@ -146,17 +179,7 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
   const bool isLoad = kind == QStringLiteral("load");
   const bool isLine = kind == QStringLiteral("line");
   const bool isTransformer = kind == QStringLiteral("transformer");
-  if ((isLoad && key != QStringLiteral("activePowerMw") &&
-       key != QStringLiteral("reactivePowerMvar") &&
-       key != QStringLiteral("activePowerKw") &&
-       key != QStringLiteral("reactivePowerKvar")) ||
-      (isLine && key != QStringLiteral("resistanceOhm") &&
-       key != QStringLiteral("inductanceH") &&
-       key != QStringLiteral("capacitanceF") &&
-       key != QStringLiteral("conductanceS")) ||
-      (isTransformer && (!ieee9 || (key != QStringLiteral("resistanceOhm") &&
-                                    key != QStringLiteral("inductanceH")))) ||
-      (!isLoad && !isLine && !isTransformer))
+  if (!supports(templateId, kind, componentId, key))
     return {};
   if (isLoad) {
     const bool active = key == QStringLiteral("activePowerMw") ||

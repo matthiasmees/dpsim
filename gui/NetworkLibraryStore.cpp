@@ -1,7 +1,10 @@
 #include "NetworkLibraryStore.h"
 
+#include "GuiCimDemoCatalog.h"
+
 #include <QDateTime>
 #include <QFileInfo>
+#include <QHash>
 #include <QStringList>
 #include <QUrl>
 
@@ -221,10 +224,18 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
                           const QString &currentStatus, bool hasResults,
                           const QString &resultMode) {
   QVariantList result;
+  QHash<QString, QVariantMap> cimPreviews;
+  const QVariantList cimEntries = GuiCimDemoCatalog::networkLibraryEntries();
+  for (const QVariant &value : cimEntries) {
+    const QVariantMap entry = value.toMap();
+    const QString demoId = entry.value(QStringLiteral("cimDemoId")).toString();
+    cimPreviews.insert(demoId, entry);
+  }
   for (const QVariant &templateValue : availableTemplates) {
     const QVariantMap item = templateValue.toMap();
     const QString id = item.value(QStringLiteral("id")).toString();
     if (id.startsWith(QStringLiteral("cpp-")) ||
+        id == QStringLiteral("slack-piline-load") ||
         id == QStringLiteral("cim-import"))
       continue;
     QVariantMap configuration =
@@ -232,30 +243,71 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
     const bool current = id == currentTemplateId;
     if (current)
       configuration = currentConfiguration;
-    const auto [buses, components] = countsFor(configuration);
+    auto [buses, components] = countsFor(configuration);
+    QVariantList previewBuses = buses;
+    QVariantList previewLines =
+        configuration.value(QStringLiteral("lines")).toList();
+    QVariantList previewTransformers =
+        configuration.value(QStringLiteral("transformers")).toList();
+    QString description = item.value(QStringLiteral("source")).toString();
+    if (id == QStringLiteral("ieee9-pf")) {
+      previewBuses =
+          configuration.value(QStringLiteral("layoutBuses")).toList();
+      const QVariantList baseComponents =
+          configuration.value(QStringLiteral("baseComponents")).toList();
+      previewLines.clear();
+      previewTransformers.clear();
+      for (const QVariant &value : baseComponents) {
+        const QVariantMap component = value.toMap();
+        const QString kind = component.value(QStringLiteral("kind")).toString();
+        if (kind == QStringLiteral("line"))
+          previewLines.push_back(component);
+        else if (kind == QStringLiteral("transformer"))
+          previewTransformers.push_back(component);
+      }
+      previewLines.append(
+          configuration.value(QStringLiteral("extraLines")).toList());
+      previewTransformers =
+          configuration.value(QStringLiteral("extraTransformers")).toList();
+      components =
+          baseComponents.size() +
+          configuration.value(QStringLiteral("extraLoads")).toList().size() +
+          configuration.value(QStringLiteral("extraLines")).toList().size() +
+          configuration.value(QStringLiteral("extraTransformers"))
+              .toList()
+              .size();
+      buses = previewBuses;
+      description = QStringLiteral(
+          "Built-in IEEE 9-bus reference network · editable PF, DP and EMT");
+    }
     const QVariantMap validation = templateValidation(id);
+    const QVariantMap cimPreview = cimPreviews.value(id);
+    const bool hasCimPreview = !cimPreview.isEmpty();
     result.push_back(QVariantMap{
         {QStringLiteral("id"), id},
         {QStringLiteral("templateId"), id},
         {QStringLiteral("name"), item.value(QStringLiteral("name"))},
         {QStringLiteral("category"), QStringLiteral("Examples")},
-        {QStringLiteral("description"), item.value(QStringLiteral("source"))},
+        {QStringLiteral("description"), description},
         {QStringLiteral("path"), QString{}},
         {QStringLiteral("current"), current},
         {QStringLiteral("busCount"), buses.size()},
         {QStringLiteral("componentCount"), components},
-        {QStringLiteral("availableModes"),
-         item.value(QStringLiteral("modes"))},
+        {QStringLiteral("availableModes"), item.value(QStringLiteral("modes"))},
         {QStringLiteral("validatedModes"),
          validation.value(QStringLiteral("validatedModes"))},
         {QStringLiteral("validationStatus"),
          validation.value(QStringLiteral("lastStatus"),
                           QStringLiteral("Not run"))},
-        {QStringLiteral("previewBuses"), buses},
+        {QStringLiteral("previewBuses"),
+         hasCimPreview ? cimPreview.value(QStringLiteral("previewBuses"))
+                       : QVariant(previewBuses)},
         {QStringLiteral("previewLines"),
-         configuration.value(QStringLiteral("lines"))},
+         hasCimPreview ? cimPreview.value(QStringLiteral("previewLines"))
+                       : QVariant(previewLines)},
         {QStringLiteral("previewTransformers"),
-         configuration.value(QStringLiteral("transformers"))}});
+         hasCimPreview ? cimPreview.value(QStringLiteral("previewTransformers"))
+                       : QVariant(previewTransformers)}});
   }
   result.append(projectEntries(availableTemplates, currentProjectPath));
 
@@ -267,8 +319,7 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
                                Qt::CaseInsensitive) ||
         currentStatus.startsWith(QStringLiteral("Power flow converged"));
     const bool currentImportFailed =
-        currentStatus.contains(QStringLiteral("failed"),
-                               Qt::CaseInsensitive) ||
+        currentStatus.contains(QStringLiteral("failed"), Qt::CaseInsensitive) ||
         currentStatus.contains(QStringLiteral("did not converge"),
                                Qt::CaseInsensitive);
     QStringList validatedModes;
@@ -278,8 +329,9 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
         {QStringLiteral("id"), QStringLiteral("current-import")},
         {QStringLiteral("templateId"), currentTemplateId},
         {QStringLiteral("name"),
-         currentConfiguration.value(QStringLiteral("demoName"),
-                                    QStringLiteral("Current imported network"))},
+         currentConfiguration.value(
+             QStringLiteral("demoName"),
+             QStringLiteral("Current imported network"))},
         {QStringLiteral("category"), categoryForTemplate(currentTemplateId)},
         {QStringLiteral("description"),
          QStringLiteral("Current unsaved CGMES import")},

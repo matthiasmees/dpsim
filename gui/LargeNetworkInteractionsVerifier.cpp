@@ -62,6 +62,22 @@ int verifyLargeNetworkInteractions(GuiController &controller,
         << "Large network interaction verification: canvas items missing\n";
     return EXIT_FAILURE;
   }
+  QObject *viewportState =
+      window->property("canvasViewportState").value<QObject *>();
+  if (!viewportState) {
+    QTextStream(stderr)
+        << "Large network interaction verification: viewport state missing\n";
+    return EXIT_FAILURE;
+  }
+  QObject *selectionState =
+      window->property("canvasSelectionState").value<QObject *>();
+  QObject *contextMenus =
+      window->property("canvasContextMenuState").value<QObject *>();
+  if (!selectionState || !contextMenus) {
+    QTextStream(stderr) << "Large network interaction verification: canvas "
+                           "selection state missing\n";
+    return EXIT_FAILURE;
+  }
   window->requestActivate();
   QCoreApplication::processEvents();
   const qsizetype before = controller.configuration()
@@ -74,10 +90,9 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   const QString addedId = controller.createComponent(
       QStringLiteral("network-injection"), 0.62, 0.58);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-  QVariant blocksValue;
-  const bool blocksRead = QMetaObject::invokeMethod(
-      window, "componentBlocks", Q_RETURN_ARG(QVariant, blocksValue));
-  const QVariantList blocks = blocksValue.toList();
+  QVariantList blocks;
+  const bool blocksRead = GuiQmlTestSupport::readNetworkDocumentSnapshot(
+      window, "componentBlocksSnapshot", &blocks);
   QVariantMap addedBlock;
   for (const QVariant &value : blocks) {
     const QVariantMap block = value.toMap();
@@ -163,7 +178,7 @@ int verifyLargeNetworkInteractions(GuiController &controller,
     const QVariant mouseArea =
         QVariant::fromValue(static_cast<QObject *>(hitArea));
     QMetaObject::invokeMethod(
-        window, "openComponentContextMenu",
+        contextMenus, "openComponentContextMenu",
         Q_ARG(QVariant, QVariant(addedBlock)), Q_ARG(QVariant, mouseArea),
         Q_ARG(QVariant,
               QVariant(addedBlock.value(QStringLiteral("x")).toDouble() *
@@ -191,7 +206,7 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   bool menuRemovalWorked = false;
   if (removeActionAvailable && !duplicateId.isEmpty()) {
     QVariant removalResult;
-    QMetaObject::invokeMethod(window, "removeContextComponent",
+    QMetaObject::invokeMethod(selectionState, "removeContextComponent",
                               Q_RETURN_ARG(QVariant, removalResult));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     const QVariantList afterMenuRemoval =
@@ -209,11 +224,11 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   } else if (contextMenu) {
     QMetaObject::invokeMethod(contextMenu, "close");
   }
-  QVariant updatedBlocksValue;
-  QMetaObject::invokeMethod(window, "componentBlocks",
-                            Q_RETURN_ARG(QVariant, updatedBlocksValue));
+  QVariantList updatedBlocksValue;
+  GuiQmlTestSupport::readNetworkDocumentSnapshot(
+      window, "componentBlocksSnapshot", &updatedBlocksValue);
   QVariantMap duplicateBlock;
-  for (const QVariant &value : updatedBlocksValue.toList())
+  for (const QVariant &value : updatedBlocksValue)
     if (value.toMap().value(QStringLiteral("id")).toString() == duplicateId)
       duplicateBlock = value.toMap();
   QQuickItem *componentSearchField = findVisualItem(
@@ -235,12 +250,12 @@ int verifyLargeNetworkInteractions(GuiController &controller,
     return active;
   };
   if (!duplicateBlock.isEmpty()) {
-    QMetaObject::invokeMethod(window, "selectComponent",
+    QMetaObject::invokeMethod(selectionState, "selectComponent",
                               Q_ARG(QVariant, QVariant(duplicateBlock)));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
     QVariant textEditorFocused;
     const bool textEditorFocusRead =
-        QMetaObject::invokeMethod(window, "textEditorHasFocus",
+        QMetaObject::invokeMethod(selectionState, "textEditorHasFocus",
                                   Q_RETURN_ARG(QVariant, textEditorFocused));
     selectionMovesKeyboardFocus = componentSearchField && textEditorFocusRead &&
                                   !textEditorFocused.toBool();
@@ -269,7 +284,7 @@ int verifyLargeNetworkInteractions(GuiController &controller,
             beforeEditingRotation >= 0 &&
             componentRotation() == beforeEditingRotation;
         componentNameInput->setFocus(false);
-        QMetaObject::invokeMethod(window, "selectComponent",
+        QMetaObject::invokeMethod(selectionState, "selectComponent",
                                   Q_ARG(QVariant, QVariant(duplicateBlock)));
         QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
         const int beforeCanvasRotation = componentRotation();
@@ -286,15 +301,15 @@ int verifyLargeNetworkInteractions(GuiController &controller,
       QCoreApplication::processEvents();
     }
   }
-  QVariant latestBlocksValue;
-  QMetaObject::invokeMethod(window, "componentBlocks",
-                            Q_RETURN_ARG(QVariant, latestBlocksValue));
+  QVariantList latestBlocksValue;
+  GuiQmlTestSupport::readNetworkDocumentSnapshot(
+      window, "componentBlocksSnapshot", &latestBlocksValue);
   QVariantMap deleteKeyBlock;
-  for (const QVariant &value : latestBlocksValue.toList())
+  for (const QVariant &value : latestBlocksValue)
     if (value.toMap().value(QStringLiteral("id")).toString() == deleteKeyId)
       deleteKeyBlock = value.toMap();
   if (!deleteKeyBlock.isEmpty()) {
-    QMetaObject::invokeMethod(window, "selectComponent",
+    QMetaObject::invokeMethod(selectionState, "selectComponent",
                               Q_ARG(QVariant, QVariant(deleteKeyBlock)));
     if (activateWindowForKeyboard()) {
       QTest::keyClick(window, Qt::Key_Delete);
@@ -321,7 +336,7 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   bool canvasMenuRemainsDistinct = false;
   if (canvasMenu && canvasAddAction) {
     QMetaObject::invokeMethod(
-        window, "openCanvasContextMenu",
+        contextMenus, "openCanvasContextMenu",
         Q_ARG(QVariant, QVariant::fromValue(static_cast<QObject *>(hitArea))),
         Q_ARG(QVariant, QVariant(8.0)), Q_ARG(QVariant, QVariant(8.0)));
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
@@ -338,7 +353,42 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   }
   controller.loadCimDemo(QStringLiteral("ieee118"));
   QCoreApplication::processEvents(QEventLoop::AllEvents, 150);
-  window->setProperty("parameterTableExpanded", true);
+  int activeIeee118BusSymbols = 0;
+  int activeIeee118ComponentSymbols = 0;
+  const QVariantList ieee118Buses =
+      controller.configuration().value(QStringLiteral("buses")).toList();
+  if (!ieee118Buses.isEmpty()) {
+    const QString busId =
+        ieee118Buses.first().toMap().value(QStringLiteral("id")).toString();
+    QQuickItem *busSymbol = findVisualItem(
+        window->contentItem(), QStringLiteral("overviewBus-") + busId);
+    activeIeee118BusSymbols =
+        busSymbol && busSymbol->property("active").toBool() ? 1 : 0;
+  }
+  QVariantList ieee118BlocksValue;
+  if (GuiQmlTestSupport::readNetworkDocumentSnapshot(
+          window, "componentBlocksSnapshot", &ieee118BlocksValue) &&
+      !ieee118BlocksValue.isEmpty()) {
+    const QString componentId = ieee118BlocksValue.first()
+                                    .toMap()
+                                    .value(QStringLiteral("id"))
+                                    .toString();
+    QQuickItem *componentSymbol =
+        findVisualItem(window->contentItem(),
+                       QStringLiteral("overviewComponent-") + componentId);
+    activeIeee118ComponentSymbols =
+        componentSymbol && componentSymbol->property("active").toBool() ? 1 : 0;
+  }
+  const bool cim118SymbolsVisible =
+      activeIeee118BusSymbols > 0 && activeIeee118ComponentSymbols > 0;
+  QObject *parameterTableState =
+      window->property("parameterTableState").value<QObject *>();
+  if (!parameterTableState) {
+    QTextStream(stderr) << "Large network interaction verification: parameter "
+                           "table state missing\n";
+    return EXIT_FAILURE;
+  }
+  parameterTableState->setProperty("windowVisible", true);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
   const QStringList parameterCategories = {
       QStringLiteral("Buses"), QStringLiteral("Transformers"),
@@ -348,11 +398,12 @@ int verifyLargeNetworkInteractions(GuiController &controller,
   bool largeParameterTabsWorked = true;
   for (int categoryIndex = 0; categoryIndex < parameterCategories.size();
        ++categoryIndex) {
-    window->setProperty("parameterTableTabIndex", categoryIndex);
+    parameterTableState->setProperty("tabIndex", categoryIndex);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     QVariant rowsValue;
-    const bool rowsInvoked = QMetaObject::invokeMethod(
-        window, "parameterTableRows", Q_RETURN_ARG(QVariant, rowsValue));
+    const bool rowsInvoked =
+        QMetaObject::invokeMethod(parameterTableState, "parameterTableRows",
+                                  Q_RETURN_ARG(QVariant, rowsValue));
     const qsizetype rowCount = rowsValue.toList().size();
     largeParameterTabsWorked =
         largeParameterTabsWorked && rowsInvoked && rowCount > 0;
@@ -361,14 +412,14 @@ int verifyLargeNetworkInteractions(GuiController &controller,
             .arg(parameterCategories.at(categoryIndex))
             .arg(rowCount));
   }
-  window->setProperty("parameterTableTabIndex", 0);
-  window->setProperty("parameterTableExpanded", false);
+  parameterTableState->setProperty("tabIndex", 0);
+  parameterTableState->setProperty("windowVisible", false);
   QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-  QVariant cimBlocksValue;
-  const bool cimBlocksRead = QMetaObject::invokeMethod(
-      window, "componentBlocks", Q_RETURN_ARG(QVariant, cimBlocksValue));
+  QVariantList cimBlocksValue;
+  const bool cimBlocksRead = GuiQmlTestSupport::readNetworkDocumentSnapshot(
+      window, "componentBlocksSnapshot", &cimBlocksValue);
   QVariantMap cimLoad;
-  for (const QVariant &value : cimBlocksValue.toList()) {
+  for (const QVariant &value : cimBlocksValue) {
     const QVariantMap block = value.toMap();
     if (block.value(QStringLiteral("kind")).toString() ==
         QStringLiteral("load")) {
@@ -430,7 +481,11 @@ int verifyLargeNetworkInteractions(GuiController &controller,
           .value(QStringLiteral("diagramRoutes"))
           .toMap()
           .isEmpty();
+  const bool cim118ZoomedForPan = QMetaObject::invokeMethod(
+      viewportState, "zoomCanvas", Q_ARG(QVariant, 1.2));
+  QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
   const bool cim118MiddleButtonPanWorked =
+      cim118ZoomedForPan &&
       GuiQmlTestSupport::dragViewportByMiddleButton(
           window, findVisualItem(window->contentItem(),
                                  QStringLiteral("canvasViewport")));
@@ -447,7 +502,7 @@ int verifyLargeNetworkInteractions(GuiController &controller,
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     QVariant textEditorFocused;
     const bool focusCheckAvailable = QMetaObject::invokeMethod(
-        window, "textEditorHasFocus", Qt::DirectConnection,
+        selectionState, "textEditorHasFocus", Qt::DirectConnection,
         Q_RETURN_ARG(QVariant, textEditorFocused));
     const double zoomBeforeEditingShortcut =
         canvas->property("scaleFactor").toDouble();
@@ -506,9 +561,9 @@ int verifyLargeNetworkInteractions(GuiController &controller,
       removeActionAvailable && menuRemovalWorked && keyboardRemovalWorked &&
       canvasMenuRemainsDistinct && largeComponentDragWorked &&
       builtinMiddleButtonPanWorked && cim118DragWorked &&
-      cim118MiddleButtonPanWorked && largeParameterTabsWorked &&
-      canvasZoomActionWorked && rotateShortcutIgnoredWhileEditing &&
-      rotateShortcutWorksOnCanvas;
+      cim118MiddleButtonPanWorked && cim118SymbolsVisible &&
+      largeParameterTabsWorked && canvasZoomActionWorked &&
+      rotateShortcutIgnoredWhileEditing && rotateShortcutWorksOnCanvas;
   QTextStream(stdout)
       << "IEEE 39 large-grid movement and canvas zoom: "
       << (passed ? "passed" : "failed") << " (component setup "
@@ -526,6 +581,10 @@ int verifyLargeNetworkInteractions(GuiController &controller,
       << ", IEEE118 component drag " << (cim118DragWorked ? "passed" : "failed")
       << ", IEEE118 middle-button pan "
       << (cim118MiddleButtonPanWorked ? "passed" : "failed")
+      << ", IEEE118 IEC symbols "
+      << (cim118SymbolsVisible ? "passed" : "failed")
+      << " (active buses=" << activeIeee118BusSymbols
+      << ", components=" << activeIeee118ComponentSymbols << ")"
       << ", IEEE118 parameter tabs "
       << (largeParameterTabsWorked ? "passed" : "failed") << " ["
       << parameterCategoryResults.join(", ") << "]"

@@ -36,6 +36,8 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
             result.value(QStringLiteral("rawSampleCount")).toLongLong();
         const QVariantList series =
             result.value(QStringLiteral("plotSeries")).toList();
+        bool hasMeasuredActivePower = false;
+        bool hasMeasuredReactivePower = false;
         if (rawCount < 2 || series.isEmpty())
           throw std::runtime_error(
               (templateId + QLatin1Char(' ') + mode +
@@ -43,6 +45,14 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
                   .toStdString());
         for (const QVariant &entry : series) {
           const QVariantMap signal = entry.toMap();
+          const QString signalName =
+              signal.value(QStringLiteral("name")).toString();
+          hasMeasuredActivePower =
+              hasMeasuredActivePower ||
+              signalName.startsWith(QStringLiteral("Measured active power · "));
+          hasMeasuredReactivePower =
+              hasMeasuredReactivePower || signalName.startsWith(QStringLiteral(
+                                              "Measured reactive power · "));
           const QVariantList times =
               signal.value(QStringLiteral("times")).toList();
           const QVariantList values =
@@ -59,6 +69,14 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
                      .arg(signal.value(QStringLiteral("name")).toString()))
                     .toStdString());
         }
+        if ((templateId == QStringLiteral("ieee39") ||
+             templateId == QStringLiteral("ieee118")) &&
+            (!hasMeasuredActivePower || !hasMeasuredReactivePower))
+          throw std::runtime_error(
+              (templateId + QLatin1Char(' ') + mode +
+               QStringLiteral(" did not expose measured active and reactive "
+                              "power signals."))
+                  .toStdString());
       };
       const auto transformerResistanceCase = [](double resistance) {
         return QVariantMap{
@@ -313,9 +331,11 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
                                                .arg(generators.size())
                                                .arg(gfmBusDisplayName);
           const QString dpGfmActivePowerName =
-              QStringLiteral("Active power · %1").arg(dpGfmDisplayName);
+              QStringLiteral("Measured active power · %1")
+                  .arg(dpGfmDisplayName);
           const QString dpGfmReactivePowerName =
-              QStringLiteral("Reactive power · %1").arg(dpGfmDisplayName);
+              QStringLiteral("Measured reactive power · %1")
+                  .arg(dpGfmDisplayName);
           dpGfmEventConfiguration.insert(
               QStringLiteral("simulationTimeSeconds"), 0.2);
           dpGfmEventConfiguration.insert(QStringLiteral("timeStepSeconds"),
@@ -908,7 +928,8 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
         const QString addedGfmCurrentName =
             QStringLiteral("Current from %1").arg(addedGfmDisplayName);
         const QString addedGfmPowerName =
-            QStringLiteral("Active power · %1").arg(addedGfmDisplayName);
+            QStringLiteral("Measured active power · %1")
+                .arg(addedGfmDisplayName);
         const QVariantMap addedResult =
             adapter.run(QStringLiteral("PF"), templateId, addedConfiguration);
         const QVariantList addedVoltages =

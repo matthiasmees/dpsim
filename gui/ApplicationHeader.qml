@@ -24,6 +24,8 @@ Rectangle {
     property var dialogs: ({})
     property var actions: ({})
     property var shortcutHints: ({})
+    readonly property int fileMenuShortcutColumnWidth: 84
+    readonly property int fileMenuShortcutRightMargin: 10
     signal parameterTableToggleRequested()
 
 
@@ -60,12 +62,41 @@ Rectangle {
 					Menu {
 						id: fileMenuPopup
 						objectName: "fileMenu"
+						width: 230
 						MenuItem { text: "New blank model"; onTriggered: documentActions.requestNewModel(false) }
 						MenuItem { text: "New guided starter circuit"; onTriggered: documentActions.requestNewModel(true) }
 						MenuSeparator {}
-						MenuItem { action: actions.open; text: actions.open.text + "\t" + shortcutHints.open.nativeText }
-						MenuItem { objectName: "networkLibraryMenuItem"; text: "Network Library…"; onTriggered: { dialogs.networkLibrary.show(); dialogs.networkLibrary.raise(); dialogs.networkLibrary.requestActivate() } }
-						MenuItem { action: actions.save; text: actions.save.text + "\t" + shortcutHints.save.nativeText }
+						ShortcutMenuItem {
+							width: fileMenuPopup.width
+							implicitWidth: fileMenuPopup.width
+							text: actions.open.text
+							shortcutText: shortcutHints.open.nativeText
+							textColor: applicationHeader.textColor
+							shortcutColor: applicationHeader.mutedColor
+							enabled: actions.open.enabled
+							onTriggered: actions.open.trigger()
+						}
+						ShortcutMenuItem {
+							objectName: "networkLibraryMenuItem"
+							width: fileMenuPopup.width
+							implicitWidth: fileMenuPopup.width
+							text: actions.networkLibrary.text
+							shortcutText: shortcutHints.networkLibrary.nativeText
+							textColor: applicationHeader.textColor
+							shortcutColor: applicationHeader.mutedColor
+							enabled: actions.networkLibrary.enabled
+							onTriggered: actions.networkLibrary.trigger()
+						}
+						ShortcutMenuItem {
+							width: fileMenuPopup.width
+							implicitWidth: fileMenuPopup.width
+							text: actions.save.text
+							shortcutText: shortcutHints.save.nativeText
+							textColor: applicationHeader.textColor
+							shortcutColor: applicationHeader.mutedColor
+							enabled: actions.save.enabled
+							onTriggered: actions.save.trigger()
+						}
 						MenuItem { text: "Save As…"; onTriggered: dialogs.saveAs.open() }
 						MenuSeparator {}
 						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: dialogs.exportCpp.open() }
@@ -112,14 +143,6 @@ Rectangle {
 					Menu {
 						id: simulationMenuPopup
 						objectName: "simulationMenu"
-						Menu {
-							objectName: "loadBuiltInMenu"
-							title: "Load built-in"
-							MenuItem { text: "IEEE 9-bus"; onTriggered: documentActions.requestCimDemoLoad("ieee9") }
-							MenuItem { text: "IEEE 39-bus"; onTriggered: documentActions.requestCimDemoLoad("ieee39") }
-							MenuItem { text: "IEEE 118-bus"; onTriggered: documentActions.requestCimDemoLoad("ieee118") }
-						}
-						MenuSeparator {}
 						MenuItem { objectName: "importGridMenuItem"; text: "Import grid…"; onTriggered: dialogs.importCim.open() }
 						MenuItem { objectName: "importDpsimCppMenuItem"; text: "Import DPsim C++…"; onTriggered: dialogs.importCpp.open() }
 						MenuItem {
@@ -152,9 +175,11 @@ Rectangle {
 					ToolTip.visible: hovered
 				}
 				Button {
+					objectName: "runSimulationButton"
 					text: controller.previewing || controller.simulationPreflighting ? (applicationHeader.compact ? "…" : "Preparing…") : (controller.running ? (applicationHeader.compact ? "…" : "Running…") : (applicationHeader.compact ? "▶ Run" : (applicationHeader.genericCxxExample ? "▶   Run example" : "▶   Run " + controller.mode)))
 					highlighted: true
-					enabled: !controller.previewing && !controller.simulationPreflighting && runEligibility.canRunCase()
+					enabled: runEligibility.caseRunnable &&
+						!controller.previewing && !controller.simulationPreflighting
 					onClicked: controller.runSimulation()
 					ToolTip.text: applicationHeader.genericCxxExample ? "Build if needed and run this C++ example as authored" : "Run the selected C++ case in " + controller.mode + " mode"
 					ToolTip.visible: hovered

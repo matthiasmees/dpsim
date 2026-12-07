@@ -11,17 +11,25 @@ Loader {
     required property var viewportItem
     required property var modelData
     readonly property var bus: modelData
-    property real glyphScale: canvasGlyphScale * canvasItem.scaleFactor
+    // canvasScene already applies diagram.scaleFactor to this delegate.
+    property real glyphScale: canvasGlyphScale
+    property real viewportScale: canvasItem.scaleFactor
+    property point viewportPosition: Qt.point(
+        canvasItem.parent.x - viewportItem.contentX + x * viewportScale,
+        canvasItem.parent.y - viewportItem.contentY + y * viewportScale)
 
     objectName: "overviewBus-" + bus.id
-    active: canvasItem.scaleFactor >= 0.08 &&
-            x + width >= 0 && y + height >= 0 &&
-            x <= viewportItem.width && y <= viewportItem.height
+    // Below 8% the canvas renderer draws a compact busbar stroke instead.
+    active: viewportScale >= 0.08 &&
+            viewportPosition.x + width * viewportScale >= 0 &&
+            viewportPosition.y + height * viewportScale >= 0 &&
+            viewportPosition.x <= viewportItem.width &&
+            viewportPosition.y <= viewportItem.height
     asynchronous: false
     width: geometryState.busGlyphWidth(bus) * glyphScale
     height: geometryState.busGlyphHeight(bus) * glyphScale
-    x: (bus.x * canvasItem.sceneWidth - canvasItem.viewOriginX) * canvasItem.scaleFactor - width / 2
-    y: (bus.y * canvasItem.sceneHeight - canvasItem.viewOriginY) * canvasItem.scaleFactor - height / 2
+    x: bus.x * canvasItem.sceneWidth - width / 2
+    y: bus.y * canvasItem.sceneHeight - height / 2
 
     sourceComponent: Component {
         Item {
@@ -39,12 +47,10 @@ Loader {
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
-                visible: !true || canvasItem.scaleFactor >= 0.08
+                visible: canvasItem.scaleFactor >= 0.08
                 text: bus.name || bus.id
                 color: textColor
-                font.pixelSize: true
-                             ? Math.max(9, 12 * canvasFontScale)
-                             : 12 * canvasFontScale * parent.glyphScale
+                font.pixelSize: Math.max(9, 12 * canvasFontScale)
                 font.weight: Font.DemiBold
             }
         }

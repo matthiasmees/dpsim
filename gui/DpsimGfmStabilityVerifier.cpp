@@ -154,9 +154,9 @@ verifyDpsimGfmStabilityCommands(const QStringList &arguments) {
         {QStringLiteral("generators"), QVariantList{gfmGenerator}}};
     const QString gfmDisplayName = QStringLiteral("Generator 1 at GFM");
     const QString gfmActivePowerName =
-        QStringLiteral("Active power · %1").arg(gfmDisplayName);
+        QStringLiteral("Measured active power · %1").arg(gfmDisplayName);
     const QString gfmReactivePowerName =
-        QStringLiteral("Reactive power · %1").arg(gfmDisplayName);
+        QStringLiteral("Measured reactive power · %1").arg(gfmDisplayName);
     const QString gfmFrequencyName =
         QStringLiteral("Frequency · %1").arg(gfmDisplayName);
     QVariantMap eventNetwork = network;

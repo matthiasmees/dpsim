@@ -125,7 +125,6 @@ void GuiController::setComponentPowerFlowRole(const QString &componentId,
     component.insert(QStringLiteral("parameters"), parameters);
     value = component;
     m_model.configuration.insert(QStringLiteral("emt3Components"), components);
-    invalidateResults();
     emit configurationChanged();
     appendLog(QStringLiteral("Assigned %1 as the %2 power-flow node.")
                   .arg(componentId, role));

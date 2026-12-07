@@ -379,6 +379,7 @@ qt_add_qml_module(dpsim-gui
 		CppExportOptionsDialog.qml
 		ApplicationTheme.qml
 		ApplicationActions.qml
+		ShortcutMenuItem.qml
 		ProjectDialogs.qml
 		ProjectDocumentActionState.qml
 		ApplicationHeader.qml
@@ -421,6 +422,7 @@ qt_add_qml_module(dpsim-gui
 		CanvasModel.js
 		PlotWorkspaceWindow.qml
 		PlotWorkspaceTile.qml
+		PlotSignalPicker.qml
 		PlotWorkspaceState.qml
 		ProjectWorkspaceState.qml
 		PlotResultState.qml
@@ -494,6 +496,7 @@ else()
 	set(DPSIM_GUI_SOURCE_STATE "modified")
 endif()
 if(WITH_GRAPHVIZ)
+	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_WITH_GRAPHVIZ)
 	target_include_directories(dpsim-gui PRIVATE ${GRAPHVIZ_INCLUDE_DIRS})
 	list(APPEND DPSIM_GUI_GRAPHVIZ_LIBRARIES ${GRAPHVIZ_LIBRARIES})
 endif()

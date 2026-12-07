@@ -188,7 +188,6 @@ void GuiController::restoreUndoSnapshot(const QVariantMap &snapshot) {
   m_model.configuration =
       snapshot.value(QStringLiteral("configuration")).toMap();
   m_editHistory.lastSnapshot = snapshot;
-  invalidateResults();
   if (previousMode != m_model.mode)
     emit modeChanged();
   if (previousTemplate != m_model.templateId)
@@ -208,12 +207,8 @@ void GuiController::redo() {
   m_editHistory.stack.redo();
 }
 
-void GuiController::invalidateResults() {
+void GuiController::markCaseChanged() {
   ++m_documentSession.revision;
-  if (!m_simulationResult.values.isEmpty()) {
-    m_simulationResult.values.clear();
-    emit resultsChanged();
-  }
   if (!m_simulationResult.validationComponentIds.isEmpty()) {
     m_simulationResult.validationComponentIds.clear();
     emit validationChanged();
@@ -223,4 +218,12 @@ void GuiController::invalidateResults() {
           ? QStringLiteral("Case changed · current run will be discarded")
           : QStringLiteral("Case changed · run to refresh results");
   emit statusChanged();
+}
+
+void GuiController::invalidateResults() {
+  markCaseChanged();
+  if (!m_simulationResult.values.isEmpty()) {
+    m_simulationResult.values.clear();
+    emit resultsChanged();
+  }
 }

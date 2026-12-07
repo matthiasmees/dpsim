@@ -7,14 +7,18 @@ QtObject {
 	property string resultMetric: "Active power"
 	property int genericPrimaryIndex: 0
 	property int genericSecondaryIndex: 2
+	function resultMode() {
+		var result = controller.results || ({})
+		return String(result.mode || controller.mode)
+	}
 
 	function resetMetricForMode() {
-		resultMetric = controller.mode === "PF" ? "Active power" : "Current"
+		resultMetric = resultMode() === "PF" ? "Active power" : "Current"
 	}
 
 	function currentSeries() {
 		var result = controller.results
-		if (controller.mode === "PF") {
+		if (resultMode() === "PF") {
 			if (resultMetric === "Active power") return result.activePowerMw || []
 			if (resultMetric === "Reactive power") return result.reactivePowerMvar || []
 			return result.voltagePu || []
@@ -27,12 +31,12 @@ QtObject {
 	}
 
 	function currentUnit() {
-		if (controller.mode !== "PF") {
+		if (resultMode() !== "PF") {
 			if (resultMetric === "Current") return "A"
 			if (resultMetric === "Active power") return "MW"
 			if (resultMetric === "Reactive power") return "Mvar"
 			if (resultMetric === "Frequency") return "Hz"
-			return controller.mode === "EMT" ? "V" : "V rms"
+			return resultMode() === "EMT" ? "V" : "V rms"
 		}
 		if (resultMetric === "Active power") return "MW"
 		if (resultMetric === "Reactive power") return "Mvar"
@@ -40,7 +44,7 @@ QtObject {
 	}
 
 	function currentRange(values) {
-		if (controller.mode === "PF" && resultMetric === "Voltage magnitude") return [0.9, 1.1]
+		if (resultMode() === "PF" && resultMetric === "Voltage magnitude") return [0.9, 1.1]
 		if (!values || values.length === 0) return [-1, 1]
 		var low = Number(values[0]), high = Number(values[0])
 		for (var i = 1; i < values.length; i++) {
@@ -54,7 +58,7 @@ QtObject {
 
 	function secondarySeries() {
 		var result = controller.results
-		if (controller.mode === "PF") {
+		if (resultMode() === "PF") {
 			if (resultMetric === "Voltage angle") return result.voltageAngleDeg || []
 			if (resultMetric === "Reactive power") return result.reactivePowerMvar || []
 			if (resultMetric === "Load consumption") return result.loadConsumptionMw || []
@@ -68,7 +72,7 @@ QtObject {
 	}
 
 	function secondaryUnit() {
-		if (controller.mode === "PF") {
+		if (resultMode() === "PF") {
 			if (resultMetric === "Voltage angle") return "deg"
 			return resultMetric === "Reactive power" ? "Mvar" : "MW"
 		}
@@ -78,7 +82,15 @@ QtObject {
 		return "A"
 	}
 
-	function genericSeriesList() { return controller.results.plotSeries || [] }
+	function genericSeriesList() {
+		var source = controller.results.plotSeries || []
+		if (resultMode() !== "DP") return source
+		var magnitudes = []
+		for (var i = 0; i < source.length; i++)
+			if (!/\bphase\s*[abc]\b/i.test(String(source[i].name || "")))
+				magnitudes.push(source[i])
+		return magnitudes
+	}
 	function usesLoggedSignalPlots() { return genericCxxExample || genericSeriesList().length > 0 }
 	function genericSeriesLabels() {
 		var list = genericSeriesList(), labels = []
@@ -93,8 +105,13 @@ QtObject {
 	function chooseDefaultGenericPlots() {
 		var signals = genericSeriesList(), voltage = -1, current = -1
 		for (var i = 0; i < signals.length; i++) {
-			if (voltage < 0 && signals[i].unit === "V") voltage = i
-			if (current < 0 && signals[i].unit === "A") current = i
+			var name = String(signals[i].name || "")
+			if (voltage < 0 && name.indexOf("Voltage RMS ·") === 0) voltage = i
+			if (current < 0 && name.indexOf("Current RMS ·") === 0) current = i
+		}
+		for (var j = 0; j < signals.length; j++) {
+			if (voltage < 0 && signals[j].unit === "V") voltage = j
+			if (current < 0 && signals[j].unit === "A") current = j
 		}
 		genericPrimaryIndex = voltage >= 0 ? voltage : 0
 		genericSecondaryIndex = current >= 0
@@ -104,9 +121,19 @@ QtObject {
 	function selectGenericSeriesForComponent(componentId) {
 		if (!componentId) return false
 		var series = genericSeriesList()
+		// Prefer the cycle-RMS representation for a component when it is
+		// available. The raw instantaneous current remains selectable from the
+		// signal picker.
 		for (var i = 0; i < series.length; ++i) {
-			if ((series[i].name || "").indexOf(componentId) >= 0) {
+			var name = String(series[i].name || "")
+			if (name.indexOf("Current RMS ·") === 0 && name.indexOf(componentId) >= 0) {
 				genericPrimaryIndex = i
+				return true
+			}
+		}
+		for (var j = 0; j < series.length; ++j) {
+			if ((series[j].name || "").indexOf(componentId) >= 0) {
+				genericPrimaryIndex = j
 				return true
 			}
 		}

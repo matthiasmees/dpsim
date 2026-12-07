@@ -4,6 +4,7 @@
 
 #include "ComponentGeometry.h"
 
+#include <QHash>
 #include <QLineF>
 #include <QSet>
 
@@ -60,16 +61,28 @@ Result resolve(const QStringList &busIds,
   };
   QMap<QString, int> busRotations = calculateBusRotations(initialPositions);
 
-  QMap<QString, int> deviceCountByBus;
-  QMap<QString, QSet<QString>> connectedBuses;
+  QHash<QString, int> deviceCountByBus;
+  QHash<QString, QSet<QString>> connectedBuses;
   for (const QString &id : busIds) {
     deviceCountByBus.insert(id, 0);
     connectedBuses.insert(id, {});
   }
   for (const DpsimTopologyLayoutModel::LayoutDevice &device : devices) {
-    for (const QString &id : busIds)
-      if (device.from == id || device.to == id || device.bus == id)
+    const std::array<QString, 3> incidentBuses{device.from, device.to,
+                                               device.bus};
+    for (std::size_t index = 0; index < incidentBuses.size(); ++index) {
+      const QString &id = incidentBuses[index];
+      if (id.isEmpty() || !deviceCountByBus.contains(id))
+        continue;
+      bool alreadyCounted = false;
+      for (std::size_t previous = 0; previous < index; ++previous)
+        if (incidentBuses[previous] == id) {
+          alreadyCounted = true;
+          break;
+        }
+      if (!alreadyCounted)
         ++deviceCountByBus[id];
+    }
     if (!device.from.isEmpty() && !device.to.isEmpty() &&
         device.from != device.to && connectedBuses.contains(device.from) &&
         connectedBuses.contains(device.to)) {

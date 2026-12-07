@@ -42,22 +42,31 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                                        const QStringList &arguments) {
   const bool verifyCimRun =
       arguments.contains(QStringLiteral("--verify-cim-run")) ||
-      arguments.contains(QStringLiteral("--verify-cim-emt"));
+      arguments.contains(QStringLiteral("--verify-cim-emt")) ||
+      arguments.contains(QStringLiteral("--verify-cim-library-run"));
   if (verifyCimRun) {
     try {
+      const bool verifyNetworkLibraryDemo =
+          arguments.contains(QStringLiteral("--verify-cim-library-run"));
       const bool expectTestDynamics =
           arguments.contains(QStringLiteral("--expect-test-cim-dynamics"));
       const bool legacyEmtFlag =
           arguments.contains(QStringLiteral("--verify-cim-emt"));
-      const int flagIndex =
-          arguments.indexOf(legacyEmtFlag ? QStringLiteral("--verify-cim-emt")
-                                          : QStringLiteral("--verify-cim-run"));
+      const int flagIndex = arguments.indexOf(
+          verifyNetworkLibraryDemo
+              ? QStringLiteral("--verify-cim-library-run")
+              : (legacyEmtFlag ? QStringLiteral("--verify-cim-emt")
+                               : QStringLiteral("--verify-cim-run")));
       const int modeIndex = flagIndex + 1;
       const int filesIndex = legacyEmtFlag ? modeIndex : modeIndex + 1;
-      if (filesIndex >= arguments.size())
+      if ((!verifyNetworkLibraryDemo && filesIndex >= arguments.size()) ||
+          (verifyNetworkLibraryDemo && modeIndex + 1 >= arguments.size()))
         throw std::runtime_error(
-            "Pass a simulation mode and one or more CIM RDF/XML profile files "
-            "to the import check.");
+            verifyNetworkLibraryDemo
+                ? "Pass a simulation mode and Network Library demo ID to the "
+                  "CIM run check."
+                : "Pass a simulation mode and one or more CIM RDF/XML profile "
+                  "files to the import check.");
       const QString mode = legacyEmtFlag ? QStringLiteral("EMT")
                                          : arguments.at(modeIndex).toUpper();
       if (mode != QStringLiteral("PF") && mode != QStringLiteral("DP") &&
@@ -73,34 +82,68 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         GuiController &controller;
         QVariantMap originalOptions;
         ~LoggingOptionsRestore() {
-          const bool componentCurrents =
-              originalOptions.value(QStringLiteral("componentCurrents"), true)
-                  .toBool();
-          controller.setLoggingOption(QStringLiteral("componentCurrents"),
-                                      componentCurrents);
-          controller.setLoggingOption(
-              QStringLiteral("currentPhases"),
-              componentCurrents &&
-                  originalOptions.value(QStringLiteral("currentPhases"), false)
-                      .toBool());
+          for (const QString &key :
+               {QStringLiteral("busVoltages"), QStringLiteral("voltagePhases"),
+                QStringLiteral("componentCurrents"),
+                QStringLiteral("currentPhases")})
+            controller.setLoggingOption(
+                key, originalOptions.value(key, true).toBool());
         }
       } restoreLoggingOptions{controller, originalLoggingOptions};
+      if (checkPfInitializedDynamic) {
+        // The verifier compares phase-resolved bus voltages independently of
+        // the user's saved logging preferences. Restore the user's settings
+        // after the check completes.
+        controller.setLoggingOption(QStringLiteral("busVoltages"), true);
+        controller.setLoggingOption(QStringLiteral("voltagePhases"), true);
+      }
       if (mode == QStringLiteral("EMT") && checkPfInitializedDynamic) {
-        // This verifier inspects phase-resolved current traces. Make its input
-        // independent of the user's saved logging preferences; the scoped
-        // restore also keeps direct verifier invocations from changing them.
         controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
         controller.setLoggingOption(QStringLiteral("currentPhases"), true);
       }
-      QVariantList profileFiles;
-      for (int i = filesIndex; i < arguments.size(); ++i) {
-        if (arguments.at(i).startsWith(QLatin1Char('-')))
-          break;
-        profileFiles.push_back(QUrl::fromLocalFile(arguments.at(i)));
+      if (verifyNetworkLibraryDemo) {
+        const QString demoId = arguments.at(modeIndex + 1);
+        if (!controller.loadCimDemoAsync(demoId))
+          throw std::runtime_error(
+              ("Could not start loading Network Library demo '" +
+               demoId.toStdString() + "'.")
+                  .c_str());
+        if (controller.cimImporting()) {
+          QEventLoop importLoop;
+          QTimer importTimeout;
+          importTimeout.setSingleShot(true);
+          QObject::connect(&controller, &GuiController::cimImportingChanged,
+                           &importLoop, [&controller, &importLoop]() {
+                             if (!controller.cimImporting())
+                               importLoop.quit();
+                           });
+          QObject::connect(&importTimeout, &QTimer::timeout, &importLoop,
+                           &QEventLoop::quit);
+          importTimeout.start(120000);
+          importLoop.exec();
+          if (controller.cimImporting())
+            throw std::runtime_error(
+                "Network Library CIM demo loading timed out.");
+        }
+        if (controller.templateId() != QStringLiteral("cim-import") ||
+            controller.configuration()
+                .value(QStringLiteral("demoName"))
+                .toString()
+                .isEmpty())
+          throw std::runtime_error(
+              "The Network Library did not load a CIM benchmark model.");
+      } else {
+        QVariantList profileFiles;
+        for (int i = filesIndex; i < arguments.size(); ++i) {
+          if (arguments.at(i).startsWith(QLatin1Char('-')))
+            break;
+          profileFiles.push_back(QUrl::fromLocalFile(arguments.at(i)));
+        }
+        if (profileFiles.isEmpty())
+          throw std::runtime_error(
+              "No CIM RDF/XML profile files were provided.");
+        controller.importCimFiles(profileFiles);
       }
-      if (profileFiles.isEmpty())
-        throw std::runtime_error("No CIM RDF/XML profile files were provided.");
-      controller.importCimFiles(profileFiles);
       if (!controller.errorTitle().isEmpty())
         throw std::runtime_error(controller.errorDetails().toStdString());
       QCoreApplication::processEvents();
@@ -169,7 +212,77 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                        });
       QObject::connect(&simulationTimeout, &QTimer::timeout, &simulationLoop,
                        &QEventLoop::quit);
-      controller.runSimulation();
+      if (verifyNetworkLibraryDemo) {
+        QObject *root = engine.rootObjects().isEmpty()
+                            ? nullptr
+                            : engine.rootObjects().first();
+        QObject *runButton = root ? root->findChild<QObject *>(
+                                        QStringLiteral("runSimulationButton"))
+                                  : nullptr;
+        QVariant eligibilityValue;
+        QObject *runEligibility =
+            root ? root->property("networkRunEligibility").value<QObject *>()
+                 : nullptr;
+        if (runEligibility)
+          QMetaObject::invokeMethod(runEligibility, "canRunCase",
+                                    Q_RETURN_ARG(QVariant, eligibilityValue));
+        if (!runButton || !runButton->property("enabled").toBool()) {
+          QStringList itemState;
+          for (QObject *item = runButton; item; item = item->parent()) {
+            const QVariant enabled = item->property("enabled");
+            const QVariant visible = item->property("visible");
+            if (enabled.isValid() || visible.isValid())
+              itemState.push_back(
+                  QStringLiteral("%1[%2] enabled=%3 visible=%4")
+                      .arg(QString::fromLatin1(item->metaObject()->className()),
+                           item->objectName(),
+                           enabled.isValid() ? QString::number(enabled.toBool())
+                                             : QStringLiteral("n/a"),
+                           visible.isValid() ? QString::number(visible.toBool())
+                                             : QStringLiteral("n/a")));
+          }
+          const QString details =
+              QStringLiteral(
+                  "The Network Library run button is missing or disabled "
+                  "after loading the benchmark (found=%1, enabled=%2, "
+                  "eligible=%3, topologyEligible=%4, template=%5, mode=%6, "
+                  "running=%7, preflight=%8, preview=%9, layout=%10; "
+                  "parents: %11).")
+                  .arg(runButton ? QStringLiteral("yes") : QStringLiteral("no"))
+                  .arg(runButton && runButton->property("enabled").toBool())
+                  .arg(eligibilityValue.toBool())
+                  .arg(controller.canRunNetworkCase(false))
+                  .arg(controller.templateId(), controller.mode())
+                  .arg(controller.running())
+                  .arg(controller.simulationPreflighting())
+                  .arg(controller.previewing())
+                  .arg(controller.layouting())
+                  .arg(itemState.join(QStringLiteral(" <- ")));
+          throw std::runtime_error(details.toStdString());
+        }
+        if (controller.running()) {
+          // runSimulation() above was only used to prime the common path. Stop
+          // it here so the UI button below is the sole source of this run.
+          controller.stopPreview();
+          QEventLoop preparationLoop;
+          QObject::connect(&controller, &GuiController::runningChanged,
+                           &preparationLoop, [&controller, &preparationLoop]() {
+                             if (!controller.running())
+                               preparationLoop.quit();
+                           });
+          QTimer::singleShot(5000, &preparationLoop, &QEventLoop::quit);
+          preparationLoop.exec();
+          if (controller.running())
+            throw std::runtime_error(
+                "Could not cancel the verifier's preliminary simulation.");
+        }
+        if (!QMetaObject::invokeMethod(runButton, "click",
+                                       Qt::DirectConnection))
+          throw std::runtime_error(
+              "Could not activate the Network Library run button.");
+      } else {
+        controller.runSimulation();
+      }
       if (controller.running()) {
         simulationTimeout.start(120000);
         simulationLoop.exec();
@@ -200,13 +313,19 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         if (!root)
           throw std::runtime_error(
               "The PF voltage-angle plot has no GUI root object.");
-        root->setProperty("resultMetric", QStringLiteral("Voltage angle"));
+        QObject *plotResultState =
+            root->property("plotResultState").value<QObject *>();
+        if (!plotResultState)
+          throw std::runtime_error(
+              "The PF voltage-angle plot state is unavailable.");
+        plotResultState->setProperty("resultMetric",
+                                     QStringLiteral("Voltage angle"));
         QVariant selectedSeries;
         QVariant selectedUnit;
         if (!QMetaObject::invokeMethod(
-                root, "secondarySeries", Qt::DirectConnection,
+                plotResultState, "secondarySeries", Qt::DirectConnection,
                 Q_RETURN_ARG(QVariant, selectedSeries)) ||
-            !QMetaObject::invokeMethod(root, "secondaryUnit",
+            !QMetaObject::invokeMethod(plotResultState, "secondaryUnit",
                                        Qt::DirectConnection,
                                        Q_RETURN_ARG(QVariant, selectedUnit)) ||
             selectedSeries.toList() != angles ||
@@ -291,11 +410,18 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                                           .value(QStringLiteral("name"))
                                           .toString() == expectedSignalName;
                              });
-            if (signal == plotSignals.cend())
-              throw std::runtime_error(("The " + mode.toStdString() +
-                                        " results do not contain " +
-                                        expectedSignalName.toStdString() + ".")
-                                           .c_str());
+            if (signal == plotSignals.cend()) {
+              QStringList availableSignalNames;
+              for (const QVariant &entry : plotSignals)
+                availableSignalNames.push_back(
+                    entry.toMap().value(QStringLiteral("name")).toString());
+              throw std::runtime_error(
+                  ("The " + mode.toStdString() + " results do not contain " +
+                   expectedSignalName.toStdString() + ". Available signals: " +
+                   availableSignalNames.join(QStringLiteral("; "))
+                       .toStdString())
+                      .c_str());
+            }
             const QVariantMap trace = signal->toMap();
             const QVariantList traceTimes =
                 trace.value(QStringLiteral("times")).toList();
@@ -947,6 +1073,9 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         const bool loadSignal =
             signalName.startsWith(QStringLiteral("Active power · ")) ||
             signalName.startsWith(QStringLiteral("Reactive power · ")) ||
+            signalName.startsWith(QStringLiteral("Measured active power · ")) ||
+            signalName.startsWith(
+                QStringLiteral("Measured reactive power · ")) ||
             signalName.startsWith(QStringLiteral("Voltage at ")) ||
             signalName.startsWith(QStringLiteral("Current in "));
         if (loadSignal &&

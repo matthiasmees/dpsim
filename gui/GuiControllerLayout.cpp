@@ -248,6 +248,16 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
 
         try {
           const QVariantMap rendered = watcher->result();
+          const QString renderError =
+              rendered.value(QStringLiteral("layoutError")).toString();
+          if (!renderError.isEmpty()) {
+            reportError(
+                QStringLiteral("Topology layout failed"), renderError,
+                QStringLiteral("Check that the selected example exposes a "
+                               "valid connected topology."));
+            watcher->deleteLater();
+            return;
+          }
           QVariantMap renderedPositions =
               rendered.value(QStringLiteral("positions")).toMap();
           GuiLayoutOrientation::annotateRenderedOrientations(
@@ -328,9 +338,18 @@ void GuiController::autoLayoutAsync(const QString &layoutName,
                                   selectedLayout, canvasWidth, canvasHeight);
           activeLayoutWorkers->fetch_sub(1);
           return rendered;
+        } catch (const std::exception &error) {
+          activeLayoutWorkers->fetch_sub(1);
+          QVariantMap failure;
+          failure.insert(QStringLiteral("layoutError"),
+                         QString::fromUtf8(error.what()));
+          return failure;
         } catch (...) {
           activeLayoutWorkers->fetch_sub(1);
-          throw;
+          QVariantMap failure;
+          failure.insert(QStringLiteral("layoutError"),
+                         QStringLiteral("Unknown layout worker error."));
+          return failure;
         }
       }));
 }

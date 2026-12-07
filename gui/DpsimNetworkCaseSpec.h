@@ -120,6 +120,7 @@ struct CaseSpec {
   Real activePower = 100e3;
   Real reactivePower = 50e3;
   Real resistance = 0.05;
+  Real basePower = 100e6;
   Real frequency = kFrequency;
   Real sourceResistance = 0.001;
   Real timeStep = 0.0;
@@ -127,6 +128,8 @@ struct CaseSpec {
   bool logBusVoltages = true;
   bool logComponentCurrents = true;
   bool logPower = true;
+  bool logPowerSetpoints = true;
+  bool logPowerMeasurements = true;
   bool logDeviceState = true;
   bool logControllerStates = false;
   bool logVoltageRms = true;

@@ -93,6 +93,13 @@ QString componentDisplayName(const CaseSpec &spec, const QString &id) {
   return id;
 }
 
+namespace {
+QString lineTerminalDisplayName(const CaseSpec &spec, const LineSpec &line) {
+  return QStringLiteral("Line %1–%2")
+      .arg(busDisplayName(spec, line.from), busDisplayName(spec, line.to));
+}
+} // namespace
+
 QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
                                 bool magnitude) {
   QString name = rawName;
@@ -121,7 +128,7 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
           [&spec](const LineSpec &entry) { return entry.id == spec.plotLine; });
       const QString branch = line == spec.lines.cend()
                                  ? QStringLiteral("selected branch")
-                                 : componentDisplayName(spec, line->id);
+                                 : lineTerminalDisplayName(spec, *line);
       return QStringLiteral("Current in %1 · phase %2%3")
           .arg(branch, phases[phase],
                magnitude ? QStringLiteral(" magnitude") : QString{});
@@ -133,12 +140,26 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
             .arg(busDisplayName(spec, bus.id), phases[phase],
                  magnitude ? QStringLiteral(" magnitude") : QString{});
     }
+    for (const auto &load : spec.loads) {
+      const QString stem = QStringLiteral("v_") + load.id + suffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Voltage at %1 · phase %2%3")
+            .arg(componentDisplayName(spec, load.id), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
     const QString currentSuffix = suffix;
     for (const auto &line : spec.lines) {
       const QString stem = QStringLiteral("i_") + line.id + currentSuffix;
       if (name == stem || name.startsWith(stem + QStringLiteral("_")))
         return QStringLiteral("Current in %1 · phase %2%3")
-            .arg(componentDisplayName(spec, line.id), phases[phase],
+            .arg(lineTerminalDisplayName(spec, line), phases[phase],
+                 magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+    for (const auto &load : spec.loads) {
+      const QString stem = QStringLiteral("i_") + load.id + suffix;
+      if (name == stem || name.startsWith(stem + QStringLiteral("_")))
+        return QStringLiteral("Current in %1 · phase %2%3")
+            .arg(componentDisplayName(spec, load.id), phases[phase],
                  magnitude ? QStringLiteral(" magnitude") : QString{});
     }
     for (const auto &transformer : spec.transformers) {
@@ -190,9 +211,16 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
     const QString suffix = QString::number(i + 1);
     const QString displayName = componentDisplayName(spec, load.id);
     if (name == QStringLiteral("p_load") + suffix)
-      return QStringLiteral("Active power · %1").arg(displayName);
+      return spec.loads[i].modelKind == QStringLiteral("ssn-induction-motor")
+                 ? QStringLiteral("Measured active power · %1").arg(displayName)
+                 : QStringLiteral("Active power · %1 · setpoint")
+                       .arg(displayName);
     if (name == QStringLiteral("q_load") + suffix)
-      return QStringLiteral("Reactive power · %1").arg(displayName);
+      return spec.loads[i].modelKind == QStringLiteral("ssn-induction-motor")
+                 ? QStringLiteral("Measured reactive power · %1")
+                       .arg(displayName)
+                 : QStringLiteral("Reactive power · %1 · setpoint")
+                       .arg(displayName);
   }
   for (const auto &bus : spec.buses)
     if (name == QStringLiteral("v_") + bus.id)
@@ -213,7 +241,7 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
     if (name == QStringLiteral("i_") + line.id ||
         name.startsWith(QStringLiteral("i_") + line.id + QLatin1Char('_')))
       return QStringLiteral("Current in %1")
-          .arg(componentDisplayName(spec, line.id));
+          .arg(lineTerminalDisplayName(spec, line));
   for (const auto &transformer : spec.transformers)
     if (name == QStringLiteral("i_") + transformer.id ||
         name.startsWith(QStringLiteral("i_") + transformer.id +
@@ -262,7 +290,8 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
             .arg(displayName, phases[phase],
                  magnitude ? QStringLiteral(" magnitude") : QString{});
     }
-    if (name.startsWith(QStringLiteral("i_") + generator.id))
+    const QString currentStem = QStringLiteral("i_") + generator.id;
+    if (name == currentStem || name.startsWith(currentStem + QLatin1Char('_')))
       return QStringLiteral("Current from %1").arg(displayName);
     if (name == QStringLiteral("p_") + generator.id + QStringLiteral("_inst") ||
         name == QStringLiteral("p_") + generator.id)

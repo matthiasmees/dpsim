@@ -38,7 +38,7 @@ import QtQuick.Layouts
 			Label { Layout.fillWidth: true; text: "Add and edit timed actions while keeping the network canvas in view. Power values are the final values after the event time, not the amount of the change."; color: eventsPopup.mutedColor; wrapMode: Text.WordWrap }
 			RowLayout {
 				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
-				Button { text: "+ Add event"; enabled: eventsPopup.eventsState.eventSupportAvailable(); onClicked: eventsPopup.controller.addCanvasEvent(newEventType.currentText) }
+				Button { text: "+ Add event"; enabled: eventsPopup.eventsState.eventSupportAvailable(); onClicked: eventsPopup.eventsState.addEvent(newEventType.currentText) }
 				Label { visible: !eventsPopup.eventsState.eventSupportAvailable(); text: "Load steps and switch actions are supported on editable networks. EMT supports P/Q setpoint steps on VSI average dq inverters and mechanical-power steps on dynamic synchronous generators in canvas cases. Standalone C++ examples keep their authored setup."; color: eventsPopup.warningColor; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 				Label { visible: eventsPopup.eventsState.eventSupportAvailable() && eventsPopup.controller.mode === "PF"; text: "Scheduled events run in DP or EMT mode."; color: eventsPopup.warningColor }
 			}
@@ -54,7 +54,6 @@ import QtQuick.Layouts
 					property int eventIndex: index
 					property var eventModel: modelData
 					property var eventState: eventsPopup.eventsState
-					property var eventController: guiController
 					property var eventValueView: eventsPopup.eventsState.eventValueDisplay(eventType, modelData.target,
 						modelData.parameter, Number(modelData.value), modelData.displayUnit || "")
 					RowLayout {
@@ -63,7 +62,6 @@ import QtQuick.Layouts
 						property string eventType: parent.eventType
 						property var eventModel: parent.eventModel
 						property var eventState: parent.eventState
-						property var eventController: parent.eventController
 						property var eventValueView: parent.eventValueView
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: eventsPopup.textColor; Layout.preferredWidth: 66 }
 						TextField { objectName: "canvasEventTime_" + index; Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
@@ -80,19 +78,19 @@ import QtQuick.Layouts
 							textRole: "name"
 							currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].id === modelData.target) return i; return 0 }
 							onActivated: function(activatedIndex) {
-								parent.eventController.updateCanvasEvent(parent.eventIndex, "target", model[currentIndex].id)
-								parent.eventController.updateCanvasEvent(parent.eventIndex, "parameter", model[currentIndex].parameter)
+								parent.eventState.applyEventValue(parent.eventIndex, "target", model[currentIndex].id)
+								parent.eventState.applyEventValue(parent.eventIndex, "parameter", model[currentIndex].parameter)
 							}
 						}
 						ComboBox { objectName: "canvasEventParameter_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 205; model: modelData.parameter === "voltageV" ? [{key:"voltageV",label:"Final voltage setpoint after event"}] : eventsPopup.eventsState.eventParameters(eventType, modelData.target); textRole: "label"; currentIndex: { var a = model; for (var i = 0; i < a.length; i++) if (a[i].key === modelData.parameter) return i; return 0 }
 							onActivated: function(activatedIndex) {
-								parent.eventController.updateCanvasEvent(parent.eventIndex, "parameter", model[currentIndex].key)
+								parent.eventState.applyEventValue(parent.eventIndex, "parameter", model[currentIndex].key)
 								var unit = parent.eventState.eventDisplayUnit(model[currentIndex].key, Number(parent.eventModel.value), "")
-								parent.eventController.updateCanvasEvent(parent.eventIndex, "displayUnit", unit)
+								parent.eventState.applyEventValue(parent.eventIndex, "displayUnit", unit)
 							}
 						}
 						ComboBox { objectName: "canvasEventUnit_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 68; model: eventsPopup.eventsState.eventUnits(modelData.parameter); textRole: "label"; currentIndex: { var a = model; var unit = eventValueView ? eventValueView.unit : ""; for (var i = 0; i < a.length; i++) if (a[i].key === unit) return i; return 0 }
-							onActivated: function(activatedIndex) { parent.eventController.updateCanvasEvent(parent.eventIndex, "displayUnit", model[currentIndex].key) } }
+							onActivated: function(activatedIndex) { parent.eventState.applyEventValue(parent.eventIndex, "displayUnit", model[currentIndex].key) } }
 						TextField { objectName: "canvasEventValue_" + index; visible: eventType !== "switch"; Layout.preferredWidth: 105; text: eventValueView ? eventValueView.value : String(modelData.value); placeholderText: eventValueView ? eventValueView.label : "Final value"; validator: DoubleValidator { bottom: modelData.parameter === "reactivePowerVar" ? -1e12 : 0; top: 1e12; decimals: 6 }
 							onEditingFinished: {
 								var requested = Number(text) * (parent.eventValueView ? parent.eventValueView.factor : 1)
@@ -105,9 +103,9 @@ import QtQuick.Layouts
 								}
 							}
 							onAccepted: focus = false }
-						CheckBox { objectName: "canvasEventSwitch_" + index; visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: parent.eventController.updateCanvasEvent(parent.eventIndex, "value", checked) }
+						CheckBox { objectName: "canvasEventSwitch_" + index; visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: parent.eventState.applyEventValue(parent.eventIndex, "value", checked) }
 						Item { Layout.fillWidth: true }
-						Button { text: "Remove"; onClicked: controller.removeCanvasEvent(index) }
+						Button { text: "Remove"; onClicked: eventState.removeEvent(index) }
 					}
 				}
 			}

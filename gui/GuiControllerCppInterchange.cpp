@@ -166,7 +166,6 @@ void GuiController::applyCppExampleImportResult(
     m_model.templateId = imported.templateId;
     m_model.mode = QStringLiteral("EMT");
     m_model.configuration = imported.readOnlyConfiguration;
-    invalidateResults();
     emit configurationChanged();
     emit templateChanged();
     emit modeChanged();

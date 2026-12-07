@@ -27,13 +27,18 @@ int verifyPowerFlowRoles(GuiController &controller,
   const QString transformerId =
       controller.createComponent(QStringLiteral("transformer"), 0.35, 0.5);
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+  QObject *geometryState =
+      window ? window->property("canvasGeometryState").value<QObject *>()
+             : nullptr;
+  QObject *contextMenus =
+      window ? window->property("canvasContextMenuState").value<QObject *>()
+             : nullptr;
   QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-  QVariant blocksValue;
-  const bool blocksRead =
-      window && QMetaObject::invokeMethod(window, "componentBlocks",
-                                          Q_RETURN_ARG(QVariant, blocksValue));
+  QVariantList blocksValue;
+  const bool blocksRead = GuiQmlTestSupport::readNetworkDocumentSnapshot(
+      window, "componentBlocksSnapshot", &blocksValue);
   QVariantMap generatorBlock;
-  for (const QVariant &entry : blocksValue.toList()) {
+  for (const QVariant &entry : blocksValue) {
     const QVariantMap block = entry.toMap();
     if (block.value(QStringLiteral("id")).toString() == generatorId)
       generatorBlock = block;
@@ -56,7 +61,7 @@ int verifyPowerFlowRoles(GuiController &controller,
   if (blocksRead && !generatorBlock.isEmpty() && roleAction && canvas) {
     const QVariant canvasObject =
         QVariant::fromValue(static_cast<QObject *>(canvas));
-    QMetaObject::invokeMethod(window, "openComponentContextMenu",
+    QMetaObject::invokeMethod(contextMenus, "openComponentContextMenu",
                               Q_ARG(QVariant, QVariant(generatorBlock)),
                               Q_ARG(QVariant, canvasObject),
                               Q_ARG(QVariant, QVariant(0.0)),
@@ -77,7 +82,7 @@ int verifyPowerFlowRoles(GuiController &controller,
     const QVariant canvasObject =
         QVariant::fromValue(static_cast<QObject *>(canvas));
     const bool menuReopened = QMetaObject::invokeMethod(
-        window, "openComponentContextMenu",
+        contextMenus, "openComponentContextMenu",
         Q_ARG(QVariant, QVariant(generatorBlock)),
         Q_ARG(QVariant, canvasObject), Q_ARG(QVariant, QVariant(0.0)),
         Q_ARG(QVariant, QVariant(0.0)));
@@ -111,11 +116,11 @@ int verifyPowerFlowRoles(GuiController &controller,
   QVariant beforeSide;
   QVariantMap transformerAfter;
   const bool queriedBefore =
-      window &&
-      QMetaObject::invokeMethod(
-          window, "componentPortSide", Q_RETURN_ARG(QVariant, beforeSide),
-          Q_ARG(QVariant, QVariant::fromValue(transformerBefore)),
-          Q_ARG(QVariant, 0));
+      window && QMetaObject::invokeMethod(
+                    geometryState, "componentPortSide",
+                    Q_RETURN_ARG(QVariant, beforeSide),
+                    Q_ARG(QVariant, QVariant::fromValue(transformerBefore)),
+                    Q_ARG(QVariant, 0));
   controller.rotateComponent(transformerId);
   for (const QVariant &entry : controller.configuration()
                                    .value(QStringLiteral("emt3Components"))
@@ -128,17 +133,17 @@ int verifyPowerFlowRoles(GuiController &controller,
   const bool queriedAfter =
       window &&
       QMetaObject::invokeMethod(
-          window, "componentPortSide", Q_RETURN_ARG(QVariant, afterSide),
+          geometryState, "componentPortSide", Q_RETURN_ARG(QVariant, afterSide),
           Q_ARG(QVariant, QVariant::fromValue(transformerAfter)),
           Q_ARG(QVariant, 0));
   const int sideMap[] = {2, 3, 1, 0};
   const int originalSide = beforeSide.toInt();
-  const auto symbolUrl = [window](const QVariantMap &component) {
+  const auto symbolUrl = [window, geometryState](const QVariantMap &component) {
     QVariant result;
     const bool queried =
         window &&
         QMetaObject::invokeMethod(
-            window, "componentSymbolUrl", Q_RETURN_ARG(QVariant, result),
+            geometryState, "componentSymbolUrl", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, component.value(QStringLiteral("kind"))),
             Q_ARG(QVariant, component.value(QStringLiteral("title"))),
             Q_ARG(QVariant, component.value(QStringLiteral("symbolKind"))),

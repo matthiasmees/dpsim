@@ -88,26 +88,36 @@ int verifyEngineeringUnits(QObject *root, GuiController &controller) {
   }
   const bool catalogParametersVisible =
       catalogParameterCount > 0 && hiddenCatalogParameters.isEmpty();
+  QObject *propertiesEditorState =
+      root ? root->property("propertiesEditorState").value<QObject *>()
+           : nullptr;
+  QObject *selectionState =
+      root ? root->property("canvasSelectionState").value<QObject *>()
+           : nullptr;
   const QString originalTemplate = controller.templateId();
   QObject *editableComponentEditor =
       root->findChild<QObject *>(QStringLiteral("editableComponentProperties"));
-  const auto benchmarkParameterRow = [root](const QVariantMap &component,
-                                            const QString &kind,
-                                            const QString &key) {
-    root->setProperty("selectedComponentId",
-                      component.value(QStringLiteral("id")));
-    root->setProperty("selectedComponentKind", kind);
-    QVariant rowsValue;
-    if (!QMetaObject::invokeMethod(root, "selectedParameterRows",
-                                   Q_RETURN_ARG(QVariant, rowsValue)))
-      return QVariantMap{};
-    for (const QVariant &rowValue : rowsValue.toList()) {
-      const QVariantMap row = rowValue.toMap();
-      if (row.value(QStringLiteral("key")).toString() == key)
-        return row;
-    }
-    return QVariantMap{};
-  };
+  const auto benchmarkParameterRow =
+      [propertiesEditorState, selectionState](const QVariantMap &component,
+                                              const QString &kind,
+                                              const QString &key) {
+        if (!propertiesEditorState || !selectionState)
+          return QVariantMap{};
+        selectionState->setProperty("selectedComponentId",
+                                    component.value(QStringLiteral("id")));
+        selectionState->setProperty("selectedComponentKind", kind);
+        QVariant rowsValue;
+        if (!QMetaObject::invokeMethod(propertiesEditorState,
+                                       "selectedParameterRows",
+                                       Q_RETURN_ARG(QVariant, rowsValue)))
+          return QVariantMap{};
+        for (const QVariant &rowValue : rowsValue.toList()) {
+          const QVariantMap row = rowValue.toMap();
+          if (row.value(QStringLiteral("key")).toString() == key)
+            return row;
+        }
+        return QVariantMap{};
+      };
   const auto benchmarkParameterEditable =
       [&benchmarkParameterRow](const QVariantMap &component,
                                const QString &kind, const QString &key) {

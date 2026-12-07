@@ -76,9 +76,9 @@ Item {
 	function addEventForContextComponent(type) {
 		var component = selectionState.contextComponent
 		if (!component) return
-		var eventIndex = controller.addCanvasEvent(type)
+		var eventIndex = scheduledEventsState.addEvent(type)
 		if (eventIndex < 0) return
-		controller.updateCanvasEvent(eventIndex, "target", component.id)
+		scheduledEventsState.applyEventValue(eventIndex, "target", component.id)
 		if (settingsPopup) settingsPopup.close()
 		eventsPanelRequested()
 	}

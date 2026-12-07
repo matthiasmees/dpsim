@@ -25,7 +25,8 @@
 namespace DpsimCppExamplePreviewRunner {
 namespace {
 
-QString graphvizPluginDirectory(const QString &buildDirectory) {
+QString graphvizPluginDirectory(const QString &buildDirectory,
+                                bool preferBuildPluginDirectory) {
   QString buildPluginDirectory;
   QFile cache(QDir(buildDirectory).filePath(QStringLiteral("CMakeCache.txt")));
   if (cache.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -45,14 +46,14 @@ QString graphvizPluginDirectory(const QString &buildDirectory) {
   }
   return GuiPaths::resolveGraphvizPluginDirectory(
       QCoreApplication::applicationDirPath(), buildPluginDirectory,
-      GuiPaths::runningFromBuildTree(), GuiPaths::currentPlatformBuildName());
+      preferBuildPluginDirectory, GuiPaths::currentPlatformBuildName());
 }
 
 } // namespace
 
 QVariantMap run(const QVariantMap &entry, const QString &target,
                 const QString &executable, const QString &symbolDirectory,
-                const QString &buildDirectory,
+                const QString &buildDirectory, bool useBuildExecutable,
                 const std::shared_ptr<std::atomic_bool> &stopRequested) {
   QTemporaryDir topologyTemporaryDirectory(
       QDir::temp().filePath(QStringLiteral("dpsim-gui-%1-XXXXXX").arg(target)));
@@ -69,11 +70,10 @@ QVariantMap run(const QVariantMap &entry, const QString &target,
   environment.insert(QStringLiteral("DPSIM_GUI_SYMBOL_DIR"), symbolDirectory);
   environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_SVG"), svgPath);
   environment.insert(QStringLiteral("DPSIM_GUI_TOPOLOGY_READY"), readyPath);
-  if (environment.value(QStringLiteral("GVBINDIR")).isEmpty()) {
-    const QString graphvizDirectory = graphvizPluginDirectory(buildDirectory);
-    if (!graphvizDirectory.isEmpty())
-      environment.insert(QStringLiteral("GVBINDIR"), graphvizDirectory);
-  }
+  const QString graphvizDirectory =
+      graphvizPluginDirectory(buildDirectory, useBuildExecutable);
+  if (!graphvizDirectory.isEmpty())
+    environment.insert(QStringLiteral("GVBINDIR"), graphvizDirectory);
 
   const QString runDirectory =
       QDir(GuiPaths::appDataDirectory())

@@ -5,13 +5,17 @@ import "PlotRenderData.js" as PlotRenderData
 Rectangle {
 	id: card
 	property string title: "Voltage"
+	property string primaryLegendName: ""
 	property string unit: "V"
 	property var values: []
 	property var times: []
+	property real timeDomainStart: NaN
+	property real timeDomainEnd: NaN
 	property var labels: []
 	property var overlays: []
 	property bool busProfile: false
 	property bool barProfile: false
+	property bool xGridEnabled: false
 	property color plotColor: "#087e70"
 	property color textColor: "#687687"
 	property color gridColor: "#dce3e9"
@@ -39,6 +43,11 @@ Rectangle {
 	property point zoomCurrent: Qt.point(-1, -1)
 	property point panTranslation: Qt.point(0, 0)
 	property bool selectingZoom: false
+	onXViewStartChanged: { rebuildEnvelopeCache(); plot.requestPaint() }
+	onXViewEndChanged: { rebuildEnvelopeCache(); plot.requestPaint() }
+	onYViewStartChanged: plot.requestPaint()
+	onYViewEndChanged: plot.requestPaint()
+	onXGridEnabledChanged: plot.requestPaint()
 	function rebuildRangeCache() {
 		var samples = values || [], overlayList = overlays || []
 		var unitScale = EngineeringUnits.plotScale(samples, unit, overlayList)
@@ -70,15 +79,26 @@ Rectangle {
 		var left = Math.min(62, Math.max(48, canvasWidth * 0.16))
 		var right = Math.max(left + 20, canvasWidth - 10)
 		var columns = Math.max(1, Math.floor(right - left))
+		var domain = resolvedTimeBounds(), sampleStart = 0, sampleEnd = 1
+		if (domain.valid && times.length === samples.length && times.length > 1) {
+			var sampleFirst = Number(times[0]), sampleLast = Number(times[times.length - 1])
+			if (sampleLast > sampleFirst) {
+				var span = domain.end - domain.start
+				sampleStart = Math.max(0, Math.min(1,
+					(domain.start + xViewStart * span - sampleFirst) / (sampleLast - sampleFirst)))
+				sampleEnd = Math.max(sampleStart, Math.min(1,
+					(domain.start + xViewEnd * span - sampleFirst) / (sampleLast - sampleFirst)))
+			}
+		}
 		var newOverlayEnvelopes = []
 		for (var overlayIndex = 0; overlayIndex < overlayList.length; overlayIndex++) {
 			var overlayValues = overlayList[overlayIndex].values || []
 			newOverlayEnvelopes.push(PlotRenderData.buildEnvelope(
-				overlayValues, columns, xViewStart, xViewEnd,
+				overlayValues, columns, sampleStart, sampleEnd,
 				overlayExtremaIndexes[overlayIndex]))
 		}
 		primaryEnvelope = PlotRenderData.buildEnvelope(
-			samples, columns, xViewStart, xViewEnd, primaryExtremaIndex)
+			samples, columns, sampleStart, sampleEnd, primaryExtremaIndex)
 		overlayEnvelopes = newOverlayEnvelopes
 		renderCacheColumns = columns
 		renderCacheGeneration++
@@ -90,13 +110,28 @@ Rectangle {
 	}
 	function zoomX(factor) {
 		var center = (xViewStart + xViewEnd) / 2
-		var half = Math.max(0.005, Math.min(0.5, (xViewEnd - xViewStart) / (2 * factor)))
-		xViewStart = center - half; xViewEnd = center + half
+		var span = Math.max(0.000001, Math.min(1, (xViewEnd - xViewStart) / factor))
+		center = Math.max(span / 2, Math.min(1 - span / 2, center))
+		xViewStart = center - span / 2; xViewEnd = center + span / 2
 	}
 	function zoomY(factor) {
 		var center = (yViewStart + yViewEnd) / 2
-		var half = Math.max(0.005, Math.min(0.5, (yViewEnd - yViewStart) / (2 * factor)))
-		yViewStart = center - half; yViewEnd = center + half
+		var span = Math.max(0.000001, Math.min(1, (yViewEnd - yViewStart) / factor))
+		center = Math.max(span / 2, Math.min(1 - span / 2, center))
+		yViewStart = center - span / 2; yViewEnd = center + span / 2
+	}
+	function resolvedTimeBounds() {
+		var first = times.length ? Number(times[0]) : NaN
+		var last = times.length ? Number(times[times.length - 1]) : NaN
+		var start = isFinite(timeDomainStart) ? timeDomainStart : first
+		var end = isFinite(timeDomainEnd) ? timeDomainEnd : last
+		return {valid: isFinite(start) && isFinite(end) && end > start,
+			start: start, end: end}
+	}
+	function clampViewRange(start, end) {
+		var span = Math.max(0.000001, Math.min(1, end - start))
+		start = Math.max(0, Math.min(1 - span, start))
+		return {start: start, end: start + span}
 	}
 	function resetView() {
 		xViewStart = 0; xViewEnd = 1; yViewStart = 0; yViewEnd = 1
@@ -118,6 +153,10 @@ Rectangle {
 		xViewEnd = xViewStart + (xEndFraction - xStartFraction) * oldXSpan
 		yViewStart = yViewStart + yBottomFraction * oldYSpan
 		yViewEnd = yViewStart + (yTopFraction - yBottomFraction) * oldYSpan
+		var xRange = clampViewRange(xViewStart, xViewEnd)
+		var yRange = clampViewRange(yViewStart, yViewEnd)
+		xViewStart = xRange.start; xViewEnd = xRange.end
+		yViewStart = yRange.start; yViewEnd = yRange.end
 	}
 	radius: 7
 	color: backgroundColor
@@ -141,6 +180,16 @@ Rectangle {
 			function displayValue(value) { return Number(value) * unitScale.factor }
 			function tickText(value) { return PlotRenderData.tickText(value) }
 			function niceStep(rawStep) { return PlotRenderData.niceStep(rawStep) }
+			function axisTickText(value, step) {
+				if (!isFinite(value) || !isFinite(step) || step <= 0)
+					return tickText(value)
+				if (Math.abs(value) >= 10000 || (Math.abs(value) > 0 && Math.abs(value) < 0.001))
+					return value.toExponential(1)
+				var exponent = Math.floor(Math.log(step) / Math.LN10)
+				var normalized = step / Math.pow(10, exponent)
+				var decimals = Math.max(0, -exponent + (normalized > 2.01 && normalized < 2.99 ? 1 : 0))
+				return Number(value.toFixed(Math.min(12, decimals))).toString()
+			}
 			c.font = "10px sans-serif"
 			c.fillStyle = card.textColor
 			c.textAlign = "left"
@@ -205,15 +254,15 @@ Rectangle {
 			function xFor(index) {
 				if (card.busProfile || plotTimes.length !== series.length || plotTimes.length < 2)
 					return xForFraction(index / Math.max(1, series.length - 1))
-				var start = Number(plotTimes[0]), end = Number(plotTimes[plotTimes.length - 1])
-				var span = end - start
-				return span > 0 ? xForFraction((Number(plotTimes[index]) - start) / span)
+				var bounds = card.resolvedTimeBounds(), span = bounds.end - bounds.start
+				return bounds.valid ? xForFraction((Number(plotTimes[index]) - bounds.start) / span)
 					: xForFraction(index / Math.max(1, series.length - 1))
 			}
 			function xForSeries(index, count, seriesTimes) {
 				if (seriesTimes && seriesTimes.length === count && seriesTimes.length > 1 &&
 					plotTimes.length === series.length && plotTimes.length > 1) {
-					var firstTime = Number(plotTimes[0]), lastTime = Number(plotTimes[plotTimes.length - 1])
+					var domain = card.resolvedTimeBounds()
+					var firstTime = domain.start, lastTime = domain.end
 					var seriesTime = Number(seriesTimes[index])
 					return lastTime > firstTime ? xForFraction((seriesTime - firstTime) / (lastTime - firstTime))
 						: xForFraction(index / Math.max(1, count - 1))
@@ -224,26 +273,74 @@ Rectangle {
 				var clamped = Math.max(left, Math.min(right, x))
 				var fraction = card.xViewStart + (clamped - left) / Math.max(1, right - left) *
 					(card.xViewEnd - card.xViewStart)
+				if (plotTimes.length === series.length && plotTimes.length > 1) {
+					var domain = card.resolvedTimeBounds()
+					var target = domain.start + fraction * (domain.end - domain.start)
+					var lowIndex = 0, highIndex = plotTimes.length - 1
+					while (lowIndex < highIndex) {
+						var middle = Math.floor((lowIndex + highIndex) / 2)
+						if (Number(plotTimes[middle]) < target) lowIndex = middle + 1
+						else highIndex = middle
+					}
+					if (lowIndex > 0 && Math.abs(Number(plotTimes[lowIndex - 1]) - target) <
+						Math.abs(Number(plotTimes[lowIndex]) - target)) lowIndex--
+					return lowIndex
+				}
 				return Math.max(0, Math.min(series.length - 1, Math.round(fraction * (series.length - 1))))
 			}
 
 			c.font = "9px sans-serif"
 			c.textAlign = "right"
 			c.textBaseline = "middle"
-			if (!card.barProfile) {
+			if (!card.barProfile)
 				tickStep = niceStep((viewHigh - viewLow) / 5)
-				viewLow = Math.floor(viewLow / tickStep) * tickStep
-				viewHigh = Math.ceil(viewHigh / tickStep) * tickStep
-			}
-			var tickCount = Math.max(1, Math.round((viewHigh - viewLow) / tickStep))
+			var firstTick = Math.ceil(viewLow / tickStep) * tickStep
+			var lastTick = Math.floor(viewHigh / tickStep) * tickStep
+			var tickCount = Math.max(0, Math.floor((lastTick - firstTick) / tickStep + 0.5))
 			for (var tick = 0; tick <= tickCount; tick++) {
-				var fraction = tick / tickCount
-				var y = top + (bottom - top) * fraction
-				var label = viewHigh - tick * tickStep
+				var label = firstTick + tick * tickStep
+				var y = yFor(label)
 				c.beginPath(); c.moveTo(left, y); c.lineTo(right, y)
 				c.strokeStyle = card.gridColor; c.lineWidth = 1; c.stroke()
 				c.fillStyle = card.textColor
-				c.fillText(tickText(label), left - 6, y)
+				c.fillText(axisTickText(label, tickStep), left - 6, y)
+			}
+			var timeBoundsForGrid = card.resolvedTimeBounds()
+			var hasTimeAxis = !card.barProfile && !card.busProfile &&
+				timeBoundsForGrid.valid && plotTimes.length === series.length &&
+				plotTimes.length > 1
+			var visibleTimeStart = timeBoundsForGrid.start +
+				(timeBoundsForGrid.end - timeBoundsForGrid.start) * card.xViewStart
+			var visibleTimeEnd = timeBoundsForGrid.start +
+				(timeBoundsForGrid.end - timeBoundsForGrid.start) * card.xViewEnd
+			if (card.xGridEnabled && hasTimeAxis && visibleTimeEnd > visibleTimeStart) {
+				var xTickStep = niceStep((visibleTimeEnd - visibleTimeStart) / 5)
+				var firstXTick = Math.ceil(visibleTimeStart / xTickStep - 1e-10) * xTickStep
+				var lastXTick = Math.floor(visibleTimeEnd / xTickStep + 1e-10) * xTickStep
+				var xTickCount = Math.min(20, Math.max(0,
+					Math.floor((lastXTick - firstXTick) / xTickStep + 0.5)))
+				c.save()
+				c.beginPath(); c.rect(left, top, right - left, bottom - top); c.clip()
+				c.strokeStyle = card.gridColor; c.lineWidth = 0.8; c.globalAlpha = 0.55
+				for (var xTickIndex = 0; xTickIndex <= xTickCount; xTickIndex++) {
+					var xTickValue = firstXTick + xTickIndex * xTickStep
+					var xFraction = (xTickValue - timeBoundsForGrid.start) /
+						(timeBoundsForGrid.end - timeBoundsForGrid.start)
+					var xPixel = xForFraction(xFraction)
+					c.beginPath(); c.moveTo(xPixel, top); c.lineTo(xPixel, bottom); c.stroke()
+				}
+				c.restore()
+				c.globalAlpha = 1
+				c.font = "8px sans-serif"; c.fillStyle = card.textColor
+				c.textAlign = "center"; c.textBaseline = "alphabetic"
+				for (var xLabelIndex = 0; xLabelIndex <= xTickCount; xLabelIndex++) {
+					var xLabelValue = firstXTick + xLabelIndex * xTickStep
+					var xLabelFraction = (xLabelValue - timeBoundsForGrid.start) /
+						(timeBoundsForGrid.end - timeBoundsForGrid.start)
+					var xLabelPixel = xForFraction(xLabelFraction)
+					c.fillText(axisTickText(xLabelValue, xTickStep) + " s",
+						xLabelPixel, h - 6, Math.max(26, (right - left) / 7))
+				}
 			}
 			if (!card.barProfile && low < 0 && high > 0) {
 				var zeroY = yFor(0)
@@ -251,6 +348,8 @@ Rectangle {
 				c.strokeStyle = card.textColor; c.lineWidth = 1.4; c.stroke()
 			}
 
+			c.save()
+			c.beginPath(); c.rect(left, top, right - left, bottom - top); c.clip()
 			if (card.barProfile) {
 				var zeroYBar = yFor(0)
 				c.beginPath(); c.moveTo(left, zeroYBar); c.lineTo(right, zeroYBar)
@@ -302,6 +401,12 @@ Rectangle {
 					else { c.moveTo(xFor(n), yFor(lineValue)); started = true }
 				}
 				c.stroke()
+				if (series.length === 1 && isFinite(Number(series[0]))) {
+					c.beginPath()
+					c.arc(xFor(0), yFor(displayValue(series[0])), 3, 0, Math.PI * 2)
+					c.fillStyle = card.plotColor
+					c.fill()
+				}
 			}
 			if (!card.barProfile && plotOverlays.length > 0) {
 				for (var overlayLineIndex = 0; overlayLineIndex < plotOverlays.length; overlayLineIndex++) {
@@ -335,12 +440,22 @@ Rectangle {
 						}
 					}
 					c.stroke()
-					if (overlayLineIndex < 3) {
-						c.font = "8px sans-serif"; c.textAlign = "right"; c.textBaseline = "alphabetic"
-						c.fillStyle = overlay.color || "#d98b32"
-						c.fillText(overlay.name || ("Overlay " + (overlayLineIndex + 1)), right, 13 + overlayLineIndex * 10)
-					}
 				}
+			}
+			c.restore()
+			var legendRow = 0
+			if (card.primaryLegendName.length > 0) {
+				c.font = "8px sans-serif"; c.textAlign = "right"; c.textBaseline = "alphabetic"
+				c.fillStyle = card.plotColor
+				c.fillText(card.primaryLegendName, right, 13, Math.max(40, right - left - 8))
+				legendRow = 1
+			}
+			for (var legendIndex = 0; legendIndex < Math.min(3, plotOverlays.length); legendIndex++) {
+				c.font = "8px sans-serif"; c.textAlign = "right"; c.textBaseline = "alphabetic"
+				c.fillStyle = plotOverlays[legendIndex].color || "#d98b32"
+				c.fillText(plotOverlays[legendIndex].name || ("Overlay " + (legendIndex + 1)),
+					right, 13 + (legendRow + legendIndex) * 10,
+					Math.max(40, right - left - 8))
 			}
 			if (card.selectingZoom && card.zoomStart.x >= 0 && card.zoomCurrent.x >= 0) {
 				c.fillStyle = "rgba(84, 200, 176, 0.18)"
@@ -361,8 +476,10 @@ Rectangle {
 			} else if (card.busProfile) {
 				c.textAlign = "left"; c.fillText("Bus 1", left, h - 6)
 				c.textAlign = "right"; c.fillText("Bus " + series.length, right, h - 6)
-			} else if (plotTimes.length === series.length && plotTimes.length > 1) {
-				var firstPlotTime = Number(plotTimes[0]), lastPlotTime = Number(plotTimes[plotTimes.length - 1])
+			} else if (plotTimes.length === series.length && plotTimes.length > 1 &&
+				(!card.xGridEnabled || !hasTimeAxis)) {
+				var timeBounds = card.resolvedTimeBounds()
+				var firstPlotTime = timeBounds.start, lastPlotTime = timeBounds.end
 				var visibleTimeStart = firstPlotTime + (lastPlotTime - firstPlotTime) * card.xViewStart
 				var visibleTimeEnd = firstPlotTime + (lastPlotTime - firstPlotTime) * card.xViewEnd
 				c.textAlign = "left"; c.fillText(tickText(visibleTimeStart) + " s", left, h - 6)
@@ -373,10 +490,10 @@ Rectangle {
 				var hoveredIndex = sampleAtX(card.hoverX)
 				var hoveredValue = displayValue(series[hoveredIndex])
 				if (isFinite(hoveredValue)) {
-					var hoverX = xFor(hoveredIndex), hoverY = yFor(hoveredValue)
-					c.beginPath(); c.moveTo(hoverX, top); c.lineTo(hoverX, bottom)
+					var sampleX = xFor(hoveredIndex), hoverY = yFor(hoveredValue)
+					c.beginPath(); c.moveTo(card.hoverX, top); c.lineTo(card.hoverX, bottom)
 					c.strokeStyle = card.textColor; c.lineWidth = 1; c.stroke()
-					c.beginPath(); c.arc(hoverX, hoverY, 3.5, 0, Math.PI * 2)
+					c.beginPath(); c.arc(sampleX, hoverY, 3.5, 0, Math.PI * 2)
 					c.fillStyle = card.plotColor; c.fill()
 					var xText = ""
 					if (card.busProfile && plotLabels.length === series.length)
@@ -387,7 +504,7 @@ Rectangle {
 					var tooltipText = xText + "  ·  " + tickText(hoveredValue) + " " + unitScale.unit
 					c.font = "9px sans-serif"
 					var tooltipWidth = Math.min(right - left, c.measureText(tooltipText).width + 14)
-					var tooltipX = Math.max(left, Math.min(right - tooltipWidth, hoverX + 9))
+					var tooltipX = Math.max(left, Math.min(right - tooltipWidth, sampleX + 9))
 					var tooltipY = Math.max(top, Math.min(bottom - 24, hoverY - 28))
 					c.fillStyle = card.tooltipBackgroundColor
 					c.fillRect(tooltipX, tooltipY, tooltipWidth, 21)
@@ -402,26 +519,33 @@ Rectangle {
 		onWidthChanged: { card.rebuildEnvelopeCache(); requestPaint() }
 		onHeightChanged: requestPaint()
 	}
-	HoverHandler {
-		target: plot
-		acceptedDevices: PointerDevice.Mouse
-		onPointChanged: {
-			card.hoverX = point.position.x
-			card.hoverY = point.position.y
+	MouseArea {
+		id: plotCursorArea
+		objectName: card.objectName + "CursorArea"
+		anchors.fill: plot
+		hoverEnabled: true
+		acceptedButtons: Qt.NoButton
+		cursorShape: Qt.CrossCursor
+		onPositionChanged: function(mouse) {
+			card.hoverX = mouse.x
+			card.hoverY = mouse.y
 			plot.requestPaint()
 		}
-		onHoveredChanged: {
-			if (!hovered) { card.hoverX = -1; card.hoverY = -1; plot.requestPaint() }
+		onExited: {
+			card.hoverX = -1
+			card.hoverY = -1
+			plot.requestPaint()
 		}
 	}
 	DragHandler {
 		id: rectangleZoomHandler
+		parent: plot
 		enabled: !card.barProfile
 		target: null
 		acceptedButtons: Qt.LeftButton
 		onActiveChanged: {
 			if (active) {
-					var position = plot.mapFromItem(card, centroid.position.x, centroid.position.y)
+				var position = centroid.position
 					card.zoomStart = position
 					card.zoomCurrent = position
 				card.selectingZoom = true
@@ -433,7 +557,7 @@ Rectangle {
 				card.zoomCurrent = Qt.point(-1, -1)
 			}
 		}
-		onCentroidChanged: if (active) card.zoomCurrent = plot.mapFromItem(card, centroid.position.x, centroid.position.y)
+		onCentroidChanged: if (active) card.zoomCurrent = centroid.position
 	}
 	DragHandler {
 		id: plotPanHandler
@@ -448,8 +572,10 @@ Rectangle {
 			var right = plot.width - 10, top = 27, bottom = plot.height - 34
 			var xShift = -dx / Math.max(1, right - left) * (card.xViewEnd - card.xViewStart)
 			var yShift = dy / Math.max(1, bottom - top) * (card.yViewEnd - card.yViewStart)
-			card.xViewStart += xShift; card.xViewEnd += xShift
-			card.yViewStart -= yShift; card.yViewEnd -= yShift
+			var xRange = card.clampViewRange(card.xViewStart + xShift, card.xViewEnd + xShift)
+			var yRange = card.clampViewRange(card.yViewStart - yShift, card.yViewEnd - yShift)
+			card.xViewStart = xRange.start; card.xViewEnd = xRange.end
+			card.yViewStart = yRange.start; card.yViewEnd = yRange.end
 			card.panTranslation = translation
 		}
 	}
@@ -460,7 +586,9 @@ Rectangle {
 	Connections {
 		target: card
 		function onValuesChanged() { card.rebuildRenderCache(); plot.requestPaint() }
-		function onTimesChanged() { plot.requestPaint() }
+		function onTimesChanged() { card.rebuildEnvelopeCache(); plot.requestPaint() }
+		function onTimeDomainStartChanged() { card.rebuildEnvelopeCache(); plot.requestPaint() }
+		function onTimeDomainEndChanged() { card.rebuildEnvelopeCache(); plot.requestPaint() }
 		function onOverlaysChanged() { card.rebuildRenderCache(); plot.requestPaint() }
 		function onUnitChanged() { card.rebuildRangeCache(); plot.requestPaint() }
 		function onLabelsChanged() { plot.requestPaint() }

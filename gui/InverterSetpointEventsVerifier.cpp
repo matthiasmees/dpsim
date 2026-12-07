@@ -173,8 +173,10 @@ int verifyInverterSetpointEvents() {
   const QVariantMap gfmReactiveStep =
       adapter.run(QStringLiteral("EMT"), QStringLiteral("emt3-canvas"),
                   gfmReactiveOnlyConfiguration);
-  const QString gfmPowerName = QStringLiteral("Active power · Generator ");
-  const QString gfmReactiveName = QStringLiteral("Reactive power · Generator ");
+  const QString gfmPowerName =
+      QStringLiteral("Measured active power · Generator ");
+  const QString gfmReactiveName =
+      QStringLiteral("Measured reactive power · Generator ");
   QVariantList baselineGfmPower, steppedGfmPower, baselineGfmReactive,
       steppedGfmReactive, steppedGfmTimes;
   QStringList gfmSeriesNames;
