@@ -8,6 +8,9 @@
 #include <stdexcept>
 
 #include <DPsim.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
 
 using namespace CPS;
 using namespace DPsim;
@@ -34,9 +37,9 @@ int main(int argc, char *argv[]) {
     constexpr Real timeStep = 1e-5;
     constexpr Real finalTime = 0.5;
     constexpr Real sourceStepTime = 0.1;
-    const Bool useDirectLine = argc > 1 && std::string(argv[1]) == "direct";
-    const String simName = String("EMT_DC_SSN_PiLine_SourceStep") +
-                           (useDirectLine ? String("_Direct") : String(""));
+    (void)argc;
+    (void)argv;
+    const String simName = "EMT_DC_SSN_PiLine_SourceStep";
 
     // -------------------------------------------------------------------------
     // Electrical parameters in SI units
@@ -77,11 +80,9 @@ int main(int argc, char *argv[]) {
     // -------------------------------------------------------------------------
     // Scalar DC nodes
     // -------------------------------------------------------------------------
-    auto sourceNode = EMT::SimNode::make("source_node", PhaseType::DC);
     auto sendingNode = EMT::SimNode::make("sending_node", PhaseType::DC);
     auto receivingNode = EMT::SimNode::make("receiving_node", PhaseType::DC);
 
-    sourceNode->setInitialVoltage(Complex(initialSourceVoltage, 0.0));
     sendingNode->setInitialVoltage(Complex(initialSendingVoltage, 0.0));
     receivingNode->setInitialVoltage(Complex(initialReceivingVoltage, 0.0));
 
@@ -92,27 +93,21 @@ int main(int argc, char *argv[]) {
     // connect({negative_terminal, positive_terminal}).
     // Positive interface current flows from positive to negative terminal.
     // -------------------------------------------------------------------------
-    auto source = EMT::DC::VoltageSource::make("dc_source");
-    source->setParameters(initialSourceVoltage);
-    source->connect({EMT::SimNode::GND, sourceNode});
+    auto source = EMT::DC::SSN::TheveninSource::make("dc_source");
+    source->setParameters(initialSourceVoltage, feederResistance);
+    source->connect({EMT::SimNode::GND, sendingNode});
 
-    auto feeder = EMT::DC::Resistor::make("feeder");
-    feeder->setParameters(feederResistance);
-    feeder->connect({sendingNode, sourceNode});
-
-    auto line = useDirectLine ? EMT::DC::PiLine::make("dc_pi_line", false)
-                              : EMT::DC::PiLine::make("dc_pi_line");
+    auto line = EMT::DC::SSN::PiLine::make("dc_pi_line");
     line->setParameters(lineResistance, lineInductance, totalLineCapacitance,
                         lineConductance, initialCurrent);
     line->connect({receivingNode, sendingNode});
 
-    auto load = EMT::DC::Resistor::make("dc_load");
+    auto load = EMT::DC::SSN::Resistor::make("dc_load");
     load->setParameters(loadResistance);
     load->connect({EMT::SimNode::GND, receivingNode});
 
-    SystemTopology system(
-        0.0, SystemNodeList{sourceNode, sendingNode, receivingNode},
-        SystemComponentList{source, feeder, line, load});
+    SystemTopology system(0.0, SystemNodeList{sendingNode, receivingNode},
+                          SystemComponentList{source, line, load});
 
     // -------------------------------------------------------------------------
     // Time-series logging
@@ -120,15 +115,11 @@ int main(int argc, char *argv[]) {
     Logger::setLogDir("logs/" + simName);
     auto logger = DataLogger::make(simName);
 
-    logger->logAttribute("v_source_node", sourceNode->attribute("v"));
     logger->logAttribute("v_sending_node", sendingNode->attribute("v"));
     logger->logAttribute("v_receiving_node", receivingNode->attribute("v"));
 
     logger->logAttribute("v_source_intf", source->attribute("v_intf"));
     logger->logAttribute("i_source_intf", source->attribute("i_intf"));
-
-    logger->logAttribute("v_feeder_intf", feeder->attribute("v_intf"));
-    logger->logAttribute("i_feeder_intf", feeder->attribute("i_intf"));
 
     logger->logAttribute("v_line_intf", line->attribute("v_intf"));
     logger->logAttribute("i_line_intf", line->attribute("i_intf"));
@@ -155,16 +146,10 @@ int main(int argc, char *argv[]) {
     };
 
     std::cout << "\nAssigned MNA indices:\n"
-              << "  source node      = " << scalarIndex(sourceNode) << '\n'
               << "  sending node     = " << scalarIndex(sendingNode) << '\n'
               << "  receiving node   = " << scalarIndex(receivingNode) << '\n'
-              << "  source branch    = " << scalarIndex(source->virtualNode(0))
-              << '\n';
-    if (useDirectLine)
-      std::cout << "  PiLine topology  = direct (no virtual node)\n\n";
-    else
-      std::cout << "  pi-line internal = " << scalarIndex(line->virtualNode(0))
-                << "\n\n";
+              << "  pi-line internal = " << scalarIndex(line->virtualNode(0))
+              << "\n\n";
 
     simulation.start();
 
@@ -173,7 +158,7 @@ int main(int argc, char *argv[]) {
     while (simulation.time() < simulation.finalTime()) {
       if (!sourceChanged &&
           simulation.time() >= sourceStepTime - 0.5 * timeStep) {
-        source->setParameters(steppedSourceVoltage);
+        source->setParameters(steppedSourceVoltage, feederResistance);
         sourceChanged = true;
 
         std::cout << "Source-voltage step applied at t = " << simulation.time()

@@ -76,7 +76,7 @@ list(APPEND MODELS_SOURCES
 	DP/DP_Ph3_SSN_PiLine.cpp
 	DP/DP_Ph3_SSN_Resistor.cpp
 	DP/DP_Ph3_SSN_Switch.cpp
-  DP/DP_Ph3_SSN_TheveninSource.cpp
+	DP/DP_Ph3_SSN_TheveninSource.cpp
 	DP/DP_Ph3_SSN_ImpedanceLoad.cpp
 	DP/DP_Ph3_SSN_InductionMotor.cpp
 	DP/DP_Ph3_SSN_GridFormingInverter.cpp
@@ -119,7 +119,14 @@ list(APPEND MODELS_SOURCES
 	EMT/EMT_DC_CurrentSource.cpp
 	EMT/EMT_DC_VoltageSource.cpp
 	EMT/EMT_DC_TwoTerminalVTypeSSNComp.cpp
+	EMT/EMT_DC_TwoTerminalVTypeVariableSSNComp.cpp
 	EMT/EMT_DC_TwoTerminalITypeSSNComp.cpp
+	EMT/EMT_DC_SSN_Resistor.cpp
+	EMT/EMT_DC_SSN_Capacitor.cpp
+	EMT/EMT_DC_SSN_Inductor.cpp
+	EMT/EMT_DC_SSN_PiLine.cpp
+	EMT/EMT_DC_SSN_TheveninSource.cpp
+	EMT/EMT_DC_SSN_CurrentSource.cpp
 
 	EMT/EMT_Ph1_Capacitor.cpp
 	EMT/EMT_Ph1_CurrentSource.cpp
@@ -176,7 +183,7 @@ list(APPEND MODELS_SOURCES
 	EMT/EMT_Ph3_SSN_Inductor.cpp
 	EMT/EMT_Ph3_SSN_Resistor.cpp
 	EMT/EMT_Ph3_SSN_Switch.cpp
-  EMT/EMT_Ph3_SSN_TheveninSource.cpp
+	EMT/EMT_Ph3_SSN_TheveninSource.cpp
 	EMT/EMT_Ph3_SSN_Full_Serial_RLC.cpp
 	EMT/EMT_Ph3_SSN_GFM.cpp
 	EMT/EMT_Ph3_SSN_GFL.cpp
@@ -227,6 +234,7 @@ list(APPEND MODELS_SOURCES
 	SP/SP_Ph1_varResSwitch.cpp
 	SP/SP_Ph1_SSNTypeI2T.cpp
 	SP/SP_Ph1_SSNTypeV2T.cpp
+	SP/SP_Ph1_SSN_Primitives.cpp
 
 	SP/SP_Ph3_Capacitor.cpp
 	SP/SP_Ph3_Inductor.cpp

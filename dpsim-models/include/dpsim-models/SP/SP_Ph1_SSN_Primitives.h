@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 Institute for Automation of Complex Power Systems, EONERC, RWTH Aachen University
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+
+#include <dpsim-models/Base/Base_Ph1_Switch.h>
+#include <dpsim-models/SP/SP_Ph1_SSNTypeI2T.h>
+#include <dpsim-models/SP/SP_Ph1_SSNTypeV2T.h>
+
+namespace CPS::SP::Ph1::SSN {
+
+/// Single-phase resistor expressed as a stateless SSN voltage-current map.
+class Resistor final : public SP::Ph1::SSNTypeV2T,
+                       public SharedFactory<Resistor> {
+public:
+  using SharedFactory<Resistor>::make;
+  Resistor(String uid, String name,
+           Logger::Level logLevel = Logger::Level::off);
+  Resistor(String name, Logger::Level logLevel = Logger::Level::off)
+      : Resistor(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real resistanceOhm);
+  Complex admittanceAt(Real omega) {
+    calculateAdmittance(omega);
+    return mAdmittance;
+  }
+
+private:
+  const Attribute<Real>::Ptr mResistance;
+};
+
+/// Single-phase inductor, with current as its state and terminal voltage input.
+class Inductor final : public SP::Ph1::SSNTypeV2T,
+                       public SharedFactory<Inductor> {
+public:
+  using SharedFactory<Inductor>::make;
+  Inductor(String uid, String name,
+           Logger::Level logLevel = Logger::Level::off);
+  Inductor(String name, Logger::Level logLevel = Logger::Level::off)
+      : Inductor(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real inductanceHenry);
+  Complex admittanceAt(Real omega) {
+    calculateAdmittance(omega);
+    return mAdmittance;
+  }
+
+private:
+  const Attribute<Real>::Ptr mInductance;
+};
+
+/// Single-phase capacitor, with terminal voltage as its state and current input.
+class Capacitor final : public SP::Ph1::SSNTypeI2T,
+                        public SharedFactory<Capacitor> {
+public:
+  using SharedFactory<Capacitor>::make;
+  Capacitor(String uid, String name,
+            Logger::Level logLevel = Logger::Level::off);
+  Capacitor(String name, Logger::Level logLevel = Logger::Level::off)
+      : Capacitor(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real capacitanceFarad);
+  Complex admittanceAt(Real omega) {
+    calculateAdmittance(omega);
+    return mAdmittance;
+  }
+
+private:
+  const Attribute<Real>::Ptr mCapacitance;
+};
+
+/// Single-phase switch with an explicit open/closed conductance update.
+class Switch final : public SP::Ph1::SSNTypeV2T,
+                     public Base::Ph1::Switch,
+                     public SharedFactory<Switch> {
+public:
+  using SharedFactory<Switch>::make;
+  Switch(String uid, String name, Logger::Level logLevel = Logger::Level::off);
+  Switch(String name, Logger::Level logLevel = Logger::Level::off)
+      : Switch(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real openResistance, Real closedResistance,
+                     Bool closed = false);
+  void openSwitch() override;
+  void closeSwitch() override;
+  Complex admittanceAt(Real omega) {
+    calculateAdmittance(omega);
+    return mAdmittance;
+  }
+
+private:
+  void applyState();
+};
+
+/// Single-phase series RLC branch; states are capacitor voltage and inductor current.
+class SeriesRLC final : public SP::Ph1::SSNTypeV2T,
+                        public SharedFactory<SeriesRLC> {
+public:
+  using SharedFactory<SeriesRLC>::make;
+  SeriesRLC(String uid, String name,
+            Logger::Level logLevel = Logger::Level::off);
+  SeriesRLC(String name, Logger::Level logLevel = Logger::Level::off)
+      : SeriesRLC(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real resistanceOhm, Real inductanceHenry,
+                     Real capacitanceFarad);
+  Complex admittanceAt(Real omega) {
+    calculateAdmittance(omega);
+    return mAdmittance;
+  }
+
+private:
+  const Attribute<Real>::Ptr mResistance;
+  const Attribute<Real>::Ptr mInductance;
+  const Attribute<Real>::Ptr mCapacitance;
+};
+
+/// Single-phase constant-impedance load derived from nominal P/Q and voltage.
+class ImpedanceLoad final : public SP::Ph1::SSNTypeV2T,
+                            public SharedFactory<ImpedanceLoad> {
+public:
+  using SharedFactory<ImpedanceLoad>::make;
+  ImpedanceLoad(String uid, String name,
+                Logger::Level logLevel = Logger::Level::off);
+  ImpedanceLoad(String name, Logger::Level logLevel = Logger::Level::off)
+      : ImpedanceLoad(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real activePowerW, Real reactivePowerVar,
+                     Real nominalVoltageV);
+  Complex admittanceAt(Real omega) {
+    calculateAdmittance(omega);
+    return mAdmittance;
+  }
+
+private:
+  const Attribute<Real>::Ptr mActivePower;
+  const Attribute<Real>::Ptr mReactivePower;
+  const Attribute<Real>::Ptr mNominalVoltage;
+};
+
+} // namespace CPS::SP::Ph1::SSN

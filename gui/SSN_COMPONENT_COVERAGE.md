@@ -240,3 +240,26 @@ first-cycle EMT current shape, and surrounding PiLine parity. This does not yet
 validate higher-order coupled multiport models or user-edited arbitrary
 matrices through the GUI simulation registry. The test run identifier includes
 the process ID so parallel invocations do not collide in their CSV output.
+
+## Incremental SSN implementation (2026-12-07)
+
+Added standalone `SP::Ph1::SSN` resistor, inductor, capacitor, switch, and
+series-RLC components plus a P/Q-derived impedance load on the existing
+V-type/I-type state-space bases. The focused
+`SP_Ph1_SSN_Primitives_Validation` executable compares their 50 Hz admittances
+with the legacy SP component parameterizations and checks invalid parameter
+rejection. This establishes the port equations only; it does not yet register
+SP as a GUI simulation mode or exercise full SP network runs.
+
+Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
+the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive
+signs, analytic RC/RL responses, and PiLine steady-state and source-step
+responses. Added a scalar affine SSN Thevenin source with a finite series
+resistance and an ideal affine SSN current source. Focused source/load tests
+compare source terminal values and power signs against the existing source
+classes and check invalid parameters. The built-in
+`EMT_DC_PiLine_SourceStep` example now uses SSN Thevenin, resistor, and PiLine
+models and converges to the analytical final current and voltages within
+2.4e-5 V and 2e-5 A. The ideal DC voltage-source class remains non-SSN. These
+models are not yet exposed by the GUI; DP DC assembly, cross-domain topology
+selection, and broader example/CIM migration remain open.
