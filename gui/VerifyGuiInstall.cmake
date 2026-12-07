@@ -55,7 +55,9 @@ endforeach()
 
 if(DEFINED BUILD_ROOT AND EXISTS "${BUILD_ROOT}/CMakeCache.txt")
 	file(READ "${BUILD_ROOT}/CMakeCache.txt" gui_build_cache)
-	if(gui_build_cache MATCHES "DPSIM_BUILD_EXAMPLES:(BOOL|UNINITIALIZED)=ON")
+	if(gui_build_cache MATCHES "DPSIM_BUILD_EXAMPLES:(BOOL|UNINITIALIZED)=ON" AND
+			(NOT APPLE OR gui_build_cache MATCHES
+			"DPSIM_GUI_BUNDLE_CXX_EXAMPLES:(BOOL|UNINITIALIZED)=ON"))
 		file(READ "${gui_cpp_manifest}" gui_cpp_manifest_contents)
 		string(REGEX MATCHALL
 			"\"source\"[ \t]*:[ \t]*\"dpsim/examples/cxx/[^\"]+\""

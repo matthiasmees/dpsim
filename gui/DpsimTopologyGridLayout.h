@@ -8,5 +8,7 @@ namespace DpsimTopologyGridLayout {
 
 QVariantMap render(const QVariantMap &configuration, double width,
                    double height);
+QVariantMap renderOverview(const QVariantMap &configuration, double width,
+                           double height);
 
 } // namespace DpsimTopologyGridLayout

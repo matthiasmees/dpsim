@@ -4,6 +4,7 @@
 #include "DpsimCimRdfReader.h"
 
 #include <QRegularExpression>
+#include <QSet>
 
 #include <algorithm>
 #include <cmath>
@@ -335,6 +336,16 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                        {QStringLiteral("cgmesOriginalName"), names.value(id)}};
   };
   QMap<QString, int> linePairCounts, transformerPairCounts, loadBusCounts;
+  QSet<QString> importedShuntIds;
+  auto appendUniqueShuntId = [&importedShuntIds](QVariantMap &shunt,
+                                                  const QString &preferredId) {
+    QString id = preferredId;
+    int suffix = 2;
+    while (id.isEmpty() || importedShuntIds.contains(id))
+      id = preferredId + QStringLiteral("_%1").arg(suffix++);
+    importedShuntIds.insert(id);
+    shunt.insert(QStringLiteral("id"), id);
+  };
   struct CimMachine {
     QString id, mrid, name, bus;
     double rated = 0.0, active = 0.0, reactive = 0.0, voltage = 0.0,
@@ -419,6 +430,13 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
             .compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0)
       continue;
     if (type == QStringLiteral("ACLineSegment") && connected.size() >= 2) {
+      if (connected[0] == connected[1]) {
+        appendLog(QStringLiteral(
+            "Skipped ACLineSegment %1 because both terminals belong to the "
+            "same topological bus.")
+                      .arg(it.key()));
+        continue;
+      }
       const double x = valueOf(it.key(), {QStringLiteral("x")}, 0.01);
       const double b =
           valueOf(it.key(), {QStringLiteral("bch"), QStringLiteral("bch1")});
@@ -527,7 +545,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                                                  connected.first()))
                 : names.value(it.key());
         QVariantMap shunt = cgmesFields(it.key());
-        shunt.insert(QStringLiteral("id"), it.key());
+        appendUniqueShuntId(shunt, it.key());
         shunt.insert(QStringLiteral("name"), displayName);
         shunt.insert(QStringLiteral("displayName"), displayName);
         shunt.insert(QStringLiteral("bus"), connected.first());
@@ -541,6 +559,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       double secondary = nominalVoltageForNode(connected[1]);
       QString fromBus = connected[0], toBus = connected[1];
       double resistance = 0.01, reactance = 1e-3, ratedPower = 100e6;
+      double windingRatedVoltagePrimary = primary;
+      double windingRatedVoltageSecondary = secondary;
       double transformerRatioAbs = 1.0;
       double transformerPhaseShiftRad = 0.0;
       QVariantList ends = transformerEnds.value(it.key());
@@ -553,6 +573,16 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       if (ends.size() >= 2) {
         const QVariantMap first = ends[0].toMap();
         const QVariantMap second = ends[1].toMap();
+        const auto endBaseVoltage = [&](const QVariantMap &end,
+                                        const QString &node) {
+          const QString baseVoltageId =
+              end.value(QStringLiteral("BaseVoltage")).toString();
+          const double voltage = numeric(
+              objectFields.value(baseVoltageId),
+              {QStringLiteral("nominalVoltage")});
+          return voltage > 0.0 ? cimVoltageV(voltage)
+                               : nominalVoltageForNode(node);
+        };
         const QString firstNode = terminalBuses.value(
             first.value(QStringLiteral("Terminal")).toString());
         const QString secondNode = terminalBuses.value(
@@ -560,13 +590,21 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
         if (!firstNode.isEmpty() && !secondNode.isEmpty()) {
           fromBus = firstNode;
           toBus = secondNode;
-          primary = nominalVoltageForNode(firstNode);
-          secondary = nominalVoltageForNode(secondNode);
+          // Keep the nominal values of the connected buses here. A winding
+          // ratedU is equipment nameplate data and can legitimately differ
+          // from the bus BaseVoltage (for example 400 kV equipment connected
+          // to a 380 kV system). The winding ratings are used below to form
+          // the physical transformer ratio instead of treating them as bus
+          // voltage declarations.
+          primary = endBaseVoltage(first, firstNode);
+          secondary = endBaseVoltage(second, secondNode);
         }
-        primary = cimVoltageV(
+        const double primaryWindingVoltage = cimVoltageV(
             numeric(first, {QStringLiteral("ratedU")}, primary / 1000.0));
-        secondary = cimVoltageV(
+        const double secondaryWindingVoltage = cimVoltageV(
             numeric(second, {QStringLiteral("ratedU")}, secondary / 1000.0));
+        windingRatedVoltagePrimary = primaryWindingVoltage;
+        windingRatedVoltageSecondary = secondaryWindingVoltage;
         resistance = numeric(first, {QStringLiteral("r")}, resistance) +
                      numeric(second, {QStringLiteral("r")});
         reactance = numeric(first, {QStringLiteral("x")}, reactance) +
@@ -575,8 +613,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
         // its per-unit conversion then divides by the nominal bus voltage
         // ratio.  Keeping only ratedU/baseVoltage here loses the winding
         // ratio on different-voltage sides (for example 345/138 kV).
-        transformerRatioAbs = primary / secondary * ratioTapFactor(first) /
-                              ratioTapFactor(second);
+        transformerRatioAbs = primaryWindingVoltage / secondaryWindingVoltage *
+                              ratioTapFactor(first) / ratioTapFactor(second);
         transformerPhaseShiftRad =
             phaseTapShiftRad(first) - phaseTapShiftRad(second);
         const auto importEndShunt = [&](const QVariantMap &end,
@@ -596,7 +634,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                                     .arg(names.value(it.key()), winding,
                                          busDisplayNames.value(bus, bus));
           QVariantMap shunt = cgmesFields(endId.isEmpty() ? it.key() : endId);
-          shunt.insert(QStringLiteral("id"), shuntId);
+          appendUniqueShuntId(shunt, shuntId);
           shunt.insert(QStringLiteral("name"), label);
           shunt.insert(QStringLiteral("displayName"), label);
           shunt.insert(QStringLiteral("bus"), bus);
@@ -611,6 +649,13 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                      numeric(second, {QStringLiteral("ratedS")})));
         if (ratedPower <= 0)
           ratedPower = 100e6;
+      }
+      if (fromBus == toBus) {
+        appendLog(QStringLiteral(
+            "Skipped PowerTransformer %1 because both terminals belong to "
+            "the same topological bus.")
+                      .arg(it.key()));
+        continue;
       }
       const QString pairKey = fromBus < toBus
                                   ? fromBus + QLatin1Char('|') + toBus
@@ -632,6 +677,10 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       transformer.insert(QStringLiteral("to"), toBus);
       transformer.insert(QStringLiteral("nominalVoltagePrimaryV"), primary);
       transformer.insert(QStringLiteral("nominalVoltageSecondaryV"), secondary);
+      transformer.insert(QStringLiteral("windingRatedVoltagePrimaryV"),
+                         windingRatedVoltagePrimary);
+      transformer.insert(QStringLiteral("windingRatedVoltageSecondaryV"),
+                         windingRatedVoltageSecondary);
       transformer.insert(QStringLiteral("ratioAbs"), transformerRatioAbs);
       transformer.insert(QStringLiteral("phaseShiftRad"),
                          transformerPhaseShiftRad);
@@ -649,15 +698,110 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       transformers.push_back(transformer);
     }
   }
+
+  // A few real CGMES profiles assign slightly different BaseVoltage values
+  // (notably 220/225 kV) to buses that are directly joined by AC lines. They
+  // are one electrical zone, so passing those conflicting values through to
+  // the solver makes a valid profile set fail its base-voltage check. Resolve
+  // the nominal voltage once per line-connected zone, using the most frequent
+  // declared bus value, and apply it consistently to all devices on that zone.
+  QMap<QString, QString> zoneParent;
+  for (const QVariant &busValue : buses) {
+    const QString id = busValue.toMap().value(QStringLiteral("id")).toString();
+    zoneParent.insert(id, id);
+  }
+  const auto findZone = [&zoneParent](QString id) {
+    QString root = id;
+    while (zoneParent.value(root) != root)
+      root = zoneParent.value(root);
+    while (zoneParent.value(id) != id) {
+      const QString parent = zoneParent.value(id);
+      zoneParent.insert(id, root);
+      id = parent;
+    }
+    return root;
+  };
+  for (const QVariant &lineValue : lines) {
+    const QVariantMap line = lineValue.toMap();
+    const QString from = line.value(QStringLiteral("from")).toString();
+    const QString to = line.value(QStringLiteral("to")).toString();
+    if (zoneParent.contains(from) && zoneParent.contains(to))
+      zoneParent.insert(findZone(from), findZone(to));
+  }
+  QMap<QString, QList<double>> zoneVoltages;
+  for (const QVariant &busValue : buses) {
+    const QVariantMap bus = busValue.toMap();
+    zoneVoltages[findZone(bus.value(QStringLiteral("id")).toString())]
+        .push_back(bus.value(QStringLiteral("nominalVoltageV")).toDouble());
+  }
+  QMap<QString, double> nominalVoltageByZone;
+  for (auto zone = zoneVoltages.cbegin(); zone != zoneVoltages.cend(); ++zone) {
+    QMap<double, int> counts;
+    for (double voltage : zone.value())
+      ++counts[voltage];
+    double selectedVoltage = zone.value().isEmpty() ? 20e3 : zone.value().first();
+    int selectedCount = 0;
+    for (auto candidate = counts.cbegin(); candidate != counts.cend();
+         ++candidate) {
+      if (candidate.value() > selectedCount) {
+        selectedVoltage = candidate.key();
+        selectedCount = candidate.value();
+      }
+    }
+    nominalVoltageByZone.insert(zone.key(), selectedVoltage);
+  }
+  for (QVariant &busValue : buses) {
+    QVariantMap bus = busValue.toMap();
+    bus.insert(QStringLiteral("nominalVoltageV"),
+               nominalVoltageByZone.value(
+                   findZone(bus.value(QStringLiteral("id")).toString()),
+                   bus.value(QStringLiteral("nominalVoltageV")).toDouble()));
+    busValue = bus;
+  }
+  for (CimMachine &machine : machines)
+    machine.voltage = nominalVoltageByZone.value(
+        findZone(machine.bus), machine.voltage);
+  for (QVariant &transformerValue : transformers) {
+    QVariantMap transformer = transformerValue.toMap();
+    const QString from = transformer.value(QStringLiteral("from")).toString();
+    const QString to = transformer.value(QStringLiteral("to")).toString();
+    transformer.insert(
+        QStringLiteral("nominalVoltagePrimaryV"),
+        nominalVoltageByZone.value(findZone(from),
+                                   transformer.value(QStringLiteral(
+                                       "nominalVoltagePrimaryV")).toDouble()));
+    transformer.insert(
+        QStringLiteral("nominalVoltageSecondaryV"),
+        nominalVoltageByZone.value(findZone(to),
+                                   transformer.value(QStringLiteral(
+                                       "nominalVoltageSecondaryV")).toDouble()));
+    transformerValue = transformer;
+  }
+
   if (!machines.empty()) {
+    QMap<QString, qsizetype> branchDegree;
+    const auto countBranchTerminals = [&branchDegree](
+                                         const QVariantList &branches) {
+      for (const QVariant &branchValue : branches) {
+        const QVariantMap branch = branchValue.toMap();
+        ++branchDegree[branch.value(QStringLiteral("from")).toString()];
+        ++branchDegree[branch.value(QStringLiteral("to")).toString()];
+      }
+    };
+    countBranchTerminals(lines);
+    countBranchTerminals(transformers);
     const bool hasReferencePriority = std::any_of(
         machines.cbegin(), machines.cend(), [](const CimMachine &machine) {
           return machine.referencePriority > 0;
         });
     const auto slack = std::max_element(
         machines.cbegin(), machines.cend(),
-        [hasReferencePriority](const CimMachine &left,
-                               const CimMachine &right) {
+        [hasReferencePriority, &branchDegree](const CimMachine &left,
+                                              const CimMachine &right) {
+          const bool leftConnected = branchDegree.value(left.bus) > 0;
+          const bool rightConnected = branchDegree.value(right.bus) > 0;
+          if (leftConnected != rightConnected)
+            return !leftConnected;
           if (hasReferencePriority &&
               left.referencePriority != right.referencePriority)
             return left.referencePriority < right.referencePriority;
@@ -776,6 +920,42 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       equipmentConnections.push_back(QStringLiteral("%1:%2")
                                          .arg(objects.value(it.key()).type)
                                          .arg(it.value().size()));
+    // ENTSO-E publishes boundary profiles as standalone archives even though
+    // they intentionally contain no runnable network or slack machine. Keep
+    // their buses visible and inspectable on the canvas instead of treating
+    // a valid supporting profile as a malformed import. Run validation still
+    // rejects it with the normal actionable missing-source/branch message.
+    if (!buses.isEmpty() && sourceBus.isEmpty() && lines.isEmpty() &&
+        transformers.isEmpty()) {
+      result.configuration = {
+          {QStringLiteral("buses"), buses},
+          {QStringLiteral("lines"), lines},
+          {QStringLiteral("transformers"), transformers},
+          {QStringLiteral("loads"), loads},
+          {QStringLiteral("generators"), generators},
+          {QStringLiteral("shunts"), shunts},
+          {QStringLiteral("sourceBus"), QString{}},
+          {QStringLiteral("frequencyHz"), systemFrequencyHz},
+          {QStringLiteral("cgmesSupportOnly"), true},
+          {QStringLiteral("cgmesFullModelCount"),
+           profileAssessment.fullModelCount},
+          {QStringLiteral("cgmesProfileUris"), profileAssessment.profileUris},
+          {QStringLiteral("cgmesProfileReleases"),
+           profileAssessment.releases},
+          {QStringLiteral("cgmesObservedCimSchemas"), observedSchemas},
+          {QStringLiteral("cgmesProfileAssessment"),
+           profileAssessment.status()}};
+      result.messages.push_back(
+          QStringLiteral("Imported %1 as a boundary/support profile. Its %2 "
+                         "bus(es) are shown on the canvas; select the related "
+                         "complete CGMES case to run PF, DP, or EMT.")
+              .arg(profileAssessment.profileUris.isEmpty()
+                       ? QStringLiteral("CIM profile")
+                       : profileAssessment.profileUris.join(
+                             QStringLiteral(", ")))
+              .arg(buses.size()));
+      return result;
+    }
     reportError(
         QStringLiteral("CIM network is incomplete"),
         QStringLiteral(

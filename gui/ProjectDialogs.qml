@@ -25,11 +25,11 @@ Item {
 
 	FileDialog {
 		id: openCaseDialogItem
-		title: "Open DPsim project"
+		title: "Open DPsim project or CIM network"
 		fileMode: FileDialog.OpenFile
-		nameFilters: ["DPsim projects (*.sim)", "Legacy DPsim cases (*.dpsim.json)", "JSON files (*.json)"]
+		nameFilters: ["DPsim projects (*.sim *.dpsim.json *.json)", "CIM / CGMES archives (*.zip)", "CIM RDF/XML profiles (*.xml *.rdf)", "All supported files (*)"]
 		onAccepted: {
-			documentActions.openProjectFile(selectedFile)
+			documentActions.openFile(selectedFile)
 		}
 	}
 	FileDialog {

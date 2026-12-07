@@ -8,6 +8,7 @@
 
 #include "GuiCsvLineReader.h"
 
+#include <QHash>
 #include <QSet>
 
 #include <algorithm>
@@ -226,12 +227,16 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
   if (!input.readLine(line))
     throw std::runtime_error("DPsim result CSV is empty.");
   const std::vector<std::string> headers = split(line);
-  const auto columnIndex = [&headers](const QString &name) {
-    const auto it =
-        std::find(headers.begin(), headers.end(), name.toStdString());
-    return it == headers.end()
-               ? headers.size()
-               : static_cast<std::size_t>(std::distance(headers.begin(), it));
+  const SignalNameIndex signalNames(spec);
+  QHash<QString, std::size_t> headerColumns;
+  headerColumns.reserve(static_cast<qsizetype>(headers.size()));
+  for (std::size_t index = 0; index < headers.size(); ++index) {
+    const QString name = QString::fromStdString(headers[index]);
+    if (!headerColumns.contains(name))
+      headerColumns.insert(name, index);
+  }
+  const auto columnIndex = [&headers, &headerColumns](const QString &name) {
+    return headerColumns.value(name, headers.size());
   };
   const std::size_t timeIndex = columnIndex(QStringLiteral("time"));
   const std::size_t voltageIndex =
@@ -381,25 +386,23 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
     if (name.endsWith(QStringLiteral(".re"))) {
       const QString otherName =
           name.left(name.size() - 3) + QStringLiteral(".im");
-      const auto found =
-          std::find(headers.begin(), headers.end(), otherName.toStdString());
-      if (found != headers.end()) {
+      const std::size_t pairedColumn = columnIndex(otherName);
+      if (pairedColumn < headers.size()) {
         magnitude = true;
         addPhaseAngle = mode == QStringLiteral("DP") &&
                         (name.startsWith(QStringLiteral("v_")) ||
                          name.startsWith(QStringLiteral("voltage")));
-        otherColumn = static_cast<std::size_t>(found - headers.begin());
+        otherColumn = pairedColumn;
         consumed.insert(otherName);
         label = name.left(name.size() - 3) + QStringLiteral(" magnitude");
       }
     } else if (name.endsWith(QStringLiteral(".im")) &&
-               std::find(headers.begin(), headers.end(),
-                         (name.left(name.size() - 3) + QStringLiteral(".re"))
-                             .toStdString()) != headers.end()) {
+               columnIndex(name.left(name.size() - 3) +
+                           QStringLiteral(".re")) < headers.size()) {
       continue;
     }
     unit = GuiSignalMetadata::unitForSignal(name);
-    label = humanReadableSignalName(name, spec, magnitude);
+    label = signalNames.humanReadableSignalName(name, magnitude);
     if (!magnitude && name.startsWith(QStringLiteral("i_"))) {
       const auto scalarLoad =
           std::find_if(spec.loads.cbegin(), spec.loads.cend(),
@@ -435,7 +438,7 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
     loggedSignals.push_back(std::move(signal));
     if (addPhaseAngle) {
       LoggedSignal angleSignal;
-      angleSignal.name = humanReadableSignalName(name, spec, true);
+      angleSignal.name = signalNames.humanReadableSignalName(name, true);
       const QString magnitudeSuffix = QStringLiteral(" magnitude");
       if (angleSignal.name.endsWith(magnitudeSuffix))
         angleSignal.name.chop(magnitudeSuffix.size());
@@ -537,7 +540,7 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       const QString suffix = QString::number(loadIndex + 1);
       MeasuredPowerSignal active, reactive;
       const QString component =
-          componentDisplayName(spec, spec.loads[loadIndex].id);
+          signalNames.componentDisplayName(spec.loads[loadIndex].id);
       active.name = QStringLiteral("Measured active power · %1").arg(component);
       active.unit = QStringLiteral("W");
       reactive.name =
@@ -592,18 +595,13 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
         const auto cycle = static_cast<std::size_t>(std::max<long long>(
             2,
             std::llround(1.0 / (static_cast<double>(spec.frequency) * step))));
-        const bool shorterThanCycle = static_cast<qsizetype>(cycle) > rowCount;
+        const std::size_t sampleCount = static_cast<std::size_t>(rowCount);
         active.windowSize =
-            shorterThanCycle ? static_cast<std::size_t>(rowCount) : cycle;
+            std::min(cycle, sampleCount);
         active.outputWarmup = active.windowSize;
-        reactive.delaySamples =
-            shorterThanCycle ? std::max<std::size_t>(
-                                   1, static_cast<std::size_t>(rowCount) / 4)
-                             : cycle / 4;
-        reactive.windowSize =
-            shorterThanCycle
-                ? static_cast<std::size_t>(rowCount) - reactive.delaySamples
-                : cycle;
+        reactive.delaySamples = std::min(cycle / 4, sampleCount - 1);
+        reactive.windowSize = std::min(
+            cycle, std::max<std::size_t>(1, sampleCount - reactive.delaySamples));
         reactive.outputWarmup = reactive.delaySamples + reactive.windowSize;
         active.window.resize(active.windowSize);
         reactive.window.resize(reactive.windowSize);
@@ -686,7 +684,7 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       if (columnIndex(base + QStringLiteral(".re")) >= headers.size() &&
           !load.name.isEmpty())
         base = QStringLiteral("v_%1").arg(load.name);
-      const QString component = humanReadableSignalName(base, spec, false);
+      const QString component = signalNames.humanReadableSignalName(base, false);
       DerivedSignal perUnit;
       perUnit.name = QStringLiteral("Voltage RMS · pu · %1").arg(component);
       perUnit.unit = QStringLiteral("pu");
@@ -759,7 +757,7 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
         DerivedSignal signal;
         signal.name =
             QStringLiteral("Current RMS · %1 · %2")
-                .arg(unit, humanReadableSignalName(base, spec, false));
+                .arg(unit, signalNames.humanReadableSignalName(base, false));
         signal.unit = unit;
         signal.scale = scale;
         signal.display = CsvDisplaySeries(rowCount);
@@ -796,7 +794,7 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       const double baseCurrent = nominalVoltage > 0.0 && spec.basePower > 0.0
                                      ? spec.basePower / nominalVoltage
                                      : 0.0;
-      const QString component = humanReadableSignalName(base, spec, false);
+      const QString component = signalNames.humanReadableSignalName(base, false);
       const auto makeScalarCurrentSignal = [&](const QString &unit,
                                                double scale) {
         DerivedSignal signal;
@@ -874,10 +872,10 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
           const QString base = QStringLiteral("v_%1").arg(load.id);
           const QString label =
               QStringLiteral("Voltage RMS · pu · %1")
-                  .arg(humanReadableSignalName(base, spec, false));
+                  .arg(signalNames.humanReadableSignalName(base, false));
           const QString magnitudeLabel =
               QStringLiteral("Voltage RMS · V · %1")
-                  .arg(humanReadableSignalName(base, spec, false));
+                  .arg(signalNames.humanReadableSignalName(base, false));
           const auto scalar = columnIndex(base);
           if (scalar < headers.size()) {
             RmsSignal signal;
@@ -893,7 +891,9 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
             RmsSignal magnitude;
             magnitude.name = magnitudeLabel;
             magnitude.unit = QStringLiteral("V");
-            magnitude.scale = 1.0;
+            // This scalar waveform is one phase of a balanced load. Match the
+            // three-column path by converting its phase RMS to line RMS.
+            magnitude.scale = 1.0 / std::sqrt(3.0);
             magnitude.combinedPhaseMagnitude = true;
             magnitude.columns.fill(scalar);
             magnitude.windowSize = windowSize;
@@ -939,12 +939,12 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
                   : 0.0;
           appendRms(base,
                     QStringLiteral("Current RMS · A · %1")
-                        .arg(humanReadableSignalName(base, spec, false)),
+                        .arg(signalNames.humanReadableSignalName(base, false)),
                     QStringLiteral("A"), 1.0, true);
           if (baseCurrent > 0.0)
             appendRms(base,
                       QStringLiteral("Current RMS · pu · %1")
-                          .arg(humanReadableSignalName(base, spec, false)),
+                          .arg(signalNames.humanReadableSignalName(base, false)),
                       QStringLiteral("pu"), baseCurrent, true);
         }
 
@@ -955,23 +955,21 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
         // sqrt(3) times the one-phase RMS over a cycle.
         for (const auto &load : spec.loads) {
           QString header = QStringLiteral("i_%1").arg(load.id);
-          auto found =
-              std::find(headers.begin(), headers.end(), header.toStdString());
-          if (found == headers.end() && !load.name.isEmpty()) {
+          std::size_t index = columnIndex(header);
+          if (index >= headers.size() && !load.name.isEmpty()) {
             header = QStringLiteral("i_%1").arg(load.name);
-            found =
-                std::find(headers.begin(), headers.end(), header.toStdString());
+            index = columnIndex(header);
           }
-          if (found == headers.end())
+          if (index >= headers.size())
             continue;
-          const std::size_t index =
-              static_cast<std::size_t>(found - headers.begin());
           RmsSignal signal;
           signal.name = QStringLiteral("Current RMS · A · %1")
-                            .arg(humanReadableSignalName(header, spec, false));
+                            .arg(signalNames.humanReadableSignalName(header, false));
           signal.unit = QStringLiteral("A");
           signal.combinedPhaseMagnitude = true;
-          signal.scale = 1.0;
+          // The scalar load logger records one phase; the combined magnitude
+          // is sqrt(3) times that phase's RMS.
+          signal.scale = 1.0 / std::sqrt(3.0);
           signal.columns.fill(index);
           signal.windowSize = windowSize;
           signal.window.resize(windowSize);
@@ -987,10 +985,10 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
             RmsSignal perUnit;
             perUnit.name =
                 QStringLiteral("Current RMS · pu · %1")
-                    .arg(humanReadableSignalName(header, spec, false));
+                    .arg(signalNames.humanReadableSignalName(header, false));
             perUnit.unit = QStringLiteral("pu");
             perUnit.combinedPhaseMagnitude = true;
-            perUnit.scale = baseCurrent;
+            perUnit.scale = baseCurrent / std::sqrt(3.0);
             perUnit.columns.fill(index);
             perUnit.windowSize = windowSize;
             perUnit.window.resize(windowSize);

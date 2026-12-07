@@ -45,6 +45,8 @@ option(DPSIM_BUILD_DOC         "Build documentation" ON)
 option(DPSIM_BUILD_GUI         "Build the experimental Qt 6 desktop GUI" OFF)
 option(DPSIM_GUI_BUNDLE_SHARED_DPSIM
 	"Build DPsim as one shared library for the macOS GUI app bundle" OFF)
+option(DPSIM_GUI_BUNDLE_CXX_EXAMPLES
+	"Bundle standalone C++ examples inside the GUI app" OFF)
 option(DPSIM_GUI_ENABLE_QML_TESTS "Enable GUI QML interaction verification" OFF)
 option(DPSIM_GUI_ENABLE_QML_PROFILING
 	"Enable the local QML Profiler endpoint in the GUI" OFF)

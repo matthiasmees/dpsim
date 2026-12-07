@@ -228,6 +228,10 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
   const QVariantList cimEntries = GuiCimDemoCatalog::networkLibraryEntries();
   for (const QVariant &value : cimEntries) {
     const QVariantMap entry = value.toMap();
+    if (entry.value(QStringLiteral("isCimTestArchive")).toBool()) {
+      result.push_back(entry);
+      continue;
+    }
     const QString demoId = entry.value(QStringLiteral("cimDemoId")).toString();
     cimPreviews.insert(demoId, entry);
   }

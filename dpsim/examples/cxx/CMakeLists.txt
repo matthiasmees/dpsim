@@ -368,15 +368,18 @@ file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 
 if(DPSIM_BUILD_GUI)
 	if(APPLE)
-		# Keep standalone C++ examples inside the app bundle so the packaged GUI
-		# works independently of the install prefix and Homebrew paths.
+		# Keep standalone C++ examples inside the app bundle only when requested.
+		# Otherwise, the installed app can use the examples from its local build
+		# tree while keeping the bundle focused on the GUI runtime and case data.
 		set(DPSIM_GUI_CXX_EXAMPLES_DESTINATION
 			dpsim-gui.app/Contents/Helpers/cxx-examples)
 		set(DPSIM_GUI_CXX_MANIFEST_DESTINATION
 			dpsim-gui.app/Contents/Resources)
-		install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
-			RUNTIME DESTINATION ${DPSIM_GUI_CXX_EXAMPLES_DESTINATION}
-			COMPONENT DPsimGUI)
+		if(DPSIM_GUI_BUNDLE_CXX_EXAMPLES)
+			install(TARGETS ${DPSIM_GUI_CXX_TARGETS}
+				RUNTIME DESTINATION ${DPSIM_GUI_CXX_EXAMPLES_DESTINATION}
+				COMPONENT DPsimGUI)
+		endif()
 		install(FILES "${PROJECT_BINARY_DIR}/dpsim-cxx-examples-$<CONFIG>.json"
 			DESTINATION ${DPSIM_GUI_CXX_MANIFEST_DESTINATION}
 			RENAME dpsim-cxx-examples.json
@@ -391,19 +394,21 @@ if(DPSIM_BUILD_GUI)
 			RENAME dpsim-cxx-examples.json
 			COMPONENT DPsimGUI)
 	endif()
-	foreach(TARGET IN LISTS DPSIM_GUI_CXX_TARGETS)
-		get_target_property(SOURCE ${TARGET} DPSIM_GUI_SOURCE)
-		get_filename_component(SOURCE_DIRECTORY "${SOURCE}" DIRECTORY)
-		if(APPLE)
-			install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
-				DESTINATION "dpsim-gui.app/Contents/Resources/dpsim/cxx/${SOURCE_DIRECTORY}"
-				COMPONENT DPsimGUI)
-		else()
-			install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
-				DESTINATION "${CMAKE_INSTALL_DATADIR}/dpsim/cxx/${SOURCE_DIRECTORY}"
-				COMPONENT DPsimGUI)
-		endif()
-	endforeach()
+	if(NOT APPLE OR DPSIM_GUI_BUNDLE_CXX_EXAMPLES)
+		foreach(TARGET IN LISTS DPSIM_GUI_CXX_TARGETS)
+			get_target_property(SOURCE ${TARGET} DPSIM_GUI_SOURCE)
+			get_filename_component(SOURCE_DIRECTORY "${SOURCE}" DIRECTORY)
+			if(APPLE)
+				install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
+					DESTINATION "dpsim-gui.app/Contents/Resources/dpsim/cxx/${SOURCE_DIRECTORY}"
+					COMPONENT DPsimGUI)
+			else()
+				install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
+					DESTINATION "${CMAKE_INSTALL_DATADIR}/dpsim/cxx/${SOURCE_DIRECTORY}"
+					COMPONENT DPsimGUI)
+			endif()
+		endforeach()
+	endif()
 endif()
 
 foreach(TEST_SOURCE ${TEST_SOURCES})

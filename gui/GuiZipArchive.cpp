@@ -27,8 +27,9 @@ constexpr quint64 MaximumArchiveBytes = 1024ull * 1024ull * 1024ull;
 constexpr quint64 MaximumCentralDirectoryBytes = 16ull * 1024ull * 1024ull;
 constexpr quint32 MaximumArchiveEntries = 8192;
 constexpr quint32 MaximumProfileEntries = 2048;
-constexpr quint64 MaximumProfileBytes = 64ull * 1024ull * 1024ull;
-constexpr quint64 MaximumTotalProfileBytes = 256ull * 1024ull * 1024ull;
+constexpr quint64 MaximumProfileBytes = 128ull * 1024ull * 1024ull;
+constexpr quint64 MaximumTotalProfileBytes = 512ull * 1024ull * 1024ull;
+constexpr int MaximumNestedArchiveDepth = 2;
 
 [[noreturn]] void fail(const QString &message) {
   throw std::runtime_error(message.toStdString());
@@ -86,7 +87,7 @@ QString safeProfilePath(const QByteArray &nameBytes, bool utf8) {
 QByteArray inflateRaw(const QByteArray &compressed, quint32 expectedSize) {
   if (expectedSize > MaximumProfileBytes)
     fail(QStringLiteral(
-        "A CGMES profile exceeds the 64 MiB uncompressed limit."));
+        "A CGMES profile exceeds the 128 MiB uncompressed limit."));
   QByteArray output;
   output.reserve(static_cast<qsizetype>(expectedSize));
   z_stream stream{};
@@ -107,7 +108,7 @@ QByteArray inflateRaw(const QByteArray &compressed, quint32 expectedSize) {
         static_cast<qsizetype>(MaximumProfileBytes)) {
       inflateEnd(&stream);
       fail(QStringLiteral(
-          "A CGMES profile exceeds the 64 MiB uncompressed limit."));
+          "A CGMES profile exceeds the 128 MiB uncompressed limit."));
     }
     output.append(chunk.constData(), produced);
   }
@@ -121,6 +122,7 @@ QByteArray inflateRaw(const QByteArray &compressed, quint32 expectedSize) {
 
 struct Entry {
   QString path;
+  bool nestedArchive = false;
   quint16 flags = 0;
   quint16 method = 0;
   quint32 crc = 0;
@@ -199,7 +201,8 @@ QStringList profileEntries(QFile &archive, quint64 fileSize,
         safeProfilePath(nameBytes, readU16(directory, offset + 8) & Utf8Flag);
     if (!directoryEntry &&
         (path.endsWith(QStringLiteral(".xml"), Qt::CaseInsensitive) ||
-         path.endsWith(QStringLiteral(".rdf"), Qt::CaseInsensitive)))
+         path.endsWith(QStringLiteral(".rdf"), Qt::CaseInsensitive) ||
+         path.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)))
       paths.push_back(path);
     cursor += recordLength;
   }
@@ -244,13 +247,17 @@ QList<Entry> readProfileEntries(QFile &archive, quint64 fileSize) {
         !directoryEntry &&
         (path.endsWith(QStringLiteral(".xml"), Qt::CaseInsensitive) ||
          path.endsWith(QStringLiteral(".rdf"), Qt::CaseInsensitive));
-    if (isProfile) {
+    const bool isNestedArchive =
+        !directoryEntry && path.endsWith(QStringLiteral(".zip"),
+                                          Qt::CaseInsensitive);
+    if (isProfile || isNestedArchive) {
       if (uniquePaths.contains(path))
         fail(QStringLiteral(
             "The ZIP archive contains duplicate profile paths."));
       uniquePaths.insert(path);
       Entry entry;
       entry.path = path;
+      entry.nestedArchive = isNestedArchive;
       entry.flags = readU16(tail, offset + 8);
       entry.method = readU16(tail, offset + 10);
       entry.crc = readU32(tail, offset + 16);
@@ -276,10 +283,10 @@ QByteArray extractEntry(QFile &archive, quint64 fileSize, const Entry &entry) {
     fail(QStringLiteral("Encrypted ZIP profiles are not supported."));
   if (entry.uncompressedSize > MaximumProfileBytes)
     fail(QStringLiteral(
-        "A CGMES profile exceeds the 64 MiB uncompressed limit."));
+        "A CGMES profile exceeds the 128 MiB uncompressed limit."));
   if (entry.compressedSize > MaximumProfileBytes + 1024 * 1024)
     fail(
-        QStringLiteral("A compressed CGMES profile exceeds the 65 MiB limit."));
+        QStringLiteral("A compressed CGMES profile exceeds the 129 MiB limit."));
   if (entry.method != StoredMethod && entry.method != DeflateMethod)
     fail(QStringLiteral(
         "A CGMES profile uses an unsupported ZIP compression method."));
@@ -311,8 +318,10 @@ QByteArray extractEntry(QFile &archive, quint64 fileSize, const Entry &entry) {
 
 } // namespace
 
-QStringList extractCimProfiles(const QString &archivePath,
-                               const QString &destination) {
+namespace {
+QStringList extractCimProfilesRecursive(const QString &archivePath,
+                                        const QString &destination, int depth,
+                                        quint64 &totalProfileBytes) {
   QFile archive(archivePath);
   if (!archive.open(QIODevice::ReadOnly))
     fail(QStringLiteral("Could not read the ZIP archive: %1")
@@ -321,13 +330,11 @@ QStringList extractCimProfiles(const QString &archivePath,
   if (fileSize > MaximumArchiveBytes)
     fail(QStringLiteral("The ZIP archive exceeds the 1 GiB size limit."));
   const QList<Entry> entries = readProfileEntries(archive, fileSize);
-  quint64 totalSize = 0;
+  if (entries.isEmpty())
+    fail(QStringLiteral("The ZIP archive contains no XML/RDF profiles or "
+                        "nested CIM archives."));
   QStringList extractedPaths;
   for (const Entry &entry : entries) {
-    if (entry.uncompressedSize > MaximumTotalProfileBytes - totalSize)
-      fail(QStringLiteral(
-          "CGMES profiles in this ZIP exceed the 256 MiB total limit."));
-    totalSize += entry.uncompressedSize;
     const QByteArray contents = extractEntry(archive, fileSize, entry);
     const QString outputPath = QDir(destination).filePath(entry.path);
     const QFileInfo outputInfo(outputPath);
@@ -344,15 +351,39 @@ QStringList extractCimProfiles(const QString &archivePath,
           QStringLiteral("A CGMES profile path escapes its temporary folder."));
     if (!QDir().mkpath(outputInfo.absolutePath()))
       fail(QStringLiteral(
-          "Could not create a folder for extracted CGMES profiles."));
+          "Could not create a folder for extracted CIM archive contents."));
     QFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
         output.write(contents) != contents.size())
-      fail(QStringLiteral("Could not write an extracted CGMES profile: %1")
+      fail(QStringLiteral("Could not write extracted CIM archive content: %1")
                .arg(output.errorString()));
-    extractedPaths.push_back(outputPath);
+    output.close();
+    if (entry.nestedArchive) {
+      if (depth >= MaximumNestedArchiveDepth)
+        fail(QStringLiteral("Nested CIM archives exceed the supported depth."));
+      const QString nestedDestination = outputPath + QStringLiteral(".profiles");
+      const QStringList nestedProfiles = extractCimProfilesRecursive(
+          outputPath, nestedDestination, depth + 1, totalProfileBytes);
+      extractedPaths.append(nestedProfiles);
+      QFile::remove(outputPath);
+    } else {
+      if (entry.uncompressedSize > MaximumTotalProfileBytes -
+                                       totalProfileBytes)
+        fail(QStringLiteral(
+            "CIM profiles in this archive exceed the 512 MiB total limit."));
+      totalProfileBytes += entry.uncompressedSize;
+      extractedPaths.push_back(outputPath);
+    }
   }
   return extractedPaths;
+}
+} // namespace
+
+QStringList extractCimProfiles(const QString &archivePath,
+                               const QString &destination) {
+  quint64 totalProfileBytes = 0;
+  return extractCimProfilesRecursive(archivePath, destination, 0,
+                                    totalProfileBytes);
 }
 
 } // namespace GuiZipArchive

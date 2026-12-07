@@ -51,6 +51,10 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
   pf.setFinalTime(0.01);
   pf.setDomain(Domain::SP);
   pf.setSolverType(Solver::Type::NRP);
+  // Dynamic DP/EMT runs initialize from a PF solve too. Keep this path on the
+  // sparse solver for the same large imported grids as standalone PF runs.
+  pf.setPFSolverUseSparse(true);
+  pf.setZeroSkipping(true);
   pf.run();
   QVariantList pfLabels, pfVoltage, pfActive, pfReactive;
   bool pfConverged = true;

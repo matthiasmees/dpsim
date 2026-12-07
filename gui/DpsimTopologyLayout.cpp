@@ -186,11 +186,21 @@ QVariantMap DpsimTopologyLayout::renderLayout(const QString &templateId,
   QVariantMap layoutConfiguration = configuration;
   if (templateId == QStringLiteral("ieee9-pf"))
     layoutConfiguration.remove(QStringLiteral("buses"));
-  const QVariantMap result = DpsimTopologyGridLayout::render(
+  try {
+    const QVariantMap result = DpsimTopologyGridLayout::render(
+        layoutConfiguration, canvasWidth, canvasHeight);
+    if (!result.value(QStringLiteral("positions")).toMap().isEmpty())
+      return result;
+  } catch (const std::exception &) {
+    // Imported CGMES equipment may have overlapping or incomplete graphical
+    // constraints. Preserve a deterministic editable overview even when the
+    // detailed obstacle router cannot find a collision-free route.
+  }
+  const QVariantMap overview = DpsimTopologyGridLayout::renderOverview(
       layoutConfiguration, canvasWidth, canvasHeight);
-  if (result.value(QStringLiteral("positions")).toMap().isEmpty())
-    throw std::runtime_error("Graphviz produced no editable layout positions.");
-  return result;
+  if (overview.value(QStringLiteral("positions")).toMap().isEmpty())
+    throw std::runtime_error("Topology layout produced no editable positions.");
+  return overview;
 #endif
 }
 

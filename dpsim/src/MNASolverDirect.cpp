@@ -130,8 +130,19 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
   mBaseSystemMatrix.setZero();
   for (auto statElem : mMNAComponents)
     statElem->mnaApplySystemMatrixStamp(mBaseSystemMatrix);
-  SPDLOG_LOGGER_INFO(mSLog, "Base matrix with only static elements: {}",
-                     Logger::matrixToString(mBaseSystemMatrix));
+  // Sparse matrices are formatted as dense text by matrixToString, so cap the
+  // detailed log to small systems even when INFO is enabled. Large grids get
+  // a compact shape/sparsity summary instead of allocating gigabytes of text.
+  if (mSLog->should_log(spdlog::level::info)) {
+    if (mBaseSystemMatrix.rows() <= 80)
+      SPDLOG_LOGGER_INFO(mSLog, "Base matrix with only static elements: {}",
+                         Logger::matrixToString(mBaseSystemMatrix));
+    else
+      SPDLOG_LOGGER_INFO(mSLog,
+                         "Base matrix: {}x{}, {} nonzero entries",
+                         mBaseSystemMatrix.rows(), mBaseSystemMatrix.cols(),
+                         mBaseSystemMatrix.nonZeros());
+  }
   mSLog->flush();
 
   // Continue from base matrix
@@ -166,8 +177,18 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
   for (auto statElem : mMNAComponents)
     statElem->mnaApplySystemMatrixStamp(mBaseSystemMatrix);
 
-  SPDLOG_LOGGER_INFO(mSLog, "Initial system matrix with variable elements {}",
-                     Logger::matrixToString(mVariableSystemMatrix));
+  if (mSLog->should_log(spdlog::level::info)) {
+    if (mVariableSystemMatrix.rows() <= 80)
+      SPDLOG_LOGGER_INFO(mSLog,
+                         "Initial system matrix with variable elements {}",
+                         Logger::matrixToString(mVariableSystemMatrix));
+    else
+      SPDLOG_LOGGER_INFO(mSLog,
+                         "Initial system matrix: {}x{}, {} nonzero entries",
+                         mVariableSystemMatrix.rows(),
+                         mVariableSystemMatrix.cols(),
+                         mVariableSystemMatrix.nonZeros());
+  }
   /* TODO: find replacement for flush() */
   mSLog->flush();
 
@@ -761,6 +782,8 @@ void MnaSolverDirect<VarType>::solveWithHarmonics(Real time, Int timeStepCount,
 }
 
 template <typename VarType> void MnaSolverDirect<VarType>::logSystemMatrices() {
+  if (!mSLog->should_log(spdlog::level::info))
+    return;
   if (mFrequencyParallel) {
     for (UInt i = 0; i < mSwitchedMatrices[std::bitset<SWITCH_NUM>(0)].size();
          ++i) {
@@ -776,10 +799,23 @@ template <typename VarType> void MnaSolverDirect<VarType>::logSystemMatrices() {
 
   } else if (mSystemMatrixRecomputationEnabled) {
     SPDLOG_LOGGER_INFO(mSLog, "Summarizing matrices: ");
-    SPDLOG_LOGGER_INFO(mSLog, "Base matrix with only static elements: {}",
-                       Logger::matrixToString(mBaseSystemMatrix));
-    SPDLOG_LOGGER_INFO(mSLog, "Initial system matrix with variable elements {}",
-                       Logger::matrixToString(mVariableSystemMatrix));
+    if (mBaseSystemMatrix.rows() <= 80)
+      SPDLOG_LOGGER_INFO(mSLog, "Base matrix with only static elements: {}",
+                         Logger::matrixToString(mBaseSystemMatrix));
+    else
+      SPDLOG_LOGGER_INFO(mSLog, "Base matrix: {}x{}, {} nonzero entries",
+                         mBaseSystemMatrix.rows(), mBaseSystemMatrix.cols(),
+                         mBaseSystemMatrix.nonZeros());
+    if (mVariableSystemMatrix.rows() <= 80)
+      SPDLOG_LOGGER_INFO(mSLog,
+                         "Initial system matrix with variable elements {}",
+                         Logger::matrixToString(mVariableSystemMatrix));
+    else
+      SPDLOG_LOGGER_INFO(mSLog,
+                         "Initial system matrix: {}x{}, {} nonzero entries",
+                         mVariableSystemMatrix.rows(),
+                         mVariableSystemMatrix.cols(),
+                         mVariableSystemMatrix.nonZeros());
     SPDLOG_LOGGER_INFO(mSLog, "Right side vector: {}",
                        Logger::matrixToString(mRightSideVector));
   } else {

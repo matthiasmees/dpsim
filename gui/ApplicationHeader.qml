@@ -99,6 +99,15 @@ Rectangle {
 						}
 						MenuItem { text: "Save As…"; onTriggered: dialogs.saveAs.open() }
 						MenuSeparator {}
+						MenuItem { objectName: "importGridMenuItem"; text: "Import grid / CIM…"; onTriggered: dialogs.importCim.open() }
+						MenuItem { objectName: "importDpsimCppMenuItem"; text: "Import DPsim C++…"; onTriggered: dialogs.importCpp.open() }
+						MenuItem {
+							objectName: "exportCimMenuItem"
+							text: controller.cimExporting ? "Exporting CIM network…" : "Export current network as CIM…"
+							enabled: !controller.cimExporting
+							onTriggered: dialogs.exportCim.open()
+						}
+						MenuSeparator {}
 						MenuItem { objectName: "exportCppMenuItem"; text: "Export to C++…"; onTriggered: dialogs.exportCpp.open() }
 					}
 				}
@@ -134,23 +143,6 @@ Rectangle {
 						MenuItem { action: actions.zoomIn; text: actions.zoomIn.text + "\t" + shortcutHints.zoomIn.nativeText }
 						MenuItem { action: actions.zoomOut; text: actions.zoomOut.text + "\t" + shortcutHints.zoomOut.nativeText }
 						MenuItem { action: actions.resetZoom; text: actions.resetZoom.text + "\t" + shortcutHints.resetZoom.nativeText }
-					}
-				}
-				ToolButton {
-					objectName: "simulationMenuButton"
-					text: "Simulation ▾"
-					onClicked: simulationMenuPopup.open()
-					Menu {
-						id: simulationMenuPopup
-						objectName: "simulationMenu"
-						MenuItem { objectName: "importGridMenuItem"; text: "Import grid…"; onTriggered: dialogs.importCim.open() }
-						MenuItem { objectName: "importDpsimCppMenuItem"; text: "Import DPsim C++…"; onTriggered: dialogs.importCpp.open() }
-						MenuItem {
-							objectName: "exportCimMenuItem"
-							text: controller.cimExporting ? "Exporting CIM network…" : "Export current network as CIM…"
-							enabled: !controller.cimExporting
-							onTriggered: dialogs.exportCim.open()
-						}
 					}
 				}
 				Button { objectName: "eventsPanelButton"; text: "Events"; highlighted: applicationHeader.eventsPanelOpen; onClicked: { if (dialogs.events.visible) dialogs.events.close(); else { dialogs.settings.close(); dialogs.logging.close(); dialogs.events.open() } } }

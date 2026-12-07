@@ -173,6 +173,24 @@ private slots:
     QCOMPARE(extracted.readAll(), profile);
   }
 
+  void extractsProfilesFromNestedCimArchives() {
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    const QByteArray profile("<rdf:RDF>nested profile</rdf:RDF>");
+    const QByteArray innerArchive =
+        makeZip({{"EQ/Equipment.xml", profile, 8}});
+    const QString archivePath = writeArchive(
+        temporary, makeZip({{"nested/test-case.zip", innerArchive, 0}}));
+    QVERIFY(!archivePath.isEmpty());
+    const QString destination = temporary.filePath(QStringLiteral("out"));
+    const QStringList paths =
+        GuiZipArchive::extractCimProfiles(archivePath, destination);
+    QCOMPARE(paths.size(), 1);
+    QFile extracted(paths.first());
+    QVERIFY(extracted.open(QIODevice::ReadOnly));
+    QCOMPARE(extracted.readAll(), profile);
+  }
+
   void rejectsTraversalAndCorruptProfiles() {
     QTemporaryDir temporary;
     QVERIFY(temporary.isValid());

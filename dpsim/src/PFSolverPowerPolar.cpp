@@ -437,18 +437,22 @@ void PFSolverPowerPolar::calculateNodalInjection() {
 
 Real PFSolverPowerPolar::P(UInt k) {
   Real val = 0.0;
-  for (UInt j = 0; j < mSystem.mNodes.size(); ++j) {
-    val += sol_V.coeff(j) * (G(k, j) * cos(sol_D.coeff(k) - sol_D.coeff(j)) +
-                             B(k, j) * sin(sol_D.coeff(k) - sol_D.coeff(j)));
+  for (CPS::SparseMatrixCompRow::InnerIterator it(mY, k); it; ++it) {
+    const UInt j = static_cast<UInt>(it.col());
+    const Real angle = sol_D.coeff(k) - sol_D.coeff(j);
+    val += sol_V.coeff(j) *
+           (it.value().real() * cos(angle) + it.value().imag() * sin(angle));
   }
   return sol_V.coeff(k) * val;
 }
 
 Real PFSolverPowerPolar::Q(UInt k) {
   Real val = 0.0;
-  for (UInt j = 0; j < mSystem.mNodes.size(); ++j) {
-    val += sol_V.coeff(j) * (G(k, j) * sin(sol_D.coeff(k) - sol_D.coeff(j)) -
-                             B(k, j) * cos(sol_D.coeff(k) - sol_D.coeff(j)));
+  for (CPS::SparseMatrixCompRow::InnerIterator it(mY, k); it; ++it) {
+    const UInt j = static_cast<UInt>(it.col());
+    const Real angle = sol_D.coeff(k) - sol_D.coeff(j);
+    val += sol_V.coeff(j) *
+           (it.value().real() * sin(angle) - it.value().imag() * cos(angle));
   }
   return sol_V.coeff(k) * val;
 }

@@ -26,6 +26,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QRegularExpression>
+#include <QQueue>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
@@ -41,6 +42,135 @@
 
 using DpsimTopologyLayoutModel::LayoutDevice;
 using DpsimTopologyLayoutModel::LayoutTopologyInput;
+
+namespace {
+// Keep very large imported grids interactive. The detailed SVG collision and
+// obstacle router is intended for editable diagrams; its all-pairs geometry
+// work is disproportionate for thousands of buses. This layered overview is
+// deterministic, linear in the topology size, and still emits a routed
+// connection from every device terminal to its bus.
+QVariantMap layeredOverviewLayout(const LayoutTopologyInput &topology,
+                                  double requestedWidth,
+                                  double requestedHeight) {
+  constexpr double layerSpacing = 320.0;
+  constexpr double rowSpacing = 180.0;
+  constexpr double componentOffset = 120.0;
+  QMap<QString, QStringList> adjacency;
+  for (const QString &busId : topology.busIds)
+    adjacency.insert(busId, {});
+  for (const LayoutDevice &device : topology.devices) {
+    if (!device.from.isEmpty() && !device.to.isEmpty() &&
+        device.from != device.to && adjacency.contains(device.from) &&
+        adjacency.contains(device.to)) {
+      adjacency[device.from].push_back(device.to);
+      adjacency[device.to].push_back(device.from);
+    }
+  }
+  for (auto it = adjacency.begin(); it != adjacency.end(); ++it) {
+    auto &neighbors = it.value();
+    std::sort(neighbors.begin(), neighbors.end());
+    neighbors.erase(std::unique(neighbors.begin(), neighbors.end()),
+                    neighbors.end());
+  }
+
+  QMap<QString, int> depth;
+  QMap<int, QStringList> layers;
+  QStringList roots = topology.busIds;
+  std::sort(roots.begin(), roots.end());
+  for (const QString &root : roots) {
+    if (depth.contains(root))
+      continue;
+    QQueue<QString> queue;
+    depth.insert(root, 0);
+    queue.enqueue(root);
+    while (!queue.isEmpty()) {
+      const QString current = queue.dequeue();
+      for (const QString &neighbor : adjacency.value(current)) {
+        if (depth.contains(neighbor))
+          continue;
+        depth.insert(neighbor, depth.value(current) + 1);
+        queue.enqueue(neighbor);
+      }
+    }
+  }
+  for (const QString &busId : roots)
+    layers[depth.value(busId)].push_back(busId);
+  int maxRows = 1;
+  int maxDepth = 0;
+  for (auto it = layers.begin(); it != layers.end(); ++it) {
+    std::sort(it.value().begin(), it.value().end());
+    maxRows = std::max(maxRows, static_cast<int>(it.value().size()));
+    maxDepth = std::max(maxDepth, it.key());
+  }
+  const double width = std::max(requestedWidth,
+                                (maxDepth + 1) * layerSpacing + 240.0);
+  const double height = std::max(requestedHeight, maxRows * rowSpacing + 240.0);
+  QMap<QString, QPointF> busPoints;
+  for (auto it = layers.cbegin(); it != layers.cend(); ++it) {
+    const double layerHeight = (it.value().size() - 1) * rowSpacing;
+    for (qsizetype row = 0; row < it.value().size(); ++row)
+      busPoints.insert(it.value().at(row),
+                       QPointF(120.0 + it.key() * layerSpacing,
+                               (height - layerHeight) * 0.5 + row * rowSpacing));
+  }
+
+  QVariantMap positions;
+  for (auto it = busPoints.cbegin(); it != busPoints.cend(); ++it)
+    positions.insert(QStringLiteral("bus:") + it.key(),
+                     QVariantMap{{QStringLiteral("x"), it.value().x() / width},
+                                 {QStringLiteral("y"), it.value().y() / height},
+                                 {QStringLiteral("rotationDeg"), 0}});
+  QVariantMap routes;
+  QMap<QString, int> terminalLanes;
+  for (const LayoutDevice &device : topology.devices) {
+    QStringList terminals;
+    if (!device.from.isEmpty() && busPoints.contains(device.from))
+      terminals.push_back(device.from);
+    if (!device.to.isEmpty() && device.to != device.from &&
+        busPoints.contains(device.to))
+      terminals.push_back(device.to);
+    if (terminals.isEmpty() && !device.bus.isEmpty() &&
+        busPoints.contains(device.bus))
+      terminals.push_back(device.bus);
+    if (terminals.isEmpty())
+      continue;
+    QPointF componentPoint;
+    if (terminals.size() > 1) {
+      componentPoint = (busPoints.value(terminals[0]) +
+                        busPoints.value(terminals[1])) * 0.5;
+    } else {
+      const QString &bus = terminals.front();
+      const int lane = terminalLanes[bus]++;
+      componentPoint = busPoints.value(bus) +
+                       QPointF(componentOffset, (lane % 5 - 2) * 34.0);
+    }
+    positions.insert(QStringLiteral("component:") + device.id,
+                     QVariantMap{{QStringLiteral("x"), componentPoint.x() / width},
+                                 {QStringLiteral("y"), componentPoint.y() / height},
+                                 {QStringLiteral("rotationDeg"), 0}});
+    for (const QString &bus : terminals) {
+      const QPointF busPoint = busPoints.value(bus);
+      const double bendX = (busPoint.x() + componentPoint.x()) * 0.5;
+      QVariantList path;
+      path << QVariantMap{{QStringLiteral("x"), busPoint.x() / width},
+                          {QStringLiteral("y"), busPoint.y() / height}}
+           << QVariantMap{{QStringLiteral("x"), bendX / width},
+                          {QStringLiteral("y"), busPoint.y() / height}}
+           << QVariantMap{{QStringLiteral("x"), bendX / width},
+                          {QStringLiteral("y"), componentPoint.y() / height}}
+           << QVariantMap{{QStringLiteral("x"), componentPoint.x() / width},
+                          {QStringLiteral("y"), componentPoint.y() / height}};
+      routes.insert(device.id + QLatin1Char('|') + bus, path);
+    }
+  }
+  return {{QStringLiteral("positions"), positions},
+          {QStringLiteral("routes"), routes},
+          {QStringLiteral("canvasWidth"), width},
+          {QStringLiteral("canvasHeight"), height},
+          {QStringLiteral("gridSpacing"), 10.0},
+          {QStringLiteral("minimumClearance"), 20.0}};
+}
+} // namespace
 
 namespace {
 #ifdef WITH_GRAPHVIZ
@@ -64,6 +194,8 @@ QVariantMap graphvizGridLayout(const QVariantMap &configuration,
   const QVector<LayoutDevice> &devices = topology.devices;
   if (busIds.isEmpty())
     return {};
+  if (busIds.size() > 1000 || devices.size() > 3000)
+    return layeredOverviewLayout(topology, requestedWidth, requestedHeight);
   QMap<QString, double> busbarLengths;
   for (const QString &id : busIds) {
     // Every IEC bus has fixed terminals at the midpoint of its long edges.
@@ -280,4 +412,10 @@ QVariantMap DpsimTopologyGridLayout::render(const QVariantMap &configuration,
   Q_UNUSED(height);
   return {};
 #endif
+}
+
+QVariantMap DpsimTopologyGridLayout::renderOverview(
+    const QVariantMap &configuration, double width, double height) {
+  return layeredOverviewLayout(DpsimTopologyInputBuilder::build(configuration),
+                               width, height);
 }

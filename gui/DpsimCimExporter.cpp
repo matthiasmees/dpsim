@@ -299,10 +299,11 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
                 id);
     writeMrid(branch, id);
     writeIdentifiedName(branch, id);
-    xml.writeEndElement();
-    const QString terminal1 = terminal(id, from, 1);
-    const QString terminal2 = terminal(id, to, 2);
+    QString terminal1, terminal2;
     if (transformer) {
+      xml.writeEndElement();
+      terminal1 = terminal(id, from, 1);
+      terminal2 = terminal(id, to, 2);
       const double rated =
           branch.value(QStringLiteral("ratedPowerVA"), 100e6).toDouble() / 1e6;
       const double r =
@@ -316,7 +317,11 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
       const double toV =
           branch.value(QStringLiteral("nominalVoltageSecondaryV"), 20000.0)
               .toDouble();
-      const double windingRatio = fromV / toV;
+      const double windingRatedFromV = branch.value(
+          QStringLiteral("windingRatedVoltagePrimaryV"), fromV).toDouble();
+      const double windingRatedToV = branch.value(
+          QStringLiteral("windingRatedVoltageSecondaryV"), toV).toDouble();
+      const double windingRatio = windingRatedFromV / windingRatedToV;
       const double tapFactor =
           windingRatio > 0.0
               ? branch.value(QStringLiteral("ratioAbs"), windingRatio)
@@ -347,19 +352,20 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
                     phaseTapChangerId);
         value(QStringLiteral("PowerTransformerEnd.endNumber"), i);
         value(QStringLiteral("PowerTransformerEnd.ratedU"),
-              (i == 1 ? fromV : toV) / 1000.0);
+              (i == 1 ? windingRatedFromV : windingRatedToV) / 1000.0);
         value(QStringLiteral("PowerTransformerEnd.ratedS"), rated);
         value(QStringLiteral("PowerTransformerEnd.r"), r);
         value(QStringLiteral("PowerTransformerEnd.x"), x);
         xml.writeEndElement();
       }
       if (hasTapChanger) {
-        const int tapPosition = qRound((tapFactor - 1.0) * 1000.0);
+        const int tapPosition = tapFactor >= 1.0 ? 1 : -1;
         beginObject(QStringLiteral("RatioTapChanger"), tapChangerId);
         value(QStringLiteral("TapChanger.neutralStep"), 0);
         value(QStringLiteral("TapChanger.normalStep"), 0);
         value(QStringLiteral("TapChanger.step"), tapPosition);
-        value(QStringLiteral("RatioTapChanger.stepVoltageIncrement"), 0.1);
+        value(QStringLiteral("RatioTapChanger.stepVoltageIncrement"),
+              std::abs(tapFactor - 1.0) * 100.0);
         xml.writeEndElement();
       }
       if (hasPhaseTapChanger) {
@@ -383,7 +389,10 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
             2.0 * 3.14159265358979323846 * frequency *
                 branch.value(QStringLiteral("capacitanceF"), 0.0).toDouble());
       value(QStringLiteral("ACLineSegment.gch"),
-            branch.value(QStringLiteral("conductanceS"), 1e-6).toDouble());
+            branch.value(QStringLiteral("conductanceS"), 0.0).toDouble());
+      xml.writeEndElement();
+      terminal1 = terminal(id, from, 1);
+      terminal2 = terminal(id, to, 2);
     }
     return true;
   };

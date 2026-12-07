@@ -264,6 +264,12 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(0.01);
   simulation.setDomain(Domain::SP);
   simulation.setSolverType(Solver::Type::NRP);
+  // Imported CIM grids can contain several thousand buses. DPsim's default
+  // polar PF solver visits every Jacobian entry, even when the network is
+  // sparse. Use the sparse Jacobian with topology-based zero skipping so PF
+  // work scales with connected branches rather than bus-count squared.
+  simulation.setPFSolverUseSparse(true);
+  simulation.setZeroSkipping(true);
   simulation.run();
   bool hasPowerFlowSolver = false;
   bool powerFlowConverged = true;

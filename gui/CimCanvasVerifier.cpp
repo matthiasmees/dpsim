@@ -73,15 +73,30 @@ int run(QObject *root, GuiController &controller,
     const int flagIndex =
         arguments.indexOf(QStringLiteral("--verify-cim-canvas"));
     QVariantList files;
+    bool archiveInput = false;
     for (int i = flagIndex + 1; i < arguments.size(); ++i) {
       if (arguments[i].startsWith(QLatin1Char('-')))
         break;
       files.push_back(QUrl::fromLocalFile(arguments[i]));
+      archiveInput = archiveInput ||
+                     arguments[i].endsWith(QStringLiteral(".zip"),
+                                           Qt::CaseInsensitive);
     }
     if (files.isEmpty())
       throw std::runtime_error(
-          "Pass the real CIM/CGMES profile XML files to this canvas check.");
-    controller.importCimFiles(files);
+          "Pass a CIM/CGMES profile or archive to this canvas check.");
+    QEventLoop importLoop;
+    QObject::connect(&controller, &GuiController::cimImportingChanged,
+                     &importLoop, [&controller, &importLoop]() {
+                       if (!controller.cimImporting())
+                         importLoop.quit();
+                     });
+    QTimer::singleShot(240000, &importLoop, &QEventLoop::quit);
+    controller.importCimFilesAsync(files);
+    if (controller.cimImporting())
+      importLoop.exec();
+    if (controller.cimImporting())
+      throw std::runtime_error("CIM canvas import did not finish in time.");
     if (!controller.errorTitle().isEmpty())
       throw std::runtime_error(controller.errorDetails().toStdString());
     const QVariantMap importedLayout = DpsimTopologyLayout{}.renderLayout(
@@ -194,6 +209,30 @@ int run(QObject *root, GuiController &controller,
         !GuiQmlTestSupport::readNetworkDocumentSnapshot(
             root, "componentBlocksSnapshot", &blocks))
       throw std::runtime_error("Could not read the network document snapshot.");
+    if (archiveInput) {
+      const QVariantMap configuration = controller.configuration();
+      const QVariantList modelBuses =
+          configuration.value(QStringLiteral("buses")).toList();
+      const qsizetype expectedBlocks =
+          configuration.value(QStringLiteral("lines")).toList().size() +
+          configuration.value(QStringLiteral("transformers")).toList().size() +
+          configuration.value(QStringLiteral("loads")).toList().size() +
+          configuration.value(QStringLiteral("generators")).toList().size() +
+          configuration.value(QStringLiteral("shunts")).toList().size() +
+          (configuration.value(QStringLiteral("sourceBus")).toString().isEmpty()
+               ? 0
+               : 1);
+      if (buses.size() != modelBuses.size() ||
+          blocks.size() != expectedBlocks)
+        throw std::runtime_error(
+            "The CIM archive canvas does not display all imported buses and "
+            "equipment.");
+      QTextStream(stdout) << "CIM archive canvas: " << buses.size()
+                          << " buses and " << blocks.size()
+                          << " equipment blocks displayed; topology layout "
+                             "and routes passed\n";
+      return EXIT_SUCCESS;
+    }
     const int captureIndex =
         arguments.indexOf(QStringLiteral("--capture-cim-canvas"));
     if (captureIndex >= 0) {

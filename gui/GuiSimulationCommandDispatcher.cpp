@@ -61,6 +61,8 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
   }
   if (arguments.contains(QStringLiteral("--verify-cim-import")))
     return verifyCimImport(arguments);
+  if (arguments.contains(QStringLiteral("--verify-cim-test-suite")))
+    return verifyCimTestArchiveSuite();
   if (arguments.contains(QStringLiteral("--verify-ssn-rlc-pf")))
     return verifySsnRlcPowerFlow();
   if (const auto result = verifyDpsimSimulationCommands(arguments))

@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include <iostream>
 
@@ -173,6 +174,29 @@ bool projectEntriesFilterMissingFilesAndKeepLegacyModeFallback() {
                "legacy configuration supplies preview buses");
 }
 
+bool cimTestArchivesAppearInTheLibrary() {
+  const QVariantList entries = NetworkLibraryStore::buildEntries(
+      {}, {}, QStringLiteral("emt3-canvas"), {}, {}, false, {});
+  int archiveCount = 0;
+  for (const QVariant &value : entries) {
+    const QVariantMap entry = value.toMap();
+    if (entry.value(QStringLiteral("category")).toString() !=
+        QStringLiteral("CIM Test Archives"))
+      continue;
+    ++archiveCount;
+    if (!check(entry.value(QStringLiteral("isCimTestArchive")).toBool(),
+               "archive entry is marked as a CIM test fixture") ||
+        !check(entry.value(QStringLiteral("fileUrl")).toUrl().isLocalFile(),
+               "archive entry exposes a local import URL") ||
+        !check(entry.value(QStringLiteral("validationStatus")).toString() ==
+                   QStringLiteral("Not run"),
+               "unrun archive remains unvalidated"))
+      return false;
+  }
+  return check(archiveCount == 62,
+               "all supplied ENTSO-E case ZIPs are in the library");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -180,7 +204,8 @@ int main(int argc, char **argv) {
   const bool passed =
       rememberProjectPersistsSummaryAndMovesToFront() &&
       validationHistoryAndProjectEntriesStayConsistent() &&
-      projectEntriesFilterMissingFilesAndKeepLegacyModeFallback();
+      projectEntriesFilterMissingFilesAndKeepLegacyModeFallback() &&
+      cimTestArchivesAppearInTheLibrary();
   if (passed)
     std::cout << "Network Library store tests passed\n";
   return passed ? 0 : 1;

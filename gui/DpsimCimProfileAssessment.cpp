@@ -45,6 +45,7 @@ Assessment inspect(const QMap<QString, DpsimCimRdfReader::Object> &objects,
         assessment.profileUris.push_back(profile);
       const QString normalized = profile.toLower();
       if (normalized.contains(QStringLiteral("coreequipment")) ||
+          normalized.contains(QStringLiteral("equipmentcore")) ||
           normalized.contains(QStringLiteral("/equipment")))
         hasEquipmentProfile = true;
       if (normalized.contains(QStringLiteral("topology")))
@@ -93,9 +94,18 @@ Assessment inspect(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     assessment.warnings.push_back(
         QStringLiteral("no declared SteadyStateHypothesis profile was found"));
   if (assessment.releases.isEmpty()) {
-    assessment.warnings.push_back(
-        QStringLiteral("profile release could not be identified from the "
-                       "declared profile URIs"));
+    // CGMES 2.4.15 profiles commonly use URIs ending in /3/1 or /4/1;
+    // those path numbers identify profile revisions, not the CGMES release.
+    // The RDF namespace is the reliable release discriminator in those
+    // packages.
+    if (observedSchemas.contains(QStringLiteral("CIM16")))
+      assessment.releases.push_back(QStringLiteral("2.4.15"));
+    else if (observedSchemas.contains(QStringLiteral("CIM100")))
+      assessment.releases.push_back(QStringLiteral("3.0"));
+    else
+      assessment.warnings.push_back(
+          QStringLiteral("profile release could not be identified from the "
+                         "declared profile URIs or RDF namespace"));
   } else {
     for (const QString &release : assessment.releases)
       if (release != QStringLiteral("2.4.15") &&

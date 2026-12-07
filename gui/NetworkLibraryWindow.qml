@@ -85,7 +85,7 @@ Window {
 				Layout.fillHeight: true
 				spacing: 6
 				Repeater {
-					model: ["Examples", "My Networks", "Imported Networks"]
+				model: ["Examples", "CIM Test Archives", "My Networks", "Imported Networks"]
 					delegate: Button {
 						Layout.fillWidth: true
 						implicitHeight: 40
@@ -107,7 +107,7 @@ Window {
 					Layout.fillWidth: true
 					color: mutedColor
 					wrapMode: Text.WordWrap
-					text: networkLibraryWindow.networkLibraryCategory === "Examples" ? "Built-in reference and starter networks" : (networkLibraryWindow.networkLibraryCategory === "My Networks" ? "Saved .sim projects opened or created on this computer" : "Networks imported from CGMES profiles")
+					text: networkLibraryWindow.networkLibraryCategory === "Examples" ? "Built-in reference and starter networks" : (networkLibraryWindow.networkLibraryCategory === "CIM Test Archives" ? "ENTSO-E CGMES test cases. Open an archive to import its profiles; validation status is tracked separately." : (networkLibraryWindow.networkLibraryCategory === "My Networks" ? "Saved .sim projects opened or created on this computer" : "Networks imported from CGMES profiles"))
 				}
 				Label {
 					visible: networkLibraryWindow.filteredNetworkLibraryEntries().length === 0
@@ -115,7 +115,7 @@ Window {
 					Layout.fillHeight: true
 					horizontalAlignment: Text.AlignHCenter
 					verticalAlignment: Text.AlignVCenter
-					text: networkLibraryWindow.networkLibrarySearch.length ? "No networks match this search." : (networkLibraryWindow.networkLibraryCategory === "Examples" ? "No example networks are available." : "Saved networks will appear here after you save or open a .sim project.")
+					text: networkLibraryWindow.networkLibrarySearch.length ? "No networks match this search." : (networkLibraryWindow.networkLibraryCategory === "Examples" ? "No example networks are available." : (networkLibraryWindow.networkLibraryCategory === "CIM Test Archives" ? "No ENTSO-E CIM test archives are available." : "Saved networks will appear here after you save or open a .sim project."))
 					color: mutedColor
 					wrapMode: Text.WordWrap
 				}
@@ -248,12 +248,12 @@ Window {
 								Layout.fillWidth: true
 								Layout.fillHeight: true
 								spacing: 5
-								RowLayout { Layout.fillWidth: true; Label { Layout.fillWidth: true; text: modelData.name; color: textColor; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight } Label { text: modelData.category === "Examples" ? "EXAMPLE" : (modelData.category === "Imported Networks" ? "IMPORTED" : "SAVED"); color: accentColor; font.pixelSize: 9; font.weight: Font.Bold } }
+								RowLayout { Layout.fillWidth: true; Label { Layout.fillWidth: true; text: modelData.name; color: textColor; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight } Label { text: modelData.category === "Examples" ? "EXAMPLE" : (modelData.category === "CIM Test Archives" ? "TEST ARCHIVE" : (modelData.category === "Imported Networks" ? "IMPORTED" : "SAVED")); color: accentColor; font.pixelSize: 9; font.weight: Font.Bold } }
 								Label { Layout.fillWidth: true; text: modelData.description || ""; color: mutedColor; font.pixelSize: 10; elide: Text.ElideMiddle }
-								Label { Layout.fillWidth: true; text: modelData.isCimDemo ? modelData.busCount + " buses · " + (modelData.cimDemoId === "ieee9" ? "benchmark" : "built-in CIM demo") + " · available: " + (modelData.availableModes || []).join(" / ") : modelData.busCount + " buses · " + modelData.componentCount + " components · available: " + (modelData.availableModes || []).join(" / "); color: textColor; font.pixelSize: 10; elide: Text.ElideRight }
+								Label { Layout.fillWidth: true; text: modelData.isCimTestArchive ? "Separate CGMES profile archive · import fixture" : (modelData.isCimDemo ? modelData.busCount + " buses · " + (modelData.cimDemoId === "ieee9" ? "benchmark" : "built-in CIM demo") + " · available: " + (modelData.availableModes || []).join(" / ") : modelData.busCount + " buses · " + modelData.componentCount + " components · available: " + (modelData.availableModes || []).join(" / ")); color: textColor; font.pixelSize: 10; elide: Text.ElideRight }
 								Label { Layout.fillWidth: true; text: "Validated: " + ((modelData.validatedModes || []).length ? modelData.validatedModes.join(" / ") : "—") + "   Last status: " + (modelData.validationStatus || "Not run"); color: mutedColor; font.pixelSize: 10; elide: Text.ElideRight }
 							}
-							Button { text: "Open"; enabled: !modelData.current; highlighted: !modelData.current; onClicked: networkLibraryWindow.openEntryRequested(modelData) }
+							Button { text: modelData.isCimTestArchive ? "Import" : "Open"; enabled: !modelData.current; highlighted: !modelData.current; onClicked: networkLibraryWindow.openEntryRequested(modelData) }
 						}
 					}
 				}

@@ -88,9 +88,27 @@ QtObject {
 		} else controller.loadCaseAsync(url)
 	}
 
+	function openFile(url) {
+		var path = String(url).toLowerCase().split(/[?#]/)[0]
+		var extension = path.substring(path.lastIndexOf(".") + 1)
+		if (extension === "zip" || extension === "xml" || extension === "rdf") {
+			requestCimImport([url])
+			return
+		}
+		if (extension === "cpp") {
+			requestDpsimCppImport(url)
+			return
+		}
+		openProjectFile(url)
+	}
+
 	function openNetworkLibraryEntry(entry) {
 		networkLibraryCloseRequested()
 		if (!entry || entry.current) return
+		if (entry.isCimTestArchive && entry.fileUrl) {
+			requestCimImport([entry.fileUrl])
+			return
+		}
 		if (entry.cimDemoId) {
 			requestCimDemoLoad(entry.cimDemoId)
 			return

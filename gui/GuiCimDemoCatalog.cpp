@@ -4,11 +4,15 @@
 #include "GuiPaths.h"
 
 #include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMap>
+#include <QUrl>
 
 #include <cmath>
 
@@ -106,6 +110,53 @@ QVariantList networkLibraryEntries() {
         {QStringLiteral("previewBuses"), previewBuses},
         {QStringLiteral("previewLines"), previewLines},
         {QStringLiteral("previewTransformers"), QVariantList{}}});
+  }
+
+  // Keep the ENTSO-E conformity suite as individual importable archives. The
+  // outer download is a collection of separate test cases (and loose
+  // difference profiles), so exposing its ZIP files individually avoids
+  // merging unrelated cases into one network.
+  const QString suiteRoot = GuiPaths::dataFile(
+      QStringLiteral("cim-test-suites/ENTSOE_TestConfigurations_packageCASv2.0"));
+  QDir root(suiteRoot);
+  if (root.exists()) {
+    QDirIterator iterator(suiteRoot, {QStringLiteral("*.zip")}, QDir::Files,
+                          QDirIterator::Subdirectories);
+    while (iterator.hasNext()) {
+      const QFileInfo archive(iterator.next());
+      const QString relativePath =
+          QDir::fromNativeSeparators(root.relativeFilePath(archive.filePath()));
+      const QString digest = QString::fromLatin1(
+          QCryptographicHash::hash(relativePath.toUtf8(),
+                                   QCryptographicHash::Sha256)
+              .toHex()
+              .left(16));
+      const QString relativeDirectory =
+          relativePath.contains(QLatin1Char('/'))
+              ? relativePath.section(QLatin1Char('/'), 0, -2)
+              : QStringLiteral("Root");
+      result.push_back(QVariantMap{
+          {QStringLiteral("id"), QStringLiteral("cim-test-") + digest},
+          {QStringLiteral("templateId"), QStringLiteral("cim-import")},
+          {QStringLiteral("name"), archive.completeBaseName()},
+          {QStringLiteral("category"), QStringLiteral("CIM Test Archives")},
+          {QStringLiteral("description"),
+           QStringLiteral("%1 · ENTSO-E CGMES import fixture")
+               .arg(relativeDirectory)},
+          {QStringLiteral("path"), archive.filePath()},
+          {QStringLiteral("fileUrl"),
+           QUrl::fromLocalFile(archive.filePath())},
+          {QStringLiteral("isCimTestArchive"), true},
+          {QStringLiteral("current"), false},
+          {QStringLiteral("busCount"), 0},
+          {QStringLiteral("componentCount"), 0},
+          {QStringLiteral("availableModes"), QStringList{}},
+          {QStringLiteral("validatedModes"), QStringList{}},
+          {QStringLiteral("validationStatus"), QStringLiteral("Not run")},
+          {QStringLiteral("previewBuses"), QVariantList{}},
+          {QStringLiteral("previewLines"), QVariantList{}},
+          {QStringLiteral("previewTransformers"), QVariantList{}}});
+    }
   }
   return result;
 }

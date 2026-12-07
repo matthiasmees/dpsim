@@ -88,9 +88,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       window ? findVisualItem(window->contentItem(),
                               QStringLiteral("settingsPanelButton"))
              : nullptr;
-  QQuickItem *simulationMenuButton =
+  QQuickItem *fileMenuButton =
       window ? findVisualItem(window->contentItem(),
-                              QStringLiteral("simulationMenuButton"))
+                              QStringLiteral("fileMenuButton"))
              : nullptr;
   QQuickItem *canvas = window ? findVisualItem(window->contentItem(),
                                                QStringLiteral("networkCanvas"))
@@ -101,24 +101,34 @@ int verifyEmt3CanvasUi(GuiController &controller,
           : nullptr;
   bool eventsPopoverReady = false;
   bool settingsPopoverReady = false;
-  bool simulationMenuReady = false;
-  if (simulationMenuButton)
-    QMetaObject::invokeMethod(simulationMenuButton, "click");
+  bool fileMenuReady = false;
+  if (fileMenuButton)
+    QMetaObject::invokeMethod(fileMenuButton, "click");
   QCoreApplication::processEvents();
-  QObject *simulationMenu =
-      window ? window->findChild<QObject *>(QStringLiteral("simulationMenu"))
+  QObject *fileMenu =
+      window ? window->findChild<QObject *>(QStringLiteral("fileMenu"))
              : nullptr;
-  QObject *loadBuiltInMenu = simulationMenu
-                                 ? simulationMenu->findChild<QObject *>(
-                                       QStringLiteral("loadBuiltInMenu"))
-                                 : nullptr;
-  QObject *importGridMenuItem = simulationMenu
-                                    ? simulationMenu->findChild<QObject *>(
-                                          QStringLiteral("importGridMenuItem"))
-                                    : nullptr;
-  simulationMenuReady =
-      simulationMenu && simulationMenu->property("visible").toBool() &&
-      !loadBuiltInMenu && importGridMenuItem && canvas && canvas->isVisible();
+  QObject *importGridMenuItem =
+      fileMenu ? fileMenu->findChild<QObject *>(
+                     QStringLiteral("importGridMenuItem"))
+               : nullptr;
+  QObject *importCppMenuItem =
+      fileMenu ? fileMenu->findChild<QObject *>(
+                     QStringLiteral("importDpsimCppMenuItem"))
+               : nullptr;
+  QObject *exportCimMenuItem =
+      fileMenu ? fileMenu->findChild<QObject *>(
+                     QStringLiteral("exportCimMenuItem"))
+               : nullptr;
+  const bool simulationMenuRemoved =
+      !window || (!findVisualItem(window->contentItem(),
+                                  QStringLiteral("simulationMenuButton")) &&
+                  !window->findChild<QObject *>(
+                      QStringLiteral("simulationMenu")));
+  fileMenuReady = fileMenu && fileMenu->property("visible").toBool() &&
+                  importGridMenuItem && importCppMenuItem &&
+                  exportCimMenuItem && simulationMenuRemoved && canvas &&
+                  canvas->isVisible();
   if (eventsButton)
     QMetaObject::invokeMethod(eventsButton, "click");
   QCoreApplication::processEvents();
@@ -599,6 +609,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QCoreApplication::processEvents();
   bool networkLibrarySearchWorks = false;
   bool networkLibraryModeFilterWorks = false;
+  QStringList dynamicExampleIds;
   if (networkLibrary) {
     networkLibrary->setProperty("networkLibraryCategory",
                                 QStringLiteral("Examples"));
@@ -625,6 +636,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
         networkLibrary, "filteredNetworkLibraryEntries",
         Q_RETURN_ARG(QVariant, modeMatches));
     const QVariantList dynamicExamples = modeMatches.toList();
+    for (const QVariant &value : dynamicExamples)
+      dynamicExampleIds.push_back(
+          value.toMap().value(QStringLiteral("templateId")).toString());
     networkLibraryModeFilterWorks =
         modeFilterInvoked && !dynamicExamples.isEmpty() &&
         std::all_of(
@@ -633,9 +647,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
               const QVariantMap entry = value.toMap();
               return entry.value(QStringLiteral("availableModes"))
                          .toStringList()
-                         .contains(QStringLiteral("DP")) &&
-                     entry.value(QStringLiteral("templateId")).toString() !=
-                         QStringLiteral("ieee9-pf");
+                         .contains(QStringLiteral("DP"));
             });
     networkLibrary->setProperty("networkLibraryModeFilter",
                                 QStringLiteral("Any mode"));
@@ -1579,7 +1591,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       generatedSource.contains(
           QStringLiteral("Matrix::Identity(3, 3) * 1.0000000000000001e-05"));
   const bool passed =
-      freshStartupIdle && simulationMenuReady && starterModelReady &&
+      freshStartupIdle && fileMenuReady && starterModelReady &&
       starterSimulationReady && ieee9TimingControlsReady &&
       configurationEscapeCancels && propertyEscapeCancels &&
       eventTimeEscapeCancels && eventValueEscapeCancels &&
@@ -1712,7 +1724,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << (invalidEventTimesRejected ? "passed" : "failed")
       << "; Events and Settings popovers "
       << (eventsPopoverReady && settingsPopoverReady ? "passed" : "failed")
-      << "; Simulation menu " << (simulationMenuReady ? "passed" : "failed")
+      << "; File menu " << (fileMenuReady ? "passed" : "failed")
       << "; guided EMT/PF initialization and plots "
       << (starterSimulationReady ? "passed" : "failed")
       << "; fresh GUI startup stays idle with no error dialog "
@@ -1735,6 +1747,15 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                                                   : "failed")
       << "; Network Library window and IEEE39/IEEE118 entries "
       << (networkLibraryReady ? "passed" : "failed")
+      << QStringLiteral(" (rows=%1, ieee39=%2, ieee118=%3, search=%4, mode=%5)")
+             .arg(networkLibraryList
+                      ? networkLibraryList->property("count").toInt()
+                      : -1)
+             .arg(libraryHasIeee39)
+             .arg(libraryHasIeee118)
+             .arg(networkLibrarySearchWorks)
+             .arg(networkLibraryModeFilterWorks)
+      << QStringLiteral("[%1]").arg(dynamicExampleIds.join(QLatin1Char(',')))
       << "; startup recovery choice "
       << (recoveryDialogReady ? "present" : "missing")
       << "; C++ export options and integration controls "

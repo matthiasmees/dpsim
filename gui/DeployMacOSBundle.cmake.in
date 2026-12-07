@@ -86,9 +86,10 @@ file(CHMOD "${deploy_info_plist}"
 	PERMISSIONS OWNER_READ GROUP_READ WORLD_READ)
 
 # C++ helpers live below Contents/Helpers and load libdpsim from Frameworks.
-# Make dylib-to-dylib references relative to the dylib itself. macdeployqt
-# normally rewrites these as @executable_path/../Frameworks, which only works
-# when the app's main executable is loading them.
+# Make dylib-to-dylib references relative to the dylib itself when those
+# helpers are bundled. The app executable can use macdeployqt's normal
+# @executable_path references without this extra per-library rewrite pass.
+if(deploy_example_executables)
 file(GLOB deploy_framework_libraries
 	"${deploy_app}/Contents/Frameworks/*.dylib")
 foreach(deploy_framework_library IN LISTS deploy_framework_libraries)
@@ -187,6 +188,7 @@ foreach(deploy_graphviz_plugin_library IN LISTS deploy_graphviz_plugin_libraries
 		endif()
 	endforeach()
 endforeach()
+endif()
 
 # Resolve QML resource symlinks into the bundle so it runs without Homebrew.
 set(deploy_qml_root "${deploy_app}/Contents/Resources/qml")

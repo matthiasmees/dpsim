@@ -136,10 +136,6 @@ void Scheduler::topologicalSort(const Task::List &tasks, const Edges &inEdges,
                                 Task::List &sortedTasks) {
   sortedTasks.clear();
 
-  // make copies of the edge lists because we modify them (and it makes
-  // things easier since empty lists are automatically created)
-  Edges inEdgesCpy = inEdges, outEdgesCpy = outEdges;
-
   // do a breadth-first search backwards from the root node first to filter
   // out unnecessary nodes
   std::deque<Task::Ptr> q;
@@ -153,52 +149,61 @@ void Scheduler::topologicalSort(const Task::List &tasks, const Edges &inEdges,
       continue;
 
     visited.insert(t);
-    for (auto dep : inEdgesCpy[t]) {
+    const auto dependencies = inEdges.find(t);
+    if (dependencies == inEdges.end())
+      continue;
+    for (auto dep : dependencies->second) {
       if (!visited.count(dep)) {
         q.push_back(dep);
       }
     }
   }
 
+  // Kahn's algorithm with per-node incoming-edge counts avoids repeatedly
+  // erasing predecessor lists. The old implementation scanned an entire
+  // deque for every edge, which became quadratic on large DP models.
+  std::unordered_map<Task::Ptr, size_t> remainingDependencies;
+  remainingDependencies.reserve(tasks.size());
   for (auto t : tasks) {
-    if (inEdgesCpy[t].empty()) {
+    const auto dependencies = inEdges.find(t);
+    const size_t count = dependencies == inEdges.end()
+                             ? 0
+                             : dependencies->second.size();
+    remainingDependencies.emplace(t, count);
+    if (count == 0) {
       q.push_back(t);
     }
   }
-  // keep list of tasks without incoming edges;
-  // iteratively remove such tasks from the graph and put them into the schedule
+  size_t processed = 0;
+  size_t dropped = 0;
   while (!q.empty()) {
     Task::Ptr t = q.front();
     q.pop_front();
     if (!visited.count(t)) {
-      // don't put unneeded tasks in the schedule, but process them as usual
-      // so the cycle check still works
-      SPDLOG_LOGGER_INFO(mSLog, "Dropping {:s}", t->toString());
+      // Don't schedule unneeded tasks, but process them for cycle detection.
+      ++dropped;
     } else if (t != mRoot) {
       sortedTasks.push_back(t);
     }
+    ++processed;
 
-    for (auto after : outEdgesCpy[t]) {
-      for (auto edgeIt = inEdgesCpy[after].begin();
-           edgeIt != inEdgesCpy[after].end(); ++edgeIt) {
-        if (*edgeIt == t) {
-          inEdgesCpy[after].erase(edgeIt);
-          break;
-        }
-      }
-      if (inEdgesCpy[after].empty()) {
+    const auto dependents = outEdges.find(t);
+    if (dependents == outEdges.end())
+      continue;
+    for (auto after : dependents->second) {
+      auto remaining = remainingDependencies.find(after);
+      if (remaining == remainingDependencies.end() || remaining->second == 0)
+        continue;
+      if (--remaining->second == 0) {
         q.push_back(after);
       }
     }
-    outEdgesCpy.erase(t);
   }
 
-  // sanity check: all edges should have been removed, otherwise
-  // the graph had a cycle
-  for (auto t : tasks) {
-    if (!outEdgesCpy[t].empty() || !inEdgesCpy[t].empty())
-      throw SchedulingException();
-  }
+  if (processed != tasks.size())
+    throw SchedulingException();
+  if (dropped > 0 && mSLog->should_log(spdlog::level::info))
+    SPDLOG_LOGGER_INFO(mSLog, "Dropped {} unneeded task(s)", dropped);
 }
 
 void Scheduler::levelSchedule(const Task::List &tasks, const Edges &inEdges,

@@ -5,6 +5,7 @@
 
 #include <dpsim/DirectLinearSolver.h>
 #include <dpsim/PFSolverPowerPolar.h>
+#include <complex>
 
 namespace DPsim {
 /// Polar-coordinate powerflow solver that assembles a sparse Jacobian and reuses
@@ -17,6 +18,14 @@ protected:
   std::shared_ptr<DirectLinearSolver> mLinearSolver;
   /// Empty list: PF uses full refactorization, not partial refactorization
   std::vector<std::pair<CPS::UInt, CPS::UInt>> mVariableSystemMatrixEntries;
+  /// Nonzero admittance entries grouped by row. This avoids scanning all bus
+  /// pairs during sparse Jacobian pattern construction and numeric updates.
+  struct AdmittanceEntry {
+    CPS::UInt column;
+    CPS::Real conductance;
+    CPS::Real susceptance;
+  };
+  std::vector<std::vector<AdmittanceEntry>> mAdmittanceRows;
 
   /// Build the fixed sparsity pattern, create the linear solver and analyze the pattern once
   void setUpJacobianStorage() override;
@@ -27,8 +36,8 @@ protected:
 
   /// Construct the structural sparsity pattern of the Jacobian from the bus admittance matrix
   void buildJacobianPattern();
-  /// Whether buses k and j are connected (off-diagonal Jacobian entry exists)
-  bool isConnected(CPS::UInt k, CPS::UInt j);
+  /// Cache sparse row neighbors from the admittance matrix.
+  void cacheAdmittanceRows();
 
 public:
   /// Constructor to be used in simulation examples.

@@ -1,6 +1,7 @@
 #include "DpsimCimRdfReader.h"
 
 #include <QFile>
+#include <QMetaType>
 #include <QXmlStreamReader>
 
 namespace DpsimCimRdfReader {
@@ -103,7 +104,18 @@ Result readFiles(const QStringList &paths) {
           if (!fields.contains(key)) {
             fields.insert(key, value);
           } else {
-            QVariantList values = fields.value(key).toList();
+            const QVariant existing = fields.value(key);
+            QVariantList values;
+            if (existing.metaType().id() == QMetaType::QVariantList) {
+              values = existing.toList();
+            } else {
+              // QString is convertible to QVariantList (one QChar per
+              // element) in Qt. Do not use toList() on scalar CIM fields:
+              // repeated Model.profile values would otherwise be split into
+              // individual characters and scalar references/numbers could be
+              // corrupted in the same way.
+              values.push_back(existing);
+            }
             if (values.isEmpty())
               values.push_back(fields.value(key));
             values.push_back(value);

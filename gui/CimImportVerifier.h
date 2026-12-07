@@ -5,3 +5,4 @@
 #include <QStringList>
 
 int verifyCimImport(const QStringList &arguments);
+int verifyCimTestArchiveSuite();

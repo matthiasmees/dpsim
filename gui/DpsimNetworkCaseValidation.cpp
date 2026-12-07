@@ -14,18 +14,26 @@
 namespace GuiNetworkCase {
 
 void validate(CaseSpec &spec) {
+  // Keep the accepted size above the supplied ENTSO-E RealGrid case while
+  // retaining a finite safety ceiling for GUI-originated imports. The native
+  // PF/DP/EMT backends assemble sparse systems; these bounds reject malformed
+  // or unbounded projects without excluding real-world CIM networks.
+  constexpr std::size_t maximumBuses = 10000;
+  constexpr std::size_t maximumBranches = 30000;
+  constexpr std::size_t maximumDevices = 30000;
   const std::size_t branchCount =
       spec.lines.size() + spec.transformers.size() + spec.resistors.size();
   const std::size_t equipmentCount =
       spec.loads.size() + spec.currentSources.size() + spec.generators.size() +
       spec.switches.size() + spec.passives.size() + spec.shunts.size();
-  if (spec.buses.size() < 2 || spec.buses.size() > 200 || branchCount == 0 ||
-      branchCount > 500 || equipmentCount > 500 ||
+  if (spec.buses.size() < 2 || spec.buses.size() > maximumBuses ||
+      branchCount == 0 || branchCount > maximumBranches ||
+      equipmentCount > maximumDevices ||
       spec.loads.size() + spec.currentSources.size() + spec.generators.size() >
-          500)
+          maximumDevices)
     throw std::invalid_argument(
-        "A runnable case supports up to 200 buses and 500 branches or devices; "
-        "it also needs at least one connected branch.");
+        "A runnable case exceeds the GUI's safe limit of 10000 buses or 30000 "
+        "branches/devices; it also needs at least one connected branch.");
   if (!std::isfinite(spec.voltage) || spec.voltage <= 0 || spec.voltage > 1e6 ||
       !std::isfinite(spec.sourceResistance) || spec.sourceResistance <= 0 ||
       !std::isfinite(spec.frequency) || spec.frequency <= 0 ||
@@ -102,7 +110,11 @@ void validate(CaseSpec &spec) {
         !std::isfinite(transformer.ratio) || transformer.ratio <= 0 ||
         !std::isfinite(transformer.phase) ||
         !std::isfinite(transformer.resistance) || transformer.resistance < 0 ||
-        !std::isfinite(transformer.inductance) || transformer.inductance < 0 ||
+        // CIM short-circuit data can encode a signed series reactance. Keep
+        // its sign when constructing PF/DP/EMT equivalents instead of
+        // rejecting the whole imported model; the zero-impedance check below
+        // still rejects a transformer with no series behavior at all.
+        !std::isfinite(transformer.inductance) ||
         (transformer.resistance == 0 && transformer.inductance == 0) ||
         !std::isfinite(transformer.noLoadCurrent) ||
         !std::isfinite(transformer.noLoadLoss) || transformer.noLoadLoss <= 0 ||
@@ -204,9 +216,18 @@ void validate(CaseSpec &spec) {
   for (const auto &shunt : spec.shunts) {
     if (shunt.id.isEmpty() || componentIds.count(shunt.id) ||
         !busIndex.count(shunt.bus) || !std::isfinite(shunt.conductance) ||
-        shunt.conductance < 0 || !std::isfinite(shunt.susceptance))
-      throw std::invalid_argument("Every shunt needs a unique ID, an existing "
-                                  "bus, and finite admittance values.");
+        !std::isfinite(shunt.susceptance))
+      throw std::invalid_argument(
+          QStringLiteral("Shunt '%1' is invalid (bus='%2', G=%3 S, B=%4 S, "
+                         "duplicate ID=%5, existing bus=%6).")
+              .arg(shunt.id, shunt.bus)
+              .arg(shunt.conductance)
+              .arg(shunt.susceptance)
+              .arg(componentIds.count(shunt.id) ? QStringLiteral("yes")
+                                                : QStringLiteral("no"))
+              .arg(busIndex.count(shunt.bus) ? QStringLiteral("yes")
+                                             : QStringLiteral("no"))
+              .toStdString());
     componentIds.insert(shunt.id);
   }
   for (const auto &sw : spec.switches) {

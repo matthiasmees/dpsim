@@ -742,7 +742,12 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   const int progressStride = std::max(1, stepCount / 100);
   for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
        ++i) {
-    simulation.next();
+    try {
+      simulation.next();
+    } catch (const std::exception &error) {
+      throw std::runtime_error("EMT step " + std::to_string(i) +
+                               " failed: " + error.what());
+    }
     if (progress && ((i + 1) % progressStride == 0 || i + 1 == stepCount))
       progress(std::min(1.0, static_cast<double>(i + 1) / stepCount));
   }

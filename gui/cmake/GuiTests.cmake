@@ -50,11 +50,21 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_executable(dpsim-gui-network-library-store-tests
 		NetworkLibraryStoreTests.cpp
 		NetworkLibraryStore.cpp
-		NetworkLibraryStore.h)
+		NetworkLibraryStore.h
+		GuiCimDemoCatalog.cpp
+		GuiCimDemoCatalog.h
+		GuiPaths.cpp
+		GuiPaths.h)
 	target_link_libraries(dpsim-gui-network-library-store-tests PRIVATE
 		Qt6::Core)
 	target_compile_features(dpsim-gui-network-library-store-tests
 		PRIVATE cxx_std_17)
+	target_compile_definitions(dpsim-gui-network-library-store-tests PRIVATE
+		DPSIM_GUI_BUILD_DIR="${PROJECT_BINARY_DIR}"
+		DPSIM_GUI_DATA_DIR="${PROJECT_SOURCE_DIR}/gui/data"
+		DPSIM_GUI_INSTALL_DATADIR_FROM_BINDIR="../../../share/dpsim"
+		DPSIM_GUI_INSTALL_PREFIX_FROM_BINDIR="../../../"
+		DPSIM_GUI_SYMBOL_DIR="${PROJECT_SOURCE_DIR}/dpsim-models/resources/Visuals")
 	add_test(NAME dpsim-gui-network-library-store
 		COMMAND $<TARGET_FILE:dpsim-gui-network-library-store-tests>)
 	set_tests_properties(dpsim-gui-network-library-store PROPERTIES TIMEOUT 30)
