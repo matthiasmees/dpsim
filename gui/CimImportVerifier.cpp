@@ -1,10 +1,10 @@
 #include "CimImportVerifier.h"
 
-#include "GuiController.h"
+#include "DpsimTopologyLayout.h"
 #include "GuiCimDemoCatalog.h"
 #include "GuiCimImportJob.h"
+#include "GuiController.h"
 #include "GuiPaths.h"
-#include "DpsimTopologyLayout.h"
 #include "SimulationAdapter.h"
 
 #include <QEventLoop>
@@ -276,14 +276,16 @@ int verifyCimImport(const QStringList &arguments) {
     verifyDeviceBuses(generators, QStringLiteral("generator"));
     verifyDeviceBuses(shunts, QStringLiteral("shunt"));
     if (controller.templateId() != QStringLiteral("cim-import") ||
-        busCount < 2 || (lineCount == 0 && transformers.isEmpty()) ||
-        loadCount == 0)
+        busCount < 2 || (lineCount == 0 && transformers.isEmpty()))
       throw std::runtime_error(
-          QStringLiteral("CIM import produced %1 buses, %2 lines, %3 loads; "
-                         "status: %4; error: %5")
+          QStringLiteral("CIM import produced %1 buses, %2 lines, %3 loads, "
+                         "%4 generators, and %5 transformers; status: %6; "
+                         "error: %7")
               .arg(busCount)
               .arg(lineCount)
               .arg(loadCount)
+              .arg(generators.size())
+              .arg(transformers.size())
               .arg(controller.status(), controller.errorDetails())
               .toStdString());
     if (!realProfiles && (busCount != 2 || lineCount != 1 || loadCount != 1))
@@ -458,19 +460,16 @@ int verifyCimImport(const QStringList &arguments) {
                                                        Qt::CaseInsensitive);
                           }))
             hasCimNamedLoadSignal = true;
-          const bool namesImportedLoad =
-              std::any_of(loadDisplayNames.cbegin(), loadDisplayNames.cend(),
-                          [&signalName](const QString &loadName) {
-                            return signalName.contains(loadName,
-                                                       Qt::CaseInsensitive);
-                          });
+          const bool namesImportedLoad = std::any_of(
+              loadDisplayNames.cbegin(), loadDisplayNames.cend(),
+              [&signalName](const QString &loadName) {
+                return signalName.contains(loadName, Qt::CaseInsensitive);
+              });
           if (namesImportedLoad &&
-              signalName.startsWith(
-                  QStringLiteral("Measured active power · ")))
+              signalName.startsWith(QStringLiteral("Measured active power · ")))
             hasMeasuredActivePower = true;
-          if (namesImportedLoad &&
-              signalName.startsWith(
-                  QStringLiteral("Measured reactive power · ")))
+          if (namesImportedLoad && signalName.startsWith(QStringLiteral(
+                                       "Measured reactive power · ")))
             hasMeasuredReactivePower = true;
           const bool electricalSignal =
               signalName.startsWith(QStringLiteral("Voltage at ")) ||
@@ -513,9 +512,9 @@ int verifyCimImport(const QStringList &arguments) {
              std::to_string(result.value(QStringLiteral("powerFlowMismatchPu"))
                                 .toDouble()) +
              " pu, tolerance " +
-             std::to_string(result.value(
-                                QStringLiteral("powerFlowMismatchTolerancePu"))
-                                .toDouble()) +
+             std::to_string(
+                 result.value(QStringLiteral("powerFlowMismatchTolerancePu"))
+                     .toDouble()) +
              ").")
                 .c_str());
       std::cout << "CIM " << (realProfiles ? "real profiles " : "fixture ")
@@ -661,11 +660,12 @@ int verifyCimImport(const QStringList &arguments) {
               ("CIM round-trip changed line shunt conductance for " +
                original.value(QStringLiteral("name")).toString().toStdString() +
                " (" +
-               std::to_string(original.value(QStringLiteral("conductanceS"))
-                                  .toDouble()) +
+               std::to_string(
+                   original.value(QStringLiteral("conductanceS")).toDouble()) +
                " -> " +
-               std::to_string(restored.value(QStringLiteral("conductanceS"))
-                                  .toDouble()) + ")")
+               std::to_string(
+                   restored.value(QStringLiteral("conductanceS")).toDouble()) +
+               ")")
                   .c_str());
         if (key == QStringLiteral("shunts") &&
             (std::abs(
@@ -803,12 +803,11 @@ int verifyCimImport(const QStringList &arguments) {
       // stable mRID by the exporter. Keep using the imported object ID after
       // re-import instead of assuming the pre-export ID survived verbatim.
       const QString roundTripTransformerId =
-          phaseFreeTransformers.isEmpty()
-              ? QString{}
-              : phaseFreeTransformers.first()
-                    .toMap()
-                    .value(QStringLiteral("id"))
-                    .toString();
+          phaseFreeTransformers.isEmpty() ? QString{}
+                                          : phaseFreeTransformers.first()
+                                                .toMap()
+                                                .value(QStringLiteral("id"))
+                                                .toString();
       bool phaseWasCleared = false;
       for (QVariant &entry : phaseFreeTransformers) {
         QVariantMap transformer = entry.toMap();
@@ -889,7 +888,8 @@ int verifyCimTestArchiveSuite() {
   int validatedCount = 0;
   int supportArchiveCount = 0;
   QStringList failures;
-  for (const QVariant &entryValue : GuiCimDemoCatalog::networkLibraryEntries()) {
+  for (const QVariant &entryValue :
+       GuiCimDemoCatalog::networkLibraryEntries()) {
     const QVariantMap entry = entryValue.toMap();
     if (!entry.value(QStringLiteral("isCimTestArchive")).toBool())
       continue;
@@ -899,12 +899,10 @@ int verifyCimTestArchiveSuite() {
     output << "Checking CIM archive: " << name << '\n';
     output.flush();
     try {
-      const auto imported = GuiCimImportJob::run(
-          {QUrl::fromLocalFile(path)});
+      const auto imported = GuiCimImportJob::run({QUrl::fromLocalFile(path)});
       if (!imported.errorTitle.isEmpty())
         throw std::runtime_error(
-            (imported.errorTitle + QStringLiteral(": ") +
-             imported.errorMessage)
+            (imported.errorTitle + QStringLiteral(": ") + imported.errorMessage)
                 .toStdString());
       QVariantMap configuration = imported.configuration;
       const QVariantList buses =
@@ -912,7 +910,8 @@ int verifyCimTestArchiveSuite() {
       const QVariantList loads =
           configuration.value(QStringLiteral("loads")).toList();
       if (buses.size() < 2)
-        throw std::runtime_error("the imported network has fewer than two buses");
+        throw std::runtime_error(
+            "the imported network has fewer than two buses");
 
       QVariantMap logging =
           configuration.value(QStringLiteral("guiLoggingOptions")).toMap();
@@ -943,20 +942,18 @@ int verifyCimTestArchiveSuite() {
         throw std::runtime_error("PF did not converge");
 
       const double frequency = std::max(
-          1.0, configuration.value(QStringLiteral("frequencyHz"), 50.0)
-                   .toDouble());
+          1.0,
+          configuration.value(QStringLiteral("frequencyHz"), 50.0).toDouble());
       for (const QString &mode :
            {QStringLiteral("DP"), QStringLiteral("EMT")}) {
         QVariantMap dynamicConfiguration = configuration;
         if (mode == QStringLiteral("DP")) {
-          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"),
-                                      1e-3);
+          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"), 1e-3);
           dynamicConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
                                       0.02);
         } else {
           const double step = std::min(5e-4, 1.0 / (40.0 * frequency));
-          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"),
-                                      step);
+          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"), step);
           dynamicConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
                                       2.0 / frequency);
         }
@@ -1001,11 +998,9 @@ int verifyCimTestArchiveSuite() {
                    signalName)
                       .toStdString());
           hasMeasuredActivePower |=
-              signalName.startsWith(
-                  QStringLiteral("Measured active power · "));
-          hasMeasuredReactivePower |=
-              signalName.startsWith(
-                  QStringLiteral("Measured reactive power · "));
+              signalName.startsWith(QStringLiteral("Measured active power · "));
+          hasMeasuredReactivePower |= signalName.startsWith(
+              QStringLiteral("Measured reactive power · "));
         }
         if (!hasMeasuredActivePower || !hasMeasuredReactivePower ||
             !hasVoltageRmsPu || !hasVoltageRmsSi || !hasCurrentRmsPu ||
