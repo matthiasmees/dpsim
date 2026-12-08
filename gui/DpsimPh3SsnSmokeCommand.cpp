@@ -550,9 +550,17 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
       {QStringLiteral("guiLoggingOptions"),
        QVariantMap{{QStringLiteral("currentRms"), true}}}};
   try {
-    const auto run = [&configuration](const QString &domain) {
+    const auto run = [&configuration](const QString &domain,
+                                      bool controlled = false) {
+      QVariantMap testConfiguration = configuration;
+      QVariantList sources =
+          testConfiguration.value(QStringLiteral("currentSources")).toList();
+      QVariantMap source = sources.front().toMap();
+      source.insert(QStringLiteral("controlled"), controlled);
+      sources.front() = source;
+      testConfiguration.insert(QStringLiteral("currentSources"), sources);
       return DpsimSimulationAdapter{}.run(
-          domain, QStringLiteral("slack-piline-load"), configuration,
+          domain, QStringLiteral("slack-piline-load"), testConfiguration,
           std::make_shared<std::atomic_bool>(false));
     };
     const QVariantMap dp = run(QStringLiteral("DP"));
@@ -600,13 +608,24 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
     };
     const double dpRms = findCurrent(dp, QStringLiteral("DP"));
     const double emtRms = findCurrent(emt, QStringLiteral("EMT"));
+    const double controlledDpRms = findCurrent(run(QStringLiteral("DP"), true),
+                                               QStringLiteral("DP controlled"));
+    const double controlledEmtRms = findCurrent(
+        run(QStringLiteral("EMT"), true), QStringLiteral("EMT controlled"));
     const double expectedThreePhaseRms = std::hypot(500.0, 100.0) / 400.0;
     const double relativeError =
         std::abs(dpRms - emtRms) / std::max({1.0, dpRms, emtRms});
     if (relativeError > 0.02 ||
         std::abs(dpRms - expectedThreePhaseRms) / expectedThreePhaseRms >
             0.02 ||
-        std::abs(emtRms - expectedThreePhaseRms) / expectedThreePhaseRms > 0.02)
+        std::abs(emtRms - expectedThreePhaseRms) / expectedThreePhaseRms >
+            0.02 ||
+        std::abs(controlledDpRms - expectedThreePhaseRms) /
+                expectedThreePhaseRms >
+            0.02 ||
+        std::abs(controlledEmtRms - expectedThreePhaseRms) /
+                expectedThreePhaseRms >
+            0.02)
       throw std::runtime_error(
           QStringLiteral("DP/EMT SSN source RMS mismatch: %1 A / %2 A, "
                          "expected %3 A.")
@@ -614,8 +633,10 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
               .arg(emtRms)
               .arg(expectedThreePhaseRms)
               .toStdString());
-    std::cout << "DP and EMT SSN three-phase current-source RMS checks passed "
-              << "(" << dpRms << " A / " << emtRms << " A).\n";
+    std::cout << "DP and EMT SSN three-phase current-source and controlled "
+                 "current-source RMS checks passed ("
+              << dpRms << " A / " << emtRms << " A; controlled "
+              << controlledDpRms << " A / " << controlledEmtRms << " A).\n";
     return EXIT_SUCCESS;
   } catch (const std::exception &error) {
     std::cerr << "DP/EMT SSN current-source check failed: " << error.what()

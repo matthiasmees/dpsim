@@ -38,7 +38,8 @@ palette and are rejected by dynamic-run validation.
 | Induction motor | PF P/Q load equivalent | `DP::Ph3::SSN::InductionMotor` | `EMT::Ph3::SSN_InductionMotor` | Balanced positive-sequence DP model with stator/rotor flux envelopes, slip, and mechanical-speed state; zero and negative sequence are not modeled | The 80 ms DP/EMT switch-trip regression passes with 0.0172 rad/s end-speed difference. Wider parameter and operating-point sweeps remain open |
 | Piecewise-linear inductor | `SP::Ph1::Shunt` using unsaturated inductance | `DP::Ph3::SSN::PiecewiseLinearInductor` | `EMT::Ph3::PiecewiseLinearInductor` | Ph3-only SSN dynamic pair: DP evaluates the nonlinear flux/current law with a fundamental describing function; EMT uses the time-domain piecewise flux characteristic | Canvas PF/DP/EMT regression passes for 60 ms with more than 5,000 samples per dynamic domain. DP and EMT phase-A current traces are finite, varying, and bounded between 1 A and 5 kA. Broader operating-point, timestep, and saturation-knee sweeps remain open |
 | Grid/network injection | SP::Ph1::NetworkInjection | DP::Ph3::SSN::TheveninSource | EMT::Ph3::SSN::TheveninSource | Registered three-phase boundary source; other voltage-source variants are PF-only and rejected in DP/EMT | Installed GFL and IEEE39/IEEE118 PF/DP/EMT regressions pass through registry-selected PF initialization and SSN dynamic assembly |
-| Current/controlled sources and other voltage-source variants | PF equivalents where supported | No matching SSN pair for every source type; conventional DP models exist | No matching SSN pair for every source type; conventional EMT models exist | Source-specific; not offered as a matched SSN physical palette type | Dynamic validation rejects unsupported source kinds before assembly |
+| Current/controlled current source | SP `SSN::CurrentSource`; PF models generation as negative demand | `DP::Ph3::SSN::CurrentSource` | `EMT::Ph3::SSN::CurrentSource` | Both GUI current-source kinds use the matched SSN pair; positive P/Q means injection and PF sign matches DP/EMT initialization | Dedicated 400 V source/PiLine fixture verifies the combined three-phase RMS current (1.274 A) against the analytic P/Q current and DP/EMT parity |
+| Other controlled voltage-source variants | PF equivalents where supported | No matched Ph3 SSN model | No matched Ph3 SSN model | Not offered as a matched SSN physical palette type | Still rejected before dynamic assembly |
 
 ## Audit boundaries and next actions
 
@@ -328,3 +329,12 @@ power-reference step. Canvas network translation now honors a requested plot
 bus when it exists instead of always selecting the slack bus. DP DC transformer
 and generator models are not yet exposed. Broader example/CIM migration
 remains open.
+
+## Ph3 SSN current-source regression
+
+The focused GUI runner fixture assembles the current-source SSN implementations
+in DP and EMT against the same PF operating point. For a 0.5 kW / 0.1 kvar
+injection at 400 V, both return a combined three-phase current magnitude of
+1.274 A, within 2% of the analytic value. The same check covers the controlled
+current-source GUI kind, which currently shares the fixed-current SSN model;
+scheduled current-source setpoint changes are not yet implemented for Ph3.

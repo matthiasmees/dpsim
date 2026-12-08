@@ -54,8 +54,8 @@ Mapping mappingFor(const QString &kind) {
   if (kind == QStringLiteral("controlled-current-source"))
     return {"Current source",
             "",
-            "",
-            "",
+            "DP::Ph3::SSN::CurrentSource",
+            "EMT::Ph3::SSN::CurrentSource",
             "Sources",
             false,
             "",
