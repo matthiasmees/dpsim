@@ -3,3 +3,4 @@
 #pragma once
 
 int runDpsimPh3SsnSmoke();
+int runDpsimPh3SsnCurrentSourceSmoke();

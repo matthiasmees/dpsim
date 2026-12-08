@@ -515,3 +515,111 @@ int runDpsimPh3SsnSmoke() {
     return EXIT_FAILURE;
   }
 }
+
+int runDpsimPh3SsnCurrentSourceSmoke() {
+  QVariantMap configuration{
+      {QStringLiteral("sourceKind"), QStringLiteral("network-injection")},
+      {QStringLiteral("sourceVoltageKv"), 0.4},
+      {QStringLiteral("sourceBus"), QStringLiteral("bus1")},
+      {QStringLiteral("frequencyHz"), 50.0},
+      {QStringLiteral("timeStepSeconds"), 1e-5},
+      {QStringLiteral("simulationTimeSeconds"), 0.02},
+      {QStringLiteral("buses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("bus1")},
+                       {QStringLiteral("name"), QStringLiteral("Bus 1")},
+                       {QStringLiteral("nominalVoltageV"), 400.0}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("bus2")},
+                       {QStringLiteral("name"), QStringLiteral("Bus 2")},
+                       {QStringLiteral("nominalVoltageV"), 400.0}}}},
+      {QStringLiteral("lines"),
+       QVariantList{QVariantMap{
+           {QStringLiteral("id"), QStringLiteral("line1")},
+           {QStringLiteral("from"), QStringLiteral("bus1")},
+           {QStringLiteral("to"), QStringLiteral("bus2")},
+           {QStringLiteral("modelKind"), QStringLiteral("ssn-pi-line")},
+           {QStringLiteral("resistanceOhm"), 0.1},
+           {QStringLiteral("inductanceH"), 1e-4},
+           {QStringLiteral("capacitanceF"), 1e-8}}}},
+      {QStringLiteral("currentSources"),
+       QVariantList{QVariantMap{
+           {QStringLiteral("id"), QStringLiteral("current-source-ssn")},
+           {QStringLiteral("bus"), QStringLiteral("bus2")},
+           {QStringLiteral("activePowerKw"), 0.5},
+           {QStringLiteral("reactivePowerKvar"), 0.1}}}},
+      {QStringLiteral("guiLoggingOptions"),
+       QVariantMap{{QStringLiteral("currentRms"), true}}}};
+  try {
+    const auto run = [&configuration](const QString &domain) {
+      return DpsimSimulationAdapter{}.run(
+          domain, QStringLiteral("slack-piline-load"), configuration,
+          std::make_shared<std::atomic_bool>(false));
+    };
+    const QVariantMap dp = run(QStringLiteral("DP"));
+    const QVariantMap emt = run(QStringLiteral("EMT"));
+    const auto findCurrent = [](const QVariantMap &result,
+                                const QString &domain) {
+      const QVariantList plots =
+          result.value(QStringLiteral("plotSeries")).toList();
+      const auto trace =
+          std::find_if(plots.cbegin(), plots.cend(), [](const QVariant &entry) {
+            const QString name =
+                entry.toMap().value(QStringLiteral("name")).toString();
+            return name.startsWith(QStringLiteral("Current RMS · A · ")) &&
+                   name.contains(QStringLiteral("Current source"));
+          });
+      if (trace == plots.cend())
+        throw std::runtime_error(
+            (domain.toStdString() + " SSN current-source RMS trace is missing.")
+                .c_str());
+      const QVariantList values =
+          trace->toMap().value(QStringLiteral("values")).toList();
+      if (values.isEmpty())
+        throw std::runtime_error(
+            QStringLiteral("%1 SSN current-source trace has no values.")
+                .arg(domain)
+                .toStdString());
+      double sum = 0.0;
+      int count = 0;
+      for (const QVariant &value : values) {
+        const double current = value.toDouble();
+        if (!std::isfinite(current) || std::abs(current) > 1e6)
+          throw std::runtime_error(
+              (domain.toStdString() + " SSN current-source result is invalid.")
+                  .c_str());
+        if (std::abs(current) > 1e-6) {
+          sum += std::abs(current);
+          ++count;
+        }
+      }
+      if (count == 0)
+        throw std::runtime_error(
+            (domain.toStdString() + " SSN current-source trace is empty.")
+                .c_str());
+      return sum / count;
+    };
+    const double dpRms = findCurrent(dp, QStringLiteral("DP"));
+    const double emtRms = findCurrent(emt, QStringLiteral("EMT"));
+    const double expectedThreePhaseRms = std::hypot(500.0, 100.0) / 400.0;
+    const double relativeError =
+        std::abs(dpRms - emtRms) / std::max({1.0, dpRms, emtRms});
+    if (relativeError > 0.02 ||
+        std::abs(dpRms - expectedThreePhaseRms) / expectedThreePhaseRms >
+            0.02 ||
+        std::abs(emtRms - expectedThreePhaseRms) / expectedThreePhaseRms > 0.02)
+      throw std::runtime_error(
+          QStringLiteral("DP/EMT SSN source RMS mismatch: %1 A / %2 A, "
+                         "expected %3 A.")
+              .arg(dpRms)
+              .arg(emtRms)
+              .arg(expectedThreePhaseRms)
+              .toStdString());
+    std::cout << "DP and EMT SSN three-phase current-source RMS checks passed "
+              << "(" << dpRms << " A / " << emtRms << " A).\n";
+    return EXIT_SUCCESS;
+  } catch (const std::exception &error) {
+    std::cerr << "DP/EMT SSN current-source check failed: " << error.what()
+              << '\n';
+    return EXIT_FAILURE;
+  }
+}

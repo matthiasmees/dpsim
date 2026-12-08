@@ -241,7 +241,11 @@ Model buildModel(
   for (const auto &currentSource : spec.currentSources) {
     auto load =
         SP::Ph1::Load::make(currentSource.id.toStdString(), Logger::Level::off);
-    load->setParameters(currentSource.activePower, currentSource.reactivePower,
+    // Current-source setpoints use the injection sign convention in the
+    // dynamic SSN runners. Represent the same injection as negative demand in
+    // the PF model so DP/EMT initialize from a consistent operating point.
+    load->setParameters(-currentSource.activePower,
+                        -currentSource.reactivePower,
                         nominalVoltageForBus(spec, currentSource.bus));
     load->modifyPowerFlowBusType(PowerflowBusType::PQ);
     load->connect({nodes[busIndex(spec, currentSource.bus)]});

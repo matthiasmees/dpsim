@@ -16,6 +16,7 @@
 #include <dpsim-models/DP/DP_Ph3_PiLine.h>
 #include <dpsim-models/DP/DP_Ph3_Resistor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Capacitor.h>
+#include <dpsim-models/DP/DP_Ph3_SSN_CurrentSource.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Full_Serial_RLC.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_GridFormingInverter.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_ImpedanceLoad.h>
@@ -35,6 +36,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace GuiNetworkDpRunner {
@@ -122,6 +124,35 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
     source->connect({DP::SimNode::GND,
                      nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
     components.push_back(source);
+  }
+  for (const auto &currentSourceSpec : spec.currentSources) {
+    const QString model = componentModelForDomain(
+        currentSourceSpec.controlled
+            ? QStringLiteral("controlled-current-source")
+            : QStringLiteral("current-source"),
+        QStringLiteral("DP"));
+    if (model != QStringLiteral("DP::Ph3::SSN::CurrentSource"))
+      throw std::invalid_argument("No registered three-phase DP SSN current "
+                                  "source model for " +
+                                  currentSourceSpec.id.toStdString() + ".");
+    const Complex busVoltage =
+        pfNodes[GuiNetworkCase::busIndex(spec, currentSourceSpec.bus)]
+            ->singleVoltage();
+    if (std::abs(busVoltage) <= std::numeric_limits<Real>::epsilon())
+      throw std::invalid_argument("Cannot initialize current source on a zero-"
+                                  "voltage bus: " +
+                                  currentSourceSpec.id.toStdString() + ".");
+    const Complex apparentPower(currentSourceSpec.activePower,
+                                currentSourceSpec.reactivePower);
+    const Complex phaseACurrentPeak =
+        -RMS_TO_PEAK * std::conj(apparentPower / (std::sqrt(3.0) * busVoltage));
+    auto currentSource = DP::Ph3::SSN::CurrentSource::make(
+        currentSourceSpec.id.toStdString(), Logger::Level::off);
+    currentSource->setParameters(phaseACurrentPeak, spec.frequency);
+    currentSource->connect(
+        {DP::SimNode::GND,
+         nodes[GuiNetworkCase::busIndex(spec, currentSourceSpec.bus)]});
+    components.push_back(currentSource);
   }
   std::vector<SimPowerComp<Complex>::Ptr> lines;
   std::vector<SimPowerComp<Complex>::Ptr> resistors;

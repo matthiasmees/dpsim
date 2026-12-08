@@ -64,6 +64,9 @@ std::optional<int> dispatchPreControllerCommands(const QStringList &arguments) {
     return runCanvasPvGeneratorSmoke();
   if (arguments.contains(QStringLiteral("--run-dp-ph3-ssn-smoke")))
     return runDpsimPh3SsnSmoke();
+  if (arguments.contains(
+          QStringLiteral("--run-dp-ph3-ssn-current-source-smoke")))
+    return runDpsimPh3SsnCurrentSourceSmoke();
   if (arguments.contains(QStringLiteral("--run-canvas-multidomain-smoke")))
     return runCanvasMultiDomainSmoke();
   if (arguments.contains(
