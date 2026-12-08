@@ -22,6 +22,66 @@
 
 std::optional<int>
 verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
+  if (arguments.contains(QStringLiteral("--verify-network-sp-benchmarks"))) {
+    DpsimSimulationAdapter adapter;
+    try {
+      for (const QString &templateId : {QStringLiteral("ieee39")}) {
+        QVariantMap configuration;
+        for (const QVariant &value : adapter.templates()) {
+          const QVariantMap entry = value.toMap();
+          if (entry.value(QStringLiteral("id")).toString() == templateId) {
+            if (!entry.value(QStringLiteral("modes"))
+                     .toStringList()
+                     .contains(QStringLiteral("SP")))
+              throw std::runtime_error(
+                  (templateId + QStringLiteral(" does not advertise SP mode."))
+                      .toStdString());
+            configuration =
+                entry.value(QStringLiteral("initialConfiguration")).toMap();
+            break;
+          }
+        }
+        if (configuration.isEmpty())
+          throw std::runtime_error(("Could not load benchmark configuration: " +
+                                    templateId.toStdString())
+                                       .c_str());
+        configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
+        configuration.insert(QStringLiteral("simulationTimeSeconds"), 1e-4);
+        const QVariantMap result =
+            adapter.run(QStringLiteral("SP"), templateId, configuration);
+        const QVariantList voltagePu =
+            result.value(QStringLiteral("voltagePu")).toList();
+        const QVariantList buses =
+            configuration.value(QStringLiteral("buses")).toList();
+        if (result.value(QStringLiteral("mode")).toString() !=
+                QStringLiteral("SP") ||
+            !result.value(QStringLiteral("converged")).toBool() ||
+            voltagePu.size() != buses.size())
+          throw std::runtime_error(
+              (templateId +
+               QStringLiteral(" SP run returned incomplete bus voltages."))
+                  .toStdString());
+        for (const QVariant &value : voltagePu) {
+          const double pu = value.toDouble();
+          if (!std::isfinite(pu) || pu <= 0.0 || pu > 2.0)
+            throw std::runtime_error(
+                (templateId +
+                 QStringLiteral(" SP run returned an invalid voltage "
+                                "magnitude (%1 pu).")
+                     .arg(pu, 0, 'g', 8))
+                    .toStdString());
+        }
+        std::cout << templateId.toStdString()
+                  << " SP SSN topology check: " << buses.size()
+                  << " bus magnitudes in range\n";
+      }
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "SP network benchmark verification failed: " << error.what()
+                << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   const bool verifyNetworkBenchmarks =
       arguments.contains(QStringLiteral("--verify-network-benchmarks"));
   if (verifyNetworkBenchmarks) {

@@ -3,12 +3,14 @@
 #include "DpsimNetworkSpRunner.h"
 
 #include "ComponentModelRegistry.h"
+#include "DpsimNetworkPowerFlow.h"
 #include "GuiPaths.h"
 
 #include <DPsim.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_PiLine.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Transformer.h>
+#include <dpsim/PFSolver.h>
 
 #include <cmath>
 #include <stdexcept>
@@ -44,11 +46,39 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
         "SP simulation requests too many steps. Increase the timestep or "
         "reduce the duration (maximum 10 million steps).");
 
+  // Start the single-phase transient from the same solved operating point used
+  // by DP and EMT. Zero-starting every bus leaves remote nodes unenergized for
+  // part of the run and makes otherwise valid large networks appear to have
+  // zero voltage in the results.
+  auto powerFlowModel = GuiNetworkPowerFlow::build(spec);
+  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
+  Simulation powerFlow(name.toStdString() + "_PF", Logger::Level::off);
+  powerFlow.setSystem(powerFlowModel.system);
+  powerFlow.setTimeStep(0.01);
+  powerFlow.setFinalTime(0.01);
+  powerFlow.setDomain(Domain::SP);
+  powerFlow.setSolverType(Solver::Type::NRP);
+  powerFlow.setPFSolverUseSparse(true);
+  powerFlow.setZeroSkipping(true);
+  powerFlow.run();
+  bool hasPowerFlowSolver = false;
+  bool powerFlowConverged = true;
+  for (const auto &solver : powerFlow.solvers()) {
+    const auto pfSolver = std::dynamic_pointer_cast<PFSolver>(solver);
+    if (!pfSolver)
+      continue;
+    hasPowerFlowSolver = true;
+    powerFlowConverged = powerFlowConverged && pfSolver->converged();
+  }
+  if (!hasPowerFlowSolver || !powerFlowConverged)
+    throw std::runtime_error("SP power-flow initialization did not converge.");
+
   std::vector<SP::SimNode::Ptr> nodes;
   nodes.reserve(spec.buses.size());
-  for (const auto &bus : spec.buses)
-    nodes.push_back(
-        SimNode<Complex>::make(bus.id.toStdString(), PhaseType::Single));
+  for (std::size_t i = 0; i < spec.buses.size(); ++i)
+    nodes.push_back(SimNode<Complex>::make(
+        spec.buses[i].id.toStdString(), PhaseType::Single,
+        std::vector<Complex>{powerFlowModel.nodes[i]->singleVoltage()}));
   const auto nodeAt = [&spec, &nodes](const QString &busId) {
     return nodes.at(busIndex(spec, busId));
   };
@@ -58,7 +88,9 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
                spec.sourceId);
   auto source = SP::Ph1::SSN::TheveninSource::make(spec.sourceId.toStdString(),
                                                    Logger::Level::off);
-  source->setParameters(Complex(spec.voltage, 0.0), spec.sourceResistance);
+  source->setParameters(
+      powerFlowModel.nodes[busIndex(spec, spec.sourceBus)]->singleVoltage(),
+      spec.sourceResistance);
   source->connect({SP::SimNode::GND, nodeAt(spec.sourceBus)});
   components.push_back(source);
 
@@ -234,7 +266,12 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
     const Complex voltage = nodes[i]->singleVoltage();
     const Real magnitude = std::abs(voltage);
     if (!std::isfinite(magnitude) || magnitude <= 0.0)
-      throw std::runtime_error("SP returned invalid bus voltage results.");
+      throw std::runtime_error(
+          QStringLiteral(
+              "SP returned an invalid voltage magnitude at %1: %2 V.")
+              .arg(spec.buses[i].name)
+              .arg(magnitude, 0, 'g', 8)
+              .toStdString());
     labels.push_back(spec.buses[i].name);
     voltagePu.push_back(magnitude / spec.buses[i].nominalVoltage);
     voltageAngleDeg.push_back(std::arg(voltage) * 180.0 / std::acos(-1.0));

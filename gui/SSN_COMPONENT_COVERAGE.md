@@ -279,6 +279,12 @@ and angle profiles. The SP SSN transformer uses SSN leakage R/L branches, an
 optional magnetizing branch, and the complex ideal turns-ratio constraint. Its
 focused GUI runner verification checks a loaded two-bus transformer against the
 legacy SP transformer result as well as a nominal-ratio operating point.
+SP network runs now initialize all bus phasors from the sparse PF solution
+before transient assembly. The built-in IEEE39 benchmark passes a focused SP
+run with finite positive voltage magnitudes at all 39 buses and is exposed in
+SP mode. IEEE118 remains unavailable in SP: Bus 1 returns zero magnitude even
+when initialized from PF, so that case needs island/source and startup
+diagnosis before it can be offered as supported.
 SP represents synchronous generators and the SSN GFL/GFM variants with their
 steady-state P/Q operating-point injection; their dynamic controller and rotor
 equations remain DP/EMT-only. The GUI runner verifier checks each registered
