@@ -52,6 +52,15 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                                : DpsimCimRdfReader::cleanReference(mrid));
     objectFields.insert(it.key(), it->fields);
   }
+  const QRegularExpression embeddedOpaqueId(
+      QStringLiteral("(?:^|\\s)[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-"
+                     "[0-9a-fA-F]{12}(?:\\s|$)"));
+  const auto displayNameFor = [&names, &embeddedOpaqueId](const QString &id) {
+    const QString candidate = names.value(id).trimmed();
+    return candidate.isEmpty() || embeddedOpaqueId.match(candidate).hasMatch()
+               ? QString{}
+               : candidate;
+  };
   QMap<QString, double> baseFrequencyById;
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
     if (it->type != QStringLiteral("BaseFrequency"))
@@ -236,14 +245,11 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
         QStringLiteral("^(?:TN|TOPOLOGICAL[_ ]?NODE|CONNECTIVITY[_ ]?NODE)"
                        "\\s*_?\\s*(\\d+)$"),
         QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression opaqueUuid(
-        QStringLiteral("^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-"
-                       "[0-9a-fA-F]{12}$"));
     const QRegularExpressionMatch topologyNameMatch =
         numberedTechnicalNode.match(originalName.trimmed());
     const QString displayName =
         originalName.isEmpty() ||
-                opaqueUuid.match(originalName.trimmed()).hasMatch()
+                embeddedOpaqueId.match(originalName.trimmed()).hasMatch()
             ? QStringLiteral("Bus %1").arg(buses.size() + 1)
             : (topologyNameMatch.hasMatch()
                    ? QStringLiteral("Bus %1").arg(topologyNameMatch.captured(1))
@@ -338,7 +344,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
   QMap<QString, int> linePairCounts, transformerPairCounts, loadBusCounts;
   QSet<QString> importedShuntIds;
   auto appendUniqueShuntId = [&importedShuntIds](QVariantMap &shunt,
-                                                  const QString &preferredId) {
+                                                 const QString &preferredId) {
     QString id = preferredId;
     int suffix = 2;
     while (id.isEmpty() || importedShuntIds.contains(id))
@@ -350,8 +356,10 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     QString id, mrid, name, bus;
     double rated = 0.0, active = 0.0, reactive = 0.0, voltage = 0.0,
            referencePriority = 0.0;
+    QString modelKind = QStringLiteral("ssn-synchronous-generator");
     QVariantMap modelParameters;
     bool externalInjection = false;
+    bool gridFollowingConverter = false;
   };
   // CGMES DY model objects carry machine parameters and refer back to the
   // equipment model through SynchronousMachineDynamics.synchronousMachine.
@@ -431,10 +439,11 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       continue;
     if (type == QStringLiteral("ACLineSegment") && connected.size() >= 2) {
       if (connected[0] == connected[1]) {
-        appendLog(QStringLiteral(
-            "Skipped ACLineSegment %1 because both terminals belong to the "
-            "same topological bus.")
-                      .arg(it.key()));
+        appendLog(
+            QStringLiteral(
+                "Skipped ACLineSegment %1 because both terminals belong to the "
+                "same topological bus.")
+                .arg(it.key()));
         continue;
       }
       const double x = valueOf(it.key(), {QStringLiteral("x")}, 0.01);
@@ -447,7 +456,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                             ? connected[0] + QLatin1Char('|') + connected[1]
                             : connected[1] + QLatin1Char('|') + connected[0];
       const int parallelLineIndex = ++linePairCounts[pairKey];
-      QString displayName = names.value(it.key());
+      QString displayName = displayNameFor(it.key());
       if (displayName.isEmpty()) {
         displayName =
             QStringLiteral("Line %1%2–%3")
@@ -477,7 +486,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                 type == QStringLiteral("NonConformLoad")) &&
                !connected.isEmpty()) {
       const int sameBusLoadIndex = ++loadBusCounts[connected.first()];
-      QString displayName = names.value(it.key());
+      QString displayName = displayNameFor(it.key());
       if (displayName.isEmpty())
         displayName = QStringLiteral("Load%1 @ %2")
                           .arg(sameBusLoadIndex > 1
@@ -501,26 +510,67 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       ++loadIndex;
     } else if ((type == QStringLiteral("SynchronousMachine") ||
                 type == QStringLiteral("EquivalentInjection") ||
-                type == QStringLiteral("ExternalNetworkInjection")) &&
+                type == QStringLiteral("ExternalNetworkInjection") ||
+                type == QStringLiteral("VsConverter") ||
+                type == QStringLiteral("CsConverter")) &&
                !connected.isEmpty()) {
+      const bool gridFollowingConverter =
+          type == QStringLiteral("VsConverter") ||
+          type == QStringLiteral("CsConverter");
       const double rated = cimApparentPowerVA(
-          valueOf(it.key(), {QStringLiteral("ratedS")}, 100.0));
+          valueOf(it.key(), {QStringLiteral("ratedS"), QStringLiteral("baseS")},
+                  100.0));
       const double active = cimPowerW(
           valueOf(it.key(), {QStringLiteral("p"), QStringLiteral("targetP")}));
       const double reactive = cimPowerW(
-          valueOf(it.key(), {QStringLiteral("q"), QStringLiteral("targetQ")}));
-      const double voltage =
-          cimVoltageV(valueOf(it.key(), {QStringLiteral("ratedU")},
-                              nominalVoltageForNode(connected.first())));
+          valueOf(it.key(), {QStringLiteral("q"), QStringLiteral("targetQpcc"),
+                             QStringLiteral("targetQ")}));
+      const double voltage = cimVoltageV(valueOf(
+          it.key(), {QStringLiteral("targetUpcc"), QStringLiteral("ratedU")},
+          nominalVoltageForNode(connected.first())));
       const double activeSetpoint = std::max(0.0, -active);
       const double apparentSetpoint = std::hypot(activeSetpoint, reactive);
-      machines.push_back(
-          {it.key(), mrids.value(it.key(), it.key()), names.value(it.key()),
-           connected.first(), std::max(rated, apparentSetpoint), activeSetpoint,
-           -reactive, voltage,
-           valueOf(it.key(), {QStringLiteral("referencePriority")}),
-           synchronousMachineParameters.value(it.key()),
-           type == QStringLiteral("ExternalNetworkInjection")});
+      CimMachine machine;
+      machine.id = it.key();
+      machine.mrid = mrids.value(it.key(), it.key());
+      machine.name = displayNameFor(it.key());
+      machine.bus = connected.first();
+      machine.rated = std::max(rated, apparentSetpoint);
+      machine.active = activeSetpoint;
+      machine.reactive = -reactive;
+      machine.voltage = voltage;
+      machine.referencePriority =
+          valueOf(it.key(), {QStringLiteral("referencePriority")});
+      machine.modelKind = gridFollowingConverter
+                              ? QStringLiteral("ssn-gfl")
+                              : QStringLiteral("ssn-synchronous-generator");
+      machine.modelParameters = synchronousMachineParameters.value(it.key());
+      machine.externalInjection =
+          type == QStringLiteral("ExternalNetworkInjection");
+      machine.gridFollowingConverter = gridFollowingConverter;
+      if (gridFollowingConverter) {
+        // The current CIM runner models a converter's AC terminal with the
+        // SSN grid-following converter. Keep the CGMES type and control
+        // metadata for inspection; this AC equivalent uses fixed P/Q
+        // references and does not model the converter's DC-side control loop.
+        machine.modelParameters.insert(QStringLiteral("cgmesConverterType"),
+                                       type);
+        const QString pControl =
+            f.value(QStringLiteral("pPccControl")).toString();
+        const QString qControl =
+            f.value(QStringLiteral("qPccControl")).toString();
+        if (!pControl.isEmpty())
+          machine.modelParameters.insert(QStringLiteral("cgmesPControl"),
+                                         pControl);
+        if (!qControl.isEmpty())
+          machine.modelParameters.insert(QStringLiteral("cgmesQControl"),
+                                         qControl);
+        machine.modelParameters.insert(QStringLiteral("activePowerW"),
+                                       machine.active);
+        machine.modelParameters.insert(QStringLiteral("reactivePowerVar"),
+                                       machine.reactive);
+      }
+      machines.push_back(machine);
     } else if ((type == QStringLiteral("LinearShuntCompensator") ||
                 type == QStringLiteral("NonlinearShuntCompensator") ||
                 type == QStringLiteral("StaticVarCompensator") ||
@@ -539,11 +589,11 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       }
       if (std::abs(conductance) > 1e-15 || std::abs(susceptance) > 1e-15) {
         const QString displayName =
-            names.value(it.key()).isEmpty()
+            displayNameFor(it.key()).isEmpty()
                 ? QStringLiteral("Shunt at %1")
                       .arg(busDisplayNames.value(connected.first(),
                                                  connected.first()))
-                : names.value(it.key());
+                : displayNameFor(it.key());
         QVariantMap shunt = cgmesFields(it.key());
         appendUniqueShuntId(shunt, it.key());
         shunt.insert(QStringLiteral("name"), displayName);
@@ -577,9 +627,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                                         const QString &node) {
           const QString baseVoltageId =
               end.value(QStringLiteral("BaseVoltage")).toString();
-          const double voltage = numeric(
-              objectFields.value(baseVoltageId),
-              {QStringLiteral("nominalVoltage")});
+          const double voltage = numeric(objectFields.value(baseVoltageId),
+                                         {QStringLiteral("nominalVoltage")});
           return voltage > 0.0 ? cimVoltageV(voltage)
                                : nominalVoltageForNode(node);
         };
@@ -631,7 +680,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
           const QString winding =
               end.value(QStringLiteral("endNumber")).toString();
           const QString label = QStringLiteral("%1 winding %2 shunt at %3")
-                                    .arg(names.value(it.key()), winding,
+                                    .arg(displayNameFor(it.key()), winding,
                                          busDisplayNames.value(bus, bus));
           QVariantMap shunt = cgmesFields(endId.isEmpty() ? it.key() : endId);
           appendUniqueShuntId(shunt, shuntId);
@@ -651,17 +700,18 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
           ratedPower = 100e6;
       }
       if (fromBus == toBus) {
-        appendLog(QStringLiteral(
-            "Skipped PowerTransformer %1 because both terminals belong to "
-            "the same topological bus.")
-                      .arg(it.key()));
+        appendLog(
+            QStringLiteral(
+                "Skipped PowerTransformer %1 because both terminals belong to "
+                "the same topological bus.")
+                .arg(it.key()));
         continue;
       }
       const QString pairKey = fromBus < toBus
                                   ? fromBus + QLatin1Char('|') + toBus
                                   : toBus + QLatin1Char('|') + fromBus;
       const int samePairIndex = ++transformerPairCounts[pairKey];
-      QString displayName = names.value(it.key());
+      QString displayName = displayNameFor(it.key());
       if (displayName.isEmpty())
         displayName = QStringLiteral("Transformer%1 %2–%3")
                           .arg(samePairIndex > 1
@@ -739,7 +789,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     QMap<double, int> counts;
     for (double voltage : zone.value())
       ++counts[voltage];
-    double selectedVoltage = zone.value().isEmpty() ? 20e3 : zone.value().first();
+    double selectedVoltage =
+        zone.value().isEmpty() ? 20e3 : zone.value().first();
     int selectedCount = 0;
     for (auto candidate = counts.cbegin(); candidate != counts.cend();
          ++candidate) {
@@ -759,35 +810,37 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     busValue = bus;
   }
   for (CimMachine &machine : machines)
-    machine.voltage = nominalVoltageByZone.value(
-        findZone(machine.bus), machine.voltage);
+    machine.voltage =
+        nominalVoltageByZone.value(findZone(machine.bus), machine.voltage);
   for (QVariant &transformerValue : transformers) {
     QVariantMap transformer = transformerValue.toMap();
     const QString from = transformer.value(QStringLiteral("from")).toString();
     const QString to = transformer.value(QStringLiteral("to")).toString();
     transformer.insert(
         QStringLiteral("nominalVoltagePrimaryV"),
-        nominalVoltageByZone.value(findZone(from),
-                                   transformer.value(QStringLiteral(
-                                       "nominalVoltagePrimaryV")).toDouble()));
+        nominalVoltageByZone.value(
+            findZone(from),
+            transformer.value(QStringLiteral("nominalVoltagePrimaryV"))
+                .toDouble()));
     transformer.insert(
         QStringLiteral("nominalVoltageSecondaryV"),
-        nominalVoltageByZone.value(findZone(to),
-                                   transformer.value(QStringLiteral(
-                                       "nominalVoltageSecondaryV")).toDouble()));
+        nominalVoltageByZone.value(
+            findZone(to),
+            transformer.value(QStringLiteral("nominalVoltageSecondaryV"))
+                .toDouble()));
     transformerValue = transformer;
   }
 
   if (!machines.empty()) {
     QMap<QString, qsizetype> branchDegree;
-    const auto countBranchTerminals = [&branchDegree](
-                                         const QVariantList &branches) {
-      for (const QVariant &branchValue : branches) {
-        const QVariantMap branch = branchValue.toMap();
-        ++branchDegree[branch.value(QStringLiteral("from")).toString()];
-        ++branchDegree[branch.value(QStringLiteral("to")).toString()];
-      }
-    };
+    const auto countBranchTerminals =
+        [&branchDegree](const QVariantList &branches) {
+          for (const QVariant &branchValue : branches) {
+            const QVariantMap branch = branchValue.toMap();
+            ++branchDegree[branch.value(QStringLiteral("from")).toString()];
+            ++branchDegree[branch.value(QStringLiteral("to")).toString()];
+          }
+        };
     countBranchTerminals(lines);
     countBranchTerminals(transformers);
     const bool hasReferencePriority = std::any_of(
@@ -798,6 +851,8 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
         machines.cbegin(), machines.cend(),
         [hasReferencePriority, &branchDegree](const CimMachine &left,
                                               const CimMachine &right) {
+          if (left.gridFollowingConverter != right.gridFollowingConverter)
+            return left.gridFollowingConverter;
           const bool leftConnected = branchDegree.value(left.bus) > 0;
           const bool rightConnected = branchDegree.value(right.bus) > 0;
           if (leftConnected != rightConnected)
@@ -813,7 +868,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     sourceBus = slack->bus;
     sourceMachineId = slack->id;
     sourceMachineMrid = slack->mrid;
-    sourceMachineOriginalName = slack->name;
+    sourceMachineOriginalName = names.value(slack->id);
     sourceMachineName = slack->name.isEmpty()
                             ? QStringLiteral("Grid source @ %1")
                                   .arg(busDisplayNames.value(slack->bus))
@@ -839,6 +894,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
           {QStringLiteral("activePowerW"), it->active},
           {QStringLiteral("reactivePowerVar"), it->reactive},
           {QStringLiteral("voltageV"), it->voltage},
+          {QStringLiteral("modelKind"), it->modelKind},
           {QStringLiteral("modelParameters"), it->modelParameters}});
     }
   }
@@ -940,8 +996,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
           {QStringLiteral("cgmesFullModelCount"),
            profileAssessment.fullModelCount},
           {QStringLiteral("cgmesProfileUris"), profileAssessment.profileUris},
-          {QStringLiteral("cgmesProfileReleases"),
-           profileAssessment.releases},
+          {QStringLiteral("cgmesProfileReleases"), profileAssessment.releases},
           {QStringLiteral("cgmesObservedCimSchemas"), observedSchemas},
           {QStringLiteral("cgmesProfileAssessment"),
            profileAssessment.status()}};

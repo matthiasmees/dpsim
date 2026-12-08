@@ -1,5 +1,8 @@
 #include "CimImportVerifier.h"
 
+#include "DpsimCimNetworkAdapter.h"
+#include "DpsimNetworkCaseSpec.h"
+#include "DpsimNetworkSignalNaming.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiCimDemoCatalog.h"
 #include "GuiCimImportJob.h"
@@ -25,12 +28,167 @@
 #include <stdexcept>
 #include <string>
 
+namespace {
+void verifyVsConverterSsnMapping() {
+  using DpsimCimRdfReader::Object;
+  QMap<QString, Object> objects;
+  objects.insert(QStringLiteral("bus1"),
+                 {QStringLiteral("TopologicalNode"),
+                  {{QStringLiteral("name"), QStringLiteral("AC bus 1")},
+                   {QStringLiteral("nominalVoltage"), 400.0}}});
+  objects.insert(QStringLiteral("bus2"),
+                 {QStringLiteral("TopologicalNode"),
+                  {{QStringLiteral("name"), QStringLiteral("AC bus 2")},
+                   {QStringLiteral("nominalVoltage"), 400.0}}});
+  objects.insert(QStringLiteral("slack"),
+                 {QStringLiteral("ExternalNetworkInjection"),
+                  {{QStringLiteral("p"), 0.0},
+                   {QStringLiteral("q"), 0.0},
+                   {QStringLiteral("ratedS"), 500.0}}});
+  objects.insert(
+      QStringLiteral("slack-terminal"),
+      {QStringLiteral("Terminal"),
+       {{QStringLiteral("ConductingEquipment"), QStringLiteral("slack")},
+        {QStringLiteral("TopologicalNode"), QStringLiteral("bus1")},
+        {QStringLiteral("connected"), QStringLiteral("true")}}});
+  objects.insert(QStringLiteral("line"),
+                 {QStringLiteral("ACLineSegment"),
+                  {{QStringLiteral("name"),
+                    QStringLiteral("0447c6f6-c766-11e1-8775-005056c00008 B")},
+                   {QStringLiteral("r"), 1.0},
+                   {QStringLiteral("x"), 10.0}}});
+  objects.insert(
+      QStringLiteral("line-terminal-1"),
+      {QStringLiteral("Terminal"),
+       {{QStringLiteral("ConductingEquipment"), QStringLiteral("line")},
+        {QStringLiteral("TopologicalNode"), QStringLiteral("bus1")},
+        {QStringLiteral("connected"), QStringLiteral("true")}}});
+  objects.insert(
+      QStringLiteral("line-terminal-2"),
+      {QStringLiteral("Terminal"),
+       {{QStringLiteral("ConductingEquipment"), QStringLiteral("line")},
+        {QStringLiteral("TopologicalNode"), QStringLiteral("bus2")},
+        {QStringLiteral("connected"), QStringLiteral("true")}}});
+  objects.insert(
+      QStringLiteral("vsc"),
+      {QStringLiteral("VsConverter"),
+       {{QStringLiteral("name"), QStringLiteral("VSC test")},
+        {QStringLiteral("p"), -40.0},
+        {QStringLiteral("q"), 12.0},
+        {QStringLiteral("baseS"), 100e6},
+        {QStringLiteral("targetUpcc"), 400.0},
+        {QStringLiteral("pPccControl"), QStringLiteral("pPcc")},
+        {QStringLiteral("qPccControl"), QStringLiteral("voltagePcc")}}});
+  objects.insert(
+      QStringLiteral("vsc-terminal"),
+      {QStringLiteral("Terminal"),
+       {{QStringLiteral("ConductingEquipment"), QStringLiteral("vsc")},
+        {QStringLiteral("TopologicalNode"), QStringLiteral("bus2")},
+        {QStringLiteral("connected"), QStringLiteral("true")}}});
+  objects.insert(QStringLiteral("csc"),
+                 {QStringLiteral("CsConverter"),
+                  {{QStringLiteral("name"), QStringLiteral("CSC test")},
+                   {QStringLiteral("p"), -10.0},
+                   {QStringLiteral("q"), 2.0},
+                   {QStringLiteral("baseS"), 30.0}}});
+  objects.insert(
+      QStringLiteral("csc-terminal"),
+      {QStringLiteral("Terminal"),
+       {{QStringLiteral("ConductingEquipment"), QStringLiteral("csc")},
+        {QStringLiteral("TopologicalNode"), QStringLiteral("bus2")},
+        {QStringLiteral("connected"), QStringLiteral("true")}}});
+  objects.insert(QStringLiteral("shunt"),
+                 {QStringLiteral("LinearShuntCompensator"),
+                  {{QStringLiteral("name"), QStringLiteral("Shunt test")},
+                   {QStringLiteral("gPerSection"), 1e-5},
+                   {QStringLiteral("bPerSection"), 2e-5},
+                   {QStringLiteral("normalSections"), 1.0}}});
+  objects.insert(
+      QStringLiteral("shunt-terminal"),
+      {QStringLiteral("Terminal"),
+       {{QStringLiteral("ConductingEquipment"), QStringLiteral("shunt")},
+        {QStringLiteral("TopologicalNode"), QStringLiteral("bus2")},
+        {QStringLiteral("connected"), QStringLiteral("true")}}});
+
+  const auto converted = DpsimCimNetworkAdapter::convert(objects, {}, 1);
+  if (!converted.errorTitle.isEmpty())
+    throw std::runtime_error(
+        (QStringLiteral("VSC CIM fixture failed to import: ") +
+         converted.errorMessage)
+            .toStdString());
+  const QVariantList generators =
+      converted.configuration.value(QStringLiteral("generators")).toList();
+  const auto vsc = std::find_if(
+      generators.cbegin(), generators.cend(), [](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("id")).toString() ==
+               QStringLiteral("vsc");
+      });
+  if (vsc == generators.cend())
+    throw std::runtime_error("CIM VsConverter was omitted from the AC model.");
+  const QVariantMap generator = vsc->toMap();
+  const QVariantMap parameters =
+      generator.value(QStringLiteral("modelParameters")).toMap();
+  if (generator.value(QStringLiteral("modelKind")).toString() !=
+          QStringLiteral("ssn-gfl") ||
+      generator.value(QStringLiteral("bus")).toString() !=
+          QStringLiteral("bus2") ||
+      std::abs(generator.value(QStringLiteral("activePowerW")).toDouble() -
+               40e6) > 1.0 ||
+      std::abs(generator.value(QStringLiteral("reactivePowerVar")).toDouble() +
+               12e6) > 1.0 ||
+      parameters.value(QStringLiteral("cgmesPControl")).toString() !=
+          QStringLiteral("pPcc") ||
+      parameters.value(QStringLiteral("cgmesQControl")).toString() !=
+          QStringLiteral("voltagePcc") ||
+      parameters.value(QStringLiteral("cgmesConverterType")).toString() !=
+          QStringLiteral("VsConverter"))
+    throw std::runtime_error(
+        "CIM VsConverter did not preserve its SSN GFL model, AC terminal, "
+        "PQ setpoints, and control metadata.");
+  const auto csc = std::find_if(
+      generators.cbegin(), generators.cend(), [](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("id")).toString() ==
+               QStringLiteral("csc");
+      });
+  if (csc == generators.cend() ||
+      csc->toMap().value(QStringLiteral("modelKind")).toString() !=
+          QStringLiteral("ssn-gfl") ||
+      csc->toMap()
+              .value(QStringLiteral("modelParameters"))
+              .toMap()
+              .value(QStringLiteral("cgmesConverterType"))
+              .toString() != QStringLiteral("CsConverter"))
+    throw std::runtime_error(
+        "CIM CsConverter did not preserve its AC current-controlled SSN "
+        "equivalent mapping.");
+  const GuiNetworkCase::CaseSpec spec =
+      GuiNetworkCase::parse(converted.configuration);
+  if (spec.lines.empty() || spec.lines.front().name.contains(QStringLiteral(
+                                "0447c6f6-c766-11e1-8775-005056c00008")))
+    throw std::runtime_error(
+        "Opaque CIM equipment identifiers were exposed as canvas/log names.");
+  const GuiNetworkResults::SignalNameIndex signalNames(spec);
+  const QString controllerSignal = signalNames.humanReadableSignalName(
+      QStringLiteral("controller_vsc_active_power_integrator"), false);
+  const QString shuntCurrent =
+      signalNames.humanReadableSignalName(QStringLiteral("i_shunt_G_0"), false);
+  if (!controllerSignal.contains(QStringLiteral("VSC test")) ||
+      controllerSignal.contains(QStringLiteral("vsc_")) ||
+      !shuntCurrent.contains(QStringLiteral("Shunt test")) ||
+      shuntCurrent.contains(QStringLiteral("shunt_G")))
+    throw std::runtime_error(
+        "CIM converter or shunt logging did not use imported component "
+        "names.");
+}
+} // namespace
+
 int verifyCimImport(const QStringList &arguments) {
   const int cimVerifyIndex =
       arguments.indexOf(QStringLiteral("--verify-cim-import"));
   if (cimVerifyIndex < 0)
     return EXIT_FAILURE;
   try {
+    verifyVsConverterSsnMapping();
     GuiController controller;
     QVariantList inputFiles;
     for (int i = cimVerifyIndex + 1; i < arguments.size(); ++i) {

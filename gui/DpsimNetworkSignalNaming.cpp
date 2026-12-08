@@ -520,15 +520,27 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
                   .arg(componentName(item.id)));
   }
   for (const auto &item : spec.shunts) {
-    addComponent(item.id,
-                 item.name.isEmpty()
-                     ? QStringLiteral("Shunt at %1").arg(busName(item.bus))
-                     : item.name);
+    const QString displayName =
+        item.name.isEmpty()
+            ? QStringLiteral("Shunt at %1").arg(busName(item.bus))
+            : item.name;
+    addComponent(item.id, displayName);
     addSignal(QStringLiteral("i_") + item.id,
-              QStringLiteral("Current through %1").arg(componentName(item.id)));
+              QStringLiteral("Current through %1").arg(displayName));
     addPhases(QStringLiteral("i_") + item.id,
-              QStringLiteral("Current through %1 · phase %2")
-                  .arg(componentName(item.id)));
+              QStringLiteral("Current through %1 · phase %2").arg(displayName));
+    for (const auto &part : {QStringLiteral("G"), QStringLiteral("B")}) {
+      const QString partId = item.id + QLatin1Char('_') + part;
+      const QString partName =
+          displayName + (part == QStringLiteral("G")
+                             ? QStringLiteral(" · conductance")
+                             : QStringLiteral(" · susceptance"));
+      addComponent(partId, partName);
+      addSignal(QStringLiteral("i_") + partId,
+                QStringLiteral("Current through %1").arg(partName));
+      addPhases(QStringLiteral("i_") + partId,
+                QStringLiteral("Current through %1 · phase %2").arg(partName));
+    }
   }
 }
 
@@ -582,6 +594,26 @@ QString SignalNameIndex::humanReadableSignalName(const QString &rawName,
       return QStringLiteral("Current in %1 · phase %2%3")
           .arg(display, phases.at(phase),
                magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+  }
+  if (name.startsWith(QStringLiteral("controller_"))) {
+    const QString componentAndState =
+        name.mid(QStringLiteral("controller_").size());
+    QString matchedId;
+    for (auto component = m_componentNames.cbegin();
+         component != m_componentNames.cend(); ++component) {
+      const QString prefix = component.key() + QLatin1Char('_');
+      if (componentAndState.startsWith(prefix) &&
+          component.key().size() > matchedId.size())
+        matchedId = component.key();
+    }
+    if (!matchedId.isEmpty()) {
+      QString state = componentAndState.mid(matchedId.size() + 1);
+      state.replace(QLatin1Char('_'), QLatin1Char(' '));
+      if (!state.isEmpty())
+        state[0] = state.at(0).toUpper();
+      return QStringLiteral("Controller · %1 · %2")
+          .arg(m_componentNames.value(matchedId), state);
     }
   }
   // The legacy formatter ends by returning rawName for unrecognized

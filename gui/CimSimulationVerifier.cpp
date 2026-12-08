@@ -101,6 +101,15 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
         controller.setLoggingOption(QStringLiteral("currentPhases"), true);
       }
+      if (mode == QStringLiteral("EMT")) {
+        // The EMT waveform assertions below inspect balanced three-phase
+        // current and voltage channels. Make their logging explicit instead
+        // of depending on the user's persisted GUI logging preferences.
+        controller.setLoggingOption(QStringLiteral("busVoltages"), true);
+        controller.setLoggingOption(QStringLiteral("voltagePhases"), true);
+        controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
+        controller.setLoggingOption(QStringLiteral("currentPhases"), true);
+      }
       if (verifyNetworkLibraryDemo) {
         const QString demoId = arguments.at(modeIndex + 1);
         if (!controller.loadCimDemoAsync(demoId))
@@ -1241,7 +1250,7 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                waveformMinimum < 0.0 && waveformMaximum > 0.0 &&
                waveformMaximum - waveformMinimum > 100.0 &&
                waveformZeroCrossings >= 2 && waveformExtrema >= 1 &&
-               name.contains(QStringLiteral("Bus")) &&
+               name.startsWith(QStringLiteral("Voltage at ")) &&
                !name.contains(QStringLiteral("882f")));
           if (mode == QStringLiteral("EMT") &&
               std::isfinite(selectedBusVoltageBase) &&
