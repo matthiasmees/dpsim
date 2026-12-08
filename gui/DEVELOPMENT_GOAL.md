@@ -22,7 +22,8 @@ standalone DC/DC transformer component, so the comparison uses the exact
 secondary-referred equivalent circuit. The DP DC SSN inductor now matches the
 legacy DP Ph1 inductor's current during an RL step. The legacy phasor inductor
 has a zero-frequency initialization singularity, so its reference circuit uses
-a 1 mHz nominal frequency over a 0.5 ms transient interval.
+a 1 mHz nominal frequency over a 0.5 ms transient interval. The DP SSN current
+source also matches the legacy DP Ph1 current source driving a 10 Ω load.
 
 ## Compare the EMT DC Thevenin source with the legacy source circuit (2026-12-08)
 

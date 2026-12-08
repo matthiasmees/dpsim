@@ -351,7 +351,8 @@ contains series R/L and endpoint shunt C/G SSN primitives, with the same
 network configuration and DC palette tint used by EMT DC. The focused component
 test checks analytic source/load, source/resistor, current-source/resistor, and
 RL operating points (including parity with the legacy DP source/resistor
-circuit). The DP DC transformer also matches an exact legacy single-phase
+circuit). The DP SSN current source matches the legacy DP Ph1 current source
+into a 10 Ω load. The DP DC transformer also matches an exact legacy single-phase
 secondary-referred source/resistor/load equivalent at its loaded output. The DP
 DC SSN capacitor matches a legacy single-phase RC circuit at one time constant.
 The DP DC SSN inductor also matches the legacy DP Ph1 inductor in an RL step;

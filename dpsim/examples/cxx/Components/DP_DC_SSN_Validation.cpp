@@ -8,6 +8,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
 #include <dpsim-models/DP/DP_Ph1_Capacitor.h>
+#include <dpsim-models/DP/DP_Ph1_CurrentSource.h>
 #include <dpsim-models/DP/DP_Ph1_Inductor.h>
 #include <dpsim-models/DP/DP_Ph1_Resistor.h>
 #include <dpsim-models/DP/DP_Ph1_VoltageSource.h>
@@ -110,6 +111,26 @@ Real runSsnCurrentSourceCircuit() {
   simulation.setFinalTime(1e-3);
   simulation.run();
   return bus->singleVoltage(PhaseType::DC).real();
+}
+
+Real runLegacyCurrentSourceCircuit() {
+  auto bus = DP::SimNode::make("legacy_current_bus", PhaseType::Single);
+  auto source = DP::Ph1::CurrentSource::make("legacy_current_source");
+  source->setParameters(Complex(2.0, 0.0));
+  source->connect({DP::SimNode::GND, bus});
+  auto load = DP::Ph1::Resistor::make("legacy_current_load");
+  load->setParameters(10.0);
+  load->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {bus}, {source, load});
+  DPsim::Simulation simulation("DP_DC_Legacy_CurrentSource_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+  return bus->singleVoltage().real();
 }
 
 Real runSsnConstantPowerCircuit() {
@@ -379,6 +400,7 @@ int main() {
     const Real legacyVoltage = runLegacyCircuit();
     const Real ssnRlVoltage = runSsnRlCircuit();
     const Real ssnCurrentSourceVoltage = runSsnCurrentSourceCircuit();
+    const Real legacyCurrentSourceVoltage = runLegacyCurrentSourceCircuit();
     const Real ssnConstantPowerVoltage = runSsnConstantPowerCircuit();
     const TransformerResult transformer = runSsnTransformerCircuit();
     const Real transformerRlVoltage = runSsnTransformerRLCircuit();
@@ -391,6 +413,7 @@ int main() {
     if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
         !std::isfinite(ssnRlVoltage) ||
         !std::isfinite(ssnCurrentSourceVoltage) ||
+        !std::isfinite(legacyCurrentSourceVoltage) ||
         !std::isfinite(ssnConstantPowerVoltage) ||
         !std::isfinite(transformerRlVoltage) ||
         !std::isfinite(legacyTransformerVoltage) ||
@@ -406,6 +429,7 @@ int main() {
         std::abs(ssnVoltage - legacyVoltage) > 0.02 ||
         std::abs(ssnRlVoltage - expectedVoltage) > 0.02 ||
         std::abs(ssnCurrentSourceVoltage - 20.0) > 1e-6 ||
+        std::abs(ssnCurrentSourceVoltage - legacyCurrentSourceVoltage) > 1e-6 ||
         std::abs(ssnConstantPowerVoltage - (100.0 + std::sqrt(8000.0)) / 2.0) >
             1e-4 ||
         std::abs(transformer.primaryVoltage - 85.71428571428571) > 1e-6 ||
