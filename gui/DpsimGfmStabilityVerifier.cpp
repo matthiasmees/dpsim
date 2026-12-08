@@ -190,14 +190,17 @@ verifyDpsimGfmStabilityCommands(const QStringList &arguments) {
         DpsimNetworkRunner{}.run(QStringLiteral("EMT"), emtNetwork);
     const QVariantMap emtStepped =
         DpsimNetworkRunner{}.run(QStringLiteral("EMT"), emtEventNetwork);
-    const auto controllerStateCount = [](const QVariantMap &result) {
+    const auto controllerStateCount = [&gfmDisplayName](
+                                          const QVariantMap &result) {
       int count = 0;
       for (const QVariant &entry :
            result.value(QStringLiteral("plotSeries")).toList())
-        count += entry.toMap()
-                     .value(QStringLiteral("name"))
-                     .toString()
-                     .startsWith(QStringLiteral("controller_verify_gfm_"));
+        count +=
+            entry.toMap()
+                .value(QStringLiteral("name"))
+                .toString()
+                .startsWith(
+                    QStringLiteral("Controller · %1 · ").arg(gfmDisplayName));
       return count;
     };
     if (controllerStateCount(baseline) < 17 ||
@@ -205,14 +208,29 @@ verifyDpsimGfmStabilityCommands(const QStringList &arguments) {
       throw std::runtime_error("GFM controller-state logging did not "
                                "expose the expected electrical and control "
                                "states in DP and EMT.");
-    const auto findSeries = [](const QVariantMap &result,
-                               const QString &name) -> QVariantMap {
+    const auto findSeries =
+        [&gfmDisplayName](const QVariantMap &result,
+                          const QString &name) -> QVariantMap {
+      QString displayName;
+      const QString rawControllerPrefix =
+          QStringLiteral("controller_verify_gfm_");
+      if (name.startsWith(rawControllerPrefix)) {
+        QString state = name.mid(rawControllerPrefix.size());
+        state.replace(QLatin1Char('_'), QLatin1Char(' '));
+        if (!state.isEmpty())
+          state[0] = state.at(0).toUpper();
+        displayName =
+            QStringLiteral("Controller · %1 · %2").arg(gfmDisplayName, state);
+      }
       const QVariantList series =
           result.value(QStringLiteral("plotSeries")).toList();
       const auto found = std::find_if(
-          series.cbegin(), series.cend(), [&name](const QVariant &entry) {
-            return entry.toMap().value(QStringLiteral("name")).toString() ==
-                   name;
+          series.cbegin(), series.cend(),
+          [&name, &displayName](const QVariant &entry) {
+            const QString label =
+                entry.toMap().value(QStringLiteral("name")).toString();
+            return label == name ||
+                   (!displayName.isEmpty() && label == displayName);
           });
       return found == series.cend() ? QVariantMap{} : found->toMap();
     };
