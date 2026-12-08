@@ -94,6 +94,8 @@ int verifyDpsimNetworkSpRunner() {
         spec, output.path(), QStringLiteral("SP_SSNRUNNER_VALIDATION"));
     const QVariantList voltages =
         result.value(QStringLiteral("voltagePu")).toList();
+    const QVariantList voltageMagnitudesV =
+        result.value(QStringLiteral("voltageV")).toList();
     constexpr double expected = 6.0 / (6.0 + 0.35);
     const bool valid =
         result.value(QStringLiteral("mode")).toString() ==
@@ -101,9 +103,13 @@ int verifyDpsimNetworkSpRunner() {
         result.value(QStringLiteral("converged")).toBool() &&
         std::abs(result.value(QStringLiteral("durationSeconds")).toDouble() -
                  spec.duration) < 1e-12 &&
-        voltages.size() == 1 &&
+        voltages.size() == 1 && voltageMagnitudesV.size() == 1 &&
         std::abs(voltages.first().toDouble() - expected) < 1e-8;
-    if (!valid) {
+    const bool validVoltageMagnitudeSI =
+        voltageMagnitudesV.size() == 1 &&
+        std::abs(voltageMagnitudesV.first().toDouble() - 230.0 * expected) <
+            1e-6;
+    if (!valid || !validVoltageMagnitudeSI) {
       std::cerr << "SP SSN source/shunt runner check failed; expected "
                 << expected << " pu, got "
                 << (voltages.isEmpty() ? -1.0 : voltages.first().toDouble())

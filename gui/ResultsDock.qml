@@ -59,9 +59,9 @@ Rectangle {
 							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots()
 							Layout.preferredWidth: compact ? 120 : 145; Layout.preferredHeight: 30
 							objectName: "secondaryMetricPicker"
-							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : (plotResultState.resultMode() === "SP" ? ["Voltage magnitude", "Voltage angle"] : ((plotResultState.resultMode() === "EMT-DC" || plotResultState.resultMode() === "DP-DC") ? ["Voltage", "Current"] : ["Current", "Active power", "Reactive power", "Frequency"]))
+							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : (plotResultState.resultMode() === "SP" ? ["Voltage magnitude (V)", "Voltage angle"] : ((plotResultState.resultMode() === "EMT-DC" || plotResultState.resultMode() === "DP-DC") ? ["Voltage", "Current"] : ["Current", "Active power", "Reactive power", "Frequency"]))
 							currentIndex: Math.max(0, model.indexOf(plotResultState.resultMetric))
-							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = plotResultState.resultMode() === "PF" ? "Active power" : (plotResultState.resultMode() === "SP" ? "Voltage magnitude" : "Current")
+							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = plotResultState.resultMode() === "PF" ? "Active power" : (plotResultState.resultMode() === "SP" ? "Voltage magnitude (V)" : "Current")
 							onActivated: plotResultState.resultMetric = currentText
 						}
 						Label { visible: workspaceState.resultsExpanded && plotResultState.usesLoggedSignalPlots(); text: "Plot 2"; color: mutedColor; font.pixelSize: 9 }

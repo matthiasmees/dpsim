@@ -300,7 +300,7 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(spec.duration);
   simulation.run();
 
-  QVariantList labels, voltagePu, voltageAngleDeg;
+  QVariantList labels, voltageV, voltagePu, voltageAngleDeg;
   for (std::size_t i = 0; i < nodes.size(); ++i) {
     const Complex voltage = nodes[i]->singleVoltage();
     const Real magnitude = std::abs(voltage);
@@ -322,6 +322,7 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
               .toStdString());
     }
     labels.push_back(spec.buses[i].name);
+    voltageV.push_back(magnitude);
     voltagePu.push_back(magnitude / spec.buses[i].nominalVoltage);
     voltageAngleDeg.push_back(std::arg(voltage) * 180.0 / std::acos(-1.0));
   }
@@ -330,6 +331,7 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
       {QStringLiteral("caseName"), QStringLiteral("Editable DPsim network")},
       {QStringLiteral("xAxisLabel"), QStringLiteral("Bus number")},
       {QStringLiteral("labels"), labels},
+      {QStringLiteral("voltageV"), voltageV},
       {QStringLiteral("voltagePu"), voltagePu},
       {QStringLiteral("voltageAngleDeg"), voltageAngleDeg},
       {QStringLiteral("durationSeconds"), spec.duration},

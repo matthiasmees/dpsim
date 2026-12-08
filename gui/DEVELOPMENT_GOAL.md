@@ -1,5 +1,15 @@
 # DPsim GUI development goal
 
+## Expose SP voltage magnitudes in SI units (2026-12-08)
+
+The SP SSN runner now returns bus-voltage magnitude in volts as well as pu.
+The Results panel keeps pu as the first plot and offers the SI magnitude for
+the second plot. Its focused source/shunt verifier checks both values against
+the analytic 230 V fixture. The full SSN-only domain goal remains open; in
+particular, the DP/EMT full-order synchronous-machine port, DC transformer and
+generator support, and long-run GFM tracking still need implementation or
+validation.
+
 ## Route native IEEE9 dynamics through the SSN network runner (2026-12-08)
 
 The built-in IEEE9 DP and EMT paths now translate the native benchmark

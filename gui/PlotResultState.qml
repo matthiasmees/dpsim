@@ -14,7 +14,7 @@ QtObject {
 
 	function resetMetricForMode() {
 		resultMetric = resultMode() === "PF" ? "Active power"
-			: (resultMode() === "SP" ? "Voltage magnitude" : "Current")
+			: (resultMode() === "SP" ? "Voltage magnitude (V)" : "Current")
 	}
 
 	function currentSeries() {
@@ -22,6 +22,7 @@ QtObject {
 		if (resultMode() === "PF" || resultMode() === "SP") {
 			if (resultMetric === "Active power") return result.activePowerMw || []
 			if (resultMetric === "Reactive power") return result.reactivePowerMvar || []
+			if (resultMode() === "SP" && resultMetric === "Voltage magnitude (V)") return result.voltageV || []
 			return result.voltagePu || []
 		}
 		if (resultMetric === "Current") return result.current || []
@@ -39,6 +40,7 @@ QtObject {
 			if (resultMetric === "Frequency") return "Hz"
 			return resultMode() === "EMT" || resultMode() === "EMT-DC" || resultMode() === "DP-DC" ? "V" : "V rms"
 		}
+		if (resultMode() === "SP" && resultMetric === "Voltage magnitude (V)") return "V"
 		if (resultMetric === "Active power") return "MW"
 		if (resultMetric === "Reactive power") return "Mvar"
 		return "pu"
@@ -60,6 +62,7 @@ QtObject {
 	function secondarySeries() {
 		var result = controller.results
 		if (resultMode() === "PF" || resultMode() === "SP") {
+			if (resultMode() === "SP" && resultMetric === "Voltage magnitude (V)") return result.voltageV || []
 			if (resultMetric === "Voltage angle") return result.voltageAngleDeg || []
 			if (resultMetric === "Reactive power") return result.reactivePowerMvar || []
 			if (resultMetric === "Load consumption") return result.loadConsumptionMw || []
@@ -74,6 +77,7 @@ QtObject {
 
 	function secondaryUnit() {
 		if (resultMode() === "PF" || resultMode() === "SP") {
+			if (resultMode() === "SP" && resultMetric === "Voltage magnitude (V)") return "V"
 			if (resultMetric === "Voltage angle") return "deg"
 			return resultMetric === "Reactive power" ? "Mvar" : "MW"
 		}
