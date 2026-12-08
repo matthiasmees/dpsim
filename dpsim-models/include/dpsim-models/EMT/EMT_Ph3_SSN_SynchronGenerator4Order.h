@@ -66,6 +66,7 @@ private:
   bool mConfigured = false, mInitialValuesConfigured = false;
   const Attribute<Real>::Ptr mRotorSpeedPu;
   const Attribute<Real>::Ptr mRotorFrequencyHz;
+  const Attribute<Real>::Ptr mMechanicalPowerReferenceW;
   MatrixFixedSize<6, 1> mEvaluationF = MatrixFixedSize<6, 1>::Zero();
   MatrixFixedSize<3, 1> mEvaluationY = MatrixFixedSize<3, 1>::Zero();
   Matrix mStateOffset = Matrix::Zero(6, 1);

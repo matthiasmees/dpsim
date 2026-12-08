@@ -173,7 +173,14 @@ Mapping mappingFor(const QString &kind) {
             "",
             "SP::Ph1::SSN::PiLine"};
   if (kind == QStringLiteral("half-decoupling-line"))
-    return {"AC line", "SP::Ph1::PiLine", "", ""};
+    return {"AC line",
+            "SP::Ph1::PiLine",
+            "DP::Ph3::SSN::PiLine",
+            "EMT::Ph3::SSN::PiLine",
+            "",
+            false,
+            "",
+            "SP::Ph1::SSN::PiLine"};
   if (kind.contains(QStringLiteral("line"), Qt::CaseInsensitive))
     return {"AC line", "SP::Ph1::PiLine",
             "",        "EMT::Ph3::SSN::PiLine",

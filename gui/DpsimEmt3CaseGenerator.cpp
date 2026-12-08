@@ -87,6 +87,7 @@ QVariantMap DpsimEmt3CaseGenerator::generate(const QVariantMap &configuration) {
 #include <DPsim.h>
 #include <dpsim/Event.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Transformer.h>
 #include <algorithm>
 #include <functional>

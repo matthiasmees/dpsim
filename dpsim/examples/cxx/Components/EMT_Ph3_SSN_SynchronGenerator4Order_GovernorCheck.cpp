@@ -23,6 +23,17 @@ public:
                                              3.5, 0.003, 1.8, 1.7, 1.9, 1.8, 8.,
                                              0.4, 1.);
     machine->setPowerflowInitialValues(0.8, 0.1, 1.0, 0.0);
+    auto mechanicalPowerReference =
+        machine->attributeTyped<Real>("mechanical_power_reference_w");
+    if (std::abs(**mechanicalPowerReference - 0.8 * nominalPower) > 1e-6)
+      throw std::runtime_error("SSN generator did not publish its initialized "
+                               "mechanical-power reference in watts.");
+    machine->setMechanicalPowerReferenceW(0.75 * nominalPower);
+    if (std::abs(**mechanicalPowerReference - 0.75 * nominalPower) > 1e-6)
+      throw std::runtime_error("SSN generator mechanical-power reference "
+                               "attribute did not follow its setpoint update.");
+    machine->setMechanicalPowerReferenceW(0.8 * nominalPower);
+    machine->setMechanicalPowerReferenceW(0.8 * nominalPower);
     machine->setGovernorTurbineParameters(0.05, 0.2, 0.5);
 
     auto defaultMachine = SynchronGenerator4Order::make("default_generator");

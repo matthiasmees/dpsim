@@ -17,10 +17,13 @@ EMT::Ph3::SSN::SynchronGenerator4Order::SynchronGenerator4Order(
     String uid, String name, Logger::Level level)
     : TwoTerminalVTypeVariableSSNComp(uid, name, level),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
-      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
+      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")),
+      mMechanicalPowerReferenceW(
+          mAttributes->create<Real>("mechanical_power_reference_w")) {
   **mX = Matrix::Zero(6, 1);
   **mRotorSpeedPu = 1.0;
   **mRotorFrequencyHz = 0.0;
+  **mMechanicalPowerReferenceW = 0.0;
   setParameters(Matrix::Zero(6, 6), Matrix::Zero(6, 3), Matrix::Zero(3, 6),
                 Matrix::Zero(3, 3));
 }
@@ -56,6 +59,7 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::setPowerflowInitialValues(
     Real activePowerPu, Real reactivePowerPu, Real voltageMagnitudePu,
     Real voltageAngleRad) {
   mPm = activePowerPu;
+  **mMechanicalPowerReferenceW = mPm * mNominalPower;
   mQm = reactivePowerPu;
   mVpu = voltageMagnitudePu;
   mVangle = voltageAngleRad;
@@ -69,6 +73,7 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::setMechanicalPowerReferenceW(
         "The SSN synchronous-generator mechanical-power reference must be "
         "finite and the model must be configured.");
   mPm = activePowerW / mNominalPower;
+  **mMechanicalPowerReferenceW = activePowerW;
 }
 
 void EMT::Ph3::SSN::SynchronGenerator4Order::setGovernorTurbineParameters(
@@ -263,6 +268,7 @@ void EMT::Ph3::SSN::SynchronGenerator4Order::initializeFromNodesAndTerminals(
   if (std::isfinite(solvedPower.real()) && std::isfinite(solvedPower.imag()) &&
       std::abs(solvedPower) > 1.) {
     mPm = solvedPower.real() / mNominalPower;
+    **mMechanicalPowerReferenceW = mPm * mNominalPower;
     mQm = solvedPower.imag() / mNominalPower;
   }
   mVpu = std::abs(ph(0, 0)) / mBaseV;

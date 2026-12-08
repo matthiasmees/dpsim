@@ -183,19 +183,13 @@ Result generate(const QVariantList &events, double duration,
                    .arg(ratedPower);
         continue;
       }
-      const QString attribute =
-          SimulationEventSupport::generatedEmtMechanicalPowerAttribute(
-              generatorTarget->kind);
-      const double backendSetpoint =
-          generatorTarget->kind ==
-                  QStringLiteral("synchronous-generator-transient-stability")
-              ? setpoint
-              : setpoint / ratedPower;
       result.source +=
-          QStringLiteral("  sim.addEvent(DPsim::AttributeEvent<Real>::make(%1, "
-                         "%2EMT->%3, %4));\n")
-              .arg(number(time), safeId(target), attribute,
-                   number(backendSetpoint));
+          QStringLiteral(
+              "  sim.addEvent(std::make_shared<CanvasCallbackEvent>(%1, "
+              "[%2 = %3EMT, setpoint = %4]() { "
+              "%2->setMechanicalPowerReferenceW(setpoint); }));\n")
+              .arg(number(time), safeId(target), safeId(target),
+                   number(setpoint));
     } else if (type == QStringLiteral("switch") && isSwitch &&
                parameter == QStringLiteral("closed")) {
       const bool seriesSwitch =

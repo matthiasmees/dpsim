@@ -54,14 +54,8 @@ bool supportsGeneratedEmtMechanicalPowerSetpoint(const QString &kind) {
 }
 
 QString generatedEmtMechanicalPowerAttribute(const QString &kind) {
-  return kind == QStringLiteral("synchronous-generator-3vbr") ||
-                 kind == QStringLiteral("synchronous-generator-4vbr") ||
-                 kind == QStringLiteral("synchronous-generator-5vbr") ||
-                 kind == QStringLiteral("synchronous-generator-6avbr") ||
-                 kind == QStringLiteral("synchronous-generator-6bvbr") ||
-                 kind == QStringLiteral("synchronous-generator-4pcm")
-             ? QStringLiteral("mMechTorque")
-             : QStringLiteral("mMechPower");
+  Q_UNUSED(kind);
+  return QStringLiteral("attribute(\"mechanical_power_reference_w\")");
 }
 
 } // namespace SimulationEventSupport

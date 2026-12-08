@@ -23,36 +23,6 @@ QString generate(const DpsimEmt3CaseModel::Network &network,
   };
   for (const Component &line : branches) {
     const QString variable = safeId(line.id);
-    if (line.kind == QStringLiteral("half-decoupling-line")) {
-      const double resistance =
-          line.parameters.value(QStringLiteral("resistanceOhm"), 0.5)
-              .toDouble();
-      const double inductance =
-          line.parameters.value(QStringLiteral("inductanceH"), 0.01).toDouble();
-      const double capacitance =
-          line.parameters.value(QStringLiteral("capacitanceF"), 1e-4)
-              .toDouble();
-      source +=
-          QStringLiteral(
-              "  auto %1EMT = EMT::Ph3::HalfDecouplingLine::make(%2);\n"
-              "  auto %1EMT_B = EMT::Ph3::HalfDecouplingLine::make(%3);\n"
-              "  const Matrix %1R = Matrix::Identity(3, 3) * %4;\n"
-              "  const Matrix %1L = Matrix::Identity(3, 3) * %5;\n"
-              "  const Matrix %1C = Matrix::Identity(3, 3) * %6;\n"
-              "  %1EMT->setParameters(%1R, %1L, %1C);\n"
-              "  %1EMT_B->setParameters(%1R, %1L, %1C);\n"
-              "  %1EMT->connect({%7});\n"
-              "  %1EMT_B->connect({%8});\n"
-              "  %1EMT->setCouplingSource(%1EMT_B->mSendingVolt, "
-              "%1EMT_B->mSendingCur);\n"
-              "  %1EMT_B->setCouplingSource(%1EMT->mSendingVolt, "
-              "%1EMT->mSendingCur);\n")
-              .arg(variable, cppString(line.id + QStringLiteral("_A")),
-                   cppString(line.id + QStringLiteral("_B")),
-                   number(resistance), number(inductance), number(capacitance),
-                   emtTerminal(line, 0), emtTerminal(line, 1));
-      continue;
-    }
     if (line.kind == QStringLiteral("transformer")) {
       const double primary =
           line.parameters
@@ -133,27 +103,37 @@ QString generate(const DpsimEmt3CaseModel::Network &network,
       continue;
     }
     const bool ssnRlc = line.kind == QStringLiteral("ssn-rlc");
+    const bool halfDecoupledLine =
+        line.kind == QStringLiteral("half-decoupling-line");
     const double resistance =
         line.parameters
             .value(QStringLiteral("resistanceOhm"),
-                   ssnRlc ? 10.0
-                          : ((line.kind == QStringLiteral("resistor") ||
-                              line.kind == QStringLiteral("series-resistor"))
-                                 ? 10.0
-                                 : 0.01))
+                   halfDecoupledLine
+                       ? 0.5
+                       : (ssnRlc ? 10.0
+                                 : ((line.kind == QStringLiteral("resistor") ||
+                                     line.kind ==
+                                         QStringLiteral("series-resistor"))
+                                        ? 10.0
+                                        : 0.01)))
             .toDouble();
     const double inductance =
         line.parameters
             .value(QStringLiteral("inductanceH"),
-                   ssnRlc ? 0.05
-                          : (line.kind == QStringLiteral("inductor") ? 0.01
-                                                                     : 0.1e-3))
+                   halfDecoupledLine
+                       ? 0.01
+                       : (ssnRlc ? 0.05
+                                 : (line.kind == QStringLiteral("inductor")
+                                        ? 0.01
+                                        : 0.1e-3)))
             .toDouble();
     const double capacitance =
         line.parameters
-            .value(QStringLiteral("capacitanceF"), ssnRlc ? 15e-6 : 1e-6)
+            .value(QStringLiteral("capacitanceF"),
+                   halfDecoupledLine ? 1e-4 : (ssnRlc ? 15e-6 : 1e-6))
             .toDouble();
-    if (line.kind == QStringLiteral("ssn-pi-line")) {
+    if (line.kind == QStringLiteral("ssn-pi-line") ||
+        line.kind == QStringLiteral("half-decoupling-line")) {
       source +=
           QStringLiteral("  auto %1EMT = EMT::Ph3::SSN::PiLine::make(%2);\n"
                          "  %1EMT->setParameters(\n"

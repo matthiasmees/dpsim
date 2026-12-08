@@ -168,7 +168,8 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   }
 
   for (const auto &passive : spec.passives) {
-    if (passive.kind == QStringLiteral("capacitor")) {
+    if (passive.kind == QStringLiteral("capacitor") ||
+        passive.kind == QStringLiteral("ssn-capacitor")) {
       requireModel(passive.kind, QStringLiteral("SP::Ph1::SSN::Capacitor"),
                    passive.id);
       auto item = SP::Ph1::SSN::Capacitor::make(passive.id.toStdString(),
@@ -187,7 +188,8 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
                           characteristic.currentBreakpoints);
       item->connect({SP::SimNode::GND, nodeAt(passive.bus)});
       components.push_back(item);
-    } else if (passive.kind == QStringLiteral("inductor")) {
+    } else if (passive.kind == QStringLiteral("inductor") ||
+               passive.kind == QStringLiteral("ssn-inductor")) {
       requireModel(passive.kind, QStringLiteral("SP::Ph1::SSN::Inductor"),
                    passive.id);
       auto item = SP::Ph1::SSN::Inductor::make(passive.id.toStdString(),

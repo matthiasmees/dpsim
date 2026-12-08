@@ -91,7 +91,8 @@ int runCanvasMultiDomainSmoke() {
                      {QStringLiteral("bus1"), QStringLiteral("bus2")},
                      {{QStringLiteral("resistanceOhm"), 0.05},
                       {QStringLiteral("inductanceH"), 1e-3},
-                      {QStringLiteral("capacitanceF"), 1e-6}}),
+                      {QStringLiteral("capacitanceF"), 1e-6}},
+                     QStringLiteral("Half-decoupling SSN PiLine")),
            component(QStringLiteral("transformer1"),
                      QStringLiteral("transformer"),
                      {QStringLiteral("bus2"), QStringLiteral("bus3")},
@@ -484,10 +485,8 @@ int runCanvasMultiDomainSmoke() {
       configuration.insert(key, retained);
     };
     // The translation assertions above cover legacy canvas objects for PF.
-    // Dynamic checks deliberately use only components with registered SSN
-    // models; unsupported physical devices are rejected by the runner.
-    removeById(runnerConfiguration, QStringLiteral("lines"),
-               {QStringLiteral("half_line")});
+    // The half-decoupling branch is assembled as the shared lumped SSN PiLine
+    // equivalent in PF/SP, DP, and EMT; it remains part of these runs.
     removeById(runnerConfiguration, QStringLiteral("generators"),
                {QStringLiteral("ideal_generator")});
     removeById(runnerConfiguration, QStringLiteral("loads"),
@@ -496,24 +495,6 @@ int runCanvasMultiDomainSmoke() {
     runnerConfiguration.insert(QStringLiteral("switches"), QVariantList{});
     runnerConfiguration.insert(QStringLiteral("currentSources"),
                                QVariantList{});
-    const QVariantMap unsupportedResult = [&runner, &translated]() {
-      QVariantMap unsupported =
-          translated.value(QStringLiteral("configuration")).toMap();
-      try {
-        runner.run(QStringLiteral("DP"), unsupported);
-      } catch (const std::exception &error) {
-        return QVariantMap{
-            {QStringLiteral("rejected"), true},
-            {QStringLiteral("message"), QString::fromUtf8(error.what())}};
-      }
-      return QVariantMap{{QStringLiteral("rejected"), false}};
-    }();
-    if (!unsupportedResult.value(QStringLiteral("rejected")).toBool() ||
-        !unsupportedResult.value(QStringLiteral("message"))
-             .toString()
-             .contains(QStringLiteral("SSN models only")))
-      throw std::runtime_error("DP accepted a canvas containing a component "
-                               "without an SSN model.");
     const auto runMode = [&runner, &runnerConfiguration](const QString &mode) {
       try {
         return runner.run(mode, runnerConfiguration);
@@ -523,6 +504,18 @@ int runCanvasMultiDomainSmoke() {
                                   QString::fromUtf8(error.what()))
                                      .toStdString());
       }
+    };
+    const auto hasPassiveTrace = [](const QVariantMap &result,
+                                    const QString &componentId) {
+      const QVariantList series =
+          result.value(QStringLiteral("plotSeries")).toList();
+      return std::any_of(series.cbegin(), series.cend(),
+                         [&componentId](const QVariant &value) {
+                           return value.toMap()
+                               .value(QStringLiteral("name"))
+                               .toString()
+                               .contains(componentId);
+                         });
     };
     const QVariantMap pf = runMode(QStringLiteral("PF"));
     const QVariantList pfVoltages =
@@ -534,6 +527,11 @@ int runCanvasMultiDomainSmoke() {
       throw std::runtime_error(
           "PF transformer initialization did not preserve the expected "
           "per-unit voltage bases.");
+    const QVariantMap sp = runMode(QStringLiteral("SP"));
+    if (sp.value(QStringLiteral("voltagePu")).toList().size() != 3 ||
+        !sp.value(QStringLiteral("converged")).toBool())
+      throw std::runtime_error("SP run did not return valid bus voltages for "
+                               "the shared SSN topology.");
     const QVariantMap dp = runMode(QStringLiteral("DP"));
     const int samples = dp.value(QStringLiteral("sampleCount")).toInt();
     if (samples < 5000)
@@ -555,18 +553,6 @@ int runCanvasMultiDomainSmoke() {
       throw std::runtime_error(
           "DP results did not keep display arrays bounded while preserving "
           "the complete raw sample count and CSV source.");
-    const auto hasPassiveTrace = [](const QVariantMap &result,
-                                    const QString &componentId) {
-      const QVariantList series =
-          result.value(QStringLiteral("plotSeries")).toList();
-      return std::any_of(series.cbegin(), series.cend(),
-                         [&componentId](const QVariant &value) {
-                           return value.toMap()
-                               .value(QStringLiteral("name"))
-                               .toString()
-                               .contains(componentId);
-                         });
-    };
     const auto hasMotorPower = [](const QVariantMap &result,
                                   const QString &signalName, double expected) {
       const QVariantList series =
@@ -662,6 +648,9 @@ int runCanvasMultiDomainSmoke() {
     if (!hasPassiveTrace(dp, QStringLiteral("SSN PiLine")))
       throw std::runtime_error(
           "DP run did not emit a registry-selected SSN PiLine trace.");
+    if (!hasPassiveTrace(dp, QStringLiteral("Half-decoupling SSN PiLine")))
+      throw std::runtime_error(
+          "DP run did not emit the half-decoupling line's SSN PiLine trace.");
     if (!hasPassiveTrace(dp, QStringLiteral("SSN Series RLC")))
       throw std::runtime_error(
           "DP run did not emit a registry-selected SSN series RLC trace.");
@@ -741,6 +730,9 @@ int runCanvasMultiDomainSmoke() {
           "EMT run did not emit an SSN impedance-load component trace.");
     if (!hasPassiveTrace(emt, QStringLiteral("SSN PiLine")))
       throw std::runtime_error("EMT run did not emit an SSN PiLine trace.");
+    if (!hasPassiveTrace(emt, QStringLiteral("Half-decoupling SSN PiLine")))
+      throw std::runtime_error(
+          "EMT run did not emit the half-decoupling line's SSN PiLine trace.");
     if (!hasPassiveTrace(emt, QStringLiteral("SSN Series RLC")))
       throw std::runtime_error("EMT run did not emit an SSN series RLC trace.");
     if (!hasPassiveTrace(emt, QStringLiteral("SSN induction motor")))

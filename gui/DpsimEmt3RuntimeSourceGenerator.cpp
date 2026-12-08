@@ -30,9 +30,6 @@ Result generate(const DpsimEmt3CaseModel::Network &network,
   for (const Component &line : lines) {
     result.source += QStringLiteral("  componentsEMT.push_back(%1EMT);\n")
                          .arg(safeId(line.id));
-    if (line.kind == QStringLiteral("half-decoupling-line"))
-      result.source += QStringLiteral("  componentsEMT.push_back(%1EMT_B);\n")
-                           .arg(safeId(line.id));
   }
   for (const Component &load : loads)
     result.source += QStringLiteral("  componentsEMT.push_back(%1EMT);\n")
@@ -84,13 +81,6 @@ Result generate(const DpsimEmt3CaseModel::Network &network,
           QStringLiteral(
               "  logger->logAttribute(%1, %2EMT->attribute(\"is_closed\"));\n")
               .arg(cppString(QStringLiteral("state_") + line.id),
-                   safeId(line.id));
-    if (line.kind == QStringLiteral("half-decoupling-line"))
-      result.source +=
-          QStringLiteral(
-              "  logger->logAttribute(%1, %2EMT_B->attribute(\"i_intf\"));\n")
-              .arg(cppString(QStringLiteral("i_") + line.id +
-                             QStringLiteral("_B")),
                    safeId(line.id));
   }
   for (const Component &load : loads) {
