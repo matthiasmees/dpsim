@@ -60,6 +60,12 @@ int verifyDpsimNetworkDcEmtRunner() {
       {QStringLiteral("connections"), QVariantList{QStringLiteral("dc-load")}},
       {QStringLiteral("parameters"),
        QVariantMap{{QStringLiteral("activePowerW"), 48.0}}}};
+  QVariantMap controlledCurrentSource{
+      {QStringLiteral("id"), QStringLiteral("dc-controlled-source")},
+      {QStringLiteral("kind"), QStringLiteral("controlled-current-source")},
+      {QStringLiteral("connections"), QVariantList{QStringLiteral("dc-load")}},
+      {QStringLiteral("parameters"),
+       QVariantMap{{QStringLiteral("activePowerW"), 24.0}}}};
   QVariantMap pqLoad{
       {QStringLiteral("id"), QStringLiteral("dc-pq-load")},
       {QStringLiteral("kind"), QStringLiteral("pq-load")},
@@ -83,15 +89,22 @@ int verifyDpsimNetworkDcEmtRunner() {
       {QStringLiteral("plotBus"), QStringLiteral("dc-load")},
       {QStringLiteral("buses"), QVariantList{sourceBus, loadBus}},
       {QStringLiteral("emt3Components"),
-       QVariantList{thevenin, piLine, load, currentSource, pqLoad,
-                    switchComponent}},
+       QVariantList{thevenin, piLine, load, currentSource,
+                    controlledCurrentSource, pqLoad, switchComponent}},
       {QStringLiteral("events"),
        QVariantList{
            QVariantMap{{QStringLiteral("type"), QStringLiteral("switch")},
                        {QStringLiteral("target"), QStringLiteral("dc-tie")},
                        {QStringLiteral("parameter"), QStringLiteral("closed")},
                        {QStringLiteral("timeSeconds"), 0.01},
-                       {QStringLiteral("value"), true}}}}};
+                       {QStringLiteral("value"), true}},
+           QVariantMap{
+               {QStringLiteral("type"), QStringLiteral("setpoint")},
+               {QStringLiteral("target"),
+                QStringLiteral("dc-controlled-source")},
+               {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+               {QStringLiteral("timeSeconds"), 0.01},
+               {QStringLiteral("value"), 96.0}}}}};
   configuration.insert(QStringLiteral("guiLoggingOptions"),
                        QVariantMap{{QStringLiteral("powerMeasurements"), true},
                                    {QStringLiteral("powerSetpoints"), false}});
@@ -107,6 +120,9 @@ int verifyDpsimNetworkDcEmtRunner() {
                               QStringLiteral("EMT-DC")) ==
           QStringLiteral("EMT::DC::SSN::Resistor") &&
       componentModelForDomain(QStringLiteral("current-source"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::CurrentSource") &&
+      componentModelForDomain(QStringLiteral("controlled-current-source"),
                               QStringLiteral("EMT-DC")) ==
           QStringLiteral("EMT::DC::SSN::CurrentSource") &&
       componentModelForDomain(QStringLiteral("pq-load"),
@@ -152,7 +168,8 @@ int verifyDpsimNetworkDcEmtRunner() {
         0.001 + lineResistance * closedSwitchResistance /
                     (lineResistance + closedSwitchResistance);
     const double conductance = 1.0 / sourceResistance + 1.0 / 20.0;
-    const double currentIntercept = 48.0 / sourceResistance - 48.0 / 48.0;
+    const double currentIntercept =
+        48.0 / sourceResistance - 48.0 / 48.0 - 96.0 / 48.0;
     const double expectedVoltage =
         (currentIntercept + std::sqrt(currentIntercept * currentIntercept -
                                       4.0 * conductance * 48.0)) /
@@ -167,21 +184,21 @@ int verifyDpsimNetworkDcEmtRunner() {
         std::isfinite(currents.last().toDouble()) &&
         std::abs(voltages.last().toDouble() - expectedVoltage) < 0.1;
     if (!samplesValid) {
-      std::cerr
-          << "DC EMT source/PiLine/load/current-source/PQ-load canvas run "
-             "produced invalid or "
-             "unexpected samples. Expected final load-bus voltage "
-          << expectedVoltage << " V; got "
-          << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
-          << " V; CSV="
-          << result.value(QStringLiteral("rawDataSources"))
-                 .toList()
-                 .value(0)
-                 .toMap()
-                 .value(QStringLiteral("path"))
-                 .toString()
-                 .toStdString()
-          << ".\n";
+      std::cerr << "DC EMT source/PiLine/load/current-source/PQ-load/setpoint "
+                   "canvas run "
+                   "produced invalid or "
+                   "unexpected samples. Expected final load-bus voltage "
+                << expectedVoltage << " V; got "
+                << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
+                << " V; CSV="
+                << result.value(QStringLiteral("rawDataSources"))
+                       .toList()
+                       .value(0)
+                       .toMap()
+                       .value(QStringLiteral("path"))
+                       .toString()
+                       .toStdString()
+                << ".\n";
       return 1;
     }
     const auto measuredPower = std::find_if(
@@ -210,6 +227,7 @@ int verifyDpsimNetworkDcEmtRunner() {
   }
 
   std::cout << "DC EMT SSN runner source/PiLine/load/current-source/constant-"
-               "power-load/scheduled-switch validation passed.\n";
+               "power-load/scheduled-switch/controlled-current-setpoint "
+               "validation passed.\n";
   return 0;
 }

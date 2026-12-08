@@ -99,10 +99,16 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         "SP domain.");
   if (mode == QStringLiteral("EMT-DC")) {
     for (const QVariant &entry : events) {
-      if (entry.toMap().value(QStringLiteral("type")).toString() !=
-          QStringLiteral("switch")) {
+      const QVariantMap event = entry.toMap();
+      const QString type = event.value(QStringLiteral("type")).toString();
+      const bool controlledSourcePowerEvent =
+          type == QStringLiteral("setpoint") &&
+          event.value(QStringLiteral("parameter")).toString() ==
+              QStringLiteral("activePowerW");
+      if (type != QStringLiteral("switch") && !controlledSourcePowerEvent) {
         errors << QStringLiteral(
-            "EMT DC currently supports scheduled switch events only.");
+            "EMT DC supports scheduled switch events and controlled current "
+            "source active-power setpoints.");
         break;
       }
     }
@@ -114,6 +120,7 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QSet<QString> setpointInverters;
   QSet<QString> setpointGfms;
   QSet<QString> setpointStateSpaceInverters;
+  QSet<QString> setpointCurrentSources;
   QSet<QString> busIds;
   const QVariantList busList =
       configuration.value(QStringLiteral("buses")).toList() +
@@ -397,6 +404,21 @@ QVariantMap NetworkValidator::validate(const QString &mode,
       setpointStateSpaceInverters.insert(id);
     }
   }
+  for (const QVariant &entry :
+       configuration.value(QStringLiteral("currentSources")).toList()) {
+    const QVariantMap source = entry.toMap();
+    if (source.value(QStringLiteral("controlled")).toBool())
+      setpointCurrentSources.insert(
+          source.value(QStringLiteral("id")).toString());
+  }
+  for (const QVariant &entry :
+       configuration.value(QStringLiteral("emt3Components")).toList()) {
+    const QVariantMap source = entry.toMap();
+    if (source.value(QStringLiteral("kind")).toString() ==
+        QStringLiteral("controlled-current-source"))
+      setpointCurrentSources.insert(
+          source.value(QStringLiteral("id")).toString());
+  }
 
   if (dynamic && std::isfinite(duration) && duration > 0.0) {
     for (const QVariant &entry : events) {
@@ -425,10 +447,15 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         const bool gfmTarget = setpointGfms.contains(target);
         const bool stateSpaceTarget =
             setpointStateSpaceInverters.contains(target);
+        const bool currentSourceTarget =
+            setpointCurrentSources.contains(target) &&
+            mode == QStringLiteral("EMT-DC");
         const bool supportedTarget =
             loads.contains(target) ||
             (type == QStringLiteral("setpoint") &&
-             ((inverterTarget && mode == QStringLiteral("EMT")) ||
+             ((currentSourceTarget &&
+               parameter == QStringLiteral("activePowerW")) ||
+              (inverterTarget && mode == QStringLiteral("EMT")) ||
               (stateSpaceTarget && (mode == QStringLiteral("DP") ||
                                     mode == QStringLiteral("EMT"))) ||
               (gfmTarget && (mode == QStringLiteral("DP") ||

@@ -27,6 +27,24 @@ using namespace CPS;
 using namespace DPsim;
 using namespace GuiNetworkCase;
 
+class CurrentSourcePowerEvent final : public DPsim::Event {
+public:
+  CurrentSourcePowerEvent(Real time,
+                          std::shared_ptr<EMT::DC::SSN::CurrentSource> source,
+                          Real nominalVoltage, Real activePower)
+      : Event(time), mSource(std::move(source)),
+        mNominalVoltage(nominalVoltage), mActivePower(activePower) {}
+
+  void execute() override {
+    mSource->setParameters(mActivePower / mNominalVoltage);
+  }
+
+private:
+  std::shared_ptr<EMT::DC::SSN::CurrentSource> mSource;
+  Real mNominalVoltage;
+  Real mActivePower;
+};
+
 void requireDcOnlyCase(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
@@ -40,11 +58,6 @@ void requireDcOnlyCase(const CaseSpec &spec) {
     if (load.modelKind != QStringLiteral("pq-load"))
       throw std::invalid_argument(
           "DC EMT currently supports constant-power PQ loads only.");
-  for (const auto &currentSource : spec.currentSources)
-    if (currentSource.controlled)
-      throw std::invalid_argument(
-          "Controlled DC current sources are not supported yet; use an ideal "
-          "current source.");
   for (const auto &line : spec.lines)
     if (line.modelKind != QStringLiteral("pi-line") &&
         line.modelKind != QStringLiteral("rx-line") &&
@@ -57,9 +70,12 @@ void requireDcOnlyCase(const CaseSpec &spec) {
       throw std::invalid_argument(
           "DC EMT supports SSN capacitors and inductors only.");
   for (const auto &event : spec.events)
-    if (event.type != QStringLiteral("switch"))
+    if (event.type != QStringLiteral("switch") &&
+        !(event.type == QStringLiteral("setpoint") &&
+          event.parameter == QStringLiteral("activePowerW")))
       throw std::invalid_argument(
-          "DC EMT currently supports scheduled switch events only.");
+          "DC EMT supports switch events and active-power setpoints for "
+          "controlled current sources.");
 }
 } // namespace
 
@@ -98,6 +114,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   std::vector<SimPowerComp<Real>::Ptr> resistors;
   std::vector<std::shared_ptr<EMT::DC::SSN::ConstantPowerLoad>> loads;
   std::vector<std::shared_ptr<EMT::DC::SSN::Switch>> switches;
+  std::vector<std::shared_ptr<EMT::DC::SSN::CurrentSource>> currentSources;
   for (const auto &line : spec.lines) {
     auto item =
         EMT::DC::SSN::PiLine::make(line.id.toStdString(), Logger::Level::off);
@@ -135,6 +152,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->setParameters(currentSource.activePower / nominalVoltage);
     item->connect({EMT::SimNode::GND, nodes[index]});
     components.push_back(item);
+    currentSources.push_back(item);
   }
   for (const auto &load : spec.loads) {
     const auto index = busIndex(spec, load.bus);
@@ -224,6 +242,30 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
+    if (event.type == QStringLiteral("setpoint")) {
+      const auto it =
+          std::find_if(spec.currentSources.cbegin(), spec.currentSources.cend(),
+                       [&event](const CurrentSourceSpec &source) {
+                         return source.id == event.target && source.controlled;
+                       });
+      if (it == spec.currentSources.cend() ||
+          event.parameter != QStringLiteral("activePowerW"))
+        throw std::invalid_argument(
+            "DC EMT setpoint events require a controlled current source and "
+            "the activePowerW field.");
+      const auto index = static_cast<std::size_t>(
+          std::distance(spec.currentSources.cbegin(), it));
+      const auto busIndexValue = busIndex(spec, it->bus);
+      const Real nominalVoltage = spec.buses[busIndexValue].nominalVoltage > 0.0
+                                      ? spec.buses[busIndexValue].nominalVoltage
+                                      : spec.voltage;
+      if (index >= currentSources.size() || !currentSources[index])
+        throw std::logic_error(
+            "Validated DC EMT setpoint has no assembled SSN current source.");
+      simulation.addEvent(std::make_shared<CurrentSourcePowerEvent>(
+          event.time, currentSources[index], nominalVoltage, event.value));
+      continue;
+    }
     const auto it = std::find_if(
         spec.switches.cbegin(), spec.switches.cend(),
         [&event](const SwitchSpec &sw) { return sw.id == event.target; });

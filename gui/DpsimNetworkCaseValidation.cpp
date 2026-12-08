@@ -419,10 +419,21 @@ void validate(CaseSpec &spec) {
           synchronousGenerator != spec.generators.cend() &&
           std::isfinite(event.value) && event.value >= 0.0 &&
           event.value <= synchronousGenerator->ratedPower;
+      const auto currentSource =
+          std::find_if(spec.currentSources.cbegin(), spec.currentSources.cend(),
+                       [&event](const CurrentSourceSpec &entry) {
+                         return entry.id == event.target && entry.controlled;
+                       });
+      const bool validControlledCurrentSourceEvent =
+          event.type == QStringLiteral("setpoint") &&
+          event.parameter == QStringLiteral("activePowerW") &&
+          currentSource != spec.currentSources.cend() &&
+          std::isfinite(event.value) && event.value >= 0.0;
       if ((!loadExists || !loadParameter || !std::isfinite(event.value) ||
            (event.parameter == QStringLiteral("activePowerW") &&
             event.value < 0.0)) &&
-          !validConverterEvent && !validMechanicalPowerEvent)
+          !validConverterEvent && !validMechanicalPowerEvent &&
+          !validControlledCurrentSourceEvent)
         throw std::invalid_argument(
             QStringLiteral("Setpoint event '%1' needs an existing load or "
                            "supported SSN converter or synchronous-generator "

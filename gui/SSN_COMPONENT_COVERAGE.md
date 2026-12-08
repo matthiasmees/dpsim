@@ -302,11 +302,13 @@ terminal voltage/current use independent logging options; the GUI verifier
 disables setpoint logging and confirms the measured active-power signal remains
 available and matches the load’s 48 W operating point. Current-source
 active-power setpoints are converted to current using the connected bus nominal voltage.
-Transformers, impedance/RX loads, generators, controlled current sources, and
-non-switch scheduled events are explicitly rejected by this initial DC runner.
-Scheduled DC EMT switch events use the existing time-queue and variable-SSN
-switch update path; the GUI runner verifier closes a bypass mid-run and checks
-the resulting analytical load-bus operating point. The ideal
+Transformers, impedance/RX loads, generators, and unsupported event types are
+explicitly rejected by this initial DC runner. Controlled current sources map
+to the same scalar SSN current-source port; EMT-DC active-power setpoints are
+converted to current using bus nominal voltage at event time. Scheduled DC EMT
+switch events use the existing time-queue and variable-SSN switch update path.
+The GUI runner verifier changes a controlled source and closes a bypass
+mid-run, then checks the resulting analytical load-bus operating point. The ideal
 DC voltage-source class remains non-SSN. DP uses the three-phase phasor network path and
 currently has no scalar DC node domain, so the existing DC models must not be
 presented as DP-compatible. Broader example/CIM migration remains open.
