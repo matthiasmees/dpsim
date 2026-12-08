@@ -829,7 +829,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       advancedPaletteSwitch &&
       advancedPaletteSwitch->property("checked").toBool() &&
       findVisualItem(window->contentItem(),
-                     QStringLiteral("componentPaletteBlock-ssn-pi-line"));
+                     QStringLiteral("componentPaletteFolder-SSN")) &&
+      findVisualItem(window->contentItem(),
+                     QStringLiteral("componentPaletteBlock-network-injection"));
   const bool physicalPaletteReady =
       palette && canvas && primaryDynamicCount > 0 &&
       uniquePrimaryPhysicalTypes && registryCoverageReady &&
@@ -845,10 +847,18 @@ int verifyEmt3CanvasUi(GuiController &controller,
       QMetaObject::invokeMethod(palettePanel, "setAdvancedPaletteVisible",
                                 Q_ARG(QVariant, QVariant(true)));
   QCoreApplication::processEvents();
+  QVariant advancedSsnGroupCollapsed;
+  const bool advancedSsnGroupStateInvoked = QMetaObject::invokeMethod(
+      palettePanel, "paletteGroupCollapsed",
+      Q_RETURN_ARG(QVariant, advancedSsnGroupCollapsed),
+      Q_ARG(QVariant, QVariant(QStringLiteral("SSN"))));
   const bool advancedPaletteReady =
       advancedPaletteEnabled && palette &&
       palette->property("count").toInt() ==
-          advancedSsnVariantCount + primaryDynamicCount + 1;
+          advancedSsnVariantCount + primaryDynamicCount + 1 &&
+      advancedSsnGroupStateInvoked && !advancedSsnGroupCollapsed.toBool() &&
+      findVisualItem(window->contentItem(),
+                     QStringLiteral("componentPaletteFolder-SSN"));
   const bool paletteReady = physicalPaletteReady && advancedPaletteReady;
   QObject *paletteModeHint =
       window->findChild<QObject *>(QStringLiteral("componentPaletteModeHint"));
@@ -1957,7 +1967,12 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << " advanced; " << catalogCount << " EMT components, " << primaryCount
       << " registry-defined physical palette types; DP SSN mappings use Ph3 "
          "only; "
-      << paletteModeDiagnostics.join(QStringLiteral("; ")) << "; "
+      << "SSN folder state=" << advancedSsnGroupStateInvoked << "/"
+      << advancedSsnGroupCollapsed.toString() << "/"
+      << (findVisualItem(window->contentItem(),
+                         QStringLiteral("componentPaletteFolder-SSN")) !=
+          nullptr)
+      << "; " << paletteModeDiagnostics.join(QStringLiteral("; ")) << "; "
       << controller.configuration()
              .value(QStringLiteral("buses"))
              .toList()

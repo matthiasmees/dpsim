@@ -69,19 +69,21 @@ Rectangle {
 			// Keep new blocks on explicitly registered SSN implementations. Some
 			// legacy generator catalog entries still map to the shared 4th-order
 			// SSN runner for project compatibility, but their names imply models
-			// that the canvas does not actually simulate.
-			return components.filter(function(component) {
+			// that the canvas does not actually simulate. Gather all available
+			// SSN-backed physical blocks and their named variants into one expanded
+			// SSN folder so new models are discoverable without scrolling through
+			// unrelated legacy physical-type folders.
+			return domainSsnPaletteComponents(components.filter(function(component) {
 				return !!component.primaryPalette ||
 					component.kind.indexOf("ssn-") === 0 ||
 					component.kind === "vsi-state-space"
-			})
+			}))
 		}
 		return components.filter(function(component) { return !!component.primaryPalette })
 	}
 	function domainSsnPaletteComponents(components) {
-		// SP and DC modes are SSN-only domains. Group them together so the
-		// available blocks are obvious at the top of the palette rather than
-		// scattered through the legacy physical-type folders.
+		// Group SSN-backed blocks together so the available models are obvious at
+		// the top of the palette rather than scattered through physical folders.
 		var result = components.map(function(component) {
 			var copy = {}
 			for (var key in component) copy[key] = component[key]

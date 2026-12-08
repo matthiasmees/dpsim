@@ -1,5 +1,14 @@
 # DPsim GUI development goal
 
+## Make SSN components visible together in the canvas palette (2026-12-08)
+
+In DP/EMT modes, registered SSN-backed physical blocks and their explicitly
+named model variants now appear together in the expanded `SSN` folder near the
+top of the component palette. This keeps them easy to find while preserving
+mode filtering and excluding legacy-only models. The canvas verifier checks
+that the folder is expanded and its first SSN-backed block is visible. The
+macOS GUI target builds and `dpsim-gui-emt3-canvas-ui` passes.
+
 ## Separate deferred GFM integration from core network benchmarks (2026-12-08)
 
 The regular CTest network-benchmark target now passes the IEEE39/IEEE118
