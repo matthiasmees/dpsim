@@ -247,6 +247,24 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 			TIMEOUT 240)
 	endforeach()
+
+	# Keep the SSN model-level numerical checks visible in the same CTest suite
+	# as the GUI runner checks. These are small standalone executables built with
+	# the C++ examples and validate equations directly, independently of GUI
+	# initialization and result mapping.
+	set(DPSIM_SSN_MODEL_VALIDATORS
+		DP_Ph3_SSN_SynchronGenerator4Order_JacobianCheck
+		EMT_Ph3_SSN_SynchronGenerator4Order_GovernorCheck
+		EMT_Ph3_SSN_GFM_JacobianCheck
+		SP_Ph1_SSN_Primitives_Validation)
+	foreach(validator IN LISTS DPSIM_SSN_MODEL_VALIDATORS)
+		if(TARGET ${validator})
+			add_test(NAME "dpsim-ssn-${validator}"
+				COMMAND $<TARGET_FILE:${validator}>)
+			set_tests_properties("dpsim-ssn-${validator}" PROPERTIES
+				TIMEOUT 120)
+		endif()
+	endforeach()
 	set_tests_properties(dpsim-gui-layout-zoom-stress PROPERTIES RUN_SERIAL TRUE)
 	# The network benchmark includes repeated IEEE118 DP/EMT event runs; on
 	# slower native runners these numerical regressions can exceed four minutes.
