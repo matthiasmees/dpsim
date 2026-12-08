@@ -70,11 +70,12 @@ palette and are rejected by dynamic-run validation.
   load, switch, transformer, resistor, GFM, and synchronous-generator models;
   an unmapped legacy GFL is checked for explicit rejection. The installed multidomain
   smoke now runs a registry-supported SSN subset and separately confirms that
-  an unmapped half-decoupling line is rejected. The built-in IEEE9 dynamic
-  path now rejects requests instead of falling back to its legacy Ph1 runner;
-  a three-phase SSN IEEE9 model remains unimplemented. The network-injection
-  source now maps to DP and EMT three-phase SSN Thevenin boundary models. EMT
-  single-phase SP canvas current sources now use the dedicated SSN fixed-current
+  an unmapped half-decoupling line is rejected. The built-in IEEE9 dynamic path
+  translates the benchmark topology through `DpsimIeee9NetworkAdapter` and the
+  shared network adapter into the registered Ph3 SSN DP/EMT runner; it no longer
+  uses the legacy Ph1 dynamic runner. The network-injection source now maps to
+  DP and EMT three-phase SSN Thevenin boundary models. Single-phase SP canvas
+  current sources now use the dedicated SSN fixed-current
   model (with P/Q converted at the connected bus nominal voltage), verified
   against the analytical source-resistance voltage rise. Controlled current
   sources remain unsupported in SP. EMT
@@ -103,8 +104,9 @@ palette and are rejected by dynamic-run validation.
   slack/PiLine/load workflows all route through `DpsimNetworkRunner`; its
   dynamic builders validate every component against a registered Ph3 SSN class
   before assembly. The built-in IEEE9 model uses `DpsimPowerFlow` for PF and
-  rejects DP/EMT unless a network has been translated from the editable SSN
-  canvas; the legacy IEEE9 runner also explicitly rejects dynamic requests.
+  translates its benchmark network into the shared CaseSpec for DP/EMT, where
+  every dynamic component is checked against the registered Ph3 SSN model. The
+  legacy IEEE9 runner explicitly rejects dynamic requests.
   Generated conventional EMT code is a development-verification-only path,
   selected by a test flag and rejected in installed builds. Standalone C++
   sample programs remain a separate “As authored” execution feature and are
