@@ -182,6 +182,14 @@ void SP::Ph1::SSNTypeV2T::mnaCompApplyRightSideVectorStamp(
     Math::setVectorElement(rightVector, matrixNodeIndex(1), -mCurrentOffset);
 }
 
+void SP::Ph1::SSNTypeV2T::mnaAddCompactRightSideVectorStamp(
+    Matrix &rightVector) {
+  if (terminalNotGrounded(0))
+    Math::addToVectorElement(rightVector, matrixNodeIndex(0), mCurrentOffset);
+  if (terminalNotGrounded(1))
+    Math::addToVectorElement(rightVector, matrixNodeIndex(1), -mCurrentOffset);
+}
+
 void SP::Ph1::SSNTypeV2T::mnaCompAddPostStepDependencies(
     AttributeBase::List &prevStepDependencies,
     AttributeBase::List &attributeDependencies,
