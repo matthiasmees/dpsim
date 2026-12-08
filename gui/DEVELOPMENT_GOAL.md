@@ -1,5 +1,21 @@
 # DPsim GUI development goal
 
+## Large CIM archive validation and SP compact stamps (2026-12-08)
+
+The full bundled ENTSO-E CIM archive verifier scanned 62 archives: all 51
+runnable networks passed PF, SP, DP, and EMT with per-unit and SI voltage/current
+RMS signals and measured active/reactive power; 11 support profiles imported
+and laid out as canvas-only archives because they do not contain a standalone
+simulation network. The 6,051-bus RealGrid case passed all four simulation
+modes. Sparse matrix row capacity reservation was added to the direct MNA
+solver to avoid repeated compressed-row insertions. A second optimization adds
+two-terminal SP SSN current-source stamps directly to their connected nodes
+instead of accumulating full network-sized vectors. The SP model library and
+focused primitive validation executable rebuild and pass with that compact
+path. It has not yet been rerun across the full CIM archive suite. The normal
+full-order VBR synchronous-generator SSN counterpart and a broad audit of
+standalone C++ examples remain open; the Dock app has not been rebuilt.
+
 ## Align CIM checks with SSN RMS logging (2026-12-08)
 
 The CIM initialization verifier now checks DP bus voltage against the combined
