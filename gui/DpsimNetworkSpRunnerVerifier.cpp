@@ -238,8 +238,8 @@ int verifyDpsimNetworkSpRunner() {
     lowToHighTransformerSpec.voltage = 115.0;
     lowToHighTransformerSpec.sourceResistance = 0.1;
     lowToHighTransformerSpec.transformers.push_back(
-        {QStringLiteral("step_up"), QStringLiteral("high"),
-         QStringLiteral("low"), 230.0, 115.0, 10000.0, 2.0, 0.0, 1e-8, 1e-9,
+        {QStringLiteral("step_up"), QStringLiteral("low"),
+         QStringLiteral("high"), 115.0, 230.0, 10000.0, 0.5, 0.0, 1e-8, 1e-9,
          2e-9, 1e-9, QStringLiteral("ssn-transformer"),
          QStringLiteral("Low-to-high SSN Transformer")});
     lowToHighTransformerSpec.shunts.push_back(
