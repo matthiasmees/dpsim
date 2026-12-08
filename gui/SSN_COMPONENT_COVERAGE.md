@@ -434,6 +434,9 @@ speed, governor power, and turbine power and verify the configured droop,
 governor time constant, turbine lag, and mechanical-power contribution to the
 swing equation. These optional equations leave the default steady operating
 point unchanged.
+The SP primitive validation also constructs the legacy power-flow synchronous
+generator, reads its configured complex-power setpoint, and checks that the SP
+SSN generator port injects the same P/Q at its nominal phasor voltage.
 The canvas UI verifier passes its SSN palette, generated model, event, and
 Network Library checks. The full ENTSO-E CIM archive verifier passes 51
 runnable profiles across PF, SP, DP, EMT, and logging checks; 11

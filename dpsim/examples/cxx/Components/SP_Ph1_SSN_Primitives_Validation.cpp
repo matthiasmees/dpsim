@@ -8,6 +8,7 @@
 #include <dpsim-models/SP/SP_Ph1_SSN_PiLine.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
 #include <dpsim-models/SP/SP_Ph1_Switch.h>
+#include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
 #include <dpsim-models/SimNode.h>
 
 #include <cmath>
@@ -303,6 +304,7 @@ int main() {
   SP::Ph1::SSN::Switch ssnS("ssn-s");
   SP::Ph1::SSN::SeriesRLC ssnRlc("ssn-rlc");
   SP::Ph1::SSN::ImpedanceLoad ssnLoad("ssn-load");
+  SP::Ph1::SynchronGenerator legacyGenerator("legacy-generator");
   SP::Ph1::Resistor legacyR("legacy-r");
   SP::Ph1::Inductor legacyL("legacy-l");
   SP::Ph1::Capacitor legacyC("legacy-c");
@@ -311,10 +313,13 @@ int main() {
 
   ssnSource.setParameters(sourceReference, sourceResistance);
   const Complex pqNominalVoltage = std::polar(400.0, 0.15);
+  legacyGenerator.setParameters(5000.0, 400.0, loadActivePower, 400.0,
+                                PowerflowBusType::PQ, loadReactivePower);
+  const Complex legacyGeneratorPower = legacyGenerator.getApparentPower();
   ssnPqInjection.setParameters(loadActivePower, loadReactivePower,
                                pqNominalVoltage);
-  ssnGenerator.setParameters(loadActivePower, loadReactivePower,
-                             pqNominalVoltage);
+  ssnGenerator.setParameters(legacyGeneratorPower.real(),
+                             legacyGeneratorPower.imag(), pqNominalVoltage);
   ssnR.setParameters(resistance);
   ssnL.setParameters(inductance);
   ssnC.setParameters(capacitance);
@@ -352,12 +357,11 @@ int main() {
   const Complex generatorPower =
       -pqNominalVoltage *
       std::conj(ssnGenerator.currentAt(pqNominalVoltage, omega));
-  if (std::abs(generatorPower - Complex(loadActivePower, loadReactivePower)) >
-          tolerance ||
+  if (std::abs(generatorPower - legacyGeneratorPower) > tolerance ||
       std::abs(ssnGenerator.currentAt(pqNominalVoltage, omega) -
                ssnPqInjection.currentAt(pqNominalVoltage, omega)) > tolerance) {
-    std::cerr << "SP SSN synchronous generator does not match its solved P/Q "
-                 "operating-point injection.\n";
+    std::cerr << "SP SSN synchronous generator does not preserve legacy power-"
+                 "flow P/Q setpoints.\n";
     return 1;
   }
   SP::Ph1::SSN::PQInjection idlePqInjection("idle-pq-injection");
