@@ -828,9 +828,9 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                    bus.value(QStringLiteral("nominalVoltageV")).toDouble()));
     busValue = bus;
   }
-  for (CimMachine &machine : machines)
-    machine.voltage =
-        nominalVoltageByZone.value(findZone(machine.bus), machine.voltage);
+  // `machine.voltage` is the CIM voltage target (targetUpcc when available,
+  // otherwise ratedU). Keep it as the PV setpoint. The network-zone nominal
+  // voltage is the per-unit base, not a replacement for the machine target.
   for (QVariant &transformerValue : transformers) {
     QVariantMap transformer = transformerValue.toMap();
     const QString from = transformer.value(QStringLiteral("from")).toString();

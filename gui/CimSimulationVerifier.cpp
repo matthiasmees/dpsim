@@ -824,6 +824,9 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
           throw std::runtime_error(
               "Could not find the PF reference-bus voltage angle.");
         double maximumVoltageError = 0.0;
+        int maximumVoltageErrorBus = -1;
+        double actualVoltageAtMaximumError = 0.0;
+        double referenceVoltageAtMaximumError = 0.0;
         double maximumRelativeAngleError = 0.0;
         double maximumActiveInjectionError = 0.0;
         double maximumReactiveInjectionError = 0.0;
@@ -901,10 +904,16 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             throw std::runtime_error(("MATPOWER reference is missing bus " +
                                       std::to_string(busNumber))
                                          .c_str());
-          maximumVoltageError =
-              std::max(maximumVoltageError,
-                       std::abs(actualVoltages.at(i).toDouble() -
-                                voltageByBusNumber.value(busNumber)));
+          const double actualVoltage = actualVoltages.at(i).toDouble();
+          const double referenceVoltage = voltageByBusNumber.value(busNumber);
+          const double voltageError =
+              std::abs(actualVoltage - referenceVoltage);
+          if (voltageError > maximumVoltageError) {
+            maximumVoltageError = voltageError;
+            maximumVoltageErrorBus = busNumber;
+            actualVoltageAtMaximumError = actualVoltage;
+            referenceVoltageAtMaximumError = referenceVoltage;
+          }
           const double actualAngle = actualAngles.at(i).toDouble();
           const double referenceAngle = angleByBusNumber.value(busNumber);
           if (!std::isfinite(actualAngle) || !std::isfinite(referenceAngle))
@@ -936,12 +945,15 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
           }
         }
         if (maximumVoltageError > maxAllowedError)
-          throw std::runtime_error(("MATPOWER PF voltage error for IEEE" +
-                                    caseNumber.toStdString() + " is " +
-                                    std::to_string(maximumVoltageError) +
-                                    " pu, above the allowed " +
-                                    std::to_string(maxAllowedError) + " pu.")
-                                       .c_str());
+          throw std::runtime_error(
+              ("MATPOWER PF voltage error for IEEE" + caseNumber.toStdString() +
+               " is " + std::to_string(maximumVoltageError) +
+               " pu, above the allowed " + std::to_string(maxAllowedError) +
+               " pu at bus " + std::to_string(maximumVoltageErrorBus) +
+               " (actual " + std::to_string(actualVoltageAtMaximumError) +
+               " pu, reference " +
+               std::to_string(referenceVoltageAtMaximumError) + " pu).")
+                  .c_str());
         if (maximumRelativeAngleError > maxAllowedAngleError)
           throw std::runtime_error(
               ("MATPOWER PF relative voltage-angle error for IEEE" +

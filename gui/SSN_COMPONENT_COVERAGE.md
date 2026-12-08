@@ -407,6 +407,12 @@ verifier passes IEEE9, IEEE39, and IEEE118 with all bus voltage magnitudes in
 range. The SP primitive suite, SP runner integration suite, DP-DC component
 suite, EMT-DC component suite, SSN-only canvas multidomain smoke, and analytic
 DP generator/EMT governor Jacobian checks also pass on the current GUI build.
+The CIM importer now preserves each synchronous machine's imported voltage
+target (from `targetUpcc`, or `ratedU` when no explicit target is present)
+instead of replacing it with the voltage-zone base. This corrected IEEE39 bus
+36 and IEEE118 bus 76 from 1.0 pu to their reference targets, and all three
+IEEE9/39/118 MATPOWER PF reference checks now pass. CIM import and PF-initialized
+DP/EMT checks also pass for all three cases after this change.
 The blank-canvas EMT smoke exposed duplicate registrations of shared task
 objects in the scheduler input. `Scheduler::resolveDeps` now keeps one entry
 per task pointer before constructing dependency edges, preventing false cycle
