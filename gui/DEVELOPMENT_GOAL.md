@@ -1,5 +1,15 @@
 # DPsim GUI development goal
 
+## Compare the DP DC SSN transformer with its legacy-equivalent circuit (2026-12-08)
+
+The DP DC component validation now runs the transformer and a legacy single-phase
+source/resistor/load circuit with source and winding resistance reflected to the
+secondary. Both produce the same 142.857 V loaded secondary voltage for a 2:1
+step-up case. The focused DP DC validation target builds and passes, in addition
+to its analytical transformer current and RL checks. The legacy library has no
+standalone DC/DC transformer component, so the comparison uses the exact
+secondary-referred equivalent circuit.
+
 ## Compare the EMT DC Thevenin source with the legacy source circuit (2026-12-08)
 
 The focused EMT DC SSN validation now runs the same 12 V, 2 Ω source resistance,

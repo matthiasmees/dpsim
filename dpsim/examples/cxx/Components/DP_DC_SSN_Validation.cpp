@@ -212,6 +212,44 @@ Real runSsnTransformerRLCircuit() {
   simulation.run();
   return secondaryBus->singleVoltage(PhaseType::DC).real();
 }
+
+Real runLegacyTransformerEquivalentCircuit() {
+  // The legacy component library has no DC/DC transformer model. Compare the
+  // SSN transformer with its exact secondary-referred circuit: the ideal
+  // voltage is ratio-scaled, and both source and winding resistances are
+  // reflected by ratio squared.
+  constexpr Real sourceVoltage = 200.0;
+  constexpr Real reflectedSourceResistance = 4.0;
+  constexpr Real reflectedWindingResistance = 4.0;
+  constexpr Real loadResistance = 20.0;
+  auto sourceBus =
+      DP::SimNode::make("legacy_transformer_source_bus", PhaseType::Single);
+  auto bus =
+      DP::SimNode::make("legacy_transformer_equivalent_bus", PhaseType::Single);
+  auto source = DP::Ph1::VoltageSource::make("legacy_transformer_source");
+  source->setParameters(Complex(sourceVoltage, 0.0), 0.0);
+  source->connect({DP::SimNode::GND, sourceBus});
+
+  auto seriesResistance =
+      DP::Ph1::Resistor::make("legacy_reflected_resistance");
+  seriesResistance->setParameters(reflectedSourceResistance +
+                                  reflectedWindingResistance);
+  seriesResistance->connect({sourceBus, bus});
+  auto load = DP::Ph1::Resistor::make("legacy_transformer_load");
+  load->setParameters(loadResistance);
+  load->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {sourceBus, bus},
+                          {source, seriesResistance, load});
+  DPsim::Simulation simulation("DP_DC_Legacy_Transformer_Equivalent_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(0.01);
+  simulation.run();
+  return bus->singleVoltage().real();
+}
 } // namespace
 
 int main() {
@@ -224,11 +262,14 @@ int main() {
     const Real ssnConstantPowerVoltage = runSsnConstantPowerCircuit();
     const TransformerResult transformer = runSsnTransformerCircuit();
     const Real transformerRlVoltage = runSsnTransformerRLCircuit();
+    const Real legacyTransformerVoltage =
+        runLegacyTransformerEquivalentCircuit();
     if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
         !std::isfinite(ssnRlVoltage) ||
         !std::isfinite(ssnCurrentSourceVoltage) ||
         !std::isfinite(ssnConstantPowerVoltage) ||
         !std::isfinite(transformerRlVoltage) ||
+        !std::isfinite(legacyTransformerVoltage) ||
         !std::isfinite(transformer.primaryVoltage) ||
         !std::isfinite(transformer.secondaryVoltage) ||
         !std::isfinite(transformer.primaryCurrent) ||
@@ -241,6 +282,8 @@ int main() {
             1e-4 ||
         std::abs(transformer.primaryVoltage - 85.71428571428571) > 1e-6 ||
         std::abs(transformer.secondaryVoltage - 142.85714285714286) > 1e-6 ||
+        std::abs(transformer.secondaryVoltage - legacyTransformerVoltage) >
+            1e-6 ||
         std::abs(transformer.primaryCurrent - 14.285714285714286) > 1e-6 ||
         std::abs(transformer.secondaryCurrent - 7.142857142857143) > 1e-6 ||
         std::abs(transformerRlVoltage -
@@ -256,6 +299,7 @@ int main() {
                 << " V, currents=" << transformer.primaryCurrent << "/"
                 << transformer.secondaryCurrent << " A, transformer RL "
                 << transformerRlVoltage << " V"
+                << ", reflected legacy equivalent=" << legacyTransformerVoltage
                 << " V, expected=" << expectedVoltage << " V.\n";
       return 1;
     }
@@ -265,6 +309,6 @@ int main() {
   }
 
   std::cout << "DP DC SSN source/load/resistor/capacitor/inductor/transformer "
-               "checks matched analytic and legacy results.\n";
+               "checks matched analytic and legacy-equivalent results.\n";
   return 0;
 }
