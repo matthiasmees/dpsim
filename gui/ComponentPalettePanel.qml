@@ -37,6 +37,13 @@ Rectangle {
 		return collapsedGroups[group] === undefined ? group !== "SSN" : !!collapsedGroups[group]
 	}
 	function isDcMode() { return controller.mode === "EMT-DC" || controller.mode === "DP-DC" }
+	function paletteModeHint() {
+		if (controller.mode === "EMT-DC" || controller.mode === "DP-DC")
+			return "DC SSN blocks · purple badges"
+		if (controller.mode === "SP")
+			return "Single-phase SP SSN blocks"
+		return "Three-phase SSN blocks for DP and EMT"
+	}
 	function paletteComponents() {
 		var components = controller.emt3Components || []
 		if (controller.mode === "SP")
@@ -100,13 +107,14 @@ Rectangle {
 		}
 		Label { visible: !palettePanel.genericCxxExample; text: "DRAG BLOCKS TO CANVAS"; color: palettePanel.mutedColor; font.pixelSize: 9; font.weight: Font.DemiBold; topPadding: 5 }
 		Label { visible: !palettePanel.compact && !palettePanel.genericCxxExample; text: "Drop a component, then wire its ports to bus blocks."; color: palettePanel.mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+		Label { objectName: "componentPaletteModeHint"; visible: !palettePanel.genericCxxExample; text: palettePanel.paletteModeHint(); color: palettePanel.accentColor; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 		Label { visible: palettePanel.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: palettePanel.warningColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 		Label { visible: palettePanel.genericCxxExample; text: "Run the example to render its network as native, movable blocks."; color: palettePanel.mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 		Switch {
 			objectName: "advancedModelVariantsSwitch"
 			visible: !palettePanel.genericCxxExample
 			Layout.fillWidth: true
-			text: "SSN model variants"
+			text: "Show SSN components"
 			font.pixelSize: 10
 			checked: palettePanel.showAdvancedModelVariants
 			onToggled: palettePanel.setAdvancedPaletteVisible(checked)
