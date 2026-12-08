@@ -31,12 +31,15 @@ void validate(const CaseSpec &spec) {
     throw std::invalid_argument(
         "DP DC currently requires a registered SSN Thevenin source.");
   if (!spec.transformers.empty() || !spec.generators.empty() ||
-      !spec.events.empty())
+      std::any_of(spec.events.cbegin(), spec.events.cend(),
+                  [](const EventSpec &event) {
+                    return event.type != QStringLiteral("switch");
+                  }))
     throw std::invalid_argument(
         "DP DC currently supports a Thevenin source, PiLines, PQ loads, "
         "current sources, resistors, capacitors, inductors, switches, and "
-        "conductance shunts; transformers, generators, and events are not "
-        "available yet.");
+        "conductance shunts; transformers, generators, and non-switch events "
+        "are not available yet.");
   for (const auto &load : spec.loads)
     if (load.modelKind != QStringLiteral("pq-load"))
       throw std::invalid_argument(
@@ -91,6 +94,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   std::vector<std::shared_ptr<DP::DC::SSN::CurrentSource>> currentSources;
   std::vector<std::shared_ptr<DP::DC::SSN::Capacitor>> capacitors;
   std::vector<std::shared_ptr<DP::DC::SSN::Inductor>> inductors;
+  std::vector<std::shared_ptr<DP::DC::SSN::Switch>> switches;
 
   for (const auto &line : spec.lines) {
     auto middle = DP::SimNode::make(
@@ -159,6 +163,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
       throw std::invalid_argument("A DP DC switch must connect to a bus.");
     item->connect({from, to});
     components.push_back(item);
+    switches.push_back(item);
   }
   for (const auto &currentSourceSpec : spec.currentSources) {
     const std::size_t index = busIndex(spec, currentSourceSpec.bus);
@@ -255,6 +260,20 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.setTimeStep(step);
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
+  for (const auto &event : spec.events) {
+    const auto it = std::find_if(
+        spec.switches.cbegin(), spec.switches.cend(),
+        [&event](const SwitchSpec &item) { return item.id == event.target; });
+    if (it == spec.switches.cend())
+      throw std::invalid_argument("DP DC switch event target does not exist.");
+    const auto index =
+        static_cast<std::size_t>(std::distance(spec.switches.cbegin(), it));
+    if (index >= switches.size() || !switches[index])
+      throw std::logic_error(
+          "Validated DP DC switch event has no assembled SSN switch.");
+    simulation.addEvent(
+        DPsim::SwitchEvent::make(event.time, switches[index], event.state));
+  }
   simulation.start();
   const int progressStride = std::max(1, stepCount / 100);
   for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());

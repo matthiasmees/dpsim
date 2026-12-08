@@ -97,9 +97,17 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     errors << QStringLiteral(
         "Scheduled events are not supported in the single-phase steady-state "
         "SP domain.");
-  if (mode == QStringLiteral("DP-DC") && !events.isEmpty())
-    errors << QStringLiteral(
-        "DP DC currently does not support scheduled events.");
+  if (mode == QStringLiteral("DP-DC")) {
+    for (const QVariant &entry : events) {
+      const QString type =
+          entry.toMap().value(QStringLiteral("type")).toString();
+      if (type != QStringLiteral("switch")) {
+        errors << QStringLiteral(
+            "DP DC supports scheduled switch events only.");
+        break;
+      }
+    }
+  }
   if (mode == QStringLiteral("EMT-DC")) {
     for (const QVariant &entry : events) {
       const QVariantMap event = entry.toMap();

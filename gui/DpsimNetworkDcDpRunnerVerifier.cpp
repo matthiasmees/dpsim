@@ -237,22 +237,15 @@ int verifyDpsimNetworkDcDpRunner() {
     }
 
     QVariantMap closedCanvasConfiguration = canvasConfiguration;
-    QVariantList closedComponents =
-        closedCanvasConfiguration.value(QStringLiteral("emt3Components"))
-            .toList();
-    for (QVariant &entry : closedComponents) {
-      QVariantMap component = entry.toMap();
-      if (component.value(QStringLiteral("id")).toString() !=
-          QStringLiteral("switch"))
-        continue;
-      QVariantMap parameters =
-          component.value(QStringLiteral("parameters")).toMap();
-      parameters.insert(QStringLiteral("closed"), true);
-      component.insert(QStringLiteral("parameters"), parameters);
-      entry = component;
-    }
-    closedCanvasConfiguration.insert(QStringLiteral("emt3Components"),
-                                     closedComponents);
+    closedCanvasConfiguration.insert(
+        QStringLiteral("events"),
+        QVariantList{
+            QVariantMap{{QStringLiteral("type"), QStringLiteral("switch")},
+                        {QStringLiteral("target"), QStringLiteral("switch")},
+                        {QStringLiteral("parameter"), QStringLiteral("closed")},
+                        {QStringLiteral("timeSeconds"), 0.01},
+                        {QStringLiteral("value"), true},
+                        {QStringLiteral("state"), true}}});
     const auto closedPreflight = GuiSimulationPreflight::prepare(
         QStringLiteral("DP-DC"), QStringLiteral("emt3-canvas"),
         closedCanvasConfiguration,
@@ -278,8 +271,8 @@ int verifyDpsimNetworkDcDpRunner() {
     if (closedVoltage.isEmpty() ||
         !std::isfinite(closedVoltage.last().toDouble()) ||
         closedVoltage.last().toDouble() >= voltages.last().toDouble() - 5.0) {
-      std::cerr << "DP DC SSN switch did not reduce load-bus voltage when "
-                   "closed. Open/closed final voltage: "
+      std::cerr << "Scheduled DP DC SSN switch closure did not reduce "
+                   "load-bus voltage. Open/closed final voltage: "
                 << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
                 << " / "
                 << (closedVoltage.isEmpty() ? -1.0

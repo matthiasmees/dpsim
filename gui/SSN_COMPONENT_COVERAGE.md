@@ -319,8 +319,8 @@ checks analytic source/load, source/resistor, current-source/resistor, and RL
 operating points (including parity with the legacy DP source/resistor circuit).
 The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
 scalar log parsing, the final operating voltage, and a measured active-power
-trace from a constant-power load; it also compares open and closed switch
-states. Canvas network translation now honors a requested plot bus when it
-exists instead of always selecting the slack bus. DP DC events, transformers,
-and generator models are not yet exposed. Broader example/CIM migration
-remains open.
+trace from a constant-power load; it also schedules a DP DC switch closure and
+checks the resulting load-bus voltage change. Canvas network translation now
+honors a requested plot bus when it exists instead of always selecting the
+slack bus. DP DC transformer and generator models are not yet exposed. Broader
+example/CIM migration remains open.
