@@ -1,5 +1,14 @@
 # DPsim GUI development goal
 
+## Align CIM checks with SSN RMS logging (2026-12-08)
+
+The CIM initialization verifier now checks DP bus voltage against the combined
+three-phase RMS per-unit trace, matching the DP result contract that omits
+phase-specific waveforms. The result-name index also converts previously raw
+slack and unregistered shunt-current channels into readable phase labels.
+The focused IEEE9 DP/EMT checks pass, and the 12-test IEEE9/39/118 CIM import,
+canvas, and PF-initialized DP/EMT regression set passes on macOS.
+
 ## Register single-phase SSN model counterparts (2026-12-08)
 
 The component registry now keeps PF model selections separate from SP SSN

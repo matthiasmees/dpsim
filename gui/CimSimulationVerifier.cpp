@@ -399,10 +399,23 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
           for (const QString &phase : phases) {
             const QString signalName =
                 QStringLiteral("Voltage at %1 · phase %2").arg(busName, phase);
-            const QString expectedSignalName =
-                mode == QStringLiteral("DP")
-                    ? signalName + QStringLiteral(" magnitude")
-                    : signalName;
+            QString expectedSignalName = signalName;
+            if (mode == QStringLiteral("DP")) {
+              // DP stores one complex phasor per phase. Its user-facing
+              // voltage magnitude is the combined three-phase RMS signal,
+              // rather than a separately selectable phase-A/B/C trace.
+              qsizetype start = busName.size();
+              while (start > 0 && busName.at(start - 1).isDigit())
+                --start;
+              bool nodeNumberOk = false;
+              const int trailingNodeNumber =
+                  busName.mid(start).toInt(&nodeNumberOk);
+              const int nodeNumber = nodeNumberOk && trailingNodeNumber > 0
+                                         ? trailingNodeNumber
+                                         : static_cast<int>(busIndex + 1);
+              expectedSignalName =
+                  QStringLiteral("Voltage RMS · pu · Node %1").arg(nodeNumber);
+            }
             const auto signal =
                 std::find_if(plotSignals.cbegin(), plotSignals.cend(),
                              [&expectedSignalName](const QVariant &entry) {
@@ -455,8 +468,14 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
               if (std::abs(traceTimes.first().toDouble()) > 1e-12)
                 throw std::runtime_error(
                     "The DP initialization trace does not start at t=0.");
-              measuredVoltagePu =
-                  mean / (nominalVoltage * std::sqrt(2.0 / 3.0));
+              if (trace.value(QStringLiteral("unit")).toString() !=
+                  QStringLiteral("pu"))
+                throw std::runtime_error(
+                    ("The DP three-phase voltage magnitude is not logged in "
+                     "per-unit for " +
+                     expectedSignalName.toStdString() + ".")
+                        .c_str());
+              measuredVoltagePu = mean;
             } else {
               mean /= static_cast<double>(measuredSamples);
               for (qsizetype sample = 0; sample < measuredSamples; ++sample) {

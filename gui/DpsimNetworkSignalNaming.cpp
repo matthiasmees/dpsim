@@ -537,6 +537,37 @@ QString SignalNameIndex::humanReadableSignalName(const QString &rawName,
   if (name.endsWith(QStringLiteral(".re")) ||
       name.endsWith(QStringLiteral(".im")))
     name.chop(3);
+  static const QStringList phases{QStringLiteral("A"), QStringLiteral("B"),
+                                  QStringLiteral("C")};
+  if (name == QStringLiteral("i_Slack"))
+    return QStringLiteral("Current from slack source");
+  if (name.startsWith(QStringLiteral("i_Slack_"))) {
+    bool phaseOk = false;
+    const int phase =
+        name.mid(QStringLiteral("i_Slack_").size()).toInt(&phaseOk);
+    if (phaseOk && phase >= 0 && phase < phases.size())
+      return QStringLiteral("Current from slack source · phase %1%2")
+          .arg(phases.at(phase),
+               magnitude ? QStringLiteral(" magnitude") : QString{});
+  }
+  if (name.startsWith(QStringLiteral("i_"))) {
+    const qsizetype phaseSeparator = name.lastIndexOf(QLatin1Char('_'));
+    bool phaseOk = false;
+    const int phase = name.mid(phaseSeparator + 1).toInt(&phaseOk);
+    if (phaseSeparator > 2 && phaseOk && phase >= 0 && phase < 3) {
+      const QString componentId = name.mid(2, phaseSeparator - 2);
+      QString display = m_componentNames.value(componentId);
+      if (display.isEmpty()) {
+        display = componentId;
+        display.replace(QLatin1Char('_'), QLatin1Char(' '));
+        if (!display.isEmpty())
+          display[0] = display.at(0).toUpper();
+      }
+      return QStringLiteral("Current in %1 · phase %2%3")
+          .arg(display, phases.at(phase),
+               magnitude ? QStringLiteral(" magnitude") : QString{});
+    }
+  }
   const auto found = m_signalNames.constFind(name);
   if (found != m_signalNames.cend())
     return found.value() + (magnitude && name.contains(QStringLiteral("phase "))
