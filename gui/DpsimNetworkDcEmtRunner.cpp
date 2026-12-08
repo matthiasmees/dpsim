@@ -56,9 +56,10 @@ void requireDcOnlyCase(const CaseSpec &spec) {
         passive.kind != QStringLiteral("inductor"))
       throw std::invalid_argument(
           "DC EMT supports SSN capacitors and inductors only.");
-  if (!spec.events.empty())
-    throw std::invalid_argument(
-        "DC EMT event scheduling is not wired into the canvas runner yet.");
+  for (const auto &event : spec.events)
+    if (event.type != QStringLiteral("switch"))
+      throw std::invalid_argument(
+          "DC EMT currently supports scheduled switch events only.");
 }
 } // namespace
 
@@ -96,6 +97,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   std::vector<SimPowerComp<Real>::Ptr> lines;
   std::vector<SimPowerComp<Real>::Ptr> resistors;
   std::vector<std::shared_ptr<EMT::DC::SSN::ConstantPowerLoad>> loads;
+  std::vector<std::shared_ptr<EMT::DC::SSN::Switch>> switches;
   for (const auto &line : spec.lines) {
     auto item =
         EMT::DC::SSN::PiLine::make(line.id.toStdString(), Logger::Level::off);
@@ -176,6 +178,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->setParameters(sw.openResistance, sw.closedResistance, sw.closed);
     item->connect({nodeAt(sw.from), nodeAt(sw.to)});
     components.push_back(item);
+    switches.push_back(item);
   }
 
   SystemTopology system(spec.frequency,
@@ -220,6 +223,20 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.setTimeStep(step);
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
+  for (const auto &event : spec.events) {
+    const auto it = std::find_if(
+        spec.switches.cbegin(), spec.switches.cend(),
+        [&event](const SwitchSpec &sw) { return sw.id == event.target; });
+    if (it == spec.switches.cend())
+      throw std::invalid_argument("DC EMT switch event target does not exist.");
+    const auto index =
+        static_cast<std::size_t>(std::distance(spec.switches.cbegin(), it));
+    if (index >= switches.size() || !switches[index])
+      throw std::logic_error(
+          "Validated DC EMT switch event has no assembled SSN switch.");
+    simulation.addEvent(
+        DPsim::SwitchEvent::make(event.time, switches[index], event.state));
+  }
   simulation.start();
   const int progressStride = std::max(1, stepCount / 100);
   for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());

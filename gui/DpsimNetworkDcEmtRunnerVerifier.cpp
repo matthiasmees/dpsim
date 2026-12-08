@@ -67,6 +67,15 @@ int verifyDpsimNetworkDcEmtRunner() {
       {QStringLiteral("parameters"),
        QVariantMap{{QStringLiteral("activePowerW"), 48.0},
                    {QStringLiteral("reactivePowerVar"), 0.0}}}};
+  QVariantMap switchComponent{
+      {QStringLiteral("id"), QStringLiteral("dc-tie")},
+      {QStringLiteral("kind"), QStringLiteral("switch")},
+      {QStringLiteral("connections"),
+       QVariantList{QStringLiteral("dc-source"), QStringLiteral("dc-load")}},
+      {QStringLiteral("parameters"),
+       QVariantMap{{QStringLiteral("openResistanceOhm"), 1e6},
+                   {QStringLiteral("closedResistanceOhm"), 1e-3},
+                   {QStringLiteral("closed"), false}}}};
   QVariantMap configuration{
       {QStringLiteral("nominalVoltageV"), 48.0},
       {QStringLiteral("timeStepSeconds"), 10e-6},
@@ -74,7 +83,15 @@ int verifyDpsimNetworkDcEmtRunner() {
       {QStringLiteral("plotBus"), QStringLiteral("dc-load")},
       {QStringLiteral("buses"), QVariantList{sourceBus, loadBus}},
       {QStringLiteral("emt3Components"),
-       QVariantList{thevenin, piLine, load, currentSource, pqLoad}}};
+       QVariantList{thevenin, piLine, load, currentSource, pqLoad,
+                    switchComponent}},
+      {QStringLiteral("events"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("type"), QStringLiteral("switch")},
+                       {QStringLiteral("target"), QStringLiteral("dc-tie")},
+                       {QStringLiteral("parameter"), QStringLiteral("closed")},
+                       {QStringLiteral("timeSeconds"), 0.01},
+                       {QStringLiteral("value"), true}}}}};
   configuration.insert(QStringLiteral("guiLoggingOptions"),
                        QVariantMap{{QStringLiteral("powerMeasurements"), true},
                                    {QStringLiteral("powerSetpoints"), false}});
@@ -129,7 +146,11 @@ int verifyDpsimNetworkDcEmtRunner() {
         result.value(QStringLiteral("current")).toList();
     const QVariantList plotSeries =
         result.value(QStringLiteral("plotSeries")).toList();
-    const double sourceResistance = 0.001 + 0.5;
+    const double lineResistance = 0.5;
+    const double closedSwitchResistance = 0.001;
+    const double sourceResistance =
+        0.001 + lineResistance * closedSwitchResistance /
+                    (lineResistance + closedSwitchResistance);
     const double conductance = 1.0 / sourceResistance + 1.0 / 20.0;
     const double currentIntercept = 48.0 / sourceResistance - 48.0 / 48.0;
     const double expectedVoltage =
@@ -189,6 +210,6 @@ int verifyDpsimNetworkDcEmtRunner() {
   }
 
   std::cout << "DC EMT SSN runner source/PiLine/load/current-source/constant-"
-               "power-load validation passed.\n";
+               "power-load/scheduled-switch validation passed.\n";
   return 0;
 }

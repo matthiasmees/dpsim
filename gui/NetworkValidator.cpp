@@ -97,10 +97,16 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     errors << QStringLiteral(
         "Scheduled events are not supported in the single-phase steady-state "
         "SP domain.");
-  if (mode == QStringLiteral("EMT-DC") && !events.isEmpty())
-    errors << QStringLiteral(
-        "Scheduled events are not supported by the current EMT DC canvas "
-        "runner.");
+  if (mode == QStringLiteral("EMT-DC")) {
+    for (const QVariant &entry : events) {
+      if (entry.toMap().value(QStringLiteral("type")).toString() !=
+          QStringLiteral("switch")) {
+        errors << QStringLiteral(
+            "EMT DC currently supports scheduled switch events only.");
+        break;
+      }
+    }
+  }
 
   QSet<QString> allComponents;
   QSet<QString> loads;
