@@ -109,9 +109,11 @@ palette and are rejected by dynamic-run validation.
   slack/PiLine/load workflows all route through `DpsimNetworkRunner`; its
   dynamic builders validate every component against a registered Ph3 SSN class
   before assembly. The built-in IEEE9 model uses `DpsimPowerFlow` for PF and
-  translates its benchmark network into the shared CaseSpec for DP/EMT, where
-  every dynamic component is checked against the registered Ph3 SSN model. The
-  legacy IEEE9 runner explicitly rejects dynamic requests.
+  `DpsimIeee9NetworkAdapter` to translate its base topology into the shared
+  CaseSpec for DP/EMT; every dynamic component is checked against the
+  registered Ph3 SSN model. The focused native IEEE9 verifier passes PF plus
+  501-sample DP and EMT runs. IEEE9 SP is still unavailable: its current SP
+  transient leaves Bus 4 at zero voltage despite PF initialization.
   Generated conventional EMT code is a development-verification-only path,
   selected by a test flag and rejected in installed builds. Standalone C++
   sample programs remain a separate “As authored” execution feature and are

@@ -6,6 +6,7 @@
 #include "DpsimCppExampleRunner.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimExternalSimulationRunner.h"
+#include "DpsimIeee9NetworkAdapter.h"
 #include "GuiTimeSeriesCsvReader.h"
 
 #include "DpsimNetworkRunner.h"
@@ -233,11 +234,11 @@ QVariantMap DpsimSimulationAdapter::run(
     if (!canvasNetwork.isEmpty())
       return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
                                       progress);
-    if (mode != QStringLiteral("PF"))
-      throw std::runtime_error(
-          "The built-in IEEE 9-bus dynamic model has not been migrated to "
-          "three-phase SSN components. Dynamic simulation is unavailable for "
-          "this template until an SSN canvas model is provided.");
+    if (mode != QStringLiteral("PF")) {
+      const QVariantMap network = DpsimIeee9NetworkAdapter::dynamicNetworkInput(
+          withLoggingOptions(configuration));
+      return DpsimNetworkRunner{}.run(mode, network, stopRequested, progress);
+    }
     QVariantMap results = DpsimPowerFlow{}.solveIeee9(configuration);
     results.insert(QStringLiteral("mode"), mode);
     results.insert(QStringLiteral("caseName"),

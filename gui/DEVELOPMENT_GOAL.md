@@ -1,5 +1,15 @@
 # DPsim GUI development goal
 
+## Route native IEEE9 dynamics through the SSN network runner (2026-12-08)
+
+The built-in IEEE9 DP and EMT paths now translate the native benchmark
+components through `DpsimIeee9NetworkAdapter` into the shared CaseSpec and
+registered Ph3 SSN builders. A focused verifier passes PF and 501-sample DP and
+EMT runs, and the case-file round-trip verifier passes with the new dynamic
+path. IEEE9 SP remains unavailable because its single-phase transient returns
+zero voltage at Bus 4. The built-in IEEE9 SP capability is not claimed until
+that result is fixed.
+
 ## Use RMS traces in network benchmark regressions (2026-12-08)
 
 Updated the IEEE39/118 benchmark checks to compare the three-phase RMS bus

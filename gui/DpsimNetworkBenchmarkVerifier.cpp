@@ -22,6 +22,49 @@
 
 std::optional<int>
 verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
+  if (arguments.contains(QStringLiteral("--verify-ieee9-ssn-dynamic"))) {
+    DpsimSimulationAdapter adapter;
+    try {
+      QVariantMap configuration;
+      for (const QVariant &value : adapter.templates()) {
+        const QVariantMap entry = value.toMap();
+        if (entry.value(QStringLiteral("id")).toString() ==
+            QStringLiteral("ieee9-pf")) {
+          configuration =
+              entry.value(QStringLiteral("initialConfiguration")).toMap();
+          break;
+        }
+      }
+      if (configuration.isEmpty())
+        throw std::runtime_error(
+            "Could not load built-in IEEE9 configuration.");
+      configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
+      configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.05);
+      const QVariantMap pf = adapter.run(
+          QStringLiteral("PF"), QStringLiteral("ieee9-pf"), configuration);
+      if (pf.value(QStringLiteral("voltagePu")).toList().size() != 9)
+        throw std::runtime_error("IEEE9 PF run omitted its nine bus voltages.");
+      for (const QString &mode :
+           {QStringLiteral("DP"), QStringLiteral("EMT")}) {
+        const QVariantMap result =
+            adapter.run(mode, QStringLiteral("ieee9-pf"), configuration);
+        if (result.value(QStringLiteral("rawSampleCount")).toLongLong() < 2 ||
+            result.value(QStringLiteral("plotSeries")).toList().isEmpty())
+          throw std::runtime_error(
+              (QStringLiteral("IEEE9 ") + mode +
+               QStringLiteral(" SSN run omitted dynamic results."))
+                  .toStdString());
+        std::cout << "IEEE9 " << mode.toStdString() << " SSN run: "
+                  << result.value(QStringLiteral("rawSampleCount")).toLongLong()
+                  << " samples\n";
+      }
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "IEEE9 SSN dynamic verification failed: " << error.what()
+                << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (arguments.contains(QStringLiteral("--verify-network-sp-benchmarks"))) {
     DpsimSimulationAdapter adapter;
     try {

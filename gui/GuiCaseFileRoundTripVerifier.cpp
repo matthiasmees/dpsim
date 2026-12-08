@@ -284,31 +284,32 @@ int verifyGuiCaseFileRoundTrip() {
   controller.moveComponent("source", "baseGenerator1", 0.18, 0.09);
   controller.setConfigurationString("plotBus", addedBus);
   controller.setConfigurationString("plotLine", "baseLine64");
-  const auto ieee9EditedConfig = controller.configuration();
-  // Keep the direct adapter's static IEEE9 check on PF. Its legacy dynamic
-  // runner is deliberately rejected until it is migrated to three-phase SSN
-  // components; editable SSN canvas configurations use DpsimNetworkRunner.
-  QVariantMap ieee9BackendConfig = ieee9EditedConfig;
-  ieee9BackendConfig.remove(QStringLiteral("extraBuses"));
-  ieee9BackendConfig.remove(QStringLiteral("extraLoads"));
-  ieee9BackendConfig.remove(QStringLiteral("extraLines"));
-  ieee9BackendConfig.remove(QStringLiteral("extraTransformers"));
-  ieee9BackendConfig.remove(QStringLiteral("emt3Components"));
+  // Keep this direct adapter check on the native IEEE9 configuration; dynamic
+  // modes are translated into the shared SSN network runner.
+  QVariantMap ieee9BackendConfig;
+  for (const QVariant &entry : DpsimSimulationAdapter{}.templates()) {
+    const QVariantMap item = entry.toMap();
+    if (item.value(QStringLiteral("id")).toString() ==
+        QStringLiteral("ieee9-pf")) {
+      ieee9BackendConfig =
+          item.value(QStringLiteral("initialConfiguration")).toMap();
+      break;
+    }
+  }
   ieee9BackendConfig.insert(QStringLiteral("plotBus"), QStringLiteral("BUS5"));
+  ieee9BackendConfig.insert(QStringLiteral("timeStepSeconds"), 1e-4);
+  ieee9BackendConfig.insert(QStringLiteral("simulationTimeSeconds"), 0.05);
   const auto pfResult =
       DpsimSimulationAdapter{}.run("PF", "ieee9-pf", ieee9BackendConfig);
-  const auto rejectsLegacyDynamic = [&ieee9BackendConfig](const char *mode) {
-    try {
-      DpsimSimulationAdapter{}.run(mode, "ieee9-pf", ieee9BackendConfig);
-    } catch (const std::runtime_error &error) {
-      return std::string(error.what()).find("not been migrated") !=
-             std::string::npos;
-    }
-    return false;
+  const auto hasDynamicSsnResults = [&ieee9BackendConfig](const char *mode) {
+    const QVariantMap result =
+        DpsimSimulationAdapter{}.run(mode, "ieee9-pf", ieee9BackendConfig);
+    return result.value(QStringLiteral("rawSampleCount")).toLongLong() > 2 &&
+           !result.value(QStringLiteral("plotSeries")).toList().isEmpty();
   };
-  const bool ieee9PfAndDynamicGate =
+  const bool ieee9PfAndSsnDynamic =
       pfResult.value("voltagePu").toList().size() == 9 &&
-      rejectsLegacyDynamic("DP") && rejectsLegacyDynamic("EMT");
+      hasDynamicSsnResults("DP") && hasDynamicSsnResults("EMT");
   controller.saveCase(fileUrl);
   controller.removeLoad(QStringLiteral("extraLoad1"));
   controller.removeLine(QStringLiteral("extraLine1"));
@@ -429,7 +430,7 @@ int verifyGuiCaseFileRoundTrip() {
       bus1DragKeepsNeighborsStationary && compactGenericLayout &&
       repeatedAutoLayoutStable && ieee9BlocksSeparated &&
       rendererRoutesStartAtBus && genericRestored && genericModesRun &&
-      ieee9Restored && ieee9PfAndDynamicGate && saveMarkedProjectClean &&
+      ieee9Restored && ieee9PfAndSsnDynamic && saveMarkedProjectClean &&
       editMarkedProjectDirty && loadMarkedProjectClean;
   if (!restored)
     QTextStream(stderr)
@@ -462,7 +463,7 @@ int verifyGuiCaseFileRoundTrip() {
         << "Repeated auto layout stable=" << repeatedAutoLayoutStable << '\n'
         << "IEEE9 non-overlap=" << ieee9BlocksSeparated << '\n'
         << "IEEE9 restored=" << ieee9Restored
-        << ", PF and SSN-only gate=" << ieee9PfAndDynamicGate
+        << ", PF and SSN DP/EMT=" << ieee9PfAndSsnDynamic
         << ", generic restored=" << genericRestored
         << ", generic modes=" << genericModesRun << '\n'
         << "Renderer route direction=" << rendererRoutesStartAtBus << '\n'
