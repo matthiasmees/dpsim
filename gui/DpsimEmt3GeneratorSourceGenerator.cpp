@@ -64,6 +64,17 @@ QString generate(const DpsimEmt3CaseModel::Network &network, double frequency) {
                   number(value(QStringLiteral("tq0SubtransientSeconds"), 0.05)))
               .arg(number(value(QStringLiteral("inertiaSeconds"), 3.5)))
               .arg(bus);
+      if (generator.parameters.value(QStringLiteral("governorEnabled"))
+              .toBool())
+        source +=
+            QStringLiteral(
+                "  %1EMT->setGovernorTurbineParameters(%2, %3, %4);\n")
+                .arg(variable)
+                .arg(number(value(QStringLiteral("governorDroop"), 0.05)))
+                .arg(number(
+                    value(QStringLiteral("governorTimeConstantSeconds"), 0.2)))
+                .arg(number(
+                    value(QStringLiteral("turbineTimeConstantSeconds"), 0.5)));
     } else if (generator.kind == QStringLiteral("ssn-synchronous-generator") ||
                generator.kind.contains(QStringLiteral("synchronous-generator"),
                                        Qt::CaseInsensitive)) {
