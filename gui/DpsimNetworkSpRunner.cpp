@@ -253,6 +253,7 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
 
   SystemTopology topology(
       spec.frequency, SystemNodeList(nodes.begin(), nodes.end()), components);
+  topology.initWithPowerflow(powerFlowModel.system, Domain::SP);
   Logger::setLogDirPath(GuiPaths::nativePath(logDir));
   Simulation simulation(name.toStdString(), Logger::Level::off);
   simulation.setSystem(topology);
