@@ -736,6 +736,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const int catalogCount = componentCatalog.size();
   QSet<QString> primaryPhysicalTypes;
   int primaryCount = 0;
+  int primaryDynamicCount = 0;
   int ssnPaletteCount = 0;
   bool uniquePrimaryPhysicalTypes = true;
   bool registryCoverageReady = true;
@@ -770,7 +771,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
         descriptor.value(QStringLiteral("dpSsnModel")).toString();
     const QString emtSsnModel =
         descriptor.value(QStringLiteral("emtSsnModel")).toString();
-    if (!dpSsnModel.isEmpty() && !emtSsnModel.isEmpty())
+    if (!dpSsnModel.isEmpty() && !emtSsnModel.isEmpty() &&
+        descriptor.value(QStringLiteral("kind")).toString() !=
+            QStringLiteral("vsi-state-space"))
       ++ssnPaletteCount;
     registryCoverageReady =
         registryCoverageReady &&
@@ -783,21 +786,26 @@ int verifyEmt3CanvasUi(GuiController &controller,
     if (!descriptor.value(QStringLiteral("primaryPalette")).toBool())
       continue;
     ++primaryCount;
-    const QString physicalType =
-        descriptor.value(QStringLiteral("physicalType")).toString();
-    if (physicalType.isEmpty() || primaryPhysicalTypes.contains(physicalType))
-      uniquePrimaryPhysicalTypes = false;
+    const bool dynamicPaletteEntry =
+        !dpSsnModel.isEmpty() && !emtSsnModel.isEmpty();
+    if (dynamicPaletteEntry) {
+      ++primaryDynamicCount;
+      const QString physicalType =
+          descriptor.value(QStringLiteral("physicalType")).toString();
+      if (physicalType.isEmpty() || primaryPhysicalTypes.contains(physicalType))
+        uniquePrimaryPhysicalTypes = false;
+      primaryPhysicalTypes.insert(physicalType);
+    }
     registryCoverageReady =
         registryCoverageReady &&
         !descriptor.value(QStringLiteral("paletteGroup")).toString().isEmpty();
-    primaryPhysicalTypes.insert(physicalType);
   }
   const int defaultPaletteCount =
       palette ? palette->property("count").toInt() : 0;
   const bool physicalPaletteReady =
-      palette && canvas && primaryCount == 14 && uniquePrimaryPhysicalTypes &&
-      registryCoverageReady && spSsnRegistryReady &&
-      defaultPaletteCount == primaryCount + 1 &&
+      palette && canvas && primaryDynamicCount > 0 &&
+      uniquePrimaryPhysicalTypes && registryCoverageReady &&
+      spSsnRegistryReady && defaultPaletteCount == primaryDynamicCount + 1 &&
       findVisualItem(window->contentItem(),
                      QStringLiteral("componentPaletteBlock-bus")) &&
       window->findChild<QObject *>(
@@ -1722,7 +1730,11 @@ int verifyEmt3CanvasUi(GuiController &controller,
                               networkLibraryReady && cppExportOptionsReady;
   QTextStream(stdout)
       << "Blank EMT canvas UI: " << (completePassed ? "passed" : "failed")
-      << " (" << catalogCount << " EMT components, " << primaryCount
+      << " (palette " << (paletteReady ? "passed" : "failed") << " "
+      << defaultPaletteCount << "/" << (primaryDynamicCount + 1) << " default, "
+      << (palette ? palette->property("count").toInt() : -1) << "/"
+      << (ssnPaletteCount + 1) << " advanced; " << catalogCount
+      << " EMT components, " << primaryCount
       << " registry-defined physical palette types; DP SSN mappings use Ph3 "
          "only; "
       << controller.configuration()

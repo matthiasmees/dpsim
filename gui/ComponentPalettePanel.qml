@@ -48,7 +48,14 @@ Rectangle {
 		components = components.filter(function(component) {
 			return !!component.dpSsnModel && !!component.emtSsnModel
 		})
-		if (showAdvancedModelVariants) return components
+		if (showAdvancedModelVariants) {
+			// The advanced palette exposes alternative SSN implementations of
+			// registered physical components. Keep legacy non-SSN model variants
+			// loadable in existing projects, but do not offer them for new blocks.
+			return components.filter(function(component) {
+				return component.kind !== "vsi-state-space"
+			})
+		}
 		return components.filter(function(component) { return !!component.primaryPalette })
 	}
 	function paletteTitleForKind(kind) {
