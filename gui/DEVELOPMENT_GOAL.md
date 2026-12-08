@@ -1,5 +1,16 @@
 # DPsim GUI development goal
 
+## Use RMS traces in network benchmark regressions (2026-12-08)
+
+Updated the IEEE39/118 benchmark checks to compare the three-phase RMS bus
+voltage and RMS current signals that DP and EMT actually expose. The EMT GFM
+case now runs 0.1 s at 5 μs so its current has a complete RMS window. The
+rebuilt macOS GUI passed the full network benchmark verifier for IEEE39 and
+IEEE118, including transformer series-resistance response, switch current,
+load/setpoint events, and added-GFM initialization and active-power response.
+The GFM checks remain short-window integration checks; long-duration stability
+and tracking are still open.
+
 ## Keep new canvas blocks on registered SSN variants (2026-12-08)
 
 The advanced component palette now retains its primary physical SSN blocks and

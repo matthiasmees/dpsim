@@ -129,10 +129,17 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
               return entry.toMap().value(QStringLiteral("name")).toString() ==
                      signalName;
             });
-        if (found == series.cend())
+        if (found == series.cend()) {
+          QStringList availableNames;
+          for (const QVariant &entry : series)
+            availableNames
+                << entry.toMap().value(QStringLiteral("name")).toString();
           throw std::runtime_error(
-              "Transformer loss regression omitted the secondary voltage "
-              "trace.");
+              (QStringLiteral("Transformer loss regression omitted the "
+                              "secondary voltage trace '%1'. Available: %2")
+                   .arg(signalName, availableNames.join(QStringLiteral(" | "))))
+                  .toStdString());
+        }
         const QVariantList values =
             found->toMap().value(QStringLiteral("values")).toList();
         if (values.size() < 10)
@@ -157,15 +164,12 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
             adapter.run(mode, QStringLiteral("slack-piline-load"),
                         transformerResistanceCase(0.5));
         const QString voltageSignalName =
-            mode == QStringLiteral("EMT")
-                ? QStringLiteral("Voltage RMS · pu · Node 2")
-                : QStringLiteral("Voltage at Secondary · phase A magnitude");
+            QStringLiteral("Voltage RMS · pu · Node 2");
         const double lowVoltage =
             secondaryVoltageTail(lowResistance, voltageSignalName);
         const double lossyVoltage =
             secondaryVoltageTail(finiteResistance, voltageSignalName);
-        const double responseThreshold =
-            mode == QStringLiteral("EMT") ? 1e-3 : 0.1;
+        const double responseThreshold = 1e-3;
         if (!std::isfinite(lowVoltage) || !std::isfinite(lossyVoltage) ||
             std::abs(lowVoltage - lossyVoltage) < responseThreshold)
           throw std::runtime_error(
@@ -178,8 +182,8 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
                   .toStdString());
         std::cout << mode.toStdString()
                   << " SSN transformer series-resistance response: secondary "
-                     "voltage "
-                  << lowVoltage << " -> " << lossyVoltage << " V\n";
+                     "three-phase RMS voltage "
+                  << lowVoltage << " -> " << lossyVoltage << " pu\n";
       }
       const auto strongestLoadStepVoltageResponse =
           [](const QVariantMap &baseline, const QVariantMap &stepped) {
@@ -726,7 +730,8 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
             const QVariantMap signal = entry.toMap();
             if (!signal.value(QStringLiteral("name"))
                      .toString()
-                     .startsWith(QStringLiteral("Current through Switch ")))
+                     .startsWith(QStringLiteral("Current RMS · A · Current "
+                                                "through Switch ")))
               continue;
             found = true;
             const QVariantList times =
@@ -755,8 +760,22 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
             baselineSwitchCurrent.value(QStringLiteral("after")).toDouble() >=
                 switchedCurrent.value(QStringLiteral("after")).toDouble())
           throw std::runtime_error(
-              (templateId + QStringLiteral(" switch event did not change the "
-                                           "plotted switch current"))
+              (templateId +
+               QStringLiteral(" switch event did not change the plotted RMS "
+                              "switch current (found=%1/%2, before=%3, "
+                              "open-after=%4, closed-after=%5)")
+                   .arg(baselineSwitchCurrent.value(QStringLiteral("found"))
+                            .toBool())
+                   .arg(switchedCurrent.value(QStringLiteral("found")).toBool())
+                   .arg(baselineSwitchCurrent.value(QStringLiteral("before"))
+                            .toDouble(),
+                        0, 'g', 8)
+                   .arg(baselineSwitchCurrent.value(QStringLiteral("after"))
+                            .toDouble(),
+                        0, 'g', 8)
+                   .arg(switchedCurrent.value(QStringLiteral("after"))
+                            .toDouble(),
+                        0, 'g', 8))
                   .toStdString());
         std::cout << templateId.toStdString()
                   << " EMT switch close event changed plotted branch current\n";
@@ -925,8 +944,6 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
         const QString addedGfmDisplayName = QStringLiteral("Generator %1 at %2")
                                                 .arg(addedGfmGeneratorNumber)
                                                 .arg(addedGfmBusName);
-        const QString addedGfmCurrentName =
-            QStringLiteral("Current from %1").arg(addedGfmDisplayName);
         const QString addedGfmPowerName =
             QStringLiteral("Measured active power · %1")
                 .arg(addedGfmDisplayName);
@@ -958,7 +975,7 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
             // resolves its controller dynamics.
             modeConfiguration.insert(QStringLiteral("timeStepSeconds"), 5e-6);
             modeConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
-                                     0.01);
+                                     0.1);
             const QVariantMap dynamicTranslation =
                 DpsimCanvasNetworkAdapter::toNetworkConfiguration(
                     modeConfiguration);
@@ -984,7 +1001,8 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
               const QVariantMap series = entry.toMap();
               const QString signalName =
                   series.value(QStringLiteral("name")).toString();
-              if (!signalName.startsWith(QStringLiteral("Voltage at ")))
+              if (!signalName.startsWith(
+                      QStringLiteral("Voltage RMS · pu · Node ")))
                 continue;
               const auto baselineSignal =
                   std::find_if(baselineSeries.cbegin(), baselineSeries.cend(),
@@ -1023,7 +1041,9 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
               const QVariantMap signal = entry.toMap();
               const QString signalName =
                   signal.value(QStringLiteral("name")).toString();
-              if (signalName != addedGfmCurrentName)
+              if (!signalName.startsWith(
+                      QStringLiteral("Current RMS · A · ")) ||
+                  !signalName.contains(addedGfmDisplayName))
                 continue;
               const QVariantList values =
                   signal.value(QStringLiteral("values")).toList();
