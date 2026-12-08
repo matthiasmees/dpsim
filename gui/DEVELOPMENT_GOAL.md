@@ -25,8 +25,10 @@ RealGrid SP run completed in about 61 seconds, compared with about 9 minutes in
 the previous run. The SP primitive validation also passes with the compact
 path. Large sparse matrices now log their dimensions and nonzero count instead
 of formatting every entry, which avoids a second large-network initialization
-cost. The normal full-order VBR synchronous-generator SSN counterpart and a
-broad audit of standalone C++ examples remain open; the Dock app has not been
+cost. Both the exact 4th-order VBR SSN pair and the full-order VBR SSN pair
+remain open. Existing 4th-order VBR classes are legacy MNA models; the full-order
+VBR is present in EMT only, without a corresponding DP implementation. A broad
+audit of standalone C++ examples also remains open; the Dock app has not been
 rebuilt.
 
 ## Align CIM checks with SSN RMS logging (2026-12-08)
