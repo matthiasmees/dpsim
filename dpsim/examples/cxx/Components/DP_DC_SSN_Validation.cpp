@@ -7,6 +7,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
+#include <dpsim-models/DP/DP_Ph1_Capacitor.h>
 #include <dpsim-models/DP/DP_Ph1_Resistor.h>
 #include <dpsim-models/DP/DP_Ph1_VoltageSource.h>
 
@@ -250,6 +251,60 @@ Real runLegacyTransformerEquivalentCircuit() {
   simulation.run();
   return bus->singleVoltage().real();
 }
+
+Real runLegacyCapacitorCircuit() {
+  constexpr Real sourceVoltage = 10.0;
+  constexpr Real resistance = 1000.0;
+  constexpr Real capacitance = 1e-6;
+  auto sourceBus =
+      DP::SimNode::make("legacy_capacitor_source_bus", PhaseType::Single);
+  auto capacitorBus =
+      DP::SimNode::make("legacy_capacitor_bus", PhaseType::Single);
+  auto source = DP::Ph1::VoltageSource::make("legacy_capacitor_source");
+  source->setParameters(Complex(sourceVoltage, 0.0), 0.0);
+  source->connect({DP::SimNode::GND, sourceBus});
+  auto resistor = DP::Ph1::Resistor::make("legacy_capacitor_resistor");
+  resistor->setParameters(resistance);
+  resistor->connect({sourceBus, capacitorBus});
+  auto capacitor = DP::Ph1::Capacitor::make("legacy_capacitor");
+  capacitor->setParameters(capacitance);
+  capacitor->connect({DP::SimNode::GND, capacitorBus});
+
+  SystemTopology topology(0.0, {sourceBus, capacitorBus},
+                          {source, resistor, capacitor});
+  DPsim::Simulation simulation("DP_DC_Legacy_Capacitor_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(resistance * capacitance);
+  simulation.run();
+  return capacitorBus->singleVoltage().real();
+}
+
+Real runSsnCapacitorCircuit() {
+  constexpr Real sourceVoltage = 10.0;
+  constexpr Real resistance = 1000.0;
+  constexpr Real capacitance = 1e-6;
+  constexpr Real timeConstant = resistance * capacitance;
+  auto bus = DP::SimNode::make("ssn_capacitor_bus", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_capacitor_source");
+  source->setParameters(sourceVoltage, resistance);
+  source->connect({DP::SimNode::GND, bus});
+  auto capacitor = DP::DC::SSN::Capacitor::make("ssn_capacitor");
+  capacitor->setParameters(capacitance);
+  capacitor->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {bus}, {source, capacitor});
+  DPsim::Simulation simulation("DP_DC_SSN_Capacitor_Parity_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(timeConstant);
+  simulation.run();
+  return bus->singleVoltage(PhaseType::DC).real();
+}
 } // namespace
 
 int main() {
@@ -264,12 +319,16 @@ int main() {
     const Real transformerRlVoltage = runSsnTransformerRLCircuit();
     const Real legacyTransformerVoltage =
         runLegacyTransformerEquivalentCircuit();
+    const Real legacyCapacitorVoltage = runLegacyCapacitorCircuit();
+    const Real ssnCapacitorVoltage = runSsnCapacitorCircuit();
     if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
         !std::isfinite(ssnRlVoltage) ||
         !std::isfinite(ssnCurrentSourceVoltage) ||
         !std::isfinite(ssnConstantPowerVoltage) ||
         !std::isfinite(transformerRlVoltage) ||
         !std::isfinite(legacyTransformerVoltage) ||
+        !std::isfinite(legacyCapacitorVoltage) ||
+        !std::isfinite(ssnCapacitorVoltage) ||
         !std::isfinite(transformer.primaryVoltage) ||
         !std::isfinite(transformer.secondaryVoltage) ||
         !std::isfinite(transformer.primaryCurrent) ||
@@ -284,6 +343,8 @@ int main() {
         std::abs(transformer.secondaryVoltage - 142.85714285714286) > 1e-6 ||
         std::abs(transformer.secondaryVoltage - legacyTransformerVoltage) >
             1e-6 ||
+        std::abs(legacyCapacitorVoltage - ssnCapacitorVoltage) > 0.02 ||
+        std::abs(ssnCapacitorVoltage - 10.0 * (1.0 - std::exp(-1.0))) > 0.02 ||
         std::abs(transformer.primaryCurrent - 14.285714285714286) > 1e-6 ||
         std::abs(transformer.secondaryCurrent - 7.142857142857143) > 1e-6 ||
         std::abs(transformerRlVoltage -
@@ -303,6 +364,9 @@ int main() {
                 << " V, expected=" << expectedVoltage << " V.\n";
       return 1;
     }
+    std::cout << "DP DC capacitor at one time constant: legacy="
+              << legacyCapacitorVoltage << " V, SSN=" << ssnCapacitorVoltage
+              << " V.\n";
   } catch (const std::exception &error) {
     std::cerr << "DP DC SSN validation threw: " << error.what() << '\n';
     return 1;

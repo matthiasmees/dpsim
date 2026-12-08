@@ -15,7 +15,9 @@ The DP DC component validation now runs the transformer and a legacy single-phas
 source/resistor/load circuit with source and winding resistance reflected to the
 secondary. Both produce the same 142.857 V loaded secondary voltage for a 2:1
 step-up case. The focused DP DC validation target builds and passes, in addition
-to its analytical transformer current and RL checks. The legacy library has no
+to its analytical transformer current and RL checks. The same test also
+compares the DP DC SSN capacitor with a legacy single-phase RC circuit at one
+time constant; both match the analytical response. The legacy library has no
 standalone DC/DC transformer component, so the comparison uses the exact
 secondary-referred equivalent circuit.
 

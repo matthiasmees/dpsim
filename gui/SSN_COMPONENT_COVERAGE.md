@@ -352,7 +352,8 @@ network configuration and DC palette tint used by EMT DC. The focused component
 test checks analytic source/load, source/resistor, current-source/resistor, and
 RL operating points (including parity with the legacy DP source/resistor
 circuit). The DP DC transformer also matches an exact legacy single-phase
-secondary-referred source/resistor/load equivalent at its loaded output.
+secondary-referred source/resistor/load equivalent at its loaded output. The DP
+DC SSN capacitor matches a legacy single-phase RC circuit at one time constant.
 The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
 scalar log parsing, the final operating voltage, and a measured active-power
 trace from a constant-power load; it also schedules a DP DC switch closure and
