@@ -252,6 +252,11 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
       return QStringLiteral("Current in %1")
           .arg(lineSignalDisplayName(spec, line));
   for (const auto &transformer : spec.transformers)
+    if (name ==
+        QStringLiteral("i_") + transformer.id + QStringLiteral("_secondary"))
+      return QStringLiteral("Current at secondary of %1")
+          .arg(componentDisplayName(spec, transformer.id));
+  for (const auto &transformer : spec.transformers)
     if (name == QStringLiteral("i_") + transformer.id ||
         name.startsWith(QStringLiteral("i_") + transformer.id +
                         QLatin1Char('_')))
@@ -398,6 +403,9 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
     addComponent(item.id, item.name.isEmpty() ? terminal : item.name);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current in %1").arg(componentName(item.id)));
+    addSignal(QStringLiteral("i_") + item.id + QStringLiteral("_secondary"),
+              QStringLiteral("Current at secondary of %1")
+                  .arg(componentName(item.id)));
     addPhases(
         QStringLiteral("i_") + item.id,
         QStringLiteral("Current in %1 · phase %2").arg(componentName(item.id)));

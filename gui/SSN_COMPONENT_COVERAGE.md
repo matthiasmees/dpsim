@@ -16,6 +16,15 @@ model or equivalent exists but is not the same physical representation;
 means the item is a topological object or not a single physical device. These
 are model-availability findings, not a claim of validated GUI integration.
 
+Scalar DC SSN coverage includes EMT and DP resistors, capacitors, inductors,
+PiLines, current sources, Thevenin sources, constant-power loads, and switches.
+The averaged DC/DC transformer is now also available in both domains as a
+two-terminal SSN port, using the network model's primary/secondary ratio and
+primary-referred series R/L. Its EMT component test checks winding currents
+and power balance; DP component and DP/EMT GUI runner tests check analytical
+step-up operation. DC generators are still unsupported, and CIM DC converter
+and transformer dynamics have not been comprehensively validated.
+
 DP SSN coverage in this audit and the GUI runner is three-phase only. Ph1 DP SSN
 models are not a target requirement. Unsupported physical types remain in the
 catalog for project migration and audit metadata, but are not offered in the

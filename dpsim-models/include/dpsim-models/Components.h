@@ -70,6 +70,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_DC_SSN_Switch.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
+#include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
 #include <dpsim-models/DP/DP_ITypeSSNComp.h>
 #include <dpsim-models/DP/DP_Ph1_AvVoltSourceInverterStateSpace.h>
 #include <dpsim-models/DP/DP_Ph1_ControlledCurrentSource.h>
@@ -149,6 +150,7 @@
 #include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Transformer.h>
 #include <dpsim-models/EMT/EMT_DC_TwoTerminalITypeSSNComp.h>
 #include <dpsim-models/EMT/EMT_DC_TwoTerminalVTypeSSNComp.h>
 #include <dpsim-models/EMT/EMT_DC_VoltageSource.h>

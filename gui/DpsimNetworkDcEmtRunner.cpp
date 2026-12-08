@@ -14,6 +14,7 @@
 #include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Transformer.h>
 
 #include <QDir>
 
@@ -49,11 +50,11 @@ void requireDcOnlyCase(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
         "DC EMT requires a registered SSN Thevenin network source.");
-  if (!spec.transformers.empty() || !spec.generators.empty())
+  if (!spec.generators.empty())
     throw std::invalid_argument(
         "This DC EMT path currently supports a Thevenin source, PiLines, "
         "PQ loads, current sources, resistors, capacitors, inductors, "
-        "conductance shunts, and switches.");
+        "conductance shunts, switches, and two-winding transformers.");
   for (const auto &load : spec.loads)
     if (load.modelKind != QStringLiteral("pq-load"))
       throw std::invalid_argument(
@@ -111,6 +112,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   components.push_back(source);
 
   std::vector<SimPowerComp<Real>::Ptr> lines;
+  std::vector<std::shared_ptr<EMT::DC::SSN::Transformer>> transformers;
   std::vector<SimPowerComp<Real>::Ptr> resistors;
   std::vector<std::shared_ptr<EMT::DC::SSN::ConstantPowerLoad>> loads;
   std::vector<std::shared_ptr<EMT::DC::SSN::Switch>> switches;
@@ -123,6 +125,17 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->connect({nodeAt(line.from), nodeAt(line.to)});
     components.push_back(item);
     lines.push_back(item);
+  }
+  for (const auto &transformer : spec.transformers) {
+    auto item = EMT::DC::SSN::Transformer::make(transformer.id.toStdString(),
+                                                Logger::Level::off);
+    // The network format stores Vprimary/Vsecondary; this DC port takes
+    // Vsecondary/Vprimary for its ideal voltage ratio.
+    item->setParameters(1.0 / transformer.ratio, transformer.resistance,
+                        transformer.inductance);
+    item->connect({nodeAt(transformer.from), nodeAt(transformer.to)});
+    components.push_back(item);
+    transformers.push_back(item);
   }
   for (const auto &resistor : spec.resistors) {
     auto item = EMT::DC::SSN::Resistor::make(resistor.id.toStdString(),
@@ -214,10 +227,17 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     for (const auto &component : components)
       logger->logAttribute("i_" + component->name(),
                            component->attribute("i_intf"));
+  if (spec.logComponentCurrents)
+    for (std::size_t i = 0; i < transformers.size(); ++i)
+      logger->logAttribute("i_" + spec.transformers[i].id.toStdString() +
+                               "_secondary",
+                           transformers[i]->mSecondaryCurrent);
   if (spec.logComponentCurrents && !lines.empty())
     logger->logAttribute("current", lines.front()->attribute("i_intf"));
   else if (spec.logComponentCurrents && !resistors.empty())
     logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+  else if (spec.logComponentCurrents && !transformers.empty())
+    logger->logAttribute("current", transformers.front()->attribute("i_intf"));
   if (spec.logPower && spec.logPowerSetpoints)
     for (std::size_t i = 0; i < loads.size(); ++i) {
       logger->logAttribute("p_load" + std::to_string(i + 1),

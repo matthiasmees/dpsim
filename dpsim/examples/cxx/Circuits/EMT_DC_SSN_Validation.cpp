@@ -17,6 +17,7 @@
 #include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Transformer.h>
 
 using namespace CPS;
 using namespace DPsim;
@@ -101,6 +102,10 @@ void validateInvalidParameters() {
   auto switchComponent = EMT::DC::SSN::Switch::make("invalid_switch");
   requireInvalidParameter([&] { switchComponent->setParameters(0.0, 1.0); },
                           "Zero DC SSN switch open resistance");
+
+  auto transformer = EMT::DC::SSN::Transformer::make("invalid_transformer");
+  requireInvalidParameter([&] { transformer->setParameters(0.0, 1.0); },
+                          "Zero DC SSN transformer ratio");
 }
 
 Real runSwitchLoad(Bool closed) {
@@ -758,6 +763,95 @@ void validatePiLineTransient() {
               "DC pi-line late-window receiving-voltage drift/oscillation");
 }
 
+void validateTransformer() {
+  constexpr Real sourceVoltage = 100.0;
+  constexpr Real ratio = 2.0;
+  constexpr Real seriesResistance = 1.0;
+  constexpr Real loadResistance = 20.0;
+  constexpr Real expectedSecondaryVoltage =
+      ratio * sourceVoltage /
+      (1.0 + seriesResistance * ratio * ratio / loadResistance);
+  constexpr Real expectedPrimaryCurrent =
+      ratio * expectedSecondaryVoltage / loadResistance;
+
+  auto primaryNode =
+      EMT::SimNode::make("dc_transformer_primary", PhaseType::DC);
+  auto secondaryNode =
+      EMT::SimNode::make("dc_transformer_secondary", PhaseType::DC);
+  auto source = EMT::DC::VoltageSource::make("dc_transformer_source");
+  source->setParameters(sourceVoltage);
+  source->connect({EMT::SimNode::GND, primaryNode});
+
+  auto transformer = EMT::DC::SSN::Transformer::make("dc_ssn_transformer");
+  transformer->setParameters(ratio, seriesResistance);
+  transformer->connect({primaryNode, secondaryNode});
+
+  auto load = EMT::DC::SSN::Resistor::make("dc_transformer_load");
+  load->setParameters(loadResistance);
+  load->connect({EMT::SimNode::GND, secondaryNode});
+
+  SystemTopology system(0.0, SystemNodeList{primaryNode, secondaryNode},
+                        SystemComponentList{source, transformer, load});
+  Simulation simulation("EMT_DC_SSN_TRANSFORMER", Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::EMT);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-4);
+  simulation.run();
+
+  requireNear(secondaryNode->voltage()(0, 0), expectedSecondaryVoltage, 1e-8,
+              "DC SSN transformer turns-ratio/load voltage");
+  requireNear(transformer->intfCurrent()(0, 0), expectedPrimaryCurrent, 1e-8,
+              "DC SSN transformer primary current");
+  requireNear(**transformer->mSecondaryCurrent, -expectedPrimaryCurrent / ratio,
+              1e-8, "DC SSN transformer secondary current");
+  const Real seriesLoss =
+      seriesResistance * expectedPrimaryCurrent * expectedPrimaryCurrent;
+  const Real powerResidual =
+      sourceVoltage * expectedPrimaryCurrent -
+      expectedSecondaryVoltage * expectedSecondaryVoltage / loadResistance -
+      seriesLoss;
+  requireNear(powerResidual, 0.0, 1e-8,
+              "DC SSN transformer power balance with series loss");
+
+  constexpr Real leakageInductance = 6e-3;
+  constexpr Real dynamicTimeStep = 1e-5;
+  constexpr Real dynamicTime = 1e-3;
+  auto dynamicPrimary =
+      EMT::SimNode::make("dc_transformer_dynamic_primary", PhaseType::DC);
+  auto dynamicSecondary =
+      EMT::SimNode::make("dc_transformer_dynamic_secondary", PhaseType::DC);
+  auto dynamicSource =
+      EMT::DC::VoltageSource::make("dc_transformer_dynamic_source");
+  dynamicSource->setParameters(sourceVoltage);
+  dynamicSource->connect({EMT::SimNode::GND, dynamicPrimary});
+  auto dynamicTransformer =
+      EMT::DC::SSN::Transformer::make("dc_ssn_dynamic_transformer");
+  dynamicTransformer->setParameters(ratio, seriesResistance, leakageInductance);
+  dynamicTransformer->connect({dynamicPrimary, dynamicSecondary});
+  auto dynamicLoad =
+      EMT::DC::SSN::Resistor::make("dc_transformer_dynamic_load");
+  dynamicLoad->setParameters(loadResistance);
+  dynamicLoad->connect({EMT::SimNode::GND, dynamicSecondary});
+  SystemTopology dynamicSystem(
+      0.0, SystemNodeList{dynamicPrimary, dynamicSecondary},
+      SystemComponentList{dynamicSource, dynamicTransformer, dynamicLoad});
+  Simulation dynamicSimulation("EMT_DC_SSN_TRANSFORMER_RL", Logger::Level::off);
+  dynamicSimulation.setSystem(dynamicSystem);
+  dynamicSimulation.setDomain(Domain::EMT);
+  dynamicSimulation.setTimeStep(dynamicTimeStep);
+  dynamicSimulation.setFinalTime(dynamicTime);
+  dynamicSimulation.run();
+  const Real dynamicTau =
+      leakageInductance / (seriesResistance + loadResistance / (ratio * ratio));
+  const Real dynamicExpectedVoltage =
+      sourceVoltage * loadResistance /
+      (ratio * (seriesResistance + loadResistance / (ratio * ratio))) *
+      (1.0 - std::exp(-(dynamicTime - 0.5 * dynamicTimeStep) / dynamicTau));
+  requireNear(dynamicSecondary->voltage()(0, 0), dynamicExpectedVoltage, 0.5,
+              "DC SSN transformer RL transient at one time constant");
+}
+
 } // namespace
 
 int main() {
@@ -771,6 +865,7 @@ int main() {
     validatePiLineSteadyState();
     validatePiLineLegacyParity();
     validatePiLineTransient();
+    validateTransformer();
     std::cout << "All scalar DC SSN validations passed.\n";
     return 0;
   } catch (const std::exception &exception) {

@@ -14,6 +14,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_DC_SSN_Switch.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
+#include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
 
 #include <QDir>
 
@@ -50,7 +51,7 @@ void validate(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
         "DP DC currently requires a registered SSN Thevenin source.");
-  if (!spec.transformers.empty() || !spec.generators.empty() ||
+  if (!spec.generators.empty() ||
       std::any_of(spec.events.cbegin(), spec.events.cend(),
                   [&spec](const EventSpec &event) {
                     if (event.type == QStringLiteral("switch"))
@@ -68,8 +69,8 @@ void validate(const CaseSpec &spec) {
     throw std::invalid_argument(
         "DP DC currently supports a Thevenin source, PiLines, PQ loads, "
         "current sources, resistors, capacitors, inductors, switches, and "
-        "conductance shunts; transformers, generators, and unsupported events "
-        "are not available yet.");
+        "conductance shunts, and two-winding DC transformers; generators "
+        "and unsupported events are not available yet.");
   for (const auto &load : spec.loads)
     if (load.modelKind != QStringLiteral("pq-load"))
       throw std::invalid_argument(
@@ -119,6 +120,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   components.push_back(source);
 
   std::vector<SimPowerComp<Complex>::Ptr> lineParts;
+  std::vector<std::shared_ptr<DP::DC::SSN::Transformer>> transformers;
   std::vector<SimPowerComp<Complex>::Ptr> resistors;
   std::vector<std::shared_ptr<DP::DC::SSN::ConstantPowerLoad>> loads;
   std::vector<std::shared_ptr<DP::DC::SSN::CurrentSource>> currentSources;
@@ -134,6 +136,17 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->connect({nodeAt(line.from), nodeAt(line.to)});
     components.push_back(item);
     lineParts.push_back(item);
+  }
+  for (const auto &transformer : spec.transformers) {
+    auto item = DP::DC::SSN::Transformer::make(transformer.id.toStdString(),
+                                               Logger::Level::off);
+    // The network format stores Vprimary/Vsecondary; this DC port takes
+    // Vsecondary/Vprimary for its ideal voltage ratio.
+    item->setParameters(1.0 / transformer.ratio, transformer.resistance,
+                        transformer.inductance);
+    item->connect({nodeAt(transformer.from), nodeAt(transformer.to)});
+    components.push_back(item);
+    transformers.push_back(item);
   }
   for (const auto &resistor : spec.resistors) {
     auto item = DP::DC::SSN::Resistor::make(resistor.id.toStdString(),
@@ -235,10 +248,17 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     for (const auto &component : components)
       logger->logAttribute("i_" + component->name(),
                            component->attribute("i_intf"));
+    for (std::size_t i = 0; i < transformers.size(); ++i)
+      logger->logAttribute("i_" + spec.transformers[i].id.toStdString() +
+                               "_secondary",
+                           transformers[i]->mSecondaryCurrent);
     if (!lineParts.empty())
       logger->logAttribute("current", lineParts.front()->attribute("i_intf"));
     else if (!resistors.empty())
       logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+    else if (!transformers.empty())
+      logger->logAttribute("current",
+                           transformers.front()->attribute("i_intf"));
   }
   if (spec.logPower && spec.logPowerSetpoints)
     for (std::size_t i = 0; i < loads.size(); ++i) {

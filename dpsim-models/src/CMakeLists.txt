@@ -68,6 +68,7 @@ list(APPEND MODELS_SOURCES
 	DP/DP_DC_SSN_ConstantPowerLoad.cpp
 	DP/DP_DC_SSN_Switch.cpp
 	DP/DP_DC_SSN_PiLine.cpp
+	DP/DP_DC_SSN_Transformer.cpp
 	DP/DP_Ph1_SSN_Variable_Serial_RLC.cpp
 	DP/DP_Ph1_AvVoltSourceInverterStateSpace.cpp
 	DP/DP_Ph1_SSN_Full_Serial_RLC.cpp
@@ -138,6 +139,7 @@ list(APPEND MODELS_SOURCES
 	EMT/EMT_DC_SSN_CurrentSource.cpp
 	EMT/EMT_DC_SSN_ConstantPowerLoad.cpp
 	EMT/EMT_DC_SSN_Switch.cpp
+	EMT/EMT_DC_SSN_Transformer.cpp
 
 	EMT/EMT_Ph1_Capacitor.cpp
 	EMT/EMT_Ph1_CurrentSource.cpp

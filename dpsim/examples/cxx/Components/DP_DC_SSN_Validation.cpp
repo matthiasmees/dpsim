@@ -6,6 +6,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
+#include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
 #include <dpsim-models/DP/DP_Ph1_Resistor.h>
 #include <dpsim-models/DP/DP_Ph1_VoltageSource.h>
 
@@ -136,6 +137,81 @@ Real runSsnConstantPowerCircuit() {
   simulation.run();
   return bus->singleVoltage(PhaseType::DC).real();
 }
+
+struct TransformerResult {
+  Real primaryVoltage;
+  Real secondaryVoltage;
+  Real primaryCurrent;
+  Real secondaryCurrent;
+};
+
+TransformerResult runSsnTransformerCircuit() {
+  auto sourceBus =
+      DP::SimNode::make("ssn_transformer_source_bus", PhaseType::DC);
+  auto secondaryBus =
+      DP::SimNode::make("ssn_transformer_secondary_bus", PhaseType::DC);
+
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_transformer_source");
+  source->setParameters(100.0, 1.0);
+  source->connect({DP::SimNode::GND, sourceBus});
+
+  auto transformer = DP::DC::SSN::Transformer::make("ssn_transformer");
+  transformer->setParameters(2.0, 1.0);
+  transformer->connect({sourceBus, secondaryBus});
+
+  auto load = DP::DC::SSN::Resistor::make("ssn_transformer_load");
+  load->setParameters(20.0);
+  load->connect({DP::SimNode::GND, secondaryBus});
+
+  SystemTopology topology(0.0, {sourceBus, secondaryBus},
+                          {source, transformer, load});
+  DPsim::Simulation simulation("DP_DC_SSN_Transformer_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(0.01);
+  simulation.run();
+  return {sourceBus->singleVoltage(PhaseType::DC).real(),
+          secondaryBus->singleVoltage(PhaseType::DC).real(),
+          std::abs(transformer->intfCurrent()(0, 0).real()),
+          std::abs(transformer->mSecondaryCurrent->get().real())};
+}
+
+Real runSsnTransformerRLCircuit() {
+  constexpr Real sourceVoltage = 100.0;
+  constexpr Real sourceResistance = 1.0;
+  constexpr Real ratio = 2.0;
+  constexpr Real seriesResistance = 1.0;
+  constexpr Real seriesInductance = 7e-3;
+  constexpr Real loadResistance = 20.0;
+  constexpr Real timeStep = 1e-5;
+  constexpr Real finalTime = 1e-3;
+  auto sourceBus =
+      DP::SimNode::make("ssn_transformer_rl_source", PhaseType::DC);
+  auto secondaryBus =
+      DP::SimNode::make("ssn_transformer_rl_secondary", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_transformer_rl_grid");
+  source->setParameters(sourceVoltage, sourceResistance);
+  source->connect({DP::SimNode::GND, sourceBus});
+  auto transformer =
+      DP::DC::SSN::Transformer::make("ssn_transformer_rl_component");
+  transformer->setParameters(ratio, seriesResistance, seriesInductance);
+  transformer->connect({sourceBus, secondaryBus});
+  auto load = DP::DC::SSN::Resistor::make("ssn_transformer_rl_load");
+  load->setParameters(loadResistance);
+  load->connect({DP::SimNode::GND, secondaryBus});
+  SystemTopology topology(0.0, {sourceBus, secondaryBus},
+                          {source, transformer, load});
+  DPsim::Simulation simulation("DP_DC_SSN_Transformer_RL_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(timeStep);
+  simulation.setFinalTime(finalTime);
+  simulation.run();
+  return secondaryBus->singleVoltage(PhaseType::DC).real();
+}
 } // namespace
 
 int main() {
@@ -146,21 +222,40 @@ int main() {
     const Real ssnRlVoltage = runSsnRlCircuit();
     const Real ssnCurrentSourceVoltage = runSsnCurrentSourceCircuit();
     const Real ssnConstantPowerVoltage = runSsnConstantPowerCircuit();
+    const TransformerResult transformer = runSsnTransformerCircuit();
+    const Real transformerRlVoltage = runSsnTransformerRLCircuit();
     if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
         !std::isfinite(ssnRlVoltage) ||
         !std::isfinite(ssnCurrentSourceVoltage) ||
         !std::isfinite(ssnConstantPowerVoltage) ||
+        !std::isfinite(transformerRlVoltage) ||
+        !std::isfinite(transformer.primaryVoltage) ||
+        !std::isfinite(transformer.secondaryVoltage) ||
+        !std::isfinite(transformer.primaryCurrent) ||
+        !std::isfinite(transformer.secondaryCurrent) ||
         std::abs(ssnVoltage - expectedVoltage) > 0.02 ||
         std::abs(ssnVoltage - legacyVoltage) > 0.02 ||
         std::abs(ssnRlVoltage - expectedVoltage) > 0.02 ||
         std::abs(ssnCurrentSourceVoltage - 20.0) > 1e-6 ||
         std::abs(ssnConstantPowerVoltage - (100.0 + std::sqrt(8000.0)) / 2.0) >
-            1e-4) {
+            1e-4 ||
+        std::abs(transformer.primaryVoltage - 85.71428571428571) > 1e-6 ||
+        std::abs(transformer.secondaryVoltage - 142.85714285714286) > 1e-6 ||
+        std::abs(transformer.primaryCurrent - 14.285714285714286) > 1e-6 ||
+        std::abs(transformer.secondaryCurrent - 7.142857142857143) > 1e-6 ||
+        std::abs(transformerRlVoltage -
+                 (100.0 * 20.0 / (2.0 * 7.0)) * (1.0 - std::exp(-1.0))) > 0.5) {
       std::cerr << "DP DC SSN source/resistor comparison failed: SSN="
                 << ssnVoltage << " V, legacy=" << legacyVoltage
                 << " V, RL=" << ssnRlVoltage
                 << " V, current-source=" << ssnCurrentSourceVoltage
                 << " V, constant-power=" << ssnConstantPowerVoltage
+                << " V, transformer primary/secondary voltages="
+                << transformer.primaryVoltage << "/"
+                << transformer.secondaryVoltage
+                << " V, currents=" << transformer.primaryCurrent << "/"
+                << transformer.secondaryCurrent << " A, transformer RL "
+                << transformerRlVoltage << " V"
                 << " V, expected=" << expectedVoltage << " V.\n";
       return 1;
     }
@@ -169,7 +264,7 @@ int main() {
     return 1;
   }
 
-  std::cout << "DP DC SSN source/load/resistor/capacitor/inductor checks "
-               "matched analytic and legacy results.\n";
+  std::cout << "DP DC SSN source/load/resistor/capacitor/inductor/transformer "
+               "checks matched analytic and legacy results.\n";
   return 0;
 }

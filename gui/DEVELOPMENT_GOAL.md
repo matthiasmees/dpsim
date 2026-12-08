@@ -1,5 +1,20 @@
 # DPsim GUI development goal
 
+## DC SSN transformers in DP and EMT (2026-12-08)
+
+Added shared DC-transformer parameters and direct MNA SSN ports for DP and EMT.
+Each port applies a secondary-to-primary voltage ratio and primary-referred
+series R/L leakage without virtual nodes. The DC DP and EMT GUI runners now
+assemble two-winding transformers through the registry mapping and log the
+secondary current with its own readable signal name. The component-level EMT
+validation passes voltage-ratio, primary/secondary-current, and winding-loss
+power-balance checks, plus its RL transient against the analytic one-time-
+constant response. The DP component validation includes analytic steady-state
+and RL transient checks, and both GUI runner
+verifiers pass analytical step-up cases. DC generators, full-order synchronous
+machines, long-run GFM tracking, and the broader standalone-example audit
+remain open; the Dock bundle is still deferred until the full goal succeeds.
+
 ## Add reusable DP DC SSN pi-line (2026-12-08)
 
 Added `DP::DC::SSN::PiLine` as a composite of the DP DC SSN resistor,

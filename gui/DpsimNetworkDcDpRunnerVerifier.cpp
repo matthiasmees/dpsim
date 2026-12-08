@@ -126,7 +126,10 @@ int verifyDpsimNetworkDcDpRunner() {
           QStringLiteral("DP::DC::SSN::Switch") &&
       componentModelForDomain(QStringLiteral("controlled-current-source"),
                               QStringLiteral("DP-DC")) ==
-          QStringLiteral("DP::DC::SSN::CurrentSource");
+          QStringLiteral("DP::DC::SSN::CurrentSource") &&
+      componentModelForDomain(QStringLiteral("ssn-transformer"),
+                              QStringLiteral("DP-DC")) ==
+          QStringLiteral("DP::DC::SSN::Transformer");
   if (!mappingsValid) {
     std::cerr << "DP DC SSN palette mapping validation failed.\n";
     return 1;
@@ -177,6 +180,62 @@ int verifyDpsimNetworkDcDpRunner() {
             0.1) {
       std::cerr << "DP DC SSN resistive-only line did not converge to its "
                    "analytic operating point.\n";
+      return 1;
+    }
+
+    QVariantMap transformerConfiguration = configuration;
+    transformerConfiguration.insert(QStringLiteral("lines"), QVariantList{});
+    transformerConfiguration.insert(QStringLiteral("loads"), QVariantList{});
+    QVariantList transformerBuses =
+        transformerConfiguration.value(QStringLiteral("buses")).toList();
+    QVariantMap transformerLoadBus = transformerBuses[1].toMap();
+    transformerLoadBus.insert(QStringLiteral("nominalVoltageV"), 96.0);
+    transformerBuses[1] = transformerLoadBus;
+    transformerConfiguration.insert(QStringLiteral("buses"), transformerBuses);
+    transformerConfiguration.insert(
+        QStringLiteral("resistors"),
+        QVariantList{
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("dc-load")},
+                        {QStringLiteral("from"), QStringLiteral("bus2")},
+                        {QStringLiteral("resistanceOhm"), 20.0}}});
+    transformerConfiguration.insert(
+        QStringLiteral("transformers"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("dc-transformer")},
+            {QStringLiteral("from"), QStringLiteral("bus1")},
+            {QStringLiteral("to"), QStringLiteral("bus2")},
+            {QStringLiteral("nominalVoltagePrimaryV"), 48.0},
+            {QStringLiteral("nominalVoltageSecondaryV"), 96.0},
+            {QStringLiteral("ratedPowerVA"), 1e3},
+            {QStringLiteral("ratioAbs"), 0.5},
+            {QStringLiteral("resistanceOhm"), 0.5},
+            {QStringLiteral("inductanceH"), 0.0},
+            {QStringLiteral("noLoadCurrentPu"), 0.01},
+            {QStringLiteral("noLoadLossPu"), 0.001}}});
+    const auto transformerSpec =
+        GuiNetworkCase::parse(transformerConfiguration);
+    const QVariantMap transformerResult = GuiNetworkDcDpRunner::run(
+        transformerSpec, output.path(),
+        QStringLiteral("DP_DC_TRANSFORMER_VALIDATION"), {}, {});
+    const QVariantList transformerVoltage =
+        transformerResult.value(QStringLiteral("voltage")).toList();
+    const QVariantList transformerSeries =
+        transformerResult.value(QStringLiteral("plotSeries")).toList();
+    const bool secondaryCurrentLogged = std::any_of(
+        transformerSeries.cbegin(), transformerSeries.cend(),
+        [](const QVariant &entry) {
+          return entry.toMap()
+              .value(QStringLiteral("name"))
+              .toString()
+              .startsWith(QStringLiteral("Current at secondary of"));
+        });
+    if (transformerVoltage.isEmpty() ||
+        !std::isfinite(transformerVoltage.last().toDouble()) ||
+        std::abs(transformerVoltage.last().toDouble() - 80.0) > 0.1 ||
+        !secondaryCurrentLogged) {
+      std::cerr << "DP DC SSN transformer runner did not converge to its "
+                   "analytical step-up result (80 V) or omitted its "
+                   "secondary-current trace.\n";
       return 1;
     }
 
@@ -349,6 +408,7 @@ int verifyDpsimNetworkDcDpRunner() {
     return 1;
   }
   std::cout
-      << "DP DC SSN source/PiLine/load/switch/setpoint validation passed.\n";
+      << "DP DC SSN source/PiLine/load/transformer/switch/setpoint validation "
+         "passed.\n";
   return 0;
 }

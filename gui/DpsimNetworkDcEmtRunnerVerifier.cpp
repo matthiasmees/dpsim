@@ -127,7 +127,10 @@ int verifyDpsimNetworkDcEmtRunner() {
           QStringLiteral("EMT::DC::SSN::CurrentSource") &&
       componentModelForDomain(QStringLiteral("pq-load"),
                               QStringLiteral("EMT-DC")) ==
-          QStringLiteral("EMT::DC::SSN::ConstantPowerLoad");
+          QStringLiteral("EMT::DC::SSN::ConstantPowerLoad") &&
+      componentModelForDomain(QStringLiteral("ssn-transformer"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::Transformer");
   if (!mappingsValid) {
     std::cerr << "DC EMT SSN palette mapping validation failed.\n";
     return 1;
@@ -254,13 +257,62 @@ int verifyDpsimNetworkDcEmtRunner() {
                 << " V.\n";
       return 1;
     }
+
+    auto transformerSpec = spec;
+    transformerSpec.lines.clear();
+    transformerSpec.loads.clear();
+    transformerSpec.currentSources.clear();
+    transformerSpec.switches.clear();
+    transformerSpec.events.clear();
+    transformerSpec.buses[1].nominalVoltage = 96.0;
+    transformerSpec.resistors = {{QStringLiteral("transformer-load"),
+                                  QStringLiteral("dc-load"), QString{}, 20.0,
+                                  QStringLiteral("Transformer load")}};
+    transformerSpec.transformers = {
+        {QStringLiteral("dc-transformer"), QStringLiteral("dc-source"),
+         QStringLiteral("dc-load"), 48.0, 96.0, 1e3, 0.5, 0.0, 0.5, 0.0, 0.01,
+         0.001, QStringLiteral("ssn-transformer"),
+         QStringLiteral("DC transformer")}};
+    const QVariantMap transformerResult = GuiNetworkDcEmtRunner::run(
+        transformerSpec, output.path(),
+        QStringLiteral("DC_EMT_TRANSFORMER_VALIDATION"), {}, {});
+    const QVariantList transformerVoltage =
+        transformerResult.value(QStringLiteral("voltage")).toList();
+    const QVariantList transformerSeries =
+        transformerResult.value(QStringLiteral("plotSeries")).toList();
+    const bool secondaryCurrentLogged = std::any_of(
+        transformerSeries.cbegin(), transformerSeries.cend(),
+        [](const QVariant &entry) {
+          return entry.toMap()
+              .value(QStringLiteral("name"))
+              .toString()
+              .startsWith(QStringLiteral("Current at secondary of"));
+        });
+    const double expectedTransformerVoltage =
+        transformerSpec.voltage * 20.0 /
+        (2.0 * (transformerSpec.sourceResistance + 0.5 + 20.0 / 4.0));
+    if (transformerVoltage.isEmpty() ||
+        !std::isfinite(transformerVoltage.last().toDouble()) ||
+        std::abs(transformerVoltage.last().toDouble() -
+                 expectedTransformerVoltage) > 0.1 ||
+        !secondaryCurrentLogged) {
+      std::cerr << "DC EMT SSN transformer runner did not converge to its "
+                   "analytical step-up result ("
+                << expectedTransformerVoltage << " V); got "
+                << (transformerVoltage.isEmpty()
+                        ? -1.0
+                        : transformerVoltage.last().toDouble())
+                << " V, or omitted its secondary-current trace.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "DC EMT canvas runner threw: " << error.what() << '\n';
     return 1;
   }
 
-  std::cout << "DC EMT SSN runner source/PiLine/load/current-source/constant-"
-               "power-load/scheduled-switch/controlled-current-setpoint "
-               "validation passed.\n";
+  std::cout
+      << "DC EMT SSN runner source/PiLine/load/current-source/constant-"
+         "power-load/transformer/scheduled-switch/controlled-current-setpoint "
+         "validation passed.\n";
   return 0;
 }
