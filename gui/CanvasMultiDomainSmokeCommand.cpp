@@ -129,6 +129,10 @@ int runCanvasMultiDomainSmoke() {
                      {QStringLiteral("bus3")},
                      {{QStringLiteral("activePowerW"), 1000.0},
                       {QStringLiteral("reactivePowerVar"), 200.0}}),
+           component(QStringLiteral("ssn_gfl_injection"),
+                     QStringLiteral("ssn-gfl"), {QStringLiteral("bus3")},
+                     {{QStringLiteral("activePowerW"), 1500.0},
+                      {QStringLiteral("reactivePowerVar"), 300.0}}),
            component(QStringLiteral("state_space_injection"),
                      QStringLiteral("vsi-state-space"),
                      {QStringLiteral("bus3")},
@@ -334,12 +338,96 @@ int runCanvasMultiDomainSmoke() {
         return value.toMap().value(QStringLiteral("id")).toString() ==
                QStringLiteral("state_space_injection");
       });
+  const bool ssnGflTranslatedAsPqGenerator = std::any_of(
+      translatedGenerators.cbegin(), translatedGenerators.cend(),
+      [](const QVariant &value) {
+        const QVariantMap generator = value.toMap();
+        return generator.value(QStringLiteral("id")).toString() ==
+                   QStringLiteral("ssn_gfl_injection") &&
+               generator.value(QStringLiteral("modelKind")).toString() ==
+                   QStringLiteral("ssn-gfl") &&
+               generator.value(QStringLiteral("modelParameters"))
+                       .toMap()
+                       .value(QStringLiteral("powerFlowRole"))
+                       .toString() == QStringLiteral("PQ");
+      });
+  const bool ssnGflNotDuplicatedAsLoad = std::none_of(
+      translatedLoads.cbegin(), translatedLoads.cend(),
+      [](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("id")).toString() ==
+               QStringLiteral("ssn_gfl_injection");
+      });
   if (!hasNegativeInjection(QStringLiteral("gfl_injection")) ||
+      !ssnGflTranslatedAsPqGenerator || !ssnGflNotDuplicatedAsLoad ||
       !stateSpaceTranslatedAsGenerator || !stateSpaceNotDuplicatedAsLoad) {
     std::cerr << "Canvas domain translation did not preserve the converter "
                  "P/Q injection models.\n";
     return EXIT_FAILURE;
   }
+  const QVariantMap ssnGflEmtCanvas{
+      {QStringLiteral("frequencyHz"), 50.0},
+      {QStringLiteral("timeStepSeconds"), 1e-5},
+      {QStringLiteral("simulationTimeSeconds"), 1e-3},
+      {QStringLiteral("nominalVoltageV"), 400.0},
+      {QStringLiteral("buses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("gfl_ref")}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("gfl_bus")}}}},
+      {QStringLiteral("emt3Components"),
+       QVariantList{
+           component(QStringLiteral("gfl_slack"),
+                     QStringLiteral("ssn-synchronous-generator"),
+                     {QStringLiteral("gfl_ref")},
+                     {{QStringLiteral("ratedApparentPowerVA"), 100e3},
+                      {QStringLiteral("activePowerW"), 10e3},
+                      {QStringLiteral("voltageV"), 400.0},
+                      {QStringLiteral("inertiaSeconds"), 3.5},
+                      {QStringLiteral("resistancePu"), 0.003},
+                      {QStringLiteral("xdTransientPu"), 0.3},
+                      {QStringLiteral("xqTransientPu"), 0.55},
+                      {QStringLiteral("xdPu"), 1.8},
+                      {QStringLiteral("xqPu"), 1.7},
+                      {QStringLiteral("td0TransientSeconds"), 8.0},
+                      {QStringLiteral("tq0TransientSeconds"), 0.4},
+                      {QStringLiteral("dampingPu"), 1.0}}),
+           component(QStringLiteral("gfl_line"), QStringLiteral("ssn-pi-line"),
+                     {QStringLiteral("gfl_ref"), QStringLiteral("gfl_bus")},
+                     {{QStringLiteral("resistanceOhm"), 0.05},
+                      {QStringLiteral("inductanceH"), 1e-3},
+                      {QStringLiteral("capacitanceF"), 1e-6}}),
+           component(QStringLiteral("ssn_gfl_injection"),
+                     QStringLiteral("ssn-gfl"), {QStringLiteral("gfl_bus")},
+                     {{QStringLiteral("activePowerW"), 1500.0},
+                      {QStringLiteral("reactivePowerVar"), 300.0}})}}};
+  const QVariantMap inProcessEmtTranslation =
+      DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(ssnGflEmtCanvas);
+  const QVariantMap inProcessEmtConfiguration =
+      inProcessEmtTranslation.value(QStringLiteral("configuration")).toMap();
+  const QVariantList inProcessEmtGenerators =
+      inProcessEmtConfiguration.value(QStringLiteral("generators")).toList();
+  if (!inProcessEmtTranslation.value(QStringLiteral("errors"))
+           .toStringList()
+           .isEmpty() ||
+      std::none_of(
+          inProcessEmtGenerators.cbegin(), inProcessEmtGenerators.cend(),
+          [](const QVariant &value) {
+            const QVariantMap generator = value.toMap();
+            return generator.value(QStringLiteral("id")).toString() ==
+                       QStringLiteral("ssn_gfl_injection") &&
+                   generator.value(QStringLiteral("modelKind")).toString() ==
+                       QStringLiteral("ssn-gfl") &&
+                   generator.value(QStringLiteral("modelParameters"))
+                           .toMap()
+                           .value(QStringLiteral("powerFlowRole"))
+                           .toString() == QStringLiteral("PQ");
+          }))
+    throw std::runtime_error(
+        ("Canvas EMT translation did not preserve the SSN grid-following "
+         "inverter as a PQ-initialized dynamic generator. Errors: " +
+         inProcessEmtTranslation.value(QStringLiteral("errors"))
+             .toStringList()
+             .join(QStringLiteral(" | ")))
+            .toStdString());
   const QVariantList translatedPassives =
       translated.value(QStringLiteral("configuration"))
           .toMap()

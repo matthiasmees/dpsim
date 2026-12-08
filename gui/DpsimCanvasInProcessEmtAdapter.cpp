@@ -16,6 +16,7 @@ namespace {
 using DpsimCanvasCaseSupport::busDisplayName;
 using DpsimCanvasCaseSupport::componentDisplayName;
 using DpsimCanvasCaseSupport::networkLoadSpec;
+using DpsimCanvasCaseSupport::powerFlowRoleForModel;
 using DpsimCanvasCaseSupport::selectReferenceGeneratorId;
 } // namespace
 
@@ -353,9 +354,10 @@ QVariantMap DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
         continue;
       }
       QVariantMap modelParameters = parameters;
-      if (kind == QStringLiteral("vsi-state-space"))
+      if (kind.startsWith(QStringLiteral("ssn-gfl")) ||
+          kind == QStringLiteral("vsi-state-space"))
         modelParameters.insert(QStringLiteral("powerFlowRole"),
-                               QStringLiteral("PQ"));
+                               powerFlowRoleForModel(kind, parameters));
       generators.push_back(QVariantMap{
           {QStringLiteral("id"), id},
           {QStringLiteral("bus"), firstBus},

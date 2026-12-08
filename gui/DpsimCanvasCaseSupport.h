@@ -35,6 +35,23 @@ inline QString componentDisplayName(const QVariantMap &component) {
   return {};
 }
 
+inline QString defaultPowerFlowRoleForModel(const QString &kind) {
+  if (kind.startsWith(QStringLiteral("ssn-gfl")) ||
+      kind == QStringLiteral("gfl") ||
+      kind == QStringLiteral("vsi-average-dq") ||
+      kind == QStringLiteral("vsi-state-space"))
+    return QStringLiteral("PQ");
+  return QStringLiteral("PV");
+}
+
+inline QString powerFlowRoleForModel(const QString &kind,
+                                     const QVariantMap &parameters) {
+  return parameters
+      .value(QStringLiteral("powerFlowRole"),
+             defaultPowerFlowRoleForModel(kind))
+      .toString();
+}
+
 inline QVariantMap networkLoadSpec(const QString &id, const QString &bus,
                                    const QString &kind, double activePowerW,
                                    double reactivePowerVar,

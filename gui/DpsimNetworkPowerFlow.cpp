@@ -3,6 +3,7 @@
 #include "DpsimNetworkPowerFlow.h"
 
 #include "ComponentModelRegistry.h"
+#include "DpsimCanvasCaseSupport.h"
 #include "GuiPaths.h"
 
 #include <dpsim-models/SP/SP_Ph1_Load.h>
@@ -22,6 +23,7 @@ namespace {
 using namespace DPsim;
 using namespace CPS;
 using namespace GuiNetworkCase;
+using DpsimCanvasCaseSupport::powerFlowRoleForModel;
 
 struct PowerFlowBranchReference {
   std::size_t fromBus = 0;
@@ -202,17 +204,16 @@ Model buildModel(
     requirePfModel(generator.modelKind,
                    QStringLiteral("SP::Ph1::SynchronGenerator"), generator.id);
     const Real baseVoltage = nominalVoltageForBus(spec, generator.bus);
-    if (generator.voltage / baseVoltage < 0.5 ||
-        generator.voltage / baseVoltage > 1.5)
+    const QString configuredRole =
+        powerFlowRoleForModel(generator.modelKind, generator.modelParameters);
+    if (configuredRole != QStringLiteral("PQ") &&
+        (generator.voltage / baseVoltage < 0.5 ||
+         generator.voltage / baseVoltage > 1.5))
       throw std::invalid_argument(
           "A PV generator voltage setpoint must be between 0.5 and 1.5 per "
           "unit of its bus base.");
     auto component = SP::Ph1::SynchronGenerator::make(
         generator.id.toStdString(), Logger::Level::off);
-    const QString configuredRole =
-        generator.modelParameters
-            .value(QStringLiteral("powerFlowRole"), QStringLiteral("PV"))
-            .toString();
     const PowerflowBusType generatorBusType =
         generator.id == spec.sourceId && generator.modelKind == spec.sourceKind
             ? PowerflowBusType::VD

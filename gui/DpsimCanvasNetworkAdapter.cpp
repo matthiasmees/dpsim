@@ -21,6 +21,7 @@ using DpsimCanvasCaseSupport::componentDisplayName;
 using DpsimCanvasCaseSupport::isTransformerKind;
 using DpsimCanvasCaseSupport::networkLoadSpec;
 using DpsimCanvasCaseSupport::pccPowerFromFilterPowerReference;
+using DpsimCanvasCaseSupport::powerFlowRoleForModel;
 using DpsimCanvasCaseSupport::selectReferenceGeneratorId;
 } // namespace
 
@@ -425,9 +426,12 @@ QVariantMap DpsimCanvasNetworkAdapter::toNetworkConfiguration(
                         .arg(id);
           continue;
         }
+      }
+      if (kind.startsWith(QStringLiteral("ssn-gfl")) ||
+          kind == QStringLiteral("vsi-state-space")) {
         QVariantMap modelParameters = parameters;
         modelParameters.insert(QStringLiteral("powerFlowRole"),
-                               QStringLiteral("PQ"));
+                               powerFlowRoleForModel(kind, parameters));
         const double ratedPower =
             parameters.value(QStringLiteral("ratedApparentPowerVA"), 100e3)
                 .toDouble();
