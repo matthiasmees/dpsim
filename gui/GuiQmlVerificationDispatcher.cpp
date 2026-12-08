@@ -134,7 +134,8 @@ dispatchGuiQmlVerifierCommands(GuiController &controller,
   if (arguments.contains(QStringLiteral("--verify-engineering-units")))
     return verifyEngineeringUnits(engine.rootObjects().first(), controller);
   if (arguments.contains(QStringLiteral("--verify-inverter-setpoint-events")))
-    return verifyInverterSetpointEvents();
+    return verifyInverterSetpointEvents(
+        arguments.contains(QStringLiteral("--skip-gfm")));
   if (arguments.contains(QStringLiteral("--verify-cpp-readonly-import"))) {
     QTemporaryDir directory;
     if (!directory.isValid())

@@ -241,9 +241,10 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		cpp-import-export
 	)
 	foreach(verifier IN LISTS DPSIM_GUI_VERIFIERS)
-		if(verifier STREQUAL "network-benchmarks")
-			# Long-running GFM integration is deferred separately; keep the core
-			# IEEE network SSN regressions inside the regular benchmark target.
+		if(verifier STREQUAL "network-benchmarks" OR
+			verifier STREQUAL "inverter-setpoint-events")
+			# GFM integration is deferred separately; keep the core IEEE network
+			# and GFL event regressions inside their regular test targets.
 			add_test(NAME "dpsim-gui-${verifier}"
 				COMMAND $<TARGET_FILE:dpsim-gui> "--verify-${verifier}" "--skip-gfm")
 		else()

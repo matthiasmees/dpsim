@@ -1,4 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
-int verifyInverterSetpointEvents();
+int verifyInverterSetpointEvents(bool skipGfm = false);

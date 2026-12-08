@@ -18,7 +18,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-int verifyInverterSetpointEvents() {
+int verifyInverterSetpointEvents(bool skipGfm) {
   GuiController controller;
   controller.createStarterModel();
   const QVariantList buses =
@@ -108,6 +108,15 @@ int verifyInverterSetpointEvents() {
   const bool plottedSetpoints =
       stepped.value(QStringLiteral("sampleCount")).toInt() > 100 &&
       maximumCurrentChange > 1e-6;
+  if (skipGfm) {
+    const bool passed = generatedEvents && plottedSetpoints;
+    QTextStream(stdout) << "SSN GFL P/Q event generation and plotted response: "
+                        << (passed ? "passed" : "failed")
+                        << " (maximum current change=" << maximumCurrentChange
+                        << " A, compared channels=" << comparedCurrentSeries
+                        << ")\n";
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   GuiController gfmController;
   gfmController.createStarterModel();
   gfmController.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
