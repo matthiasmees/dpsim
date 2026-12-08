@@ -583,11 +583,12 @@ int runCanvasMultiDomainSmoke() {
     if (!hasPassiveTrace(dp, QStringLiteral("SSN induction motor")))
       throw std::runtime_error("DP run did not emit a PF-initialized Ph3 SSN "
                                "induction-motor trace.");
-    if (!hasMotorPower(dp, QStringLiteral("Active power · SSN induction motor"),
-                       2818.25588286459) ||
-        !hasMotorPower(dp,
-                       QStringLiteral("Reactive power · SSN induction motor"),
-                       3282.7396512536484))
+    if (!hasMotorPower(
+            dp, QStringLiteral("Measured active power · SSN induction motor"),
+            2818.25588286459) ||
+        !hasMotorPower(
+            dp, QStringLiteral("Measured reactive power · SSN induction motor"),
+            3282.7396512536484))
       throw std::runtime_error("DP induction-motor P/Q did not initialize to "
                                "the solved PF point.");
     const QVariantMap emt = runMode(QStringLiteral("EMT"));
@@ -620,12 +621,13 @@ int runCanvasMultiDomainSmoke() {
     if (!hasPassiveTrace(emt, QStringLiteral("SSN induction motor")))
       throw std::runtime_error("EMT run did not emit a PF-initialized Ph3 "
                                "SSN induction-motor trace.");
-    if (!hasMotorPower(emt,
-                       QStringLiteral("Active power · SSN induction motor"),
-                       2818.25588286459) ||
-        !hasMotorPower(emt,
-                       QStringLiteral("Reactive power · SSN induction motor"),
-                       3282.7396512536484))
+    if (!hasMotorPower(
+            emt, QStringLiteral("Measured active power · SSN induction motor"),
+            2818.25588286459) ||
+        !hasMotorPower(
+            emt,
+            QStringLiteral("Measured reactive power · SSN induction motor"),
+            3282.7396512536484))
       throw std::runtime_error("EMT induction-motor P/Q did not initialize "
                                "to the solved PF point.");
     QVariantMap stateSpaceEventConfiguration = runnerConfiguration;
@@ -692,18 +694,22 @@ int runCanvasMultiDomainSmoke() {
              QString::fromUtf8(error.what()))
                 .toStdString());
       }
-      const double activeBefore = windowMean(
-          eventResult, QStringLiteral("Active power · State-space VSI"), 0.02,
-          0.038);
-      const double activeAfter = windowMean(
-          eventResult, QStringLiteral("Active power · State-space VSI"), 0.065,
-          0.079);
+      const double activeBefore =
+          windowMean(eventResult,
+                     QStringLiteral("Measured active power · State-space VSI"),
+                     0.02, 0.038);
+      const double activeAfter =
+          windowMean(eventResult,
+                     QStringLiteral("Measured active power · State-space VSI"),
+                     0.065, 0.079);
       const double reactiveBefore = windowMean(
-          eventResult, QStringLiteral("Reactive power · State-space VSI"), 0.02,
+          eventResult,
+          QStringLiteral("Measured reactive power · State-space VSI"), 0.02,
           0.038);
       const double reactiveAfter = windowMean(
-          eventResult, QStringLiteral("Reactive power · State-space VSI"),
-          0.065, 0.079);
+          eventResult,
+          QStringLiteral("Measured reactive power · State-space VSI"), 0.065,
+          0.079);
       if (!std::isfinite(activeBefore) || !std::isfinite(activeAfter) ||
           !std::isfinite(reactiveBefore) || !std::isfinite(reactiveAfter) ||
           std::abs(activeAfter - activeBefore) < 100.0 ||

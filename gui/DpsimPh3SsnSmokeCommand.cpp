@@ -156,7 +156,9 @@ int runDpsimPh3SsnSmoke() {
         std::find_if(series.cbegin(), series.cend(), [](const QVariant &entry) {
           const QString name =
               entry.toMap().value(QStringLiteral("name")).toString();
-          return name.startsWith(QStringLiteral("Active power · ")) &&
+          return name.startsWith(QStringLiteral("Measured active power · ")) &&
+                 entry.toMap().value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("W") &&
                  name.contains(QStringLiteral("Generator 1 at Bus 2"));
         });
     const auto meanPowerInWindow = [](const QVariant &entry, double start,
@@ -203,7 +205,10 @@ int runDpsimPh3SsnSmoke() {
         std::find_if(series.cbegin(), series.cend(), [](const QVariant &entry) {
           const QString name =
               entry.toMap().value(QStringLiteral("name")).toString();
-          return name.startsWith(QStringLiteral("Reactive power · ")) &&
+          return name.startsWith(
+                     QStringLiteral("Measured reactive power · ")) &&
+                 entry.toMap().value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("var") &&
                  name.contains(QStringLiteral("Generator 1 at Bus 2"));
         });
     double dpGflReactiveWindowMean = 0.0;
@@ -247,9 +252,16 @@ int runDpsimPh3SsnSmoke() {
         names.push_back(entry.toMap().value(QStringLiteral("name")).toString());
       throw std::runtime_error(
           QStringLiteral("DP Ph3 SSN result check failed (samples=%1, "
-                         "GFL responsive=%2, series=[%3]).")
+                         "GFL responsive=%2, P initial/final=%3/%4 W, "
+                         "P 200-300 ms=%5 W, Q 200-300/400-440 ms=%6/%7 "
+                         "var, series=[%8]).")
               .arg(samples)
               .arg(gflSignalFiniteAndResponsive)
+              .arg(dpGflInitialPower, 0, 'g', 12)
+              .arg(dpGflFinalPower, 0, 'g', 12)
+              .arg(dpGflWindowMean, 0, 'g', 12)
+              .arg(dpGflPreReactiveWindowMean, 0, 'g', 12)
+              .arg(dpGflReactiveWindowMean, 0, 'g', 12)
               .arg(names.join(QStringLiteral("; ")))
               .toStdString());
     }
@@ -297,7 +309,9 @@ int runDpsimPh3SsnSmoke() {
         emtSeries.cbegin(), emtSeries.cend(), [](const QVariant &entry) {
           const QString name =
               entry.toMap().value(QStringLiteral("name")).toString();
-          return name.startsWith(QStringLiteral("Active power · ")) &&
+          return name.startsWith(QStringLiteral("Measured active power · ")) &&
+                 entry.toMap().value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("W") &&
                  name.contains(QStringLiteral("Generator 1 at Bus 2"));
         });
     bool emtGflSignalFiniteAndResponsive = false;
@@ -327,7 +341,10 @@ int runDpsimPh3SsnSmoke() {
         emtSeries.cbegin(), emtSeries.cend(), [](const QVariant &entry) {
           const QString name =
               entry.toMap().value(QStringLiteral("name")).toString();
-          return name.startsWith(QStringLiteral("Reactive power · ")) &&
+          return name.startsWith(
+                     QStringLiteral("Measured reactive power · ")) &&
+                 entry.toMap().value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("var") &&
                  name.contains(QStringLiteral("Generator 1 at Bus 2"));
         });
     double emtGflReactiveWindowMean = 0.0;
@@ -473,8 +490,8 @@ int runDpsimPh3SsnSmoke() {
                                   " state-space VSI returned too few samples.")
                                      .c_str());
       return std::pair<double, double>{
-          meanSignal(QStringLiteral("Active power · ")),
-          meanSignal(QStringLiteral("Reactive power · "))};
+          meanSignal(QStringLiteral("Measured active power · ")),
+          meanSignal(QStringLiteral("Measured reactive power · "))};
     };
     const auto dpStateSpaceVsi = runStateSpaceVsi(QStringLiteral("DP"));
     const auto emtStateSpaceVsi = runStateSpaceVsi(QStringLiteral("EMT"));
