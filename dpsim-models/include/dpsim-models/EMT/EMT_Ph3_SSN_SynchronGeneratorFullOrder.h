@@ -38,6 +38,8 @@ public:
                                        Real tq0Subtransient, Real inertia);
   void initializeFromNodesAndTerminals(Real frequency) override;
   void setMechanicalPowerReferenceW(Real activePowerW);
+  void setGovernorTurbineParameters(Real droop, Real governorTimeConstant,
+                                    Real turbineTimeConstant);
   Matrix getState() const;
 
 protected:
@@ -53,8 +55,13 @@ private:
   void initializeState();
 
   bool mConfigured = false;
+  bool mGovernorTurbineEnabled = false;
   Real mNominalPower = 0.;
   Real mFrequency = 0.;
+  Real mMechanicalPowerReferencePu = 0.;
+  Real mGovernorDroop = 0.;
+  Real mGovernorTime = 0.;
+  Real mTurbineTime = 0.;
   const Attribute<Real>::Ptr mRotorSpeedPu;
   const Attribute<Real>::Ptr mRotorFrequencyHz;
   Matrix mPackedVoltage = Matrix::Zero(3, 1);

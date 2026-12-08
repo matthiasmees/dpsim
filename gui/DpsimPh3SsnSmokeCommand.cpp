@@ -139,6 +139,10 @@ int runDpsimPh3SsnSmoke() {
       parameters.insert(QStringLiteral("td0SubtransientSeconds"), 0.03);
       parameters.insert(QStringLiteral("tq0SubtransientSeconds"), 0.05);
       parameters.insert(QStringLiteral("leakageInductancePu"), 0.15);
+      parameters.insert(QStringLiteral("governorEnabled"), true);
+      parameters.insert(QStringLiteral("governorDroop"), 0.05);
+      parameters.insert(QStringLiteral("governorTimeConstantSeconds"), 0.2);
+      parameters.insert(QStringLiteral("turbineTimeConstantSeconds"), 0.5);
       generator.insert(QStringLiteral("modelParameters"), parameters);
       fullOrderGenerators.front() = generator;
       fullOrderConfiguration.insert(QStringLiteral("generators"),

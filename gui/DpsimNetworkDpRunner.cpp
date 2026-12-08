@@ -488,6 +488,13 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
           parameters.value(QStringLiteral("tq0SubtransientSeconds"), 0.05)
               .toDouble(),
           parameters.value(QStringLiteral("inertiaSeconds"), 3.5).toDouble());
+      if (parameters.value(QStringLiteral("governorEnabled")).toBool())
+        fullOrder->setGovernorTurbineParameters(
+            parameters.value(QStringLiteral("governorDroop"), 0.05).toDouble(),
+            parameters.value(QStringLiteral("governorTimeConstantSeconds"), 0.2)
+                .toDouble(),
+            parameters.value(QStringLiteral("turbineTimeConstantSeconds"), 0.5)
+                .toDouble());
       fullOrder->connect(
           {DP::SimNode::GND,
            nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});

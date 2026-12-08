@@ -11,6 +11,9 @@ namespace {
 constexpr Int kFluxCount = 7;
 constexpr Int kTheta = 7;
 constexpr Int kOmega = 8;
+constexpr Int kGovernor = 9;
+constexpr Int kTurbine = 10;
+constexpr Int kStateCount = 11;
 constexpr Real kPhaseStep = 2. * PI / 3.;
 } // namespace
 
@@ -20,10 +23,11 @@ EMT::Ph3::SSN::SynchronGeneratorFullOrder::SynchronGeneratorFullOrder(
       Base::SynchronGenerator(mAttributes),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
       mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
-  **mX = Matrix::Zero(9, 1);
+  **mX = Matrix::Zero(kStateCount, 1);
   **mRotorSpeedPu = 1.;
   **mRotorFrequencyHz = 0.;
-  setParameters(Matrix::Zero(9, 9), Matrix::Zero(9, 3), Matrix::Zero(3, 9),
+  setParameters(Matrix::Zero(kStateCount, kStateCount),
+                Matrix::Zero(kStateCount, 3), Matrix::Zero(3, kStateCount),
                 Matrix::Zero(3, 3));
 }
 
@@ -59,7 +63,7 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::evaluate(const Matrix &x,
                                                          const Matrix &u,
                                                          Matrix &f,
                                                          Matrix &y) const {
-  f.setZero(9, 1);
+  f.setZero(kStateCount, 1);
   y.setZero(3, 1);
   const Real theta = x(kTheta, 0), speed = x(kOmega, 0);
   Real vd = 0., vq = 0., v0 = 0.;
@@ -80,9 +84,17 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::evaluate(const Matrix &x,
   f(3, 0) += mBase_OmElec * vq;
   f(6, 0) += mBase_OmElec * v0;
   f(kTheta, 0) = speed * mBase_OmMech;
+  const Real mechanicalPower =
+      mGovernorTurbineEnabled ? x(kTurbine, 0) : **mMechTorque;
   f(kOmega, 0) =
-      (**mMechTorque - (x(3, 0) * current(0, 0) - x(0, 0) * current(3, 0))) /
+      (mechanicalPower - (x(3, 0) * current(0, 0) - x(0, 0) * current(3, 0))) /
       (2. * **mInertia);
+  if (mGovernorTurbineEnabled) {
+    f(kGovernor, 0) = (mMechanicalPowerReferencePu -
+                       (speed - 1.) / mGovernorDroop - x(kGovernor, 0)) /
+                      mGovernorTime;
+    f(kTurbine, 0) = (x(kGovernor, 0) - x(kTurbine, 0)) / mTurbineTime;
+  }
   for (Int p = 0; p < 3; ++p) {
     const Real angle = theta - kPhaseStep * p;
     y(p, 0) = mBase_I * (std::cos(angle) * current(0, 0) -
@@ -95,9 +107,9 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::linearize(const Matrix &x,
                                                           Matrix &A, Matrix &B,
                                                           Matrix &C,
                                                           Matrix &D) const {
-  A.setZero(9, 9);
-  B.setZero(9, 3);
-  C.setZero(3, 9);
+  A.setZero(kStateCount, kStateCount);
+  B.setZero(kStateCount, 3);
+  C.setZero(3, kStateCount);
   D.setZero(3, 3);
   const Real theta = x(kTheta, 0);
   Real vd = 0., vq = 0.;
@@ -126,6 +138,13 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::linearize(const Matrix &x,
     const Real dTe =
         (j == 3 ? id : 0.) + x(3, 0) * dId - (j == 0 ? iq : 0.) - x(0, 0) * dIq;
     A(kOmega, j) = -dTe / (2. * **mInertia);
+  }
+  if (mGovernorTurbineEnabled) {
+    A(kOmega, kTurbine) = 1. / (2. * **mInertia);
+    A(kGovernor, kOmega) = -1. / (mGovernorDroop * mGovernorTime);
+    A(kGovernor, kGovernor) = -1. / mGovernorTime;
+    A(kTurbine, kGovernor) = 1. / mTurbineTime;
+    A(kTurbine, kTurbine) = -1. / mTurbineTime;
   }
   for (Int p = 0; p < 3; ++p) {
     B(0, p) = mBase_OmElec * dvd[p];
@@ -156,10 +175,12 @@ Bool EMT::Ph3::SSN::SynchronGeneratorFullOrder::updateComponentParameters() {
 void EMT::Ph3::SSN::SynchronGeneratorFullOrder::initializeState() {
   calcStateSpaceMatrixDQ();
   initPerUnitStates();
-  **mX = Matrix::Zero(9, 1);
+  **mX = Matrix::Zero(kStateCount, 1);
   (**mX).topRows(kFluxCount) = mPsisr;
   (**mX)(kTheta, 0) = mThetaMech;
   (**mX)(kOmega, 0) = **mOmMech;
+  (**mX)(kGovernor, 0) = mMechanicalPowerReferencePu;
+  (**mX)(kTurbine, 0) = mMechanicalPowerReferencePu;
 }
 
 void EMT::Ph3::SSN::SynchronGeneratorFullOrder::initializeFromNodesAndTerminals(
@@ -172,6 +193,7 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::initializeFromNodesAndTerminals(
   Base::SynchronGenerator::setInitialValues(
       terminalPower.real(), terminalPower.imag(), terminalPeak,
       std::arg(voltagePhasor), terminalPower.real());
+  mMechanicalPowerReferencePu = terminalPower.real() / mNominalPower;
   initializeState();
   for (Int p = 0; p < 3; ++p) {
     const Real angle = mThetaMech - kPhaseStep * p;
@@ -192,13 +214,37 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::setMechanicalPowerReferenceW(
     throw std::invalid_argument(
         "The full-order SSN generator power reference must be finite and the "
         "model must be configured.");
-  **mMechTorque = activePowerW / mNominalPower;
+  mMechanicalPowerReferencePu = activePowerW / mNominalPower;
+  **mMechTorque = mMechanicalPowerReferencePu;
+}
+
+void EMT::Ph3::SSN::SynchronGeneratorFullOrder::setGovernorTurbineParameters(
+    Real droop, Real governorTimeConstant, Real turbineTimeConstant) {
+  if (!std::isfinite(droop) || droop <= 0. ||
+      !std::isfinite(governorTimeConstant) || governorTimeConstant <= 0. ||
+      !std::isfinite(turbineTimeConstant) || turbineTimeConstant <= 0.)
+    throw std::invalid_argument(
+        "SSN generator governor/turbine parameters must be finite and "
+        "positive.");
+  mGovernorDroop = droop;
+  mGovernorTime = governorTimeConstant;
+  mTurbineTime = turbineTimeConstant;
+  mGovernorTurbineEnabled = true;
 }
 
 std::vector<String>
 EMT::Ph3::SSN::SynchronGeneratorFullOrder::getLocalStateNames() const {
-  return {"psi_d",   "psi_fd", "psi_kd",      "psi_q",   "psi_kq1",
-          "psi_kq2", "psi_0",  "rotor_angle", "speed_pu"};
+  return {"psi_d",
+          "psi_fd",
+          "psi_kd",
+          "psi_q",
+          "psi_kq1",
+          "psi_kq2",
+          "psi_0",
+          "rotor_angle",
+          "speed_pu",
+          "governor_power_pu",
+          "turbine_mechanical_power_pu"};
 }
 
 void EMT::Ph3::SSN::SynchronGeneratorFullOrder::updateLogAttributes(

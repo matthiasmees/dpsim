@@ -11,6 +11,9 @@ namespace {
 constexpr Int kFluxCount = 7;
 constexpr Int kTheta = 7;
 constexpr Int kOmega = 8;
+constexpr Int kGovernor = 9;
+constexpr Int kTurbine = 10;
+constexpr Int kStateCount = 11;
 const Complex kAlpha = std::polar(1., 2. * PI / 3.);
 const std::array<Complex, 3> kPositiveSequenceCoefficients = {
     Complex(1., 0.), kAlpha, std::conj(kAlpha)};
@@ -25,14 +28,15 @@ MatrixComp unpackPhases(const Matrix &packed) {
 
 DP::Ph3::SSN::SynchronGeneratorFullOrder::SynchronGeneratorFullOrder(
     String uid, String name, Logger::Level level)
-    : MixedVTypeVariableSSNComp(uid, name, 9, 0, level),
+    : MixedVTypeVariableSSNComp(uid, name, kStateCount, 0, level),
       Base::SynchronGenerator(mAttributes),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
       mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
-  **mX = Matrix::Zero(9, 1);
+  **mX = Matrix::Zero(kStateCount, 1);
   **mRotorSpeedPu = 1.;
   **mRotorFrequencyHz = 0.;
-  setParameters(Matrix::Zero(9, 9), Matrix::Zero(9, 6), Matrix::Zero(6, 9),
+  setParameters(Matrix::Zero(kStateCount, kStateCount),
+                Matrix::Zero(kStateCount, 6), Matrix::Zero(6, kStateCount),
                 Matrix::Zero(6, 6));
 }
 
@@ -72,7 +76,7 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::evaluate(const Matrix &x,
                                                         const Matrix &u,
                                                         Matrix &f,
                                                         Matrix &y) const {
-  f.setZero(9, 1);
+  f.setZero(kStateCount, 1);
   y.setZero(6, 1);
   const MatrixComp vPhase = unpackPhases(u);
   const Complex vPositive = (vPhase(0, 0) + kAlpha * vPhase(1, 0) +
@@ -91,8 +95,16 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::evaluate(const Matrix &x,
   f(3, 0) += mBase_OmElec * vq;
   f(kTheta, 0) = (x(kOmega, 0) - 1.) * mBase_OmMech;
   const Real id = current(0, 0), iq = current(3, 0);
+  const Real mechanicalPower =
+      mGovernorTurbineEnabled ? x(kTurbine, 0) : **mMechTorque;
   f(kOmega, 0) =
-      (**mMechTorque - (x(3, 0) * id - x(0, 0) * iq)) / (2. * **mInertia);
+      (mechanicalPower - (x(3, 0) * id - x(0, 0) * iq)) / (2. * **mInertia);
+  if (mGovernorTurbineEnabled) {
+    f(kGovernor, 0) = (mMechanicalPowerReferencePu -
+                       (x(kOmega, 0) - 1.) / mGovernorDroop - x(kGovernor, 0)) /
+                      mGovernorTime;
+    f(kTurbine, 0) = (x(kGovernor, 0) - x(kTurbine, 0)) / mTurbineTime;
+  }
 
   const Complex iPositive =
       mBaseI * Complex(id, iq) * std::polar(1., x(kTheta, 0));
@@ -109,9 +121,9 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::linearize(const Matrix &x,
                                                          Matrix &A, Matrix &B,
                                                          Matrix &C,
                                                          Matrix &D) const {
-  A.setZero(9, 9);
-  B.setZero(9, 6);
-  C.setZero(6, 9);
+  A.setZero(kStateCount, kStateCount);
+  B.setZero(kStateCount, 6);
+  C.setZero(6, kStateCount);
   D.setZero(6, 6);
 
   const MatrixComp vPhase = unpackPhases(u);
@@ -136,6 +148,13 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::linearize(const Matrix &x,
     const Real dTe =
         (j == 3 ? id : 0.) + x(3, 0) * dId - (j == 0 ? iq : 0.) - x(0, 0) * dIq;
     A(kOmega, j) = -dTe / (2. * **mInertia);
+  }
+  if (mGovernorTurbineEnabled) {
+    A(kOmega, kTurbine) = 1. / (2. * **mInertia);
+    A(kGovernor, kOmega) = -1. / (mGovernorDroop * mGovernorTime);
+    A(kGovernor, kGovernor) = -1. / mGovernorTime;
+    A(kTurbine, kGovernor) = 1. / mTurbineTime;
+    A(kTurbine, kTurbine) = -1. / mTurbineTime;
   }
 
   const std::array<Complex, 3> dVdu = {
@@ -190,10 +209,12 @@ Bool DP::Ph3::SSN::SynchronGeneratorFullOrder::updateComponentParameters() {
 void DP::Ph3::SSN::SynchronGeneratorFullOrder::initializeState() {
   calcStateSpaceMatrixDQ();
   initPerUnitStates();
-  **mX = Matrix::Zero(9, 1);
+  **mX = Matrix::Zero(kStateCount, 1);
   (**mX).topRows(kFluxCount) = mPsisr;
   (**mX)(kTheta, 0) = mThetaMech;
   (**mX)(kOmega, 0) = **mOmMech;
+  (**mX)(kGovernor, 0) = mMechanicalPowerReferencePu;
+  (**mX)(kTurbine, 0) = mMechanicalPowerReferencePu;
 }
 
 void DP::Ph3::SSN::SynchronGeneratorFullOrder::initializeFromNodesAndTerminals(
@@ -206,6 +227,7 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::initializeFromNodesAndTerminals(
   Base::SynchronGenerator::setInitialValues(
       terminalPower.real(), terminalPower.imag(), terminalPeak,
       std::arg(terminalVoltage), terminalPower.real());
+  mMechanicalPowerReferencePu = terminalPower.real() / mNominalPower;
   initializeState();
   MatrixComp voltage = MatrixComp::Zero(3, 1);
   voltage(0, 0) = terminalPeak * std::polar(1., std::arg(terminalVoltage));
@@ -229,7 +251,22 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::setMechanicalPowerReferenceW(
     throw std::invalid_argument(
         "The full-order SSN generator power reference must be finite and the "
         "model must be configured.");
-  **mMechTorque = activePowerW / mNominalPower;
+  mMechanicalPowerReferencePu = activePowerW / mNominalPower;
+  **mMechTorque = mMechanicalPowerReferencePu;
+}
+
+void DP::Ph3::SSN::SynchronGeneratorFullOrder::setGovernorTurbineParameters(
+    Real droop, Real governorTimeConstant, Real turbineTimeConstant) {
+  if (!std::isfinite(droop) || droop <= 0. ||
+      !std::isfinite(governorTimeConstant) || governorTimeConstant <= 0. ||
+      !std::isfinite(turbineTimeConstant) || turbineTimeConstant <= 0.)
+    throw std::invalid_argument(
+        "SSN generator governor/turbine parameters must be finite and "
+        "positive.");
+  mGovernorDroop = droop;
+  mGovernorTime = governorTimeConstant;
+  mTurbineTime = turbineTimeConstant;
+  mGovernorTurbineEnabled = true;
 }
 
 void DP::Ph3::SSN::SynchronGeneratorFullOrder::updateLogAttributes(
