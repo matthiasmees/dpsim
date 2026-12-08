@@ -373,3 +373,26 @@ verifier passes PF/DP/EMT checks for load/generator edits, GFM integration,
 measured logging, and scheduled load/switch/setpoint events. Full-order VBR
 remains absent from the SSN registry, and long-run GFM tracking/stability plus
 DP-DC transformer/generator coverage remain open.
+
+## Full-order generator port audit (2026-12-08)
+
+The legacy DP and EMT `SynchronGeneratorDQODE` classes both use
+`Base::SynchronGenerator` flux matrices (`mFluxStateSpaceMat`,
+`mOmegaFluxMat`, and `mFluxToCurrentMat`). Their electrical state vector has
+`mNumDampingWindings + 7` flux states, followed by rotor angle and speed. The
+legacy DP/EMT 4th-order VBR components are separate MNA implementations. None
+of these full-order paths is registered as an SSN model; the GUI's current SSN
+generator mapping is the 4th-order nonlinear port. A full-order SSN port must
+preserve the configurable winding-state count and controller/mechanical
+equations while translating the existing ODE state equations to the DP mixed
+V-type and EMT variable V-type SSN interfaces. The generic SSN bases support
+variable state counts, so the remaining work is the machine-specific state,
+initialization, and port-current implementation rather than a new SSN base.
+
+The latest macOS GUI build passes `--verify-sp-ph1-ssn-runner`, including the
+loaded SP transformer comparison with the legacy SP transformer. The DP DC
+component validation also passes. The 2-second GFM P-step diagnostic was
+re-run on that build and still fails: the DP/EMT tail active power is about
+3.97 kW against a 10 kW reference, tail reactive power is about 68.8 kvar, and
+tail frequency is about 50.28 Hz. This confirms that long-run GFM behavior is
+still a functional gap, not just missing validation.
