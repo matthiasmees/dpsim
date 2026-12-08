@@ -348,7 +348,10 @@ remains open.
 The shared network-case validator now permits a zero series inductance for a
 line. Both DP and EMT DC SSN PiLine models omit the inductor and virtual node in
 that case. The DP and EMT DC runner verifiers cover a pure-resistance line
-against its analytic steady-state operating point.
+against its analytic steady-state operating point. The core EMT DC SSN
+validation also compares voltage and current from an RLC line against the
+legacy `EMT::DC::PiLine`; both outputs match within 1e-8 in the reference
+steady-state case.
 
 ## Ph3 SSN current-source regression
 

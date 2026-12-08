@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include <DPsim.h>
+#include <dpsim-models/EMT/EMT_DC_PiLine.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Capacitor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_ConstantPowerLoad.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_CurrentSource.h>
@@ -588,6 +589,67 @@ void validatePiLineSteadyState() {
               "DC pi-line steady-state PSC power balance");
 }
 
+Sample runPiLineModel(Bool useSsn, const String &suffix) {
+  constexpr Real sourceVoltage = 20.0;
+  constexpr Real seriesResistance = 0.5;
+  constexpr Real seriesInductance = 0.01;
+  constexpr Real parallelCapacitance = 1e-3;
+  constexpr Real loadResistance = 10.0;
+  constexpr Real expectedCurrent =
+      sourceVoltage / (seriesResistance + loadResistance);
+
+  const String sourceName = "pi_compare_source_" + suffix;
+  auto supply = EMT::SimNode::make(sourceName + "_bus", PhaseType::DC);
+  auto loadNode = EMT::SimNode::make(sourceName + "_load", PhaseType::DC);
+  supply->setInitialVoltage(Complex(sourceVoltage, 0.0));
+  loadNode->setInitialVoltage(Complex(loadResistance * expectedCurrent, 0.0));
+
+  auto source = EMT::DC::VoltageSource::make(sourceName);
+  source->setParameters(sourceVoltage);
+  source->connect({EMT::SimNode::GND, supply});
+
+  SimPowerComp<Real>::Ptr line;
+  if (useSsn) {
+    auto ssnLine = EMT::DC::SSN::PiLine::make(sourceName + "_line");
+    ssnLine->setParameters(seriesResistance, seriesInductance,
+                           parallelCapacitance, 0.0, expectedCurrent);
+    ssnLine->connect({loadNode, supply});
+    line = ssnLine;
+  } else {
+    auto legacyLine = EMT::DC::PiLine::make(sourceName + "_line");
+    legacyLine->setParameters(seriesResistance, seriesInductance,
+                              parallelCapacitance, 0.0, expectedCurrent);
+    legacyLine->connect({loadNode, supply});
+    line = legacyLine;
+  }
+
+  auto load = EMT::DC::SSN::Resistor::make(sourceName + "_load_resistor");
+  load->setParameters(loadResistance);
+  load->connect({EMT::SimNode::GND, loadNode});
+
+  SystemTopology system(0.0, SystemNodeList{supply, loadNode},
+                        SystemComponentList{source, line, load});
+  Simulation simulation(sourceName, Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::EMT);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(0.2);
+  simulation.run();
+  return {line->intfVoltage()(0, 0), line->intfCurrent()(0, 0),
+          line->intfVoltage()(0, 0) * line->intfCurrent()(0, 0), 0.0};
+}
+
+void validatePiLineLegacyParity() {
+  const Sample legacy = runPiLineModel(false, "legacy");
+  const Sample ssn = runPiLineModel(true, "ssn");
+  requireFinite(legacy, "Legacy DC pi-line reference");
+  requireFinite(ssn, "SSN DC pi-line comparison");
+  requireNear(ssn.voltage, legacy.voltage, 1e-8,
+              "DC SSN pi-line voltage vs legacy model");
+  requireNear(ssn.current, legacy.current, 1e-8,
+              "DC SSN pi-line current vs legacy model");
+}
+
 void validatePiLineTransient() {
   constexpr Real sourceVoltage = 20.0;
   constexpr Real feederResistance = 1.0;
@@ -707,6 +769,7 @@ int main() {
     validateRC();
     validateRL();
     validatePiLineSteadyState();
+    validatePiLineLegacyParity();
     validatePiLineTransient();
     std::cout << "All scalar DC SSN validations passed.\n";
     return 0;
