@@ -30,6 +30,14 @@ against the legacy ideal source with an explicit series resistor. DC generators
 are still unsupported, and CIM DC converter and transformer dynamics have not
 been comprehensively validated.
 
+Three-phase synchronous-generator parity evidence was extended on 2026-12-08:
+DP fourth-order, DP full-order, and EMT full-order SSN equations and terminal
+currents match their legacy VBR equation references at the tested operating
+states with zero measured error. Their numerical Jacobian checks pass with
+maximum scaled errors 2.1605e-7, 2.23937e-8, and 7.92007e-9, respectively.
+Full-network transient parity remains distinct and unverified; EMT fourth-order
+reference parity and broader parameter-state sweeps remain open.
+
 DP SSN coverage in this audit and the GUI runner is three-phase only. Ph1 DP SSN
 models are not a target requirement. Unsupported physical types remain in the
 catalog for project migration and audit metadata, but are not offered in the

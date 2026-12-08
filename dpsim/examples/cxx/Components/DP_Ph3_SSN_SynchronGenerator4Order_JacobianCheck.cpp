@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include <dpsim-models/DP/DP_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/DP/DP_Ph3_SynchronGenerator4OrderVBR.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,9 +11,86 @@
 
 using namespace CPS;
 
+namespace {
+class LegacyFourOrderVbrProbe : public DP::Ph3::SynchronGenerator4OrderVBR {
+public:
+  using SynchronGenerator4OrderVBR::SynchronGenerator4OrderVBR;
+
+  Real baseVoltagePeak() const { return mBase_V; }
+  Real baseCurrentPeak() const { return mBase_I; }
+};
+} // namespace
+
 namespace CPS::DP::Ph3::SSN {
 class SynchronGenerator4OrderJacobianCheck {
 public:
+  static Real verifyLegacyVbrEquationParity(const Matrix &x, const Matrix &u) {
+    LegacyFourOrderVbrProbe legacy("legacy_four_order_vbr_reference");
+    legacy.setParametersOperationalPerUnit(100e6, 230e3, 50., 2, 1300., 0.003,
+                                           1.9, 1.8, 1.8, 1.7, 0.15, 8., 0.4,
+                                           3.5);
+    auto parityMachine =
+        SynchronGenerator4Order::make("four_order_legacy_vbr_parity");
+    parityMachine->setParametersOperationalPerUnit(
+        100e6, 230e3, 50., 3.5, 0.003, 1.8, 1.7, 1.9, 1.8, 8., 0.4, 1.);
+    parityMachine->setPowerflowInitialValues(0.8, 0.1, 1.0, 0.0);
+
+    const Complex alpha = std::polar(1., 2. * PI / 3.);
+    MatrixComp phaseVoltage(3, 1);
+    for (Int phase = 0; phase < 3; ++phase)
+      phaseVoltage(phase, 0) = Complex(u(2 * phase, 0), u(2 * phase + 1, 0));
+    const Complex positiveSequence =
+        (phaseVoltage(0, 0) + alpha * phaseVoltage(1, 0) +
+         std::conj(alpha) * phaseVoltage(2, 0)) /
+        (3. * legacy.baseVoltagePeak());
+    const Complex dqVoltage = positiveSequence * std::polar(1., -x(3, 0));
+    const Real vd = dqVoltage.real(), vq = dqVoltage.imag();
+    const Real ra = **legacy.mRs;
+    const Real xdp = **legacy.mLd_t;
+    const Real xqp = **legacy.mLq_t;
+    const Real determinant = ra * ra + xdp * xqp;
+    const Real id = (ra * (vd - x(0, 0)) + xqp * (vq - x(1, 0))) / determinant;
+    const Real iq = (-xdp * (vd - x(0, 0)) + ra * (vq - x(1, 0))) / determinant;
+    MatrixFixedSize<6, 1> referenceDerivative = MatrixFixedSize<6, 1>::Zero();
+    referenceDerivative(0, 0) =
+        (-(x(0, 0) - parityMachine->mEd0) -
+         (**legacy.mLq - xqp) * (iq - parityMachine->mIq0)) /
+        **legacy.mTq0_t;
+    referenceDerivative(1, 0) =
+        (-(x(1, 0) - parityMachine->mEq0) +
+         (**legacy.mLd - xdp) * (id - parityMachine->mId0)) /
+        **legacy.mTd0_t;
+    referenceDerivative(2, 0) = (parityMachine->mPm + vd * id + vq * iq -
+                                 parityMachine->mDamping * (x(2, 0) - 1.)) /
+                                (2. * **legacy.mInertia);
+    referenceDerivative(3, 0) = 2. * PI * 50. * (x(2, 0) - 1.);
+    const Complex positiveCurrent =
+        legacy.baseCurrentPeak() * Complex(id, iq) * std::polar(1., x(3, 0));
+    const std::array<Complex, 3> phaseCurrent = {
+        positiveCurrent, std::conj(alpha) * positiveCurrent,
+        alpha * positiveCurrent};
+    MatrixFixedSize<6, 1> referenceCurrent;
+    for (Int phase = 0; phase < 3; ++phase) {
+      referenceCurrent(2 * phase, 0) = phaseCurrent[phase].real();
+      referenceCurrent(2 * phase + 1, 0) = phaseCurrent[phase].imag();
+    }
+
+    Matrix derivative, output;
+    parityMachine->evaluate(x, u, derivative, output);
+    const Real derivativeError =
+        (derivative.topRows(4) - referenceDerivative.topRows(4))
+            .lpNorm<Eigen::Infinity>();
+    const Real currentError =
+        (output - referenceCurrent).lpNorm<Eigen::Infinity>();
+    if (derivativeError > 2e-12 || currentError > 2e-12)
+      throw std::runtime_error(
+          "DP fourth-order SSN equations differ from the legacy VBR reference; "
+          "derivative error=" +
+          std::to_string(derivativeError) +
+          ", current error=" + std::to_string(currentError));
+    return std::max(derivativeError, currentError);
+  }
+
   static void run() {
     constexpr Real nominalPower = 100e6;
     constexpr Real nominalVoltage = 230e3;
@@ -37,6 +115,8 @@ public:
          std::sqrt(3.0) * 0.5 * baseVoltage, -0.5 * baseVoltage,
          -std::sqrt(3.0) * 0.5 * baseVoltage)
             .finished();
+    const Real legacyVbrParityError =
+        verifyLegacyVbrEquationParity(equilibriumX, equilibriumU);
     Matrix defaultF, governorF, defaultY, governorY;
     defaultMachine->evaluate(equilibriumX, equilibriumU, defaultF, defaultY);
     machine->evaluate(equilibriumX, equilibriumU, governorF, governorY);
@@ -127,7 +207,8 @@ public:
 
     std::cout << "Analytic DP SSN generator Jacobian check passed; max scaled "
                  "error="
-              << maxScaledError << '\n';
+              << maxScaledError << "; legacy 4th-order VBR equation error="
+              << legacyVbrParityError << '\n';
   }
 };
 } // namespace CPS::DP::Ph3::SSN

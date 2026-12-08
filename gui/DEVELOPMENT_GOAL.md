@@ -1,5 +1,20 @@
 # DPsim GUI development goal
 
+## Compare the three-phase SSN synchronous generators with VBR references (2026-12-08)
+
+Added equation-level parity checks to the DP fourth-order SSN, DP full-order
+SSN, and EMT full-order SSN generator Jacobian targets. Each target evaluates
+the SSN model and its legacy VBR reference at the same operating state,
+comparing state derivatives and terminal phase currents. All three checks pass
+with zero measured equation/output error, and their finite-difference Jacobian
+checks pass (maximum scaled errors 2.1605e-7, 2.23937e-8, and 7.92007e-9,
+respectively). This confirms local equation parity at those operating points;
+it does not replace full transient parity across assembled networks. EMT
+fourth-order reference comparison, broader parameter-state coverage,
+full-network transient parity, and CGMES dynamics coverage remain open. GFM
+long-run validation remains deferred per user direction. The Dock bundle
+remains unchanged.
+
 ## Add DP/EMT full-order synchronous-generator SSN models (2026-12-08)
 
 Added positive-sequence DP and instantaneous three-phase EMT SSN synchronous
