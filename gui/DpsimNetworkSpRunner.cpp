@@ -166,6 +166,9 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   }
 
   for (const auto &load : spec.loads) {
+    if (std::abs(load.activePower) <= DOUBLE_EPSILON &&
+        std::abs(load.reactivePower) <= DOUBLE_EPSILON)
+      continue;
     requireModel(load.modelKind, QStringLiteral("SP::Ph1::SSN::ImpedanceLoad"),
                  load.id);
     auto item = SP::Ph1::SSN::ImpedanceLoad::make(load.id.toStdString(),

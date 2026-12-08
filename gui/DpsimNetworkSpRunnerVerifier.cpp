@@ -178,6 +178,22 @@ int verifyDpsimNetworkSpRunner() {
       return 1;
     }
 
+    GuiNetworkCase::CaseSpec zeroResistanceTransformerSpec = transformerSpec;
+    zeroResistanceTransformerSpec.transformers.front().resistance = 0.0;
+    const QVariantMap zeroResistanceTransformerResult = GuiNetworkSp::run(
+        zeroResistanceTransformerSpec, output.path(),
+        QStringLiteral("SP_SSN_IDEAL_WINDING_RESISTANCE_VALIDATION"));
+    const QVariantList zeroResistanceVoltages =
+        zeroResistanceTransformerResult.value(QStringLiteral("voltagePu"))
+            .toList();
+    if (zeroResistanceVoltages.size() != 2 ||
+        !std::isfinite(zeroResistanceVoltages[0].toDouble()) ||
+        !std::isfinite(zeroResistanceVoltages[1].toDouble()) ||
+        zeroResistanceVoltages[1].toDouble() <= 0.0) {
+      std::cerr << "SP SSN transformer failed with zero winding resistance.\n";
+      return 1;
+    }
+
     GuiNetworkCase::CaseSpec currentSourceSpec;
     currentSourceSpec.buses.push_back(
         {QStringLiteral("bus"), QStringLiteral("Bus 1"), 0.5, 0.5, 230.0});

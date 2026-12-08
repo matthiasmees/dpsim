@@ -38,12 +38,23 @@ void SP::Ph1::SSN::Transformer::setParameters(
       ratedPower <= 0.0 || !Math::isFinite(ratioMagnitude) ||
       ratioMagnitude <= 0.0 || !Math::isFinite(ratioPhase) ||
       !Math::isFinite(resistanceOhm) || resistanceOhm < 0.0 ||
-      !Math::isFinite(inductanceHenry) || inductanceHenry <= 0.0)
-    throw std::invalid_argument("Invalid SP SSN transformer parameters.");
+      !Math::isFinite(inductanceHenry) || inductanceHenry <= 0.0) {
+    throw std::invalid_argument(
+        "Invalid SP SSN transformer parameters (Vpri=" +
+        std::to_string(nominalVoltagePrimary) +
+        ", Vsec=" + std::to_string(nominalVoltageSecondary) +
+        ", Sn=" + std::to_string(ratedPower) +
+        ", ratio=" + std::to_string(ratioMagnitude) + ", phase=" +
+        std::to_string(ratioPhase) + ", R=" + std::to_string(resistanceOhm) +
+        ", L=" + std::to_string(inductanceHenry) + ").");
+  }
   Base::Ph1::Transformer::setParameters(
       nominalVoltagePrimary, nominalVoltageSecondary, ratioMagnitude,
       ratioPhase, resistanceOhm, inductanceHenry);
   **mRatedPower = ratedPower;
+  // Split winding-resistor nodes are unnecessary for a lossless winding.
+  // Keeping them would leave floating MNA nodes when R is exactly zero.
+  setVirtualNodeNumber(mWithResistiveLosses && resistanceOhm > 0.0 ? 5 : 3);
   mParametersSet = true;
 }
 
@@ -86,7 +97,7 @@ void SP::Ph1::SSN::Transformer::createSubComponents() {
 
   const String componentName = **mName;
   const auto midpoint = mVirtualNodes[2];
-  if (mWithResistiveLosses) {
+  if (mWithResistiveLosses && **mResistance > 0.0) {
     mSeriesResistor = Resistor::make(componentName + "_ssn_r0", mLogLevel);
     mSeriesResistor->setParameters(**mResistance / 2.0);
     mSeriesResistor->connect(
@@ -165,7 +176,7 @@ void SP::Ph1::SSN::Transformer::initializeParentFromNodesAndTerminals(
       mRatioFromReference * initialSingleVoltage(otherTerminal);
   mVirtualNodes[0]->setInitialVoltage(referredOtherV);
   mVirtualNodes[2]->setInitialVoltage((referenceV + referredOtherV) / 2.0);
-  if (mWithResistiveLosses) {
+  if (mWithResistiveLosses && **mResistance > 0.0) {
     mVirtualNodes[3]->setInitialVoltage(referenceV);
     mVirtualNodes[4]->setInitialVoltage(referredOtherV);
   }

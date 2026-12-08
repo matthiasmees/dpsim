@@ -130,6 +130,45 @@ bool validateSsnPiLineAgainstLegacy() {
               << " vs " << legacyCurrent << '\n';
     return false;
   }
+
+  constexpr Real sourceVoltage = 230.0;
+  constexpr Real sourceResistance = 0.2;
+  constexpr Real lineInductance = 2e-3;
+  constexpr Real loadResistance = 20.0;
+  constexpr Real omega = 2.0 * PI * 50.0;
+  auto sourceBus =
+      SimNode<Complex>::make("zero_r_source_bus", PhaseType::Single);
+  auto loadBus = SimNode<Complex>::make("zero_r_load_bus", PhaseType::Single);
+  auto source = SP::Ph1::SSN::TheveninSource::make("zero_r_source");
+  source->setParameters(Complex(sourceVoltage, 0.0), sourceResistance);
+  source->connect({SP::SimNode::GND, sourceBus});
+  auto line = SP::Ph1::SSN::PiLine::make("zero_r_ssn_line");
+  line->setParameters(0.0, lineInductance);
+  line->connect({sourceBus, loadBus});
+  auto load = SP::Ph1::SSN::Resistor::make("zero_r_load");
+  load->setParameters(loadResistance);
+  load->connect({SP::SimNode::GND, loadBus});
+
+  SystemTopology topology(50.0, SystemNodeList{sourceBus, loadBus},
+                          SystemComponentList{source, line, load});
+  Simulation simulation("SP_SSN_ZeroResistancePiLineValidation",
+                        Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(Domain::SP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+
+  const Complex expectedCurrent =
+      sourceVoltage /
+      Complex(sourceResistance + loadResistance, omega * lineInductance);
+  const Complex expectedVoltage = expectedCurrent * loadResistance;
+  if (std::abs(loadBus->singleVoltage() - expectedVoltage) > 2e-5) {
+    std::cerr << "SP SSN lossless-series-resistance PiLine does not match its "
+                 "analytic response: V "
+              << loadBus->singleVoltage() << " vs " << expectedVoltage << ".\n";
+    return false;
+  }
   return true;
 }
 

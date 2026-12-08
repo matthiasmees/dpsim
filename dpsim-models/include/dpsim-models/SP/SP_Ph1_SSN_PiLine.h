@@ -36,6 +36,7 @@ public:
   void mnaCompUpdateCurrent(const Matrix &leftVector) override;
 
 private:
+  Real mOmega = 0.0;
   std::shared_ptr<Resistor> mSeriesResistor;
   std::shared_ptr<Inductor> mSeriesInductor;
   std::shared_ptr<Resistor> mShuntResistor0;

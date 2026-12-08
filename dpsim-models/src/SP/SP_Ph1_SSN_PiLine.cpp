@@ -25,15 +25,19 @@ void SP::Ph1::SSN::PiLine::setParameters(Real resistanceOhm,
                                          Real inductanceHenry,
                                          Real capacitanceFarad,
                                          Real conductanceSiemens) {
-  if (!Math::isFinite(resistanceOhm) || resistanceOhm <= 0.0 ||
+  if (!Math::isFinite(resistanceOhm) || resistanceOhm < 0.0 ||
       !Math::isFinite(inductanceHenry) || inductanceHenry <= 0.0 ||
       !Math::isFinite(capacitanceFarad) || capacitanceFarad < 0.0 ||
       !Math::isFinite(conductanceSiemens) || conductanceSiemens < 0.0)
     throw std::invalid_argument(
-        "SP SSN pi line requires positive finite series R/L and finite "
+        "SP SSN pi line requires non-negative finite series R, positive "
+        "finite series L, and finite "
         "non-negative shunt C/G.");
   Base::Ph1::PiLine::setParameters(resistanceOhm, inductanceHenry,
                                    capacitanceFarad, conductanceSiemens);
+  // The intermediate node is needed only for a series resistor. Avoid
+  // allocating a floating MNA node for lossless lines.
+  setVirtualNodeNumber(resistanceOhm > 0.0 ? 1 : 0);
   mParametersSet = true;
 }
 
@@ -45,15 +49,19 @@ void SP::Ph1::SSN::PiLine::createSubComponents() {
   mSubCompCreated = true;
 
   const String name = **mName;
-  mSeriesResistor = Resistor::make(name + "_ssn_series_r", mLogLevel);
-  mSeriesResistor->setParameters(**mSeriesRes);
-  mSeriesResistor->connect({mTerminals[0]->node(), mVirtualNodes[0]});
-  addMNASubComponent(mSeriesResistor, MNA_SUBCOMP_TASK_ORDER::NO_TASK,
-                     MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, false);
+  SimNode::Ptr inductorFrom = mTerminals[0]->node();
+  if (**mSeriesRes > 0.0) {
+    mSeriesResistor = Resistor::make(name + "_ssn_series_r", mLogLevel);
+    mSeriesResistor->setParameters(**mSeriesRes);
+    mSeriesResistor->connect({mTerminals[0]->node(), mVirtualNodes[0]});
+    addMNASubComponent(mSeriesResistor, MNA_SUBCOMP_TASK_ORDER::NO_TASK,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, false);
+    inductorFrom = mVirtualNodes[0];
+  }
 
   mSeriesInductor = Inductor::make(name + "_ssn_series_l", mLogLevel);
   mSeriesInductor->setParameters(**mSeriesInd);
-  mSeriesInductor->connect({mVirtualNodes[0], mTerminals[1]->node()});
+  mSeriesInductor->connect({inductorFrom, mTerminals[1]->node()});
   addMNASubComponent(mSeriesInductor, MNA_SUBCOMP_TASK_ORDER::NO_TASK,
                      MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
 
@@ -88,14 +96,15 @@ void SP::Ph1::SSN::PiLine::createSubComponents() {
 
 void SP::Ph1::SSN::PiLine::initializeParentFromNodesAndTerminals(
     Real frequency) {
-  const Real omega = 2.0 * PI * frequency;
-  const Complex impedance(**mSeriesRes, omega * **mSeriesInd);
+  mOmega = 2.0 * PI * frequency;
+  const Complex impedance(**mSeriesRes, mOmega * **mSeriesInd);
   const Complex voltage = initialSingleVoltage(1) - initialSingleVoltage(0);
   const Complex current = voltage / impedance;
   (**mIntfVoltage)(0, 0) = voltage;
   (**mIntfCurrent)(0, 0) = current;
-  mVirtualNodes[0]->setInitialVoltage(initialSingleVoltage(0) +
-                                      current * **mSeriesRes);
+  if (**mSeriesRes > 0.0)
+    mVirtualNodes[0]->setInitialVoltage(initialSingleVoltage(0) +
+                                        current * **mSeriesRes);
 }
 
 void SP::Ph1::SSN::PiLine::mnaParentAddPostStepDependencies(
@@ -124,5 +133,8 @@ void SP::Ph1::SSN::PiLine::mnaCompUpdateVoltage(const Matrix &leftVector) {
 }
 
 void SP::Ph1::SSN::PiLine::mnaCompUpdateCurrent(const Matrix &) {
-  (**mIntfCurrent)(0, 0) = mSeriesInductor->intfCurrent()(0, 0);
+  const Complex impedance(**mSeriesRes, mOmega * **mSeriesInd);
+  if (std::abs(impedance) <= DOUBLE_EPSILON)
+    throw std::runtime_error("SP SSN pi line has zero series impedance.");
+  (**mIntfCurrent)(0, 0) = (**mIntfVoltage)(0, 0) / impedance;
 }
