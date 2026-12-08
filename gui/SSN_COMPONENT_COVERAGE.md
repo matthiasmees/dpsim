@@ -258,7 +258,16 @@ with the legacy SP component parameterizations, checks invalid parameters,
 checks the P/Q injection equation, and runs Thevenin/load and current-source/
 load MNA circuits against analytic bus voltages. It also compares final bus
 voltage and line current for a source/π-line/load network against the legacy SP
-π-line model. SP is not yet registered as a GUI simulation mode.
+π-line model.
+
+The editable canvas now has an `SP` mode backed by `DpsimNetworkSpRunner`.
+It assembles the registered single-phase SSN sources, branches, passives,
+switches, impedance loads, and P/Q injections on the same canvas topology and
+returns bus voltage magnitude and angle profiles. Its focused GUI runner
+verification checks a source/shunt case and a two-bus PiLine case against
+analytical expectations. SP SSN transformers and the SP dynamic equivalents of
+conventional machines and controlled converters remain unsupported; the
+runner rejects transformer assembly rather than substituting a legacy model.
 
 Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
 the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive
@@ -271,6 +280,9 @@ switch test checks open and closed load current and verifies that an open
 command during a run changes network current on the next step. The built-in
 `EMT_DC_PiLine_SourceStep` example now uses SSN Thevenin, resistor, and PiLine
 models and converges to the analytical final current and voltages within
-2.4e-5 V and 2e-5 A. The ideal DC voltage-source class remains non-SSN. These
-models are not yet exposed by the GUI; DP DC assembly, cross-domain topology
-selection, and broader example/CIM migration remain open.
+2.4e-5 V and 2e-5 A. The ideal DC voltage-source class remains non-SSN. The
+scalar DC models are still not exposed by the editable GUI runner. A dedicated
+DC EMT canvas path and DC-tinted palette entries are outstanding. DP uses the
+three-phase phasor network path and currently has no scalar DC node domain, so
+the existing DC models must not be presented as DP-compatible. Broader
+example/CIM migration remains open.
