@@ -228,6 +228,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		output-retention
 		ieee9-emt-controller
 		emt-simulation-matrix
+		sp-ph1-ssn-runner
+		dc-emt-ssn-runner
+		dc-dp-ssn-runner
 		large-network-interactions
 		plot-workspace
 		power-flow-roles
@@ -247,6 +250,15 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	# The network benchmark includes repeated IEEE118 DP/EMT event runs; on
 	# slower native runners these numerical regressions can exceed four minutes.
 	set_tests_properties(dpsim-gui-network-benchmarks PROPERTIES TIMEOUT 480)
+	if(DPSIM_BUILD_EXAMPLES)
+		add_test(NAME dpsim-dp-dc-ssn-validation
+			COMMAND $<TARGET_FILE:DP_DC_SSN_Validation>)
+		add_test(NAME dpsim-emt-dc-ssn-validation
+			COMMAND $<TARGET_FILE:EMT_DC_SSN_Validation>)
+		set_tests_properties(
+			dpsim-dp-dc-ssn-validation dpsim-emt-dc-ssn-validation
+			PROPERTIES TIMEOUT 120)
+	endif()
 	if(DPSIM_BUILD_EXAMPLES)
 		add_test(NAME dpsim-gui-cpp-import-path
 			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-cpp-import-path")
