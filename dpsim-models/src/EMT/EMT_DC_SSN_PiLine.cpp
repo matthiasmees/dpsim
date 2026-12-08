@@ -32,9 +32,10 @@ void EMT::DC::SSN::PiLine::setParameters(Real seriesResistance,
   if (!Math::isFinite(seriesResistance) || seriesResistance <= epsilon)
     throw std::invalid_argument(
         "DC pi-line series resistance must be finite and positive.");
-  if (!Math::isFinite(seriesInductance) || seriesInductance <= epsilon)
+  if (!Math::isFinite(seriesInductance) || seriesInductance < 0.0 ||
+      (seriesInductance > 0.0 && seriesInductance <= epsilon))
     throw std::invalid_argument(
-        "DC pi-line series inductance must be finite and positive.");
+        "DC pi-line series inductance must be zero or safely positive.");
   if (!Math::isFinite(parallelCapacitance) || parallelCapacitance < 0.0 ||
       (parallelCapacitance > 0.0 && parallelCapacitance / 2.0 <= epsilon))
     throw std::invalid_argument(
@@ -51,6 +52,7 @@ void EMT::DC::SSN::PiLine::setParameters(Real seriesResistance,
   **mParallelCapacitance = parallelCapacitance;
   **mParallelConductance = parallelConductance;
   **mInitialCurrent = initialCurrent;
+  setVirtualNodeNumber(seriesInductance > 0.0 ? 1 : 0);
   mParametersSet = true;
 }
 
@@ -74,17 +76,24 @@ void EMT::DC::SSN::PiLine::createSubComponents() {
 
   mSeriesResistor = Resistor::make(**mName + "_series_R", mLogLevel);
   mSeriesResistor->setParameters(**mSeriesResistance);
-  mSeriesResistor->connect({mTerminals[0]->node(), mVirtualNodes[0]});
-  addMNASubComponent(mSeriesResistor,
-                     MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
-                     MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, false);
+  if (**mSeriesInductance > 0.0) {
+    mSeriesResistor->connect({mTerminals[0]->node(), mVirtualNodes[0]});
+    addMNASubComponent(mSeriesResistor,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, false);
 
-  mSeriesInductor = Inductor::make(**mName + "_series_L", mLogLevel);
-  mSeriesInductor->setParameters(**mSeriesInductance, **mInitialCurrent);
-  mSeriesInductor->connect({mVirtualNodes[0], mTerminals[1]->node()});
-  addMNASubComponent(mSeriesInductor,
-                     MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
-                     MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
+    mSeriesInductor = Inductor::make(**mName + "_series_L", mLogLevel);
+    mSeriesInductor->setParameters(**mSeriesInductance, **mInitialCurrent);
+    mSeriesInductor->connect({mVirtualNodes[0], mTerminals[1]->node()});
+    addMNASubComponent(mSeriesInductor,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
+  } else {
+    mSeriesResistor->connect({mTerminals[0]->node(), mTerminals[1]->node()});
+    addMNASubComponent(mSeriesResistor,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
+                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, false);
+  }
 
   if (**mParallelConductance > 0.0) {
     const Real halfShuntResistance = 2.0 / **mParallelConductance;
@@ -137,9 +146,11 @@ void EMT::DC::SSN::PiLine::initializeParentFromNodesAndTerminals(Real) {
   (**mIntfVoltage)(0, 0) = voltage1.real() - voltage0.real();
   (**mIntfCurrent)(0, 0) = **mInitialCurrent;
 
-  const Real virtualVoltage =
-      voltage0.real() + **mSeriesResistance * **mInitialCurrent;
-  mVirtualNodes[0]->setInitialVoltage(Complex(virtualVoltage, 0.0));
+  if (**mSeriesInductance > 0.0) {
+    const Real virtualVoltage =
+        voltage0.real() + **mSeriesResistance * **mInitialCurrent;
+    mVirtualNodes[0]->setInitialVoltage(Complex(virtualVoltage, 0.0));
+  }
 }
 
 void EMT::DC::SSN::PiLine::mnaCompUpdateVoltage(const Matrix &leftVector) {
@@ -156,7 +167,10 @@ void EMT::DC::SSN::PiLine::mnaCompUpdateVoltage(const Matrix &leftVector) {
 }
 
 void EMT::DC::SSN::PiLine::mnaCompUpdateCurrent(const Matrix &) {
-  **mIntfCurrent = mSeriesInductor->intfCurrent();
+  if (mSeriesInductor)
+    **mIntfCurrent = mSeriesInductor->intfCurrent();
+  else
+    **mIntfCurrent = mSeriesResistor->intfCurrent();
   if (!(**mIntfCurrent).allFinite())
     throw std::runtime_error(
         "DC pi-line current update produced a non-finite value.");

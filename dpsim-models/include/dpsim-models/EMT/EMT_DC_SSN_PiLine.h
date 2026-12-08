@@ -17,8 +17,9 @@ namespace SSN {
 /// Scalar DC lumped pi-line.
 ///
 /// Positive line current flows from terminal 1 to terminal 0. Series R and L
-/// connect the terminals through one virtual node. Half of the total shunt C
-/// and G is connected from each terminal to ground.
+/// connect the terminals through one virtual node when L is positive; with
+/// zero series inductance, R connects the terminals directly. Half of the total
+/// shunt C and G is connected from each terminal to ground.
 class PiLine final : public CompositePowerComp<Real>,
                      public Base::DC::PiLine,
                      public SharedFactory<PiLine> {

@@ -221,6 +221,39 @@ int verifyDpsimNetworkDcEmtRunner() {
              "was disabled.\n";
       return 1;
     }
+
+    // Match the DP DC check: a pure-R line must be accepted by the shared
+    // case validator and assembled without an unused inductor node.
+    auto resistiveSpec = spec;
+    resistiveSpec.lines.front().inductance = 0.0;
+    resistiveSpec.lines.front().capacitance = 0.0;
+    resistiveSpec.loads.clear();
+    resistiveSpec.currentSources.clear();
+    resistiveSpec.switches.clear();
+    resistiveSpec.events.clear();
+    resistiveSpec.resistors = {{QStringLiteral("resistive-load"),
+                                QStringLiteral("dc-load"), QString{}, 20.0,
+                                QStringLiteral("Resistive load")}};
+    const QVariantMap resistiveResult = GuiNetworkDcEmtRunner::run(
+        resistiveSpec, output.path(),
+        QStringLiteral("DC_EMT_RESISTIVE_LINE_VALIDATION"), {}, {});
+    const QVariantList resistiveVoltage =
+        resistiveResult.value(QStringLiteral("voltage")).toList();
+    const double expectedResistiveVoltage =
+        48.0 * 20.0 / (resistiveSpec.sourceResistance + 0.5 + 20.0);
+    if (resistiveVoltage.isEmpty() ||
+        !std::isfinite(resistiveVoltage.last().toDouble()) ||
+        std::abs(resistiveVoltage.last().toDouble() -
+                 expectedResistiveVoltage) > 0.1) {
+      std::cerr << "DC EMT SSN resistive-only line did not converge to its "
+                   "analytic operating point. Expected "
+                << expectedResistiveVoltage << " V; got "
+                << (resistiveVoltage.isEmpty()
+                        ? -1.0
+                        : resistiveVoltage.last().toDouble())
+                << " V.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "DC EMT canvas runner threw: " << error.what() << '\n';
     return 1;
