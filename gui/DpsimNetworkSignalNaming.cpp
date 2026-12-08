@@ -98,6 +98,13 @@ QString lineTerminalDisplayName(const CaseSpec &spec, const LineSpec &line) {
   return QStringLiteral("Line %1–%2")
       .arg(busDisplayName(spec, line.from), busDisplayName(spec, line.to));
 }
+
+QString lineSignalDisplayName(const CaseSpec &spec, const LineSpec &line) {
+  const QString terminal = lineTerminalDisplayName(spec, line);
+  return line.name.isEmpty()
+             ? terminal
+             : QStringLiteral("%1 · %2").arg(line.name, terminal);
+}
 } // namespace
 
 QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
@@ -152,7 +159,7 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
       const QString stem = QStringLiteral("i_") + line.id + currentSuffix;
       if (name == stem || name.startsWith(stem + QStringLiteral("_")))
         return QStringLiteral("Current in %1 · phase %2%3")
-            .arg(lineTerminalDisplayName(spec, line), phases[phase],
+            .arg(lineSignalDisplayName(spec, line), phases[phase],
                  magnitude ? QStringLiteral(" magnitude") : QString{});
     }
     for (const auto &load : spec.loads) {
@@ -243,7 +250,7 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
     if (name == QStringLiteral("i_") + line.id ||
         name.startsWith(QStringLiteral("i_") + line.id + QLatin1Char('_')))
       return QStringLiteral("Current in %1")
-          .arg(lineTerminalDisplayName(spec, line));
+          .arg(lineSignalDisplayName(spec, line));
   for (const auto &transformer : spec.transformers)
     if (name == QStringLiteral("i_") + transformer.id ||
         name.startsWith(QStringLiteral("i_") + transformer.id +
@@ -369,8 +376,7 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
   QString plotLineName = QStringLiteral("selected branch");
   for (const auto &line : spec.lines)
     if (line.id == spec.plotLine) {
-      plotLineName = QStringLiteral("Line %1–%2")
-                         .arg(busName(line.from), busName(line.to));
+      plotLineName = lineSignalDisplayName(spec, line);
       break;
     }
   addPhases(QStringLiteral("current"),
@@ -378,8 +384,7 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
 
   for (std::size_t i = 0; i < spec.lines.size(); ++i) {
     const auto &line = spec.lines[i];
-    const QString terminal =
-        QStringLiteral("Line %1–%2").arg(busName(line.from), busName(line.to));
+    const QString terminal = lineSignalDisplayName(spec, line);
     addComponent(line.id, line.name.isEmpty() ? terminal : line.name);
     addSignal(QStringLiteral("i_") + line.id,
               QStringLiteral("Current in %1").arg(terminal));
