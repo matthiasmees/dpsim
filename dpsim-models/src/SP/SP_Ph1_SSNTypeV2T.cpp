@@ -96,11 +96,13 @@ void SP::Ph1::SSNTypeV2T::calculateAdmittance(Real omega) {
   mAdmittance = (mC.eval() * H * mB.eval() + mD.eval()).value();
   mCurrentOffset = (mC.eval() * H * mE.eval() + mF.eval()).value();
 
-  if (!Math::isFinite(mAdmittance) || !Math::isFinite(mCurrentOffset) ||
-      (std::abs(mAdmittance) < DOUBLE_EPSILON &&
-       std::abs(mCurrentOffset) < DOUBLE_EPSILON))
+  // A zero-output SSN port is a valid open circuit. This occurs naturally
+  // for an idle PQ injection (P = Q = 0), and stamping zero admittance and
+  // zero source current is well-defined. Reject only non-finite models here;
+  // component parameter setters perform their own physical range checks.
+  if (!Math::isFinite(mAdmittance) || !Math::isFinite(mCurrentOffset))
     throw std::invalid_argument(
-        "calculateAdmittance: Admittance is near zero or infinite.");
+        "calculateAdmittance: Admittance or current offset is not finite.");
 }
 
 Complex SP::Ph1::SSNTypeV2T::currentAt(Complex voltage, Real omega) {

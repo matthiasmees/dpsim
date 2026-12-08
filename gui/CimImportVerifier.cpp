@@ -358,11 +358,11 @@ int verifyCimImport(const QStringList &arguments) {
       }
     }
     DpsimSimulationAdapter adapter;
-    const QStringList modes{QStringLiteral("PF"), QStringLiteral("DP"),
-                            QStringLiteral("EMT")};
+    const QStringList modes{QStringLiteral("PF"), QStringLiteral("SP"),
+                            QStringLiteral("DP"), QStringLiteral("EMT")};
     for (const QString &mode : modes) {
       QVariantMap modeConfiguration = configuration;
-      if (mode != QStringLiteral("PF")) {
+      if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT")) {
         const double frequency =
             configuration.value(QStringLiteral("frequencyHz"), 50.0).toDouble();
         if (mode == QStringLiteral("DP")) {
@@ -383,6 +383,21 @@ int verifyCimImport(const QStringList &arguments) {
       }
       const QVariantMap result =
           adapter.run(mode, controller.templateId(), modeConfiguration);
+      if (mode == QStringLiteral("SP")) {
+        const QVariantList voltagePu =
+            result.value(QStringLiteral("voltagePu")).toList();
+        if (voltagePu.size() != buses.size() ||
+            !result.value(QStringLiteral("converged")).toBool())
+          throw std::runtime_error(
+              "CIM import produced incomplete SP voltage results.");
+        for (const QVariant &sample : voltagePu) {
+          const double value = sample.toDouble();
+          if (!std::isfinite(value) || value <= 0.0)
+            throw std::runtime_error(
+                "SP returned an invalid CIM bus-voltage magnitude.");
+        }
+        continue;
+      }
       const bool hasResults =
           mode == QStringLiteral("PF")
               ? !result.value(QStringLiteral("voltagePu")).toList().isEmpty()
@@ -940,6 +955,21 @@ int verifyCimTestArchiveSuite() {
           QStringLiteral("PF"), QStringLiteral("cim-import"), configuration);
       if (!powerFlow.value(QStringLiteral("converged")).toBool())
         throw std::runtime_error("PF did not converge");
+
+      const QVariantMap singlePhase = adapter.run(
+          QStringLiteral("SP"), QStringLiteral("cim-import"), configuration);
+      const QVariantList singlePhaseVoltagePu =
+          singlePhase.value(QStringLiteral("voltagePu")).toList();
+      if (!singlePhase.value(QStringLiteral("converged")).toBool() ||
+          singlePhaseVoltagePu.size() != buses.size())
+        throw std::runtime_error(
+            "SP did not return a voltage magnitude for every imported bus.");
+      for (const QVariant &sample : singlePhaseVoltagePu) {
+        const double value = sample.toDouble();
+        if (!std::isfinite(value) || value <= 0.0)
+          throw std::runtime_error(
+              "SP returned an invalid CIM bus-voltage magnitude.");
+      }
 
       const double frequency = std::max(
           1.0,

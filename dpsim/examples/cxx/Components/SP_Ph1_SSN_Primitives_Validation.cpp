@@ -225,6 +225,16 @@ int main() {
                  "complex power.\n";
     return 1;
   }
+  SP::Ph1::SSN::PQInjection idlePqInjection("idle-pq-injection");
+  idlePqInjection.setParameters(0.0, 0.0, pqNominalVoltage);
+  const Complex idleInjectionCurrent =
+      idlePqInjection.currentAt(pqNominalVoltage, omega);
+  if (!Math::isFinite(idleInjectionCurrent) ||
+      std::abs(idleInjectionCurrent) > 1e-12) {
+    std::cerr
+        << "SP SSN idle P/Q injection did not behave as an open circuit.\n";
+    return 1;
+  }
   if (std::abs(ssnR.admittanceAt(omega) - expectedR) > tolerance ||
       std::abs(ssnL.admittanceAt(omega) - expectedL) > tolerance ||
       std::abs(ssnC.admittanceAt(omega) - expectedC) > tolerance) {
