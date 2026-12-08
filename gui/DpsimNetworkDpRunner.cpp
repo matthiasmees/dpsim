@@ -102,10 +102,20 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
                      SimulationEventSupport::supportsMechanicalPowerSetpoint(
                          generator.modelKind, QStringLiteral("DP"));
             });
-    if (!supportedConverterSetpoint && !supportedSynchronousGeneratorSetpoint)
+    const bool supportedCurrentSourceSetpoint =
+        event.type == QStringLiteral("setpoint") &&
+        (event.parameter == QStringLiteral("activePowerW") ||
+         event.parameter == QStringLiteral("reactivePowerVar")) &&
+        std::any_of(spec.currentSources.cbegin(), spec.currentSources.cend(),
+                    [&event](const CurrentSourceSpec &source) {
+                      return source.id == event.target && source.controlled;
+                    });
+    if (!supportedConverterSetpoint && !supportedSynchronousGeneratorSetpoint &&
+        !supportedCurrentSourceSetpoint)
       throw std::invalid_argument(
           "Three-phase DP SSN supports switch, impedance-load P/Q, converter "
-          "P/Q, and synchronous-generator mechanical-power events.");
+          "P/Q, controlled current-source P/Q, and synchronous-generator "
+          "mechanical-power events.");
   }
 
   std::vector<DP::SimNode::Ptr> nodes;
@@ -113,6 +123,10 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
     nodes.push_back(DP::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
 
   SystemComponentList components;
+  using CurrentSourceReference =
+      GuiNetworkSimulation::CurrentSourcePowerReferences<
+          DP::Ph3::SSN::CurrentSource>;
+  std::vector<std::shared_ptr<CurrentSourceReference>> currentSourceReferences;
   if (usesNetworkInjection) {
     auto source = DP::Ph3::SSN::TheveninSource::make(
         spec.sourceId.toStdString(), Logger::Level::off);
@@ -153,6 +167,12 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
         {DP::SimNode::GND,
          nodes[GuiNetworkCase::busIndex(spec, currentSourceSpec.bus)]});
     components.push_back(currentSource);
+    if (currentSourceSpec.controlled)
+      currentSourceReferences.push_back(
+          std::make_shared<CurrentSourceReference>(
+              currentSourceSpec.id.toStdString(), busVoltage, spec.frequency,
+              currentSourceSpec.activePower, currentSourceSpec.reactivePower,
+              currentSource));
   }
   std::vector<SimPowerComp<Complex>::Ptr> lines;
   std::vector<SimPowerComp<Complex>::Ptr> resistors;
@@ -722,6 +742,17 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
             GuiNetworkSimulation::addNamedSetpointEvent(
                 simulation, event, stateSpaceGridFollowingConverters,
                 setPowerReference))
+          continue;
+        const auto setCurrentSourceReference =
+            [activePower](const auto &reference, Real value) {
+              if (activePower)
+                reference->setActivePowerReference(value);
+              else
+                reference->setReactivePowerReference(value);
+            };
+        if (GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, currentSourceReferences,
+                setCurrentSourceReference))
           continue;
       }
       if (activePower) {

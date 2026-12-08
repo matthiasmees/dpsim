@@ -87,6 +87,10 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         "The EMT network needs a registered SSN grid source or a "
         "voltage-forming synchronous generator/grid-forming inverter.");
   SystemComponentList components;
+  using CurrentSourceReference =
+      GuiNetworkSimulation::CurrentSourcePowerReferences<
+          EMT::Ph3::SSN::CurrentSource>;
+  std::vector<std::shared_ptr<CurrentSourceReference>> currentSourceReferences;
   if (usesNetworkInjection) {
     auto ssnNetworkSource = EMT::Ph3::SSN::TheveninSource::make(
         spec.sourceId.toStdString(), Logger::Level::off);
@@ -128,6 +132,12 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         {EMT::SimNode::GND,
          nodes[GuiNetworkCase::busIndex(spec, currentSourceSpec.bus)]});
     components.push_back(currentSource);
+    if (currentSourceSpec.controlled)
+      currentSourceReferences.push_back(
+          std::make_shared<CurrentSourceReference>(
+              currentSourceSpec.id.toStdString(), busVoltage, spec.frequency,
+              currentSourceSpec.activePower, currentSourceSpec.reactivePower,
+              currentSource));
   }
   std::vector<SimPowerComp<Real>::Ptr> lines;
   std::vector<SimPowerComp<Real>::Ptr> transformers;
@@ -729,6 +739,17 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
             GuiNetworkSimulation::addNamedSetpointEvent(
                 simulation, event, stateSpaceGridFollowingConverters,
                 setPowerReference))
+          continue;
+        const auto setCurrentSourceReference =
+            [activePower](const auto &reference, Real value) {
+              if (activePower)
+                reference->setActivePowerReference(value);
+              else
+                reference->setReactivePowerReference(value);
+            };
+        if (GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, currentSourceReferences,
+                setCurrentSourceReference))
           continue;
       }
       if (activePower) {

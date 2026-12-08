@@ -212,11 +212,21 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
           event.parameter == QStringLiteral("activePowerW") &&
           synchronousGenerator != spec.generators.cend())
         continue;
+      const auto controlledCurrentSource =
+          std::find_if(spec.currentSources.cbegin(), spec.currentSources.cend(),
+                       [&event](const CurrentSourceSpec &item) {
+                         return item.id == event.target && item.controlled;
+                       });
+      if (event.type == QStringLiteral("setpoint") &&
+          controlledCurrentSource != spec.currentSources.cend() &&
+          (event.parameter == QStringLiteral("activePowerW") ||
+           event.parameter == QStringLiteral("reactivePowerVar")))
+        continue;
       throw std::invalid_argument(
           "This EMT event is not supported by the registered SSN models. "
-          "Use a switch event or an active/reactive power setpoint event on "
-          "a supported converter, or a mechanical-power setpoint on an SSN "
-          "synchronous generator.");
+          "Use a switch event or active/reactive power setpoints on a "
+          "supported converter or controlled current source, or a "
+          "mechanical-power setpoint on an SSN synchronous generator.");
     }
   }
 }

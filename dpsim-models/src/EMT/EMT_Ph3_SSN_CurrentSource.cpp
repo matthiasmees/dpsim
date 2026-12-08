@@ -8,6 +8,12 @@
 
 using namespace CPS;
 
+Bool EMT::Ph3::SSN::CurrentSource::updateComponentParameters() {
+  const Bool changed = mParameterChangePending;
+  mParameterChangePending = false;
+  return changed;
+}
+
 EMT::Ph3::SSN::CurrentSource::CurrentSource(String uid, String name,
                                             Logger::Level logLevel)
     : TwoTerminalVTypeVariableSSNComp(uid, name, logLevel) {}
@@ -26,6 +32,11 @@ void EMT::Ph3::SSN::CurrentSource::setParameters(
     throw std::invalid_argument(
         "SSN current source requires a finite current and positive frequency.");
 
+  const Real previousPhase = std::arg(mPhaseACurrent);
+  const Real nextPhase = std::arg(phaseACurrentPeakEnvelope);
+  Matrix state;
+  if (mInitialized)
+    state = mX->get();
   mPhaseACurrent = phaseACurrentPeakEnvelope;
   mFrequency = frequencyHz;
   mConfigured = true;
@@ -43,6 +54,25 @@ void EMT::Ph3::SSN::CurrentSource::setParameters(
   }
   VTypeVariableSSNComp::setParameters(a, b, c, d, Matrix::Zero(6, 1),
                                       Matrix::Zero(3, 1));
+  if (mInitialized)
+    mParameterChangePending = true;
+  // A controlled source can update its power reference during a simulation.
+  // Rotate the oscillator state by the phasor change so its output remains
+  // continuous at the event instant instead of jumping to a new waveform
+  // phase.
+  if (mInitialized && std::abs(phaseACurrentPeakEnvelope) > 0.0) {
+    const Real phaseDelta = std::remainder(nextPhase - previousPhase, 2.0 * PI);
+    const Real cosine = std::cos(phaseDelta);
+    const Real sine = std::sin(phaseDelta);
+    for (Int phase = 0; phase < 3; ++phase) {
+      const Real oldCosine = state(2 * phase, 0);
+      const Real oldSine = state(2 * phase + 1, 0);
+      state(2 * phase, 0) = oldCosine * cosine - oldSine * sine;
+      state(2 * phase + 1, 0) = oldSine * cosine + oldCosine * sine;
+    }
+  }
+  if (mInitialized)
+    mX->get() = state;
 }
 
 void EMT::Ph3::SSN::CurrentSource::initializeFromNodesAndTerminals(
@@ -61,6 +91,7 @@ void EMT::Ph3::SSN::CurrentSource::initializeFromNodesAndTerminals(
     state(2 * phase + 1, 0) = std::sin(phaseAngle + shift);
   }
   mX->get() = state;
+  mInitialized = true;
   *mIntfVoltageValue = initialVoltage.real();
   updateComponentParameters();
   *mIntfCurrentValue = mC * state + mD * (*mIntfVoltageValue) + outputOffset();

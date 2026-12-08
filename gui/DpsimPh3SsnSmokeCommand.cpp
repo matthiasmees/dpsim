@@ -551,7 +551,9 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
        QVariantMap{{QStringLiteral("currentRms"), true}}}};
   try {
     const auto run = [&configuration](const QString &domain,
-                                      bool controlled = false) {
+                                      bool controlled = false,
+                                      bool withSetpoint = false,
+                                      bool withReactiveSetpoint = false) {
       QVariantMap testConfiguration = configuration;
       QVariantList sources =
           testConfiguration.value(QStringLiteral("currentSources")).toList();
@@ -559,6 +561,27 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
       source.insert(QStringLiteral("controlled"), controlled);
       sources.front() = source;
       testConfiguration.insert(QStringLiteral("currentSources"), sources);
+      if (withSetpoint)
+        testConfiguration.insert(
+            QStringLiteral("events"),
+            QVariantList{QVariantMap{
+                {QStringLiteral("type"), QStringLiteral("setpoint")},
+                {QStringLiteral("target"),
+                 QStringLiteral("current-source-ssn")},
+                {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+                {QStringLiteral("timeSeconds"), 0.01},
+                {QStringLiteral("value"), 1500.0}}});
+      if (withReactiveSetpoint) {
+        QVariantList events =
+            testConfiguration.value(QStringLiteral("events")).toList();
+        events.push_back(QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("setpoint")},
+            {QStringLiteral("target"), QStringLiteral("current-source-ssn")},
+            {QStringLiteral("parameter"), QStringLiteral("reactivePowerVar")},
+            {QStringLiteral("timeSeconds"), 0.015},
+            {QStringLiteral("value"), 1000.0}});
+        testConfiguration.insert(QStringLiteral("events"), events);
+      }
       return DpsimSimulationAdapter{}.run(
           domain, QStringLiteral("slack-piline-load"), testConfiguration,
           std::make_shared<std::atomic_bool>(false));
@@ -612,6 +635,17 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
                                                QStringLiteral("DP controlled"));
     const double controlledEmtRms = findCurrent(
         run(QStringLiteral("EMT"), true), QStringLiteral("EMT controlled"));
+    const double controlledDpSetpointRms = findCurrent(
+        run(QStringLiteral("DP"), true, true), QStringLiteral("DP controlled"));
+    const double controlledEmtSetpointRms =
+        findCurrent(run(QStringLiteral("EMT"), true, true),
+                    QStringLiteral("EMT controlled"));
+    const double controlledDpReactiveSetpointRms =
+        findCurrent(run(QStringLiteral("DP"), true, true, true),
+                    QStringLiteral("DP controlled"));
+    const double controlledEmtReactiveSetpointRms =
+        findCurrent(run(QStringLiteral("EMT"), true, true, true),
+                    QStringLiteral("EMT controlled"));
     const double expectedThreePhaseRms = std::hypot(500.0, 100.0) / 400.0;
     const double relativeError =
         std::abs(dpRms - emtRms) / std::max({1.0, dpRms, emtRms});
@@ -625,18 +659,34 @@ int runDpsimPh3SsnCurrentSourceSmoke() {
             0.02 ||
         std::abs(controlledEmtRms - expectedThreePhaseRms) /
                 expectedThreePhaseRms >
-            0.02)
+            0.02 ||
+        controlledDpSetpointRms < controlledDpRms * 1.15 ||
+        controlledEmtSetpointRms < controlledEmtRms * 1.15 ||
+        controlledDpReactiveSetpointRms < controlledDpSetpointRms * 1.04 ||
+        controlledEmtReactiveSetpointRms < controlledEmtSetpointRms * 1.04)
       throw std::runtime_error(
-          QStringLiteral("DP/EMT SSN source RMS mismatch: %1 A / %2 A, "
-                         "expected %3 A.")
+          QStringLiteral("DP/EMT SSN source RMS mismatch or controlled "
+                         "P/Q setpoint was ignored: %1 A / %2 A, expected "
+                         "%3 A; controlled baseline %4 A / %5 A, P step "
+                         "%6 A / %7 A, P/Q steps %8 A / %9 A.")
               .arg(dpRms)
               .arg(emtRms)
               .arg(expectedThreePhaseRms)
+              .arg(controlledDpRms)
+              .arg(controlledEmtRms)
+              .arg(controlledDpSetpointRms)
+              .arg(controlledEmtSetpointRms)
+              .arg(controlledDpReactiveSetpointRms)
+              .arg(controlledEmtReactiveSetpointRms)
               .toStdString());
     std::cout << "DP and EMT SSN three-phase current-source and controlled "
                  "current-source RMS checks passed ("
-              << dpRms << " A / " << emtRms << " A; controlled "
-              << controlledDpRms << " A / " << controlledEmtRms << " A).\n";
+              << dpRms << " A / " << emtRms << " A; controlled baseline "
+              << controlledDpRms << " A / " << controlledEmtRms
+              << " A; after P step " << controlledDpSetpointRms << " A / "
+              << controlledEmtSetpointRms << " A; after P/Q steps "
+              << controlledDpReactiveSetpointRms << " A / "
+              << controlledEmtReactiveSetpointRms << " A).\n";
     return EXIT_SUCCESS;
   } catch (const std::exception &error) {
     std::cerr << "DP/EMT SSN current-source check failed: " << error.what()

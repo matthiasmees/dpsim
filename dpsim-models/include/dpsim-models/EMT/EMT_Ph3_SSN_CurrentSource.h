@@ -23,12 +23,14 @@ public:
   void initializeFromNodesAndTerminals(Real frequency) override;
 
 protected:
-  Bool updateComponentParameters() override { return false; }
+  Bool updateComponentParameters() override;
 
 private:
   Complex mPhaseACurrent = Complex(0.0, 0.0);
   Real mFrequency = 0.0;
   Bool mConfigured = false;
+  Bool mInitialized = false;
+  Bool mParameterChangePending = false;
 };
 
 } // namespace CPS::EMT::Ph3::SSN
