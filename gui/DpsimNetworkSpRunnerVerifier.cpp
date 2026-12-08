@@ -131,12 +131,46 @@ int verifyDpsimNetworkSpRunner() {
           << "SP controlled current-source operating-point check failed.\n";
       return 1;
     }
+
+    GuiNetworkCase::CaseSpec inverterSpec;
+    inverterSpec.buses.push_back(
+        {QStringLiteral("bus"), QStringLiteral("Bus 1"), 0.5, 0.5, 230.0});
+    inverterSpec.sourceBus = QStringLiteral("bus");
+    inverterSpec.sourceId = QStringLiteral("source");
+    inverterSpec.voltage = 230.0;
+    inverterSpec.sourceResistance = 0.35;
+    inverterSpec.generators.push_back({QStringLiteral("inverter"),
+                                       QStringLiteral("bus"),
+                                       20000.0,
+                                       10000.0,
+                                       0.0,
+                                       230.0,
+                                       QStringLiteral("vsi-state-space"),
+                                       {},
+                                       QStringLiteral("State-space inverter")});
+    if (componentModelForDomain(QStringLiteral("vsi-state-space"),
+                                QStringLiteral("SP")) !=
+        QStringLiteral("SP::Ph1::SSN::PQInjection")) {
+      std::cerr << "SP state-space inverter SSN registry mapping failed.\n";
+      return 1;
+    }
+    const QVariantMap inverterResult =
+        GuiNetworkSp::run(inverterSpec, output.path(),
+                          QStringLiteral("SP_SSNINVERTER_VALIDATION"));
+    const QVariantList inverterVoltages =
+        inverterResult.value(QStringLiteral("voltagePu")).toList();
+    if (inverterVoltages.size() != 1 ||
+        std::abs(inverterVoltages.first().toDouble() -
+                 expectedCurrentSourceVoltage) > 1e-8) {
+      std::cerr << "SP SSN inverter operating-point check failed.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "SP SSN runner threw: " << error.what() << '\n';
     return 1;
   }
 
-  std::cout << "SP single-phase SSN runner source/shunt/pi-line/current-source "
-               "validation passed.\n";
+  std::cout << "SP single-phase SSN runner source/shunt/pi-line/current-source/"
+               "inverter validation passed.\n";
   return 0;
 }

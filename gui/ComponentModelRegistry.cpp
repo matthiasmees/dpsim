@@ -222,7 +222,9 @@ Mapping mappingFor(const QString &kind) {
             "DP::Ph3::AvVoltSourceInverterStateSpace",
             "EMT::Ph3::AvVoltSourceInverterStateSpace",
             "Converters",
-            false};
+            false,
+            "",
+            "SP::Ph1::SSN::PQInjection"};
   if (kind.contains(QStringLiteral("switch"), Qt::CaseInsensitive))
     return {"Switch",
             "SP::Ph1::PiLine",
