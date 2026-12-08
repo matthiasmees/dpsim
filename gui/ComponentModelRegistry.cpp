@@ -248,7 +248,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("switch"),
             "",
             "SP::Ph1::SSN::Switch",
-            "EMT::DC::SSN::Switch"};
+            "EMT::DC::SSN::Switch",
+            "DP::DC::SSN::Switch"};
   if (kind.contains(QStringLiteral("resistor"), Qt::CaseInsensitive) ||
       kind == QStringLiteral("shunt"))
     return {"Resistor",

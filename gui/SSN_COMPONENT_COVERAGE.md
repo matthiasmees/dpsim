@@ -311,14 +311,16 @@ The GUI runner verifier changes a controlled source and closes a bypass
 mid-run, then checks the resulting analytical load-bus operating point. The ideal
 DC voltage-source class remains non-SSN. A separate `DP-DC` scalar SSN path now
 registers a finite-resistance Thevenin source, current source, resistor,
-capacitor, inductor, and constant-power load. DP DC PiLines are assembled from
-series R-L branches and endpoint shunt C/G primitives, with the same network
-configuration and DC palette tint used by EMT DC. The focused component test
+capacitor, inductor, constant-power load, and variable-conductance switch. DP
+DC PiLines are assembled from series R-L branches and endpoint shunt C/G
+primitives, with the same network configuration and DC palette tint used by
+EMT DC. The focused component test
 checks analytic source/load, source/resistor, current-source/resistor, and RL
 operating points (including parity with the legacy DP source/resistor circuit).
 The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
 scalar log parsing, the final operating voltage, and a measured active-power
-trace from a constant-power load. Canvas network translation now honors a
-requested plot bus when it exists instead of always selecting the slack bus.
-DP DC event, switch, transformer, and generator models are not yet exposed.
-Broader example/CIM migration remains open.
+trace from a constant-power load; it also compares open and closed switch
+states. Canvas network translation now honors a requested plot bus when it
+exists instead of always selecting the slack bus. DP DC events, transformers,
+and generator models are not yet exposed. Broader example/CIM migration
+remains open.

@@ -93,7 +93,15 @@ int verifyDpsimNetworkDcDpRunner() {
                       {QStringLiteral("connections"),
                        QVariantList{QStringLiteral("bus2"), QString{}}},
                       {QStringLiteral("parameters"),
-                       QVariantMap{{QStringLiteral("resistanceOhm"), 20.0}}}}});
+                       QVariantMap{{QStringLiteral("resistanceOhm"), 20.0}}}},
+          QVariantMap{{QStringLiteral("id"), QStringLiteral("switch")},
+                      {QStringLiteral("kind"), QStringLiteral("switch")},
+                      {QStringLiteral("connections"),
+                       QVariantList{QStringLiteral("bus2"), QString{}}},
+                      {QStringLiteral("parameters"),
+                       QVariantMap{{QStringLiteral("openResistanceOhm"), 1e6},
+                                   {QStringLiteral("closedResistanceOhm"), 0.1},
+                                   {QStringLiteral("closed"), false}}}}});
   const bool mappingsValid =
       componentModelForDomain(QStringLiteral("network-injection"),
                               QStringLiteral("DP-DC")) ==
@@ -112,7 +120,10 @@ int verifyDpsimNetworkDcDpRunner() {
           QStringLiteral("DP::DC::SSN::Inductor") &&
       componentModelForDomain(QStringLiteral("pq-load"),
                               QStringLiteral("DP-DC")) ==
-          QStringLiteral("DP::DC::SSN::ConstantPowerLoad");
+          QStringLiteral("DP::DC::SSN::ConstantPowerLoad") &&
+      componentModelForDomain(QStringLiteral("switch"),
+                              QStringLiteral("DP-DC")) ==
+          QStringLiteral("DP::DC::SSN::Switch");
   if (!mappingsValid) {
     std::cerr << "DP DC SSN palette mapping validation failed.\n";
     return 1;
@@ -224,10 +235,63 @@ int verifyDpsimNetworkDcDpRunner() {
                 << ".\n";
       return 1;
     }
+
+    QVariantMap closedCanvasConfiguration = canvasConfiguration;
+    QVariantList closedComponents =
+        closedCanvasConfiguration.value(QStringLiteral("emt3Components"))
+            .toList();
+    for (QVariant &entry : closedComponents) {
+      QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("id")).toString() !=
+          QStringLiteral("switch"))
+        continue;
+      QVariantMap parameters =
+          component.value(QStringLiteral("parameters")).toMap();
+      parameters.insert(QStringLiteral("closed"), true);
+      component.insert(QStringLiteral("parameters"), parameters);
+      entry = component;
+    }
+    closedCanvasConfiguration.insert(QStringLiteral("emt3Components"),
+                                     closedComponents);
+    const auto closedPreflight = GuiSimulationPreflight::prepare(
+        QStringLiteral("DP-DC"), QStringLiteral("emt3-canvas"),
+        closedCanvasConfiguration,
+        closedCanvasConfiguration.value(QStringLiteral("guiLoggingOptions"))
+            .toMap());
+    if (!closedPreflight.errors.isEmpty()) {
+      std::cerr
+          << "Closed DP DC switch preflight failed: "
+          << closedPreflight.errors.join(QStringLiteral("; ")).toStdString()
+          << '\n';
+      return 1;
+    }
+    const auto closedNetwork =
+        closedPreflight.configuration
+            .value(QStringLiteral("_canvasNetworkConfiguration"))
+            .toMap();
+    const auto closedSpec = GuiNetworkCase::parse(closedNetwork);
+    const QVariantMap closedResult = GuiNetworkDcDpRunner::run(
+        closedSpec, output.path(), QStringLiteral("DP_DC_SWITCH_CLOSED"), {},
+        {});
+    const QVariantList closedVoltage =
+        closedResult.value(QStringLiteral("voltage")).toList();
+    if (closedVoltage.isEmpty() ||
+        !std::isfinite(closedVoltage.last().toDouble()) ||
+        closedVoltage.last().toDouble() >= voltages.last().toDouble() - 5.0) {
+      std::cerr << "DP DC SSN switch did not reduce load-bus voltage when "
+                   "closed. Open/closed final voltage: "
+                << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
+                << " / "
+                << (closedVoltage.isEmpty() ? -1.0
+                                            : closedVoltage.last().toDouble())
+                << " V.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "DP DC runner threw: " << error.what() << '\n';
     return 1;
   }
-  std::cout << "DP DC SSN source/PiLine/resistor runner validation passed.\n";
+  std::cout
+      << "DP DC SSN source/PiLine/load/switch runner validation passed.\n";
   return 0;
 }

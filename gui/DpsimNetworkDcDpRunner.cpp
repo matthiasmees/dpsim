@@ -11,6 +11,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_CurrentSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
+#include <dpsim-models/DP/DP_DC_SSN_Switch.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
 
 #include <QDir>
@@ -30,11 +31,11 @@ void validate(const CaseSpec &spec) {
     throw std::invalid_argument(
         "DP DC currently requires a registered SSN Thevenin source.");
   if (!spec.transformers.empty() || !spec.generators.empty() ||
-      !spec.switches.empty() || !spec.events.empty())
+      !spec.events.empty())
     throw std::invalid_argument(
         "DP DC currently supports a Thevenin source, PiLines, PQ loads, "
-        "current sources, resistors, capacitors, inductors, and conductance "
-        "shunts; transformers, generators, switches, and events are not "
+        "current sources, resistors, capacitors, inductors, switches, and "
+        "conductance shunts; transformers, generators, and events are not "
         "available yet.");
   for (const auto &load : spec.loads)
     if (load.modelKind != QStringLiteral("pq-load"))
@@ -144,6 +145,20 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->connect({from, to});
     components.push_back(item);
     resistors.push_back(item);
+  }
+  for (const auto &switchSpec : spec.switches) {
+    auto item = DP::DC::SSN::Switch::make(switchSpec.id.toStdString(),
+                                          Logger::Level::off);
+    item->setParameters(switchSpec.openResistance, switchSpec.closedResistance,
+                        switchSpec.closed);
+    const auto from =
+        switchSpec.from.isEmpty() ? DP::SimNode::GND : nodeAt(switchSpec.from);
+    const auto to =
+        switchSpec.to.isEmpty() ? DP::SimNode::GND : nodeAt(switchSpec.to);
+    if (from == DP::SimNode::GND && to == DP::SimNode::GND)
+      throw std::invalid_argument("A DP DC switch must connect to a bus.");
+    item->connect({from, to});
+    components.push_back(item);
   }
   for (const auto &currentSourceSpec : spec.currentSources) {
     const std::size_t index = busIndex(spec, currentSourceSpec.bus);
