@@ -990,6 +990,53 @@ int runCanvasMultiDomainSmoke() {
       throw std::runtime_error(
           "Power flow did not converge with a grid-forming inverter slack "
           "and no network injection.");
+
+    QVariantMap gfmPvCanvas = generatorReferenceCanvas;
+    QVariantList gfmPvComponents =
+        gfmPvCanvas.value(QStringLiteral("emt3Components")).toList();
+    gfmPvComponents[0] = component(
+        QStringLiteral("pv_grid_source"), QStringLiteral("voltage-source"),
+        {QStringLiteral("ref_bus")}, {{QStringLiteral("voltageV"), 400.0}});
+    gfmPvComponents.push_back(
+        component(QStringLiteral("pv_gfm"), QStringLiteral("ssn-gfm"),
+                  {QStringLiteral("load_bus")},
+                  {{QStringLiteral("ratedApparentPowerVA"), 100e3},
+                   {QStringLiteral("activePowerW"), 4e3},
+                   {QStringLiteral("reactivePowerVar"), 0.0},
+                   {QStringLiteral("voltageV"), 420.0}}));
+    gfmPvCanvas.insert(QStringLiteral("emt3Components"), gfmPvComponents);
+    const QVariantMap gfmPvTranslation =
+        DpsimCanvasNetworkAdapter::toNetworkConfiguration(gfmPvCanvas);
+    const QVariantMap gfmPvConfiguration =
+        gfmPvTranslation.value(QStringLiteral("configuration")).toMap();
+    const QVariantList gfmPvGenerators =
+        gfmPvConfiguration.value(QStringLiteral("generators")).toList();
+    const auto gfmPvEntry = std::find_if(
+        gfmPvGenerators.cbegin(), gfmPvGenerators.cend(),
+        [](const QVariant &entry) {
+          return entry.toMap().value(QStringLiteral("id")).toString() ==
+                 QStringLiteral("pv_gfm");
+        });
+    if (!gfmPvTranslation.value(QStringLiteral("errors"))
+             .toStringList()
+             .isEmpty() ||
+        gfmPvEntry == gfmPvGenerators.cend() ||
+        gfmPvEntry->toMap()
+            .value(QStringLiteral("modelParameters"))
+            .toMap()
+            .contains(QStringLiteral("powerFlowRole")))
+      throw std::runtime_error(
+          "Canvas PF translation did not preserve the default GFM PV role.");
+    const QVariantMap gfmPvResult =
+        runner.run(QStringLiteral("PF"), gfmPvConfiguration);
+    const QVariantList gfmPvVoltages =
+        gfmPvResult.value(QStringLiteral("voltagePu")).toList();
+    if (!gfmPvResult.value(QStringLiteral("converged")).toBool() ||
+        gfmPvVoltages.size() != 2 ||
+        std::abs(gfmPvVoltages[1].toDouble() - 1.05) > 1e-3)
+      throw std::runtime_error(
+          "Power flow did not hold the grid-forming inverter at its PV "
+          "voltage setpoint.");
     const QVariantMap sourceFreeGfmDp =
         runner.run(QStringLiteral("DP"), sourceFreeGfmPfConfiguration);
     const QVariantMap sourceFreeGfmEmt =
