@@ -8,13 +8,16 @@ RMS signals and measured active/reactive power; 11 support profiles imported
 and laid out as canvas-only archives because they do not contain a standalone
 simulation network. The 6,051-bus RealGrid case passed all four simulation
 modes. Sparse matrix row capacity reservation was added to the direct MNA
-solver to avoid repeated compressed-row insertions. A second optimization adds
-two-terminal SP SSN current-source stamps directly to their connected nodes
-instead of accumulating full network-sized vectors. The SP model library and
-focused primitive validation executable rebuild and pass with that compact
-path. It has not yet been rerun across the full CIM archive suite. The normal
-full-order VBR synchronous-generator SSN counterpart and a broad audit of
-standalone C++ examples remain open; the Dock app has not been rebuilt.
+solver to avoid repeated compressed-row insertions. Two-terminal SP SSN current
+stamps now accumulate directly at their connected nodes instead of copying
+full network-sized vectors. After rebuilding the GUI with this path, the
+RealGrid SP run completed in about 61 seconds, compared with about 9 minutes in
+the previous run. The SP primitive validation also passes with the compact
+path. Large sparse matrices now log their dimensions and nonzero count instead
+of formatting every entry, which avoids a second large-network initialization
+cost. The normal full-order VBR synchronous-generator SSN counterpart and a
+broad audit of standalone C++ examples remain open; the Dock app has not been
+rebuilt.
 
 ## Align CIM checks with SSN RMS logging (2026-12-08)
 

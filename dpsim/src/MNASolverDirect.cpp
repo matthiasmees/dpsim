@@ -856,19 +856,37 @@ template <typename VarType> void MnaSolverDirect<VarType>::logSystemMatrices() {
                        Logger::matrixToString(mRightSideVector));
   } else {
     if (mSwitches.size() < 1) {
-      SPDLOG_LOGGER_INFO(mSLog, "System matrix: \n{}",
-                         mSwitchedMatrices[std::bitset<SWITCH_NUM>(0)][0]);
+      const auto &systemMatrix =
+          mSwitchedMatrices[std::bitset<SWITCH_NUM>(0)][0];
+      if (systemMatrix.rows() <= 80)
+        SPDLOG_LOGGER_INFO(mSLog, "System matrix: \n{}", systemMatrix);
+      else
+        SPDLOG_LOGGER_INFO(mSLog, "System matrix: {}x{}, {} nonzero entries",
+                           systemMatrix.rows(), systemMatrix.cols(),
+                           systemMatrix.nonZeros());
     } else {
       SPDLOG_LOGGER_INFO(mSLog, "Initial switch status: {:s}",
                          mCurrentSwitchStatus.to_string());
 
       for (auto sys : mSwitchedMatrices) {
-        SPDLOG_LOGGER_INFO(mSLog, "Switching System matrix {:s} \n{:s}",
-                           sys.first.to_string(),
-                           Logger::matrixToString(sys.second[0]));
+        const auto &systemMatrix = sys.second[0];
+        if (systemMatrix.rows() <= 80)
+          SPDLOG_LOGGER_INFO(mSLog, "Switching System matrix {:s} \n{:s}",
+                             sys.first.to_string(),
+                             Logger::matrixToString(systemMatrix));
+        else
+          SPDLOG_LOGGER_INFO(mSLog,
+                             "Switching system matrix {:s}: {}x{}, {} "
+                             "nonzero entries",
+                             sys.first.to_string(), systemMatrix.rows(),
+                             systemMatrix.cols(), systemMatrix.nonZeros());
       }
     }
-    SPDLOG_LOGGER_INFO(mSLog, "Right side vector: \n{}", mRightSideVector);
+    if (mRightSideVector.rows() <= 80)
+      SPDLOG_LOGGER_INFO(mSLog, "Right side vector: \n{}", mRightSideVector);
+    else
+      SPDLOG_LOGGER_INFO(mSLog, "Right side vector: {}x{}",
+                         mRightSideVector.rows(), mRightSideVector.cols());
   }
 }
 
