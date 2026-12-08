@@ -408,11 +408,15 @@ range. The SP primitive suite, SP runner integration suite, DP-DC component
 suite, EMT-DC component suite, SSN-only canvas multidomain smoke, and analytic
 DP generator/EMT governor Jacobian checks also pass on the current GUI build.
 The CIM importer now preserves each synchronous machine's imported voltage
-target (from `targetUpcc`, or `ratedU` when no explicit target is present)
-instead of replacing it with the voltage-zone base. This corrected IEEE39 bus
-36 and IEEE118 bus 76 from 1.0 pu to their reference targets, and all three
-IEEE9/39/118 MATPOWER PF reference checks now pass. CIM import and PF-initialized
-DP/EMT checks also pass for all three cases after this change.
+target (`targetUpcc`, a linked voltage `RegulatingControl.targetValue`, or
+`ratedU`) instead of replacing it with the voltage-zone base. If the CIM
+profile supplies none of those values, the connected zone base provides a
+valid 1 pu fallback. This corrected IEEE39 bus 36 and IEEE118 bus 76 from 1.0 pu
+to their reference targets, and all three IEEE9/39/118 MATPOWER PF reference
+checks now pass. CIM import and PF-initialized DP/EMT checks also pass for all
+three cases after this change. The full ENTSO-E archive sweep passes all 51
+runnable profiles across PF, SP, DP, EMT, and logging, with 11 support-only
+profiles imported and laid out (62 archives scanned).
 The blank-canvas EMT smoke exposed duplicate registrations of shared task
 objects in the scheduler input. `Scheduler::resolveDeps` now keeps one entry
 per task pointer before constructing dependency edges, preventing false cycle

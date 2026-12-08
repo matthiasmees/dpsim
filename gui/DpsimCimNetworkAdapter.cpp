@@ -3,6 +3,7 @@
 #include "DpsimCimProfileAssessment.h"
 #include "DpsimCimRdfReader.h"
 
+#include <QMetaType>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -337,6 +338,36 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
   auto cimApparentPowerVA = [](double value) {
     return value > 0 && value <= 1e6 ? value * 1e6 : value;
   };
+  QMap<QString, double> regulatingVoltageTargetsByMachine;
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type.compare(QStringLiteral("RegulatingControl"),
+                         Qt::CaseInsensitive) != 0)
+      continue;
+    const QVariantMap &fields = objectFields.value(it.key());
+    const QString mode =
+        fields.value(QStringLiteral("mode")).toString().trimmed();
+    if (!mode.isEmpty() &&
+        !mode.contains(QStringLiteral("voltage"), Qt::CaseInsensitive))
+      continue;
+    const double targetVoltage =
+        numeric(fields, {QStringLiteral("targetValue")});
+    if (!std::isfinite(targetVoltage) || targetVoltage <= 0.0)
+      continue;
+    const QVariant regulatedEquipment =
+        fields.value(QStringLiteral("RegulatingCondEq"));
+    QVariantList equipmentIds;
+    if (regulatedEquipment.metaType().id() == QMetaType::QVariantList)
+      equipmentIds = regulatedEquipment.toList();
+    else if (regulatedEquipment.isValid())
+      equipmentIds.push_back(regulatedEquipment);
+    for (const QVariant &equipmentValue : equipmentIds) {
+      QString equipmentId = equipmentValue.toString().trimmed();
+      if (equipmentId.startsWith(QLatin1Char('#')))
+        equipmentId.remove(0, 1);
+      if (!equipmentId.isEmpty())
+        regulatingVoltageTargetsByMachine.insert(equipmentId, targetVoltage);
+    }
+  }
   auto cgmesFields = [&names, &mrids](const QString &id) {
     return QVariantMap{{QStringLiteral("cgmesMRID"), mrids.value(id, id)},
                        {QStringLiteral("cgmesOriginalName"), names.value(id)}};
@@ -540,9 +571,14 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       const double reactive = cimPowerW(
           valueOf(it.key(), {QStringLiteral("q"), QStringLiteral("targetQpcc"),
                              QStringLiteral("targetQ")}));
-      const double voltage = cimVoltageV(valueOf(
-          it.key(), {QStringLiteral("targetUpcc"), QStringLiteral("ratedU")},
-          nominalVoltageForNode(connected.first())));
+      double voltageTarget = valueOf(it.key(), {QStringLiteral("targetUpcc")});
+      if (!(std::isfinite(voltageTarget) && voltageTarget > 0.0))
+        voltageTarget = regulatingVoltageTargetsByMachine.value(it.key());
+      if (!(std::isfinite(voltageTarget) && voltageTarget > 0.0))
+        voltageTarget = valueOf(it.key(), {QStringLiteral("ratedU")});
+      const double voltage = std::isfinite(voltageTarget) && voltageTarget > 0.0
+                                 ? cimVoltageV(voltageTarget)
+                                 : 0.0;
       const double activeSetpoint = std::max(0.0, -active);
       const double apparentSetpoint = std::hypot(activeSetpoint, reactive);
       CimMachine machine;
@@ -828,9 +864,15 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                    bus.value(QStringLiteral("nominalVoltageV")).toDouble()));
     busValue = bus;
   }
-  // `machine.voltage` is the CIM voltage target (targetUpcc when available,
-  // otherwise ratedU). Keep it as the PV setpoint. The network-zone nominal
-  // voltage is the per-unit base, not a replacement for the machine target.
+  // `machine.voltage` is the CIM voltage target (targetUpcc, voltage control
+  // target, or ratedU). Keep it as the PV setpoint. Only fill a missing target
+  // from the connected zone base; the base is not a replacement for a target.
+  for (CimMachine &machine : machines) {
+    if (std::isfinite(machine.voltage) && machine.voltage > 0.0)
+      continue;
+    machine.voltage = nominalVoltageByZone.value(
+        findZone(machine.bus), nominalVoltageForNode(machine.bus));
+  }
   for (QVariant &transformerValue : transformers) {
     QVariantMap transformer = transformerValue.toMap();
     const QString from = transformer.value(QStringLiteral("from")).toString();
