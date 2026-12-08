@@ -345,6 +345,11 @@ bus when it exists instead of always selecting the slack bus. DP DC transformer
 and generator models are not yet exposed. Broader example/CIM migration
 remains open.
 
+The shared network-case validator now permits a zero series inductance for a
+line. This matches the DC SSN PiLine model, which omits its inductor and virtual
+node in that case. The DP DC runner verifier covers a pure-resistance line
+against its analytic steady-state operating point.
+
 ## Ph3 SSN current-source regression
 
 The focused GUI runner fixture assembles the current-source SSN implementations

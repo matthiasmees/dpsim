@@ -83,7 +83,7 @@ void validate(CaseSpec &spec) {
         !busIndex.count(line.from) || !busIndex.count(line.to) ||
         line.from == line.to || !std::isfinite(line.resistance) ||
         line.resistance <= 0 || line.resistance > 1000 ||
-        !std::isfinite(line.inductance) || line.inductance <= 0 ||
+        !std::isfinite(line.inductance) || line.inductance < 0 ||
         line.inductance > 1000 || !std::isfinite(line.capacitance) ||
         line.capacitance < 0 || line.capacitance > 1 ||
         !std::isfinite(line.conductance) || line.conductance < 0 ||

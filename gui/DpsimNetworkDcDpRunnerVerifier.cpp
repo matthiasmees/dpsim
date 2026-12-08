@@ -150,6 +150,36 @@ int verifyDpsimNetworkDcDpRunner() {
                 << " V.\n";
       return 1;
     }
+
+    // A DC PiLine may be purely resistive; the SSN composite omits the
+    // inductor and its virtual node when L=0. Keep the case validator aligned
+    // with that model capability and verify the assembled runner path.
+    QVariantMap resistiveLineConfiguration = configuration;
+    QVariantMap resistiveLine =
+        resistiveLineConfiguration.value(QStringLiteral("lines"))
+            .toList()
+            .front()
+            .toMap();
+    resistiveLine.insert(QStringLiteral("inductanceH"), 0.0);
+    resistiveLine.insert(QStringLiteral("capacitanceF"), 0.0);
+    resistiveLineConfiguration.insert(QStringLiteral("lines"),
+                                      QVariantList{resistiveLine});
+    const auto resistiveLineSpec =
+        GuiNetworkCase::parse(resistiveLineConfiguration);
+    const QVariantMap resistiveLineResult = GuiNetworkDcDpRunner::run(
+        resistiveLineSpec, output.path(),
+        QStringLiteral("DP_DC_RESISTIVE_LINE_VALIDATION"), {}, {});
+    const QVariantList resistiveLineVoltage =
+        resistiveLineResult.value(QStringLiteral("voltage")).toList();
+    if (resistiveLineVoltage.isEmpty() ||
+        !std::isfinite(resistiveLineVoltage.last().toDouble()) ||
+        std::abs(resistiveLineVoltage.last().toDouble() - expectedVoltage) >
+            0.1) {
+      std::cerr << "DP DC SSN resistive-only line did not converge to its "
+                   "analytic operating point.\n";
+      return 1;
+    }
+
     QVariantMap controlledSourceConfiguration = configuration;
     controlledSourceConfiguration.insert(
         QStringLiteral("currentSources"),
