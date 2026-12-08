@@ -444,6 +444,13 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
     generator->setParametersOperationalPerUnit(
         nominalPower, nominalVoltage, spec.frequency, inertia, resistance,
         xdTransient, xqTransient, xd, xq, td0Transient, tq0Transient, damping);
+    if (parameters.value(QStringLiteral("governorEnabled")).toBool())
+      generator->setGovernorTurbineParameters(
+          parameters.value(QStringLiteral("governorDroop"), 0.05).toDouble(),
+          parameters.value(QStringLiteral("governorTimeConstantSeconds"), 0.2)
+              .toDouble(),
+          parameters.value(QStringLiteral("turbineTimeConstantSeconds"), 0.5)
+              .toDouble());
     const Complex pfVoltage =
         pfNodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]
             ->singleVoltage();

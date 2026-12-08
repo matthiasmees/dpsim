@@ -9,7 +9,8 @@
 
 using namespace CPS;
 namespace {
-constexpr Int kEd = 0, kEq = 1, kOmega = 2, kTheta = 3;
+constexpr Int kEd = 0, kEq = 1, kOmega = 2, kTheta = 3, kGovernor = 4,
+              kTurbine = 5;
 const Complex alpha = std::polar(1., 2. * PI / 3.);
 MatrixComp unpack3(const Matrix &u) {
   MatrixComp v(3, 1);
@@ -29,13 +30,13 @@ Matrix pack3(const MatrixComp &y) {
 
 DP::Ph3::SSN::SynchronGenerator4Order::SynchronGenerator4Order(
     String uid, String name, Logger::Level level)
-    : MixedVTypeVariableSSNComp(uid, name, 4, 0, level),
+    : MixedVTypeVariableSSNComp(uid, name, 6, 0, level),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
       mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
-  **mX = Matrix::Zero(4, 1);
+  **mX = Matrix::Zero(6, 1);
   **mRotorSpeedPu = 1.0;
   **mRotorFrequencyHz = 0.0;
-  setParameters(Matrix::Zero(4, 4), Matrix::Zero(4, 6), Matrix::Zero(6, 4),
+  setParameters(Matrix::Zero(6, 6), Matrix::Zero(6, 6), Matrix::Zero(6, 6),
                 Matrix::Zero(6, 6));
 }
 
@@ -85,10 +86,24 @@ void DP::Ph3::SSN::SynchronGenerator4Order::setMechanicalPowerReferenceW(
   mPm = activePowerW / mNominalPower;
 }
 
+void DP::Ph3::SSN::SynchronGenerator4Order::setGovernorTurbineParameters(
+    Real droop, Real governorTimeConstant, Real turbineTimeConstant) {
+  if (!mConfigured || !std::isfinite(droop) || droop <= 0.0 ||
+      !std::isfinite(governorTimeConstant) || governorTimeConstant <= 0.0 ||
+      !std::isfinite(turbineTimeConstant) || turbineTimeConstant <= 0.0)
+    throw std::invalid_argument(
+        "SSN generator governor/turbine parameters must be finite and "
+        "positive after generator configuration.");
+  mGovernorDroop = droop;
+  mGovernorTime = governorTimeConstant;
+  mTurbineTime = turbineTimeConstant;
+  mGovernorTurbineEnabled = true;
+}
+
 void DP::Ph3::SSN::SynchronGenerator4Order::evaluate(const Matrix &x,
                                                      const Matrix &u, Matrix &f,
                                                      Matrix &y) const {
-  f.setZero(4, 1);
+  f.setZero(6, 1);
   y.resize(6, 1);
   const Complex v =
       (Complex(u(0, 0), u(1, 0)) + alpha * Complex(u(2, 0), u(3, 0)) +
@@ -110,8 +125,16 @@ void DP::Ph3::SSN::SynchronGenerator4Order::evaluate(const Matrix &x,
   f(kEd, 0) = (-(x(kEd, 0) - mEd0) - (mXq - mXqp) * (iq - mIq0)) / mTq0p;
   f(kEq, 0) = (-(x(kEq, 0) - mEq0) + (mXd - mXdp) * (id - mId0)) / mTd0p;
   const Real pe = vd * id + vq * iq;
-  f(kOmega, 0) = (mPm + pe - mDamping * (x(kOmega, 0) - 1.)) / (2. * mH);
+  const Real mechanicalPower = mGovernorTurbineEnabled ? x(kTurbine, 0) : mPm;
+  f(kOmega, 0) =
+      (mechanicalPower + pe - mDamping * (x(kOmega, 0) - 1.)) / (2. * mH);
   f(kTheta, 0) = mOmega * (x(kOmega, 0) - 1.);
+  if (mGovernorTurbineEnabled) {
+    f(kGovernor, 0) =
+        (mPm - (x(kOmega, 0) - 1.) / mGovernorDroop - x(kGovernor, 0)) /
+        mGovernorTime;
+    f(kTurbine, 0) = (x(kGovernor, 0) - x(kTurbine, 0)) / mTurbineTime;
+  }
 }
 
 void DP::Ph3::SSN::SynchronGenerator4Order::linearize(const Matrix &x,
@@ -119,9 +142,9 @@ void DP::Ph3::SSN::SynchronGenerator4Order::linearize(const Matrix &x,
                                                       Matrix &A, Matrix &B,
                                                       Matrix &C,
                                                       Matrix &D) const {
-  A.setZero(4, 4);
-  B.setZero(4, 6);
-  C.setZero(6, 4);
+  A.setZero(6, 6);
+  B.setZero(6, 6);
+  C.setZero(6, 6);
   D.setZero(6, 6);
 
   // Positive-sequence projection and its exact derivatives with respect to
@@ -188,6 +211,13 @@ void DP::Ph3::SSN::SynchronGenerator4Order::linearize(const Matrix &x,
   A(2, 3) =
       powerScale * (vdTheta * id + vd * idTheta + vqTheta * iq + vq * iqTheta);
   A(3, 2) = mOmega;
+  if (mGovernorTurbineEnabled) {
+    A(kOmega, kTurbine) = powerScale;
+    A(kGovernor, kOmega) = -1. / (mGovernorDroop * mGovernorTime);
+    A(kGovernor, kGovernor) = -1. / mGovernorTime;
+    A(kTurbine, kGovernor) = 1. / mTurbineTime;
+    A(kTurbine, kTurbine) = -1. / mTurbineTime;
+  }
 
   for (Int input = 0; input < 6; ++input) {
     const Real idDu = idVd * dVdDu[input] + idVq * dVqDu[input];
@@ -267,6 +297,8 @@ void DP::Ph3::SSN::SynchronGenerator4Order::initializeState(
   mEq0 = (**mX)(kEq, 0);
   mId0 = idq.real();
   mIq0 = idq.imag();
+  (**mX)(kGovernor, 0) = mPm;
+  (**mX)(kTurbine, 0) = mPm;
   (void)phaseVoltage;
 }
 

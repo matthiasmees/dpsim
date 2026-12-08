@@ -34,6 +34,10 @@ public:
                                  Real voltageMagnitudePu, Real voltageAngleRad);
   /// Set the mechanical input power in watts for dynamic simulations.
   void setMechanicalPowerReferenceW(Real activePowerW);
+  /// Enable a first-order droop governor and first-order turbine power lag.
+  /// Droop is per-unit speed per per-unit power; time constants are seconds.
+  void setGovernorTurbineParameters(Real droop, Real governorTimeConstant,
+                                    Real turbineTimeConstant);
   void initializeFromNodesAndTerminals(Real frequency) override;
   Matrix getState() const;
 
@@ -54,11 +58,13 @@ private:
   Real mTd0p = 0., mTq0p = 0., mDamping = 0.;
   Real mPm = 0., mQm = 0., mVpu = 1., mVangle = 0.;
   Real mEd0 = 0., mEq0 = 1., mId0 = 0., mIq0 = 0.;
+  Real mGovernorDroop = 0., mGovernorTime = 0., mTurbineTime = 0.;
+  bool mGovernorTurbineEnabled = false;
   bool mConfigured = false, mInitialValuesConfigured = false;
   const Attribute<Real>::Ptr mRotorSpeedPu;
   const Attribute<Real>::Ptr mRotorFrequencyHz;
   Matrix mPackedVoltage = Matrix::Zero(6, 1);
-  Matrix mEvaluationDerivative = Matrix::Zero(4, 1);
+  Matrix mEvaluationDerivative = Matrix::Zero(6, 1);
   Matrix mEvaluationOutput = Matrix::Zero(6, 1);
 };
 

@@ -35,6 +35,10 @@ public:
                                  Real voltageMagnitudePu, Real voltageAngleRad);
   /// Set the mechanical input power in watts for dynamic simulations.
   void setMechanicalPowerReferenceW(Real activePowerW);
+  /// Enable a first-order droop governor and first-order turbine power lag.
+  /// Droop is per-unit speed per per-unit power; time constants are seconds.
+  void setGovernorTurbineParameters(Real droop, Real governorTimeConstant,
+                                    Real turbineTimeConstant);
   void initializeFromNodesAndTerminals(Real frequency) override;
   Matrix getState() const;
 
@@ -44,7 +48,8 @@ protected:
   void updateLogAttributes(const Matrix &u) const override;
 
 private:
-  void evaluate(const Matrix &x, const Matrix &u, MatrixFixedSize<4, 1> &f,
+  friend class SynchronGenerator4OrderJacobianCheck;
+  void evaluate(const Matrix &x, const Matrix &u, MatrixFixedSize<6, 1> &f,
                 MatrixFixedSize<3, 1> &y) const;
   void linearize(const Matrix &x, const Matrix &u, Matrix &A, Matrix &B,
                  Matrix &C, Matrix &D) const;
@@ -56,12 +61,14 @@ private:
   Real mTd0p = 0., mTq0p = 0., mDamping = 0.;
   Real mPm = 0., mQm = 0., mVpu = 1., mVangle = 0.;
   Real mEd0 = 0., mEq0 = 1., mId0 = 0., mIq0 = 0.;
+  Real mGovernorDroop = 0., mGovernorTime = 0., mTurbineTime = 0.;
+  bool mGovernorTurbineEnabled = false;
   bool mConfigured = false, mInitialValuesConfigured = false;
   const Attribute<Real>::Ptr mRotorSpeedPu;
   const Attribute<Real>::Ptr mRotorFrequencyHz;
-  MatrixFixedSize<4, 1> mEvaluationF = MatrixFixedSize<4, 1>::Zero();
+  MatrixFixedSize<6, 1> mEvaluationF = MatrixFixedSize<6, 1>::Zero();
   MatrixFixedSize<3, 1> mEvaluationY = MatrixFixedSize<3, 1>::Zero();
-  Matrix mStateOffset = Matrix::Zero(4, 1);
+  Matrix mStateOffset = Matrix::Zero(6, 1);
   Matrix mOutputOffset = Matrix::Zero(3, 1);
 };
 

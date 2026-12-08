@@ -87,6 +87,26 @@ QString generate(const DpsimEmt3CaseModel::Network &network, double frequency) {
                        .arg(number(tq0Transient))
                        .arg(number(damping));
       source += parameters;
+      if (generator.parameters.value(QStringLiteral("governorEnabled"))
+              .toBool()) {
+        source +=
+            QStringLiteral(
+                "  %1EMT->setGovernorTurbineParameters(%2, %3, %4);\n")
+                .arg(variable)
+                .arg(number(generator.parameters
+                                .value(QStringLiteral("governorDroop"), 0.05)
+                                .toDouble()))
+                .arg(number(
+                    generator.parameters
+                        .value(QStringLiteral("governorTimeConstantSeconds"),
+                               0.2)
+                        .toDouble()))
+                .arg(number(
+                    generator.parameters
+                        .value(QStringLiteral("turbineTimeConstantSeconds"),
+                               0.5)
+                        .toDouble()));
+      }
       QString initialValues = QStringLiteral(
           "  %1EMT->setPowerflowInitialValues(%1SolvedPower.real() / %2, "
           "%1SolvedPower.imag() / %2,\n"

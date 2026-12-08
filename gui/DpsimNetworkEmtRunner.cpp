@@ -478,6 +478,13 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
           parameters.value(QStringLiteral("tq0TransientSeconds"), 0.4)
               .toDouble(),
           parameters.value(QStringLiteral("dampingPu"), 1.0).toDouble());
+      if (parameters.value(QStringLiteral("governorEnabled")).toBool())
+        component->setGovernorTurbineParameters(
+            parameters.value(QStringLiteral("governorDroop"), 0.05).toDouble(),
+            parameters.value(QStringLiteral("governorTimeConstantSeconds"), 0.2)
+                .toDouble(),
+            parameters.value(QStringLiteral("turbineTimeConstantSeconds"), 0.5)
+                .toDouble());
       const auto pfGenerator =
           powerFlowGenerators.find(generator.id.toStdString());
       if (pfGenerator == powerFlowGenerators.end())

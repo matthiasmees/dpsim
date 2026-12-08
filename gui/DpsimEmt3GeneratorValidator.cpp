@@ -106,6 +106,27 @@ bool DpsimEmt3GeneratorValidator::validate(
                     "transient/synchronous reactances and time constants, "
                     "plus non-negative resistance and damping.")
                     .arg(component.id);
+    if (component.parameters.value(QStringLiteral("governorEnabled"), false)
+            .toBool()) {
+      const double droop =
+          component.parameters.value(QStringLiteral("governorDroop"), 0.05)
+              .toDouble();
+      const double governorTime =
+          component.parameters
+              .value(QStringLiteral("governorTimeConstantSeconds"), 0.2)
+              .toDouble();
+      const double turbineTime =
+          component.parameters
+              .value(QStringLiteral("turbineTimeConstantSeconds"), 0.5)
+              .toDouble();
+      if (!std::isfinite(droop) || droop <= 0.0 ||
+          !std::isfinite(governorTime) || governorTime <= 0.0 ||
+          !std::isfinite(turbineTime) || turbineTime <= 0.0)
+        errors << QStringLiteral(
+                      "%1 needs positive finite governor droop and governor/"
+                      "turbine time constants.")
+                      .arg(component.id);
+    }
   }
   if (component.kind == QStringLiteral("ssn-gfm")) {
     const double ratedApparentPower =

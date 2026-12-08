@@ -503,4 +503,55 @@ ColumnLayout {
 		onEditingFinished: controller.setComponentValue(selectionState.selectedComponentKind, selectionState.selectedComponentId, "dampingPu", Number(text))
 		onAccepted: focus = false
 	}
+	CheckBox {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		text: "Enable turbine and governor"
+		checked: Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		onToggled: controller.setComponentValue(selectionState.selectedComponentKind, selectionState.selectedComponentId, "governorEnabled", checked)
+	}
+	Label {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator" && Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		text: "Governor droop · pu speed / pu power"
+		color: mutedColor
+		font.pixelSize: 10
+	}
+	TextField {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator" && Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		Layout.fillWidth: true
+		implicitHeight: 32
+		text: String(propertiesState.selectedComponentValue("governorDroop", 0.05))
+		validator: DoubleValidator { bottom: 0.000001; top: 100; decimals: 8 }
+		onEditingFinished: controller.setComponentValue(selectionState.selectedComponentKind, selectionState.selectedComponentId, "governorDroop", Number(text))
+		onAccepted: focus = false
+	}
+	Label {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator" && Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		text: "Governor time constant · s"
+		color: mutedColor
+		font.pixelSize: 10
+	}
+	TextField {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator" && Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		Layout.fillWidth: true
+		implicitHeight: 32
+		text: String(propertiesState.selectedComponentValue("governorTimeConstantSeconds", 0.2))
+		validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
+		onEditingFinished: controller.setComponentValue(selectionState.selectedComponentKind, selectionState.selectedComponentId, "governorTimeConstantSeconds", Number(text))
+		onAccepted: focus = false
+	}
+	Label {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator" && Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		text: "Turbine time constant · s"
+		color: mutedColor
+		font.pixelSize: 10
+	}
+	TextField {
+		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator" && Boolean(propertiesState.selectedComponentValue("governorEnabled", false))
+		Layout.fillWidth: true
+		implicitHeight: 32
+		text: String(propertiesState.selectedComponentValue("turbineTimeConstantSeconds", 0.5))
+		validator: DoubleValidator { bottom: 0.000001; top: 1000; decimals: 6 }
+		onEditingFinished: controller.setComponentValue(selectionState.selectedComponentKind, selectionState.selectedComponentId, "turbineTimeConstantSeconds", Number(text))
+		onAccepted: focus = false
+	}
 }

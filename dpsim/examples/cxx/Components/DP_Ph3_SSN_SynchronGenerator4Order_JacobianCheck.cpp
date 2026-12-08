@@ -22,12 +22,35 @@ public:
     machine->setParametersOperationalPerUnit(nominalPower, nominalVoltage, 50.,
                                              3.5, 0.003, 1.8, 1.7, 1.9, 1.8, 8.,
                                              0.4, 1.);
+    machine->setPowerflowInitialValues(0.8, 0.1, 1.0, 0.0);
+    machine->setGovernorTurbineParameters(0.05, 0.2, 0.5);
+
+    auto defaultMachine = SynchronGenerator4Order::make("default_generator");
+    defaultMachine->setParametersOperationalPerUnit(
+        nominalPower, nominalVoltage, 50., 3.5, 0.003, 1.8, 1.7, 1.9, 1.8, 8.,
+        0.4, 1.);
+    defaultMachine->setPowerflowInitialValues(0.8, 0.1, 1.0, 0.0);
+    Matrix equilibriumX(6, 1);
+    equilibriumX << 0.92, 1.08, 1.0, -0.85, 0.8, 0.8;
+    const Matrix equilibriumU =
+        (Matrix(6, 1) << baseVoltage, 0.0, -0.5 * baseVoltage,
+         std::sqrt(3.0) * 0.5 * baseVoltage, -0.5 * baseVoltage,
+         -std::sqrt(3.0) * 0.5 * baseVoltage)
+            .finished();
+    Matrix defaultF, governorF, defaultY, governorY;
+    defaultMachine->evaluate(equilibriumX, equilibriumU, defaultF, defaultY);
+    machine->evaluate(equilibriumX, equilibriumU, governorF, governorY);
+    if (!defaultF.topRows(4).isApprox(governorF.topRows(4), 1e-12) ||
+        !defaultY.isApprox(governorY, 1e-12) ||
+        std::abs(governorF(4, 0)) > 1e-12 || std::abs(governorF(5, 0)) > 1e-12)
+      throw std::runtime_error(
+          "Enabling the governor changed the steady operating point.");
 
     Real maxScaledError = 0.;
     for (Int test = 0; test < 3; ++test) {
-      Matrix x(4, 1);
+      Matrix x(6, 1);
       x << 0.92 + 0.03 * test, 1.08 - 0.02 * test, 0.98 + 0.01 * test,
-          -2.1 + 1.25 * test;
+          -2.1 + 1.25 * test, 0.95 + 0.02 * test, 1.01 - 0.01 * test;
 
       const Complex va(baseVoltage * (0.91 + 0.02 * test),
                        baseVoltage * (0.07 - 0.01 * test));
@@ -48,14 +71,14 @@ public:
                                          std::max(1., std::abs(numerical)));
       };
 
-      for (Int col = 0; col < 4; ++col) {
+      for (Int col = 0; col < 6; ++col) {
         const Real h = 1e-6 * std::max(1., std::abs(x(col, 0)));
         Matrix xp = x, xm = x;
         xp(col, 0) += h;
         xm(col, 0) -= h;
         machine->evaluate(xp, u, fp, yp);
         machine->evaluate(xm, u, fm, ym);
-        for (Int row = 0; row < 4; ++row)
+        for (Int row = 0; row < 6; ++row)
           recordError(A(row, col), (fp(row, 0) - fm(row, 0)) / (2. * h));
         for (Int row = 0; row < 6; ++row)
           recordError(C(row, col), (yp(row, 0) - ym(row, 0)) / (2. * h));
@@ -68,7 +91,7 @@ public:
         um(col, 0) -= h;
         machine->evaluate(x, up, fp, yp);
         machine->evaluate(x, um, fm, ym);
-        for (Int row = 0; row < 4; ++row)
+        for (Int row = 0; row < 6; ++row)
           recordError(B(row, col), (fp(row, 0) - fm(row, 0)) / (2. * h));
         for (Int row = 0; row < 6; ++row)
           recordError(D(row, col), (yp(row, 0) - ym(row, 0)) / (2. * h));
