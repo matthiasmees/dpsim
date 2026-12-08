@@ -200,9 +200,17 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   if (spec.logPower && spec.logPowerSetpoints)
     for (std::size_t i = 0; i < loads.size(); ++i) {
       logger->logAttribute("p_load" + std::to_string(i + 1),
-                           loads[i]->mMeasuredPower);
+                           loads[i]->attribute("P_ref"));
       logger->logAttribute("q_load" + std::to_string(i + 1),
-                           loads[i]->mMeasuredReactivePower);
+                           loads[i]->attribute("Q_ref"));
+    }
+  if (spec.logPower && spec.logPowerMeasurements)
+    for (std::size_t i = 0; i < loads.size(); ++i) {
+      const auto suffix = std::to_string(i + 1);
+      logger->logAttribute("measure_v_load" + suffix,
+                           loads[i]->attribute("v_intf"));
+      logger->logAttribute("measure_i_load" + suffix,
+                           loads[i]->attribute("i_intf"));
     }
 
   Simulation simulation(name.toStdString(), Logger::Level::off);

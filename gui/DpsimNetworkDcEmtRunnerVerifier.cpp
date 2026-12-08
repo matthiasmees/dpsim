@@ -9,6 +9,7 @@
 
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -74,6 +75,9 @@ int verifyDpsimNetworkDcEmtRunner() {
       {QStringLiteral("buses"), QVariantList{sourceBus, loadBus}},
       {QStringLiteral("emt3Components"),
        QVariantList{thevenin, piLine, load, currentSource, pqLoad}}};
+  configuration.insert(QStringLiteral("guiLoggingOptions"),
+                       QVariantMap{{QStringLiteral("powerMeasurements"), true},
+                                   {QStringLiteral("powerSetpoints"), false}});
 
   const bool mappingsValid =
       componentModelForDomain(QStringLiteral("network-injection"),
@@ -98,7 +102,7 @@ int verifyDpsimNetworkDcEmtRunner() {
 
   const auto preflight = GuiSimulationPreflight::prepare(
       QStringLiteral("EMT-DC"), QStringLiteral("emt3-canvas"), configuration,
-      {});
+      configuration.value(QStringLiteral("guiLoggingOptions")).toMap());
   if (!preflight.errors.isEmpty()) {
     std::cerr << "DC EMT canvas preflight failed: "
               << preflight.errors.join(QStringLiteral("; ")).toStdString()
@@ -109,6 +113,8 @@ int verifyDpsimNetworkDcEmtRunner() {
       preflight.configuration
           .value(QStringLiteral("_inProcessEmtNetworkConfiguration"))
           .toMap();
+  network.insert(QStringLiteral("guiLoggingOptions"),
+                 configuration.value(QStringLiteral("guiLoggingOptions")));
   network.insert(QStringLiteral("plotBus"), QStringLiteral("dc-load"));
   const auto spec = GuiNetworkCase::parse(network);
 
@@ -121,6 +127,8 @@ int verifyDpsimNetworkDcEmtRunner() {
         result.value(QStringLiteral("voltage")).toList();
     const QVariantList currents =
         result.value(QStringLiteral("current")).toList();
+    const QVariantList plotSeries =
+        result.value(QStringLiteral("plotSeries")).toList();
     const double sourceResistance = 0.001 + 0.5;
     const double conductance = 1.0 / sourceResistance + 1.0 / 20.0;
     const double currentIntercept = 48.0 / sourceResistance - 48.0 / 48.0;
@@ -153,6 +161,26 @@ int verifyDpsimNetworkDcEmtRunner() {
                  .toString()
                  .toStdString()
           << ".\n";
+      return 1;
+    }
+    const auto measuredPower = std::find_if(
+        plotSeries.cbegin(), plotSeries.cend(), [](const QVariant &entry) {
+          const QVariantMap series = entry.toMap();
+          return series.value(QStringLiteral("name"))
+                     .toString()
+                     .startsWith(QStringLiteral("Measured active power")) &&
+                 series.value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("W");
+        });
+    const QVariantList measuredPowerValues =
+        measuredPower == plotSeries.cend()
+            ? QVariantList{}
+            : measuredPower->toMap().value(QStringLiteral("values")).toList();
+    if (measuredPowerValues.isEmpty() ||
+        std::abs(measuredPowerValues.last().toDouble() - 48.0) > 0.1) {
+      std::cerr
+          << "DC EMT measured power was not plotted when setpoint logging "
+             "was disabled.\n";
       return 1;
     }
   } catch (const std::exception &error) {

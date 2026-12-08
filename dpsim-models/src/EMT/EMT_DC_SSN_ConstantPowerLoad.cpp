@@ -15,10 +15,12 @@ EMT::DC::SSN::ConstantPowerLoad::ConstantPowerLoad(String uid, String name,
       mMeasuredPower(mAttributes->create<Real>("p")),
       mMeasuredReactivePower(mAttributes->create<Real>("q")),
       mActivePower(mAttributes->create<Real>("P_ref")),
+      mReactivePowerReference(mAttributes->create<Real>("Q_ref")),
       mNominalVoltage(mAttributes->create<Real>("V_nom")) {
   **mMeasuredPower = 0.0;
   **mMeasuredReactivePower = 0.0;
   **mActivePower = 0.0;
+  **mReactivePowerReference = 0.0;
   **mNominalVoltage = 0.0;
   **mX = Matrix::Zero(0, 1);
 }

@@ -294,8 +294,11 @@ variable SSN tangent admittance and exposes its measured terminal power. The
 core validation checks its operating point against the analytical quadratic
 solution; the focused GUI verifier exercises canvas translation, registry
 selection, and a source/PiLine/resistive-load/PQ-load/current-source circuit
-against the analytical steady-state voltage. Current-source active-power
-setpoints are converted to current using the connected bus nominal voltage.
+against the analytical steady-state voltage. DC load setpoints and measured
+terminal voltage/current use independent logging options; the GUI verifier
+disables setpoint logging and confirms the measured active-power signal remains
+available and matches the load’s 48 W operating point. Current-source
+active-power setpoints are converted to current using the connected bus nominal voltage.
 Transformers, impedance/RX loads, generators, controlled current sources, and
 scheduled events are explicitly rejected by this initial DC runner. The ideal
 DC voltage-source class remains non-SSN. DP uses the three-phase phasor network path and

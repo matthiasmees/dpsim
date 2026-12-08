@@ -16,6 +16,7 @@ public:
 
   const Attribute<Real>::Ptr mMeasuredPower;
   const Attribute<Real>::Ptr mMeasuredReactivePower;
+  const Attribute<Real>::Ptr mReactivePowerReference;
 
   ConstantPowerLoad(String uid, String name,
                     Logger::Level logLevel = Logger::Level::off);
