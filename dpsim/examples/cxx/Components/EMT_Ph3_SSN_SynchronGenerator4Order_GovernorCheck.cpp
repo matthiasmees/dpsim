@@ -44,6 +44,28 @@ public:
       throw std::runtime_error(
           "Enabling the governor changed the steady operating point.");
 
+    Matrix governorState = equilibriumX;
+    governorState(2, 0) = 1.02;
+    governorState(4, 0) = 0.9;
+    governorState(5, 0) = 0.7;
+    MatrixFixedSize<6, 1> dynamicGovernorF, dynamicDefaultF;
+    MatrixFixedSize<3, 1> dynamicGovernorY, dynamicDefaultY;
+    machine->evaluate(governorState, equilibriumU, dynamicGovernorF,
+                      dynamicGovernorY);
+    defaultMachine->evaluate(governorState, equilibriumU, dynamicDefaultF,
+                             dynamicDefaultY);
+    const Real expectedGovernorRate = (0.8 - (1.02 - 1.0) / 0.05 - 0.9) / 0.2;
+    const Real expectedTurbineRate = (0.9 - 0.7) / 0.5;
+    const Real expectedMechanicalPowerEffect =
+        (0.7 - 0.8) / (2.0 * machine->mH);
+    if (std::abs(dynamicGovernorF(4, 0) - expectedGovernorRate) > 1e-12 ||
+        std::abs(dynamicGovernorF(5, 0) - expectedTurbineRate) > 1e-12 ||
+        std::abs(dynamicGovernorF(2, 0) - dynamicDefaultF(2, 0) -
+                 expectedMechanicalPowerEffect) > 1e-12)
+      throw std::runtime_error(
+          "EMT SSN generator governor/turbine equations do not match their "
+          "droop and time-constant parameters.");
+
     Matrix x(6, 1);
     x << 0.94, 1.03, 1.01, -0.2, 0.98, 1.02;
     Matrix u(3, 1);

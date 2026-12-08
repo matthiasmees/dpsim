@@ -384,6 +384,11 @@ verifier passes IEEE9, IEEE39, and IEEE118 with all bus voltage magnitudes in
 range. The SP primitive suite, SP runner integration suite, DP-DC component
 suite, EMT-DC component suite, SSN-only canvas multidomain smoke, and analytic
 DP generator/EMT governor Jacobian checks also pass on the current GUI build.
+The focused DP and EMT synchronous-generator checks additionally perturb rotor
+speed, governor power, and turbine power and verify the configured droop,
+governor time constant, turbine lag, and mechanical-power contribution to the
+swing equation. These optional equations leave the default steady operating
+point unchanged.
 The canvas UI verifier passes its SSN palette, generated model, event, and
 Network Library checks. The full ENTSO-E CIM archive verifier passes 51
 runnable profiles across PF, SP, DP, EMT, and logging checks; 11

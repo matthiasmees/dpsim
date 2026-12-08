@@ -1,5 +1,14 @@
 # DPsim GUI development goal
 
+## Verify optional SSN synchronous-generator governor dynamics (2026-12-08)
+
+Focused DP and EMT checks now perturb rotor speed and the governor/turbine
+states, then compare their derivatives with the configured droop and time
+constants and verify the turbine mechanical-power contribution to rotor-speed
+dynamics. Both component targets build and pass; the default no-governor
+operating point remains unchanged. Full-order flux-winding SSN generation,
+long-run GFM tracking, and outstanding DC/domain coverage remain open.
+
 ## Route IEEE9 direct DP/EMT runs through the shared SSN runner (2026-12-08)
 
 The standalone `DpsimIeee9Runner` no longer rejects the built-in benchmark or
