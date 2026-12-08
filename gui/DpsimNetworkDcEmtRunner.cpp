@@ -7,6 +7,7 @@
 
 #include <DPsim.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Capacitor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_CurrentSource.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Inductor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
@@ -30,10 +31,16 @@ void requireDcOnlyCase(const CaseSpec &spec) {
     throw std::invalid_argument(
         "DC EMT requires a registered SSN Thevenin network source.");
   if (!spec.transformers.empty() || !spec.loads.empty() ||
-      !spec.currentSources.empty() || !spec.generators.empty())
+      !spec.generators.empty())
     throw std::invalid_argument(
         "This DC EMT path currently supports a Thevenin source, PiLines, "
-        "resistors, capacitors, inductors, conductance shunts, and switches.");
+        "current sources, resistors, capacitors, inductors, conductance "
+        "shunts, and switches.");
+  for (const auto &currentSource : spec.currentSources)
+    if (currentSource.controlled)
+      throw std::invalid_argument(
+          "Controlled DC current sources are not supported yet; use an ideal "
+          "current source.");
   for (const auto &line : spec.lines)
     if (line.modelKind != QStringLiteral("pi-line") &&
         line.modelKind != QStringLiteral("rx-line") &&
@@ -106,6 +113,21 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->connect({from, to});
     components.push_back(item);
     resistors.push_back(item);
+  }
+  for (const auto &currentSource : spec.currentSources) {
+    const auto index = busIndex(spec, currentSource.bus);
+    const Real nominalVoltage = spec.buses[index].nominalVoltage > 0.0
+                                    ? spec.buses[index].nominalVoltage
+                                    : spec.voltage;
+    if (!std::isfinite(nominalVoltage) || nominalVoltage <= 0.0)
+      throw std::invalid_argument(
+          "A DC current source needs a positive nominal bus voltage to "
+          "convert its active-power setpoint to current.");
+    auto item = EMT::DC::SSN::CurrentSource::make(
+        currentSource.id.toStdString(), Logger::Level::off);
+    item->setParameters(currentSource.activePower / nominalVoltage);
+    item->connect({EMT::SimNode::GND, nodes[index]});
+    components.push_back(item);
   }
   for (const auto &passive : spec.passives) {
     if (passive.kind == QStringLiteral("capacitor")) {

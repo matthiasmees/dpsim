@@ -53,13 +53,20 @@ int verifyDpsimNetworkDcEmtRunner() {
                     QVariantList{QStringLiteral("dc-load"), QString{}}},
                    {QStringLiteral("parameters"),
                     QVariantMap{{QStringLiteral("resistanceOhm"), 20.0}}}};
+  QVariantMap currentSource{
+      {QStringLiteral("id"), QStringLiteral("dc-current-source")},
+      {QStringLiteral("kind"), QStringLiteral("current-source")},
+      {QStringLiteral("connections"), QVariantList{QStringLiteral("dc-load")}},
+      {QStringLiteral("parameters"),
+       QVariantMap{{QStringLiteral("activePowerW"), 48.0}}}};
   QVariantMap configuration{
       {QStringLiteral("nominalVoltageV"), 48.0},
       {QStringLiteral("timeStepSeconds"), 10e-6},
       {QStringLiteral("simulationTimeSeconds"), 0.02},
       {QStringLiteral("plotBus"), QStringLiteral("dc-load")},
       {QStringLiteral("buses"), QVariantList{sourceBus, loadBus}},
-      {QStringLiteral("emt3Components"), QVariantList{thevenin, piLine, load}}};
+      {QStringLiteral("emt3Components"),
+       QVariantList{thevenin, piLine, load, currentSource}}};
 
   const bool mappingsValid =
       componentModelForDomain(QStringLiteral("network-injection"),
@@ -70,7 +77,10 @@ int verifyDpsimNetworkDcEmtRunner() {
           QStringLiteral("EMT::DC::SSN::PiLine") &&
       componentModelForDomain(QStringLiteral("resistor"),
                               QStringLiteral("EMT-DC")) ==
-          QStringLiteral("EMT::DC::SSN::Resistor");
+          QStringLiteral("EMT::DC::SSN::Resistor") &&
+      componentModelForDomain(QStringLiteral("current-source"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::CurrentSource");
   if (!mappingsValid) {
     std::cerr << "DC EMT SSN palette mapping validation failed.\n";
     return 1;
@@ -101,7 +111,9 @@ int verifyDpsimNetworkDcEmtRunner() {
         result.value(QStringLiteral("voltage")).toList();
     const QVariantList currents =
         result.value(QStringLiteral("current")).toList();
-    const double expectedVoltage = 48.0 * 20.0 / (20.0 + 0.001 + 0.5);
+    const double seriesResistance = 20.0 + 0.001 + 0.5;
+    const double expectedVoltage =
+        (48.0 - (48.0 / 48.0) * (0.001 + 0.5)) * 20.0 / seriesResistance;
     const bool samplesValid =
         result.value(QStringLiteral("mode")).toString() ==
             QStringLiteral("EMT-DC") &&
@@ -112,7 +124,8 @@ int verifyDpsimNetworkDcEmtRunner() {
         std::isfinite(currents.last().toDouble()) &&
         std::abs(voltages.last().toDouble() - expectedVoltage) < 0.1;
     if (!samplesValid) {
-      std::cerr << "DC EMT source/PiLine/load canvas run produced invalid or "
+      std::cerr << "DC EMT source/PiLine/load/current-source canvas run "
+                   "produced invalid or "
                    "unexpected samples. Expected final load-bus voltage "
                 << expectedVoltage << " V; got "
                 << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
@@ -132,6 +145,7 @@ int verifyDpsimNetworkDcEmtRunner() {
     return 1;
   }
 
-  std::cout << "DC EMT SSN runner source/PiLine/load validation passed.\n";
+  std::cout << "DC EMT SSN runner source/PiLine/load/current-source validation "
+               "passed.\n";
   return 0;
 }
