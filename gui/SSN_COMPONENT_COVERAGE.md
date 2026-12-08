@@ -77,8 +77,9 @@ palette and are rejected by dynamic-run validation.
   DP and EMT three-phase SSN Thevenin boundary models. Single-phase SP canvas
   current sources now use the dedicated SSN fixed-current
   model (with P/Q converted at the connected bus nominal voltage), verified
-  against the analytical source-resistance voltage rise. Controlled current
-  sources remain unsupported in SP. EMT
+  against the analytical source-resistance voltage rise. SP represents
+  controlled current sources as their steady-state SSN current injection;
+  time-varying controller behavior remains dynamic-domain-only. EMT
   assembly always constructs the registered SSN source and no longer contains
   conventional source or PQ/RX load fallbacks. Unsupported EMT events fail
   before assembly, while switch, SSN impedance-load P/Q, and converter

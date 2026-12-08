@@ -110,6 +110,27 @@ int verifyDpsimNetworkSpRunner() {
                 << " pu.\n";
       return 1;
     }
+    if (componentModelForDomain(QStringLiteral("controlled-current-source"),
+                                QStringLiteral("SP")) !=
+        QStringLiteral("SP::Ph1::SSN::CurrentSource")) {
+      std::cerr
+          << "SP controlled-current-source SSN registry mapping failed.\n";
+      return 1;
+    }
+    currentSourceSpec.currentSources.front().controlled = true;
+    const QVariantMap controlledCurrentSourceResult = GuiNetworkSp::run(
+        currentSourceSpec, output.path(),
+        QStringLiteral("SP_SSNCONTROLLEDCURRENTSOURCE_VALIDATION"));
+    const QVariantList controlledCurrentSourceVoltages =
+        controlledCurrentSourceResult.value(QStringLiteral("voltagePu"))
+            .toList();
+    if (controlledCurrentSourceVoltages.size() != 1 ||
+        std::abs(controlledCurrentSourceVoltages.first().toDouble() -
+                 expectedCurrentSourceVoltage) > 1e-8) {
+      std::cerr
+          << "SP controlled current-source operating-point check failed.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "SP SSN runner threw: " << error.what() << '\n';
     return 1;

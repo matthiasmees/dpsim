@@ -48,6 +48,15 @@ Mapping mappingFor(const QString &kind) {
             "",
             "SP::Ph1::SSN::CurrentSource",
             "EMT::DC::SSN::CurrentSource"};
+  if (kind == QStringLiteral("controlled-current-source"))
+    return {"Current source",
+            "",
+            "",
+            "",
+            "",
+            false,
+            "",
+            "SP::Ph1::SSN::CurrentSource"};
   if (kind == QStringLiteral("resistive-branch"))
     return {"Resistor",
             "SP::Ph1::PiLine",

@@ -176,10 +176,9 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   }
 
   for (const auto &injection : spec.currentSources) {
-    if (injection.controlled)
-      throw std::invalid_argument(
-          "SP single-phase SSN does not support controlled current sources.");
-    requireModel(QStringLiteral("current-source"),
+    requireModel(injection.controlled
+                     ? QStringLiteral("controlled-current-source")
+                     : QStringLiteral("current-source"),
                  QStringLiteral("SP::Ph1::SSN::CurrentSource"), injection.id);
     const Complex nominalVoltage(nominalVoltageForBus(spec, injection.bus),
                                  0.0);
