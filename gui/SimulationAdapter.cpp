@@ -98,7 +98,7 @@ QVariantList DpsimSimulationAdapter::templates() const {
         QVariantMap{{"id", "cim-import"},
                     {"name", "Imported CIM network"},
                     {"source", "Imported CIM / CGMES XML"},
-                    {"modes", QStringList{"PF", "DP", "EMT"}},
+                    {"modes", QStringList{"PF", "SP", "DP", "EMT"}},
                     {"pickerVisible", false}}};
     QFile manifest(preferredExamplesManifestPath());
     if (!manifest.open(QIODevice::ReadOnly))

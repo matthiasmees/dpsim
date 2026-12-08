@@ -899,6 +899,41 @@ int verifyCimImport(const QStringList &arguments) {
 int verifyCimTestArchiveSuite() {
   QTextStream output(stdout);
   QTextStream errors(stderr);
+  DpsimSimulationAdapter simulationAdapter;
+  bool cimImportSupportsSp = false;
+  for (const QVariant &templateValue : simulationAdapter.templates()) {
+    const QVariantMap entry = templateValue.toMap();
+    if (entry.value(QStringLiteral("id")).toString() ==
+        QStringLiteral("cim-import")) {
+      cimImportSupportsSp = entry.value(QStringLiteral("modes"))
+                                .toStringList()
+                                .contains(QStringLiteral("SP"));
+      break;
+    }
+  }
+  QSet<QString> cimDemoIdsWithSp;
+  for (const QVariant &entryValue :
+       GuiCimDemoCatalog::networkLibraryEntries()) {
+    const QVariantMap entry = entryValue.toMap();
+    if (!entry.value(QStringLiteral("isCimDemo")).toBool())
+      continue;
+    if (!entry.value(QStringLiteral("availableModes"))
+             .toStringList()
+             .contains(QStringLiteral("SP")))
+      throw std::runtime_error(
+          (entry.value(QStringLiteral("name")).toString() +
+           QStringLiteral(" does not advertise its validated SP mode."))
+              .toStdString());
+    cimDemoIdsWithSp.insert(
+        entry.value(QStringLiteral("cimDemoId")).toString());
+  }
+  if (!cimImportSupportsSp ||
+      cimDemoIdsWithSp != QSet<QString>{QStringLiteral("ieee9"),
+                                        QStringLiteral("ieee39"),
+                                        QStringLiteral("ieee118")})
+    throw std::runtime_error(
+        "The CIM import simulation mode and all three built-in CIM demos must "
+        "advertise SP.");
   int archiveCount = 0;
   int validatedCount = 0;
   int supportArchiveCount = 0;

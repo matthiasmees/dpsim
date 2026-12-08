@@ -103,8 +103,8 @@ QVariantList networkLibraryEntries() {
         {QStringLiteral("busCount"), previewBuses.size()},
         {QStringLiteral("componentCount"), 0},
         {QStringLiteral("availableModes"),
-         QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
-                     QStringLiteral("EMT")}},
+         QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                     QStringLiteral("DP"), QStringLiteral("EMT")}},
         {QStringLiteral("validatedModes"), QStringList{}},
         {QStringLiteral("validationStatus"), QStringLiteral("Not run")},
         {QStringLiteral("previewBuses"), previewBuses},
@@ -116,8 +116,8 @@ QVariantList networkLibraryEntries() {
   // outer download is a collection of separate test cases (and loose
   // difference profiles), so exposing its ZIP files individually avoids
   // merging unrelated cases into one network.
-  const QString suiteRoot = GuiPaths::dataFile(
-      QStringLiteral("cim-test-suites/ENTSOE_TestConfigurations_packageCASv2.0"));
+  const QString suiteRoot = GuiPaths::dataFile(QStringLiteral(
+      "cim-test-suites/ENTSOE_TestConfigurations_packageCASv2.0"));
   QDir root(suiteRoot);
   if (root.exists()) {
     QDirIterator iterator(suiteRoot, {QStringLiteral("*.zip")}, QDir::Files,
@@ -144,8 +144,7 @@ QVariantList networkLibraryEntries() {
            QStringLiteral("%1 · ENTSO-E CGMES import fixture")
                .arg(relativeDirectory)},
           {QStringLiteral("path"), archive.filePath()},
-          {QStringLiteral("fileUrl"),
-           QUrl::fromLocalFile(archive.filePath())},
+          {QStringLiteral("fileUrl"), QUrl::fromLocalFile(archive.filePath())},
           {QStringLiteral("isCimTestArchive"), true},
           {QStringLiteral("current"), false},
           {QStringLiteral("busCount"), 0},
