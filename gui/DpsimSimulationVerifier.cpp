@@ -146,9 +146,11 @@ int verifySsnRlcPowerFlow() {
         basePowers.size() != 2 || sourcePowers.size() != 2)
       throw std::runtime_error(
           "Current-source PF verification did not converge.");
-    const double slackPowerIncrease =
+    const double slackPowerChange =
         sourcePowers.first().toDouble() - basePowers.first().toDouble();
-    if (std::abs(slackPowerIncrease - 0.01) > 1e-6)
+    // A positive source is an injection, so the slack generation must fall
+    // by the injected 10 kW rather than rise by it.
+    if (std::abs(slackPowerChange + 0.01) > 1e-6)
       throw std::runtime_error(
           "PF must account for each current source exactly once.");
     QTextStream(stdout)

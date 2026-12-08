@@ -384,8 +384,8 @@ int runDpsimPh3SsnSmoke() {
         dpGflReactiveWindowSamples < 50 || emtGflReactiveWindowSamples < 50 ||
         dpGflLateP.second < 50 || dpGflLateQ.second < 50 ||
         emtGflLateP.second < 50 || emtGflLateQ.second < 50 ||
-        dpGflPreReactiveWindowMean - dpGflReactiveWindowMean < 500.0 ||
-        emtGflPreReactiveWindowMean - emtGflReactiveWindowMean < 500.0 ||
+        dpGflReactiveWindowMean - dpGflPreReactiveWindowMean < 500.0 ||
+        emtGflReactiveWindowMean - emtGflPreReactiveWindowMean < 500.0 ||
         std::abs(dpGflReactiveWindowMean - emtGflReactiveWindowMean) >
             0.05 * std::max(std::abs(dpGflReactiveWindowMean),
                             std::abs(emtGflReactiveWindowMean)) ||

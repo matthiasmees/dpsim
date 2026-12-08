@@ -412,6 +412,9 @@ objects in the scheduler input. `Scheduler::resolveDeps` now keeps one entry
 per task pointer before constructing dependency edges, preventing false cycle
 detection while preserving each task's single execution. The blank EMT and
 multidomain canvas smoke checks both pass with this fix.
+The focused SSN batch also passes after correcting two verifier sign
+expectations: a positive current-source injection lowers slack generation, and
+the GFL reactive-power setpoint test steps upward from 1.0 to 1.5 kvar.
 The focused DP and EMT synchronous-generator checks additionally perturb rotor
 speed, governor power, and turbine power and verify the configured droop,
 governor time constant, turbine lag, and mechanical-power contribution to the
