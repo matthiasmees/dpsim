@@ -12,7 +12,6 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -91,6 +90,19 @@ Scheduler::TaskTime Scheduler::getAveragedMeasurement(CPS::Task *task) {
 
 void Scheduler::resolveDeps(Task::List &tasks, Edges &inEdges,
                             Edges &outEdges) {
+  // A task can be exposed through more than one component/interface path.
+  // The scheduler graph is keyed by task identity, so retaining duplicate
+  // pointers makes Kahn's algorithm count one graph node multiple times and
+  // can falsely report a cycle. Keep the first registration of each task.
+  std::unordered_set<Task::Ptr> uniqueTasks;
+  Task::List deduplicatedTasks;
+  deduplicatedTasks.reserve(tasks.size() + 1);
+  for (const auto &task : tasks) {
+    if (uniqueTasks.insert(task).second)
+      deduplicatedTasks.push_back(task);
+  }
+  tasks.swap(deduplicatedTasks);
+
   // Create graph (list of out/in edges for each node) from attribute dependencies
   tasks.push_back(mRoot);
   std::unordered_map<AttributeBase::Ptr, std::deque<Task::Ptr>,
@@ -166,9 +178,8 @@ void Scheduler::topologicalSort(const Task::List &tasks, const Edges &inEdges,
   remainingDependencies.reserve(tasks.size());
   for (auto t : tasks) {
     const auto dependencies = inEdges.find(t);
-    const size_t count = dependencies == inEdges.end()
-                             ? 0
-                             : dependencies->second.size();
+    const size_t count =
+        dependencies == inEdges.end() ? 0 : dependencies->second.size();
     remainingDependencies.emplace(t, count);
     if (count == 0) {
       q.push_back(t);

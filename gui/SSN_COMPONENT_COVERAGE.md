@@ -87,8 +87,9 @@ palette and are rejected by dynamic-run validation.
   its conventional fixtures with registered SSN source, PiLine, impedance
   load, switch, transformer, resistor, GFM, and synchronous-generator models;
   an unmapped legacy GFL is checked for explicit rejection. The installed multidomain
-  smoke now runs a registry-supported SSN subset and separately confirms that
-  an unmapped half-decoupling line is rejected. The built-in IEEE9 dynamic path
+  smoke now runs a registry-supported SSN subset. Half-decoupling canvas lines
+  use the shared SSN PiLine equivalent in SP, DP, and EMT; this retains the
+  topology but does not model travelling-wave delay. The built-in IEEE9 dynamic path
   translates the benchmark topology through `DpsimIeee9NetworkAdapter` and the
   shared network adapter into the registered Ph3 SSN DP/EMT runner; it no longer
   uses the legacy Ph1 dynamic runner. The network-injection source now maps to
@@ -406,6 +407,11 @@ verifier passes IEEE9, IEEE39, and IEEE118 with all bus voltage magnitudes in
 range. The SP primitive suite, SP runner integration suite, DP-DC component
 suite, EMT-DC component suite, SSN-only canvas multidomain smoke, and analytic
 DP generator/EMT governor Jacobian checks also pass on the current GUI build.
+The blank-canvas EMT smoke exposed duplicate registrations of shared task
+objects in the scheduler input. `Scheduler::resolveDeps` now keeps one entry
+per task pointer before constructing dependency edges, preventing false cycle
+detection while preserving each task's single execution. The blank EMT and
+multidomain canvas smoke checks both pass with this fix.
 The focused DP and EMT synchronous-generator checks additionally perturb rotor
 speed, governor power, and turbine power and verify the configured droop,
 governor time constant, turbine lag, and mechanical-power contribution to the
