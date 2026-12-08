@@ -359,6 +359,10 @@ DC SSN capacitor matches a legacy single-phase RC circuit at one time constant.
 The DP DC SSN inductor also matches the legacy DP Ph1 inductor in an RL step;
 the legacy phasor model requires a small positive nominal frequency at
 initialization, so that comparison uses 1 mHz and a 0.5 ms transient window.
+The focused DP DC regression also checks the switch's closed and open currents,
+an in-run closed-to-open transition, and a DC SSN PiLine's analytical
+steady-state current and load voltage. The matching DP and EMT component
+validation targets pass together.
 The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
 scalar log parsing, the final operating voltage, and a measured active-power
 trace from a constant-power load; it also schedules a DP DC switch closure and

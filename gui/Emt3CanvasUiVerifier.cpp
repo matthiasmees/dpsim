@@ -3,6 +3,7 @@
 #include "Emt3CanvasUiVerifier.h"
 
 #ifdef DPSIM_GUI_ENABLE_QML_TESTS
+#include "CanvasComponentParameterEditor.h"
 #include "ComponentModelRegistry.h"
 #include "DpsimEmt3CaseGenerator.h"
 #include "GuiController.h"
@@ -1126,6 +1127,58 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const bool invalidGfmPowerFilterRejectedByEditor =
       !controller.setComponentValue(QStringLiteral("ssn-gfm"), ssnGfm,
                                     QStringLiteral("powerFilterCutoffHz"), 0.0);
+  const auto governorEditorWorks = [](const QString &kind) {
+    const QString id = QStringLiteral("governor-editor-check");
+    QVariantMap configuration{
+        {QStringLiteral("emt3Components"),
+         QVariantList{QVariantMap{
+             {QStringLiteral("id"), id},
+             {QStringLiteral("kind"), kind},
+             {QStringLiteral("parameters"),
+              QVariantMap{
+                  {QStringLiteral("governorEnabled"), false},
+                  {QStringLiteral("governorDroop"), 0.05},
+                  {QStringLiteral("governorTimeConstantSeconds"), 0.2},
+                  {QStringLiteral("turbineTimeConstantSeconds"), 0.5}}}}}}};
+    const auto set = [&configuration, &kind, &id](const QString &key,
+                                                  double value) {
+      return CanvasComponentParameterEditor::apply(configuration, kind, id, key,
+                                                   value);
+    };
+    const auto enable = set(QStringLiteral("governorEnabled"), 1.0);
+    const auto droop = set(QStringLiteral("governorDroop"), 0.06);
+    const auto governorTime =
+        set(QStringLiteral("governorTimeConstantSeconds"), 0.25);
+    const auto turbineTime =
+        set(QStringLiteral("turbineTimeConstantSeconds"), 0.6);
+    const auto disable = set(QStringLiteral("governorEnabled"), 0.0);
+    const auto invalidDroop = set(QStringLiteral("governorDroop"), 0.0);
+    const QVariantMap component =
+        configuration.value(QStringLiteral("emt3Components"))
+            .toList()
+            .first()
+            .toMap();
+    const QVariantMap parameters =
+        component.value(QStringLiteral("parameters")).toMap();
+    return enable.accepted && droop.accepted && governorTime.accepted &&
+           turbineTime.accepted && disable.accepted && !invalidDroop.accepted &&
+           !parameters.value(QStringLiteral("governorEnabled")).toBool() &&
+           std::abs(
+               parameters.value(QStringLiteral("governorDroop")).toDouble() -
+               0.06) < 1e-12 &&
+           std::abs(
+               parameters.value(QStringLiteral("governorTimeConstantSeconds"))
+                   .toDouble() -
+               0.25) < 1e-12 &&
+           std::abs(
+               parameters.value(QStringLiteral("turbineTimeConstantSeconds"))
+                   .toDouble() -
+               0.6) < 1e-12;
+  };
+  const bool ssnGovernorEditorWorks =
+      governorEditorWorks(QStringLiteral("ssn-synchronous-generator"));
+  const bool fullOrderGovernorEditorWorks = governorEditorWorks(
+      QStringLiteral("ssn-synchronous-generator-full-order"));
   controller.setComponentValue(QStringLiteral("vsi-average-dq"), averageDqVsi,
                                QStringLiteral("activePowerW"), 1000.0);
   controller.setComponentValue(QStringLiteral("vsi-state-space"), stateSpaceVsi,
@@ -1624,7 +1677,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       gfmVirtualReactanceEditable && gfmActiveDampingEditable &&
       gfmPowerFilterCutoffEditable && gfmSettingsGenerated &&
       invalidGfmResistanceRejected && invalidGfmFilterRejected &&
-      invalidGfmPowerFilterRejectedByEditor &&
+      invalidGfmPowerFilterRejectedByEditor && ssnGovernorEditorWorks &&
+      fullOrderGovernorEditorWorks &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL_Split")) &&
       generatedSource.contains(

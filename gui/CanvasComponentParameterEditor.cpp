@@ -197,7 +197,11 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
                           QStringLiteral("tq0SubtransientSeconds"),
                           QStringLiteral("poleNumber"),
                           QStringLiteral("nominalFieldCurrentA"),
-                          QStringLiteral("leakageInductancePu")}
+                          QStringLiteral("leakageInductancePu"),
+                          QStringLiteral("governorEnabled"),
+                          QStringLiteral("governorDroop"),
+                          QStringLiteral("governorTimeConstantSeconds"),
+                          QStringLiteral("turbineTimeConstantSeconds")}
       : kind == QStringLiteral("pq-load") ||
               kind == QStringLiteral("rx-load") ||
               kind == QStringLiteral("gfl") ||
@@ -242,10 +246,19 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
        key == QStringLiteral("inductanceH")) ||
       ((kind == QStringLiteral("capacitor") ||
         kind == QStringLiteral("ssn-capacitor")) &&
-       key == QStringLiteral("capacitanceF"));
+       key == QStringLiteral("capacitanceF")) ||
+      ((kind == QStringLiteral("ssn-synchronous-generator") ||
+        kind == QStringLiteral("ssn-synchronous-generator-full-order")) &&
+       (key == QStringLiteral("governorDroop") ||
+        key == QStringLiteral("governorTimeConstantSeconds") ||
+        key == QStringLiteral("turbineTimeConstantSeconds")));
+  const bool booleanParameter = key == QStringLiteral("closed") ||
+                                key == QStringLiteral("governorEnabled");
   if ((!supportedKeys.contains(key) && !hasEditableNativeParameter) ||
       value > 1e12 || (!signedParameter && value < 0.0) || value < -1e12 ||
-      (strictlyPositiveParameter && value <= 0.0))
+      (strictlyPositiveParameter && value <= 0.0) ||
+      (key == QStringLiteral("governorEnabled") && value != 0.0 &&
+       value != 1.0))
     return {};
   if (kind == QStringLiteral("ssn-gfm") &&
       key == QStringLiteral("powerFilterCutoffHz") && value <= 0.0)
@@ -259,12 +272,11 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
     QVariantMap parameters =
         component.value(QStringLiteral("parameters")).toMap();
     const QVariant currentValue = parameters.value(key);
-    if ((key == QStringLiteral("closed") &&
-         currentValue.toBool() == (value != 0.0)) ||
-        (key != QStringLiteral("closed") && currentValue.isValid() &&
+    if ((booleanParameter && currentValue.toBool() == (value != 0.0)) ||
+        (!booleanParameter && currentValue.isValid() &&
          currentValue.toDouble() == value))
       return {false, true, {}};
-    if (key == QStringLiteral("closed"))
+    if (booleanParameter)
       parameters.insert(key, value != 0.0);
     else {
       parameters.insert(key, value);
