@@ -74,6 +74,10 @@ palette and are rejected by dynamic-run validation.
   path now rejects requests instead of falling back to its legacy Ph1 runner;
   a three-phase SSN IEEE9 model remains unimplemented. The network-injection
   source now maps to DP and EMT three-phase SSN Thevenin boundary models. EMT
+  single-phase SP canvas current sources now use the dedicated SSN fixed-current
+  model (with P/Q converted at the connected bus nominal voltage), verified
+  against the analytical source-resistance voltage rise. Controlled current
+  sources remain unsupported in SP. EMT
   assembly always constructs the registered SSN source and no longer contains
   conventional source or PQ/RX load fallbacks. Unsupported EMT events fail
   before assembly, while switch, SSN impedance-load P/Q, and converter

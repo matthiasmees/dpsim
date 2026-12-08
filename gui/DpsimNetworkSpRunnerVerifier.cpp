@@ -2,6 +2,7 @@
 
 #include "DpsimNetworkSpRunnerVerifier.h"
 
+#include "ComponentModelRegistry.h"
 #include "DpsimNetworkSpRunner.h"
 
 #include <QTemporaryDir>
@@ -74,12 +75,47 @@ int verifyDpsimNetworkSpRunner() {
       std::cerr << "SP SSN source/PiLine/load runner check failed.\n";
       return 1;
     }
+
+    GuiNetworkCase::CaseSpec currentSourceSpec;
+    currentSourceSpec.buses.push_back(
+        {QStringLiteral("bus"), QStringLiteral("Bus 1"), 0.5, 0.5, 230.0});
+    currentSourceSpec.sourceBus = QStringLiteral("bus");
+    currentSourceSpec.sourceId = QStringLiteral("source");
+    currentSourceSpec.voltage = 230.0;
+    currentSourceSpec.sourceResistance = 0.35;
+    currentSourceSpec.currentSources.push_back(
+        {QStringLiteral("current-source"), QStringLiteral("bus"), 10000.0, 0.0,
+         false, QStringLiteral("Current source")});
+    if (componentModelForDomain(QStringLiteral("current-source"),
+                                QStringLiteral("SP")) !=
+        QStringLiteral("SP::Ph1::SSN::CurrentSource")) {
+      std::cerr << "SP current-source SSN registry mapping failed.\n";
+      return 1;
+    }
+    const QVariantMap currentSourceResult =
+        GuiNetworkSp::run(currentSourceSpec, output.path(),
+                          QStringLiteral("SP_SSNCURRENTSOURCE_VALIDATION"));
+    const QVariantList currentSourceVoltages =
+        currentSourceResult.value(QStringLiteral("voltagePu")).toList();
+    constexpr double expectedCurrentSourceVoltage =
+        (230.0 + 0.35 * 10000.0 / 230.0) / 230.0;
+    if (currentSourceVoltages.size() != 1 ||
+        std::abs(currentSourceVoltages.first().toDouble() -
+                 expectedCurrentSourceVoltage) > 1e-8) {
+      std::cerr << "SP SSN current-source voltage check failed; expected "
+                << expectedCurrentSourceVoltage << " pu, got "
+                << (currentSourceVoltages.isEmpty()
+                        ? -1.0
+                        : currentSourceVoltages.first().toDouble())
+                << " pu.\n";
+      return 1;
+    }
   } catch (const std::exception &error) {
     std::cerr << "SP SSN runner threw: " << error.what() << '\n';
     return 1;
   }
 
-  std::cout << "SP single-phase SSN runner source/shunt/pi-line validation "
-               "passed.\n";
+  std::cout << "SP single-phase SSN runner source/shunt/pi-line/current-source "
+               "validation passed.\n";
   return 0;
 }
