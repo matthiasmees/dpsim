@@ -37,7 +37,7 @@ QtObject {
 			if (resultMetric === "Active power") return "MW"
 			if (resultMetric === "Reactive power") return "Mvar"
 			if (resultMetric === "Frequency") return "Hz"
-			return resultMode() === "EMT" || resultMode() === "EMT-DC" ? "V" : "V rms"
+			return resultMode() === "EMT" || resultMode() === "EMT-DC" || resultMode() === "DP-DC" ? "V" : "V rms"
 		}
 		if (resultMetric === "Active power") return "MW"
 		if (resultMetric === "Reactive power") return "Mvar"

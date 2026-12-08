@@ -167,6 +167,7 @@ Components/DP_Ph1_AvVoltSourceInverterStateSpace.cpp
 Components/DP_Ph3_AvVoltSourceInverterStateSpace.cpp
 Components/DP_Ph3_SSN_SynchronGenerator4Order_JacobianCheck.cpp
 Components/EMT_Ph3_SSN_SynchronGenerator4Order_GovernorCheck.cpp
+Components/DP_DC_SSN_Validation.cpp
 Components/SP_Ph1_SSN_Primitives_Validation.cpp
 Components/EMT_SSN_GFM_Test.cpp
 Components/EMT_Ph3_SSN_GFM_JacobianCheck.cpp

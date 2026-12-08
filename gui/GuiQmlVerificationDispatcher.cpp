@@ -9,6 +9,7 @@
 #include "ComponentPortConnectionVerifier.h"
 #include "CppImportExportVerifier.h"
 #include "CppImportPathVerifier.h"
+#include "DpsimNetworkDcDpRunnerVerifier.h"
 #include "DpsimNetworkDcEmtRunnerVerifier.h"
 #include "DpsimNetworkSpRunnerVerifier.h"
 #include "Emt3CanvasUiVerifier.h"
@@ -532,6 +533,8 @@ dispatchGuiQmlVerifierCommands(GuiController &controller,
     return verifyDpsimNetworkSpRunner();
   if (arguments.contains(QStringLiteral("--verify-dc-emt-ssn-runner")))
     return verifyDpsimNetworkDcEmtRunner();
+  if (arguments.contains(QStringLiteral("--verify-dc-dp-ssn-runner")))
+    return verifyDpsimNetworkDcDpRunner();
   if (arguments.contains(
           QStringLiteral("--verify-component-port-connection"))) {
     return verifyComponentPortConnection(controller, engine);

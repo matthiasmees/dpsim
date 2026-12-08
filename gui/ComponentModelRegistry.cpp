@@ -14,6 +14,7 @@ struct Mapping {
   const char *parameterLabel = "";
   const char *spSsn = "";
   const char *dcSsn = "";
+  const char *dpDcSsn = "";
 };
 
 Mapping mappingFor(const QString &kind) {
@@ -26,7 +27,8 @@ Mapping mappingFor(const QString &kind) {
             true,
             "Grid source · SSN",
             "SP::Ph1::SSN::TheveninSource",
-            "EMT::DC::SSN::TheveninSource"};
+            "EMT::DC::SSN::TheveninSource",
+            "DP::DC::SSN::TheveninSource"};
   if (kind == QStringLiteral("voltage-source") ||
       kind == QStringLiteral("controlled-voltage-source") ||
       kind == QStringLiteral("voltage-source-norton"))
@@ -47,7 +49,8 @@ Mapping mappingFor(const QString &kind) {
             true,
             "",
             "SP::Ph1::SSN::CurrentSource",
-            "EMT::DC::SSN::CurrentSource"};
+            "EMT::DC::SSN::CurrentSource",
+            "DP::DC::SSN::CurrentSource"};
   if (kind == QStringLiteral("controlled-current-source"))
     return {"Current source",
             "",
@@ -57,7 +60,8 @@ Mapping mappingFor(const QString &kind) {
             true,
             "",
             "SP::Ph1::SSN::CurrentSource",
-            "EMT::DC::SSN::CurrentSource"};
+            "EMT::DC::SSN::CurrentSource",
+            "DP::DC::SSN::CurrentSource"};
   if (kind == QStringLiteral("resistive-branch"))
     return {"Resistor",
             "SP::Ph1::PiLine",
@@ -66,7 +70,9 @@ Mapping mappingFor(const QString &kind) {
             "",
             false,
             "",
-            "SP::Ph1::SSN::Resistor"};
+            "SP::Ph1::SSN::Resistor",
+            "",
+            "DP::DC::SSN::Resistor"};
   if (kind == QStringLiteral("ssn-induction-motor"))
     return {"Induction motor",
             "SP::Ph1::Load",
@@ -101,7 +107,8 @@ Mapping mappingFor(const QString &kind) {
             true,
             "AC line · SSN",
             "SP::Ph1::SSN::PiLine",
-            "EMT::DC::SSN::PiLine"};
+            "EMT::DC::SSN::PiLine",
+            "DP::DC::SSN::PiLine"};
   if (kind.contains(QStringLiteral("capacitor"), Qt::CaseInsensitive))
     return {"Capacitor",
             "SP::Ph1::Shunt",
@@ -111,7 +118,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("capacitor"),
             "",
             "SP::Ph1::SSN::Capacitor",
-            "EMT::DC::SSN::Capacitor"};
+            "EMT::DC::SSN::Capacitor",
+            "DP::DC::SSN::Capacitor"};
   if (kind.contains(QStringLiteral("inductor"), Qt::CaseInsensitive))
     return {"Inductor",
             "SP::Ph1::Shunt",
@@ -128,7 +136,10 @@ Mapping mappingFor(const QString &kind) {
                 : "SP::Ph1::SSN::Inductor",
             kind == QStringLiteral("piecewise-linear-inductor")
                 ? ""
-                : "EMT::DC::SSN::Inductor"};
+                : "EMT::DC::SSN::Inductor",
+            kind == QStringLiteral("piecewise-linear-inductor")
+                ? ""
+                : "DP::DC::SSN::Inductor"};
   if (kind == QStringLiteral("ssn-rlc"))
     return {"Series RLC",
             "SP::Ph1::PiLine",
@@ -182,7 +193,8 @@ Mapping mappingFor(const QString &kind) {
             false,
             "",
             "SP::Ph1::SSN::ImpedanceLoad",
-            "EMT::DC::SSN::ConstantPowerLoad"};
+            "EMT::DC::SSN::ConstantPowerLoad",
+            "DP::DC::SSN::ConstantPowerLoad"};
   if (kind.contains(QStringLiteral("load"), Qt::CaseInsensitive))
     return {"Load", "SP::Ph1::Load", "", "",
             "",     false,           "", "SP::Ph1::SSN::ImpedanceLoad"};
@@ -247,7 +259,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("resistor"),
             "",
             "SP::Ph1::SSN::Resistor",
-            "EMT::DC::SSN::Resistor"};
+            "EMT::DC::SSN::Resistor",
+            "DP::DC::SSN::Resistor"};
   return {"", "", "", ""};
 }
 } // namespace
@@ -259,6 +272,7 @@ QVariantMap componentModelMapping(const QString &kind) {
   const QString emt = QString::fromLatin1(mapping.emtSsn);
   const QString sp = QString::fromLatin1(mapping.spSsn);
   const QString dc = QString::fromLatin1(mapping.dcSsn);
+  const QString dpDc = QString::fromLatin1(mapping.dpDcSsn);
   QStringList domains;
   if (!pf.isEmpty())
     domains << QStringLiteral("PF");
@@ -270,6 +284,8 @@ QVariantMap componentModelMapping(const QString &kind) {
     domains << QStringLiteral("SP");
   if (!dc.isEmpty())
     domains << QStringLiteral("EMT-DC");
+  if (!dpDc.isEmpty())
+    domains << QStringLiteral("DP-DC");
   return {{QStringLiteral("physicalType"),
            QString::fromLatin1(mapping.physicalType)},
           {QStringLiteral("pfModel"), pf},
@@ -277,6 +293,7 @@ QVariantMap componentModelMapping(const QString &kind) {
           {QStringLiteral("emtSsnModel"), emt},
           {QStringLiteral("spSsnModel"), sp},
           {QStringLiteral("dcSsnModel"), dc},
+          {QStringLiteral("dpDcSsnModel"), dpDc},
           {QStringLiteral("paletteGroup"),
            QString::fromLatin1(mapping.paletteGroup)},
           {QStringLiteral("primaryPalette"), mapping.primaryPalette},
@@ -297,6 +314,8 @@ QString componentModelForDomain(const QString &kind, const QString &domain) {
     return QString::fromLatin1(mapping.spSsn);
   if (domain == QStringLiteral("EMT-DC"))
     return QString::fromLatin1(mapping.dcSsn);
+  if (domain == QStringLiteral("DP-DC"))
+    return QString::fromLatin1(mapping.dpDcSsn);
   return {};
 }
 

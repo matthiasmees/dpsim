@@ -36,12 +36,15 @@ Rectangle {
 	function paletteGroupCollapsed(group) {
 		return collapsedGroups[group] === undefined ? true : !!collapsedGroups[group]
 	}
+	function isDcMode() { return controller.mode === "EMT-DC" || controller.mode === "DP-DC" }
 	function paletteComponents() {
 		var components = controller.emt3Components || []
 		if (controller.mode === "SP")
 			return components.filter(function(component) { return !!component.spSsnModel })
 		if (controller.mode === "EMT-DC")
 			return components.filter(function(component) { return !!component.dcSsnModel })
+		if (controller.mode === "DP-DC")
+			return components.filter(function(component) { return !!component.dpDcSsnModel })
 		components = components.filter(function(component) {
 			return !!component.dpSsnModel && !!component.emtSsnModel
 		})
@@ -52,7 +55,7 @@ Rectangle {
 		if (kind === "bus") return "Bus"
 		var items = paletteComponents()
 		for (var i = 0; i < items.length; i++)
-			if (items[i].kind === kind) return controller.mode === "EMT-DC" ? "DC " + (items[i].title || kind) : (items[i].title || kind)
+			if (items[i].kind === kind) return isDcMode() ? "DC " + (items[i].title || kind) : (items[i].title || kind)
 		return kind || "Component"
 	}
 	function togglePaletteGroup(group) {
@@ -126,10 +129,10 @@ Rectangle {
 				visible: height > 0
 				border.color: palettePanel.lineColor
 				RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
-						Rectangle { width: 28; height: 28; radius: 5; color: palettePanel.controller.mode === "EMT-DC" ? "#3b2b51" : palettePanel.accentSoftColor
-							Label { anchors.centerIn: parent; text: palettePanel.controller.mode === "EMT-DC" ? "DC" : (modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E")))); color: palettePanel.controller.mode === "EMT-DC" ? "#c69bff" : palettePanel.accentColor; font.pixelSize: 9; font.weight: Font.Bold }
+						Rectangle { width: 28; height: 28; radius: 5; color: palettePanel.isDcMode() ? "#3b2b51" : palettePanel.accentSoftColor
+							Label { anchors.centerIn: parent; text: palettePanel.isDcMode() ? "DC" : (modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E")))); color: palettePanel.isDcMode() ? "#c69bff" : palettePanel.accentColor; font.pixelSize: 9; font.weight: Font.Bold }
 					}
-					Label { text: palettePanel.controller.mode === "EMT-DC" ? "DC " + (modelData.title || modelData.physicalType) : (palettePanel.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title)); color: palettePanel.textColor; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nSP SSN: " + (modelData.spSsnModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") + "\nEMT DC SSN: " + (modelData.dcSsnModel || "unsupported") }
+					Label { text: palettePanel.isDcMode() ? "DC " + (modelData.title || modelData.physicalType) : (palettePanel.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title)); color: palettePanel.textColor; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nSP SSN: " + (modelData.spSsnModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") + "\nDP DC SSN: " + (modelData.dpDcSsnModel || "unsupported") + "\nEMT DC SSN: " + (modelData.dcSsnModel || "unsupported") }
 					Label { text: "⠿"; color: palettePanel.mutedColor; font.pixelSize: 16 }
 				}
 				MouseArea {

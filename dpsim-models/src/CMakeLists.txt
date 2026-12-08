@@ -60,6 +60,12 @@ list(APPEND MODELS_SOURCES
 	DP/DP_Ph1_TwoTerminalVTypeSSNComp.cpp
 	DP/DP_Ph1_TwoTerminalITypeSSNComp.cpp
 	DP/DP_Ph1_MixedVTypeVariableSSNComp.cpp
+	DP/DP_DC_SSN_Resistor.cpp
+	DP/DP_DC_SSN_TheveninSource.cpp
+	DP/DP_DC_SSN_Capacitor.cpp
+	DP/DP_DC_SSN_Inductor.cpp
+	DP/DP_DC_SSN_CurrentSource.cpp
+	DP/DP_DC_SSN_ConstantPowerLoad.cpp
 	DP/DP_Ph1_SSN_Variable_Serial_RLC.cpp
 	DP/DP_Ph1_AvVoltSourceInverterStateSpace.cpp
 	DP/DP_Ph1_SSN_Full_Serial_RLC.cpp

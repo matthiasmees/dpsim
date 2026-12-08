@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MPL-2.0
+#include <DPsim.h>
+#include <dpsim-models/DP/DP_DC_SSN_Capacitor.h>
+#include <dpsim-models/DP/DP_DC_SSN_ConstantPowerLoad.h>
+#include <dpsim-models/DP/DP_DC_SSN_CurrentSource.h>
+#include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
+#include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
+#include <dpsim-models/DP/DP_Ph1_Resistor.h>
+#include <dpsim-models/DP/DP_Ph1_VoltageSource.h>
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+using namespace CPS;
+
+Real runSsnCircuit() {
+  auto bus = DP::SimNode::make("ssn_dc_bus", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_dc_source");
+  source->setParameters(100.0, 1.0);
+  source->connect({DP::SimNode::GND, bus});
+
+  auto load = DP::DC::SSN::Resistor::make("ssn_dc_load");
+  load->setParameters(10.0);
+  load->connect({DP::SimNode::GND, bus});
+
+  auto capacitor = DP::DC::SSN::Capacitor::make("ssn_dc_capacitor");
+  capacitor->setParameters(1e-3);
+  capacitor->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {bus}, {source, load, capacitor});
+  DPsim::Simulation simulation("DP_DC_SSN_Validation", Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(0.01);
+  simulation.run();
+  return bus->singleVoltage(PhaseType::DC).real();
+}
+
+Real runLegacyCircuit() {
+  auto sourceBus = DP::SimNode::make("legacy_source_bus", PhaseType::Single);
+  auto loadBus = DP::SimNode::make("legacy_load_bus", PhaseType::Single);
+  auto source = DP::Ph1::VoltageSource::make("legacy_dc_source");
+  source->setParameters(Complex(100.0, 0.0), 0.0);
+  source->connect({DP::SimNode::GND, sourceBus});
+
+  auto sourceResistance = DP::Ph1::Resistor::make("legacy_source_resistance");
+  sourceResistance->setParameters(1.0);
+  sourceResistance->connect({sourceBus, loadBus});
+  auto load = DP::Ph1::Resistor::make("legacy_dc_load");
+  load->setParameters(10.0);
+  load->connect({DP::SimNode::GND, loadBus});
+
+  SystemTopology topology(0.0, {sourceBus, loadBus},
+                          {source, sourceResistance, load});
+  DPsim::Simulation simulation("DP_DC_Legacy_Validation", Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(0.01);
+  simulation.run();
+  return loadBus->singleVoltage().real();
+}
+
+Real runSsnRlCircuit() {
+  auto sourceBus = DP::SimNode::make("ssn_rl_source_bus", PhaseType::DC);
+  auto loadBus = DP::SimNode::make("ssn_rl_load_bus", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_rl_source");
+  source->setParameters(100.0, 1.0);
+  source->connect({DP::SimNode::GND, sourceBus});
+
+  auto inductor = DP::DC::SSN::Inductor::make("ssn_rl_inductor");
+  inductor->setParameters(1e-3);
+  inductor->connect({sourceBus, loadBus});
+  auto load = DP::DC::SSN::Resistor::make("ssn_rl_load");
+  load->setParameters(10.0);
+  load->connect({DP::SimNode::GND, loadBus});
+
+  SystemTopology topology(0.0, {sourceBus, loadBus}, {source, inductor, load});
+  DPsim::Simulation simulation("DP_DC_SSN_RL_Validation", Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(0.02);
+  simulation.run();
+  return loadBus->singleVoltage(PhaseType::DC).real();
+}
+
+Real runSsnCurrentSourceCircuit() {
+  auto bus = DP::SimNode::make("ssn_current_bus", PhaseType::DC);
+  auto source = DP::DC::SSN::CurrentSource::make("ssn_current_source");
+  source->setParameters(2.0);
+  source->connect({bus, DP::SimNode::GND});
+  auto load = DP::DC::SSN::Resistor::make("ssn_current_load");
+  load->setParameters(10.0);
+  load->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {bus}, {source, load});
+  DPsim::Simulation simulation("DP_DC_SSN_CurrentSource_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+  return bus->singleVoltage(PhaseType::DC).real();
+}
+
+Real runSsnConstantPowerCircuit() {
+  constexpr Real sourceVoltage = 100.0;
+  constexpr Real sourceResistance = 1.0;
+  constexpr Real loadPower = 500.0;
+  const Real expectedVoltage =
+      (sourceVoltage + std::sqrt(sourceVoltage * sourceVoltage -
+                                 4.0 * sourceResistance * loadPower)) /
+      2.0;
+  auto bus = DP::SimNode::make("ssn_constant_power_bus", PhaseType::DC);
+  bus->setInitialVoltage(Complex(expectedVoltage, 0.0));
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_constant_power_source");
+  source->setParameters(sourceVoltage, sourceResistance);
+  source->connect({DP::SimNode::GND, bus});
+  auto load = DP::DC::SSN::ConstantPowerLoad::make("ssn_constant_power_load");
+  load->setParameters(loadPower, expectedVoltage);
+  load->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {bus}, {source, load});
+  DPsim::Simulation simulation("DP_DC_SSN_ConstantPower_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(0.01);
+  simulation.run();
+  return bus->singleVoltage(PhaseType::DC).real();
+}
+} // namespace
+
+int main() {
+  constexpr Real expectedVoltage = 100.0 * 10.0 / 11.0;
+  try {
+    const Real ssnVoltage = runSsnCircuit();
+    const Real legacyVoltage = runLegacyCircuit();
+    const Real ssnRlVoltage = runSsnRlCircuit();
+    const Real ssnCurrentSourceVoltage = runSsnCurrentSourceCircuit();
+    const Real ssnConstantPowerVoltage = runSsnConstantPowerCircuit();
+    if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
+        !std::isfinite(ssnRlVoltage) ||
+        !std::isfinite(ssnCurrentSourceVoltage) ||
+        !std::isfinite(ssnConstantPowerVoltage) ||
+        std::abs(ssnVoltage - expectedVoltage) > 0.02 ||
+        std::abs(ssnVoltage - legacyVoltage) > 0.02 ||
+        std::abs(ssnRlVoltage - expectedVoltage) > 0.02 ||
+        std::abs(ssnCurrentSourceVoltage - 20.0) > 1e-6 ||
+        std::abs(ssnConstantPowerVoltage - (100.0 + std::sqrt(8000.0)) / 2.0) >
+            1e-4) {
+      std::cerr << "DP DC SSN source/resistor comparison failed: SSN="
+                << ssnVoltage << " V, legacy=" << legacyVoltage
+                << " V, RL=" << ssnRlVoltage
+                << " V, current-source=" << ssnCurrentSourceVoltage
+                << " V, constant-power=" << ssnConstantPowerVoltage
+                << " V, expected=" << expectedVoltage << " V.\n";
+      return 1;
+    }
+  } catch (const std::exception &error) {
+    std::cerr << "DP DC SSN validation threw: " << error.what() << '\n';
+    return 1;
+  }
+
+  std::cout << "DP DC SSN source/load/resistor/capacitor/inductor checks "
+               "matched analytic and legacy results.\n";
+  return 0;
+}

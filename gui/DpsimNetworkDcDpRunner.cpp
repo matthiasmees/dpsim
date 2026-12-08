@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "DpsimNetworkDcDpRunner.h"
+
+#include "DpsimNetworkResultReader.h"
+#include "GuiPaths.h"
+
+#include <DPsim.h>
+#include <dpsim-models/DP/DP_DC_SSN_Capacitor.h>
+#include <dpsim-models/DP/DP_DC_SSN_ConstantPowerLoad.h>
+#include <dpsim-models/DP/DP_DC_SSN_CurrentSource.h>
+#include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
+#include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
+
+#include <QDir>
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace GuiNetworkDcDpRunner {
+namespace {
+using namespace CPS;
+using namespace DPsim;
+using namespace GuiNetworkCase;
+
+void validate(const CaseSpec &spec) {
+  if (spec.sourceKind != QStringLiteral("network-injection"))
+    throw std::invalid_argument(
+        "DP DC currently requires a registered SSN Thevenin source.");
+  if (!spec.transformers.empty() || !spec.generators.empty() ||
+      !spec.switches.empty() || !spec.events.empty())
+    throw std::invalid_argument(
+        "DP DC currently supports a Thevenin source, PiLines, PQ loads, "
+        "current sources, resistors, capacitors, inductors, and conductance "
+        "shunts; transformers, generators, switches, and events are not "
+        "available yet.");
+  for (const auto &load : spec.loads)
+    if (load.modelKind != QStringLiteral("pq-load"))
+      throw std::invalid_argument(
+          "DP DC currently supports constant-power PQ loads only.");
+  for (const auto &line : spec.lines)
+    if (line.modelKind != QStringLiteral("pi-line") &&
+        line.modelKind != QStringLiteral("rx-line") &&
+        line.modelKind != QStringLiteral("ssn-pi-line"))
+      throw std::invalid_argument("DP DC currently supports PiLines only.");
+  for (const auto &passive : spec.passives)
+    if (passive.kind != QStringLiteral("capacitor") &&
+        passive.kind != QStringLiteral("inductor"))
+      throw std::invalid_argument(
+          "DP DC currently supports capacitors and inductors only.");
+}
+} // namespace
+
+QVariantMap run(const CaseSpec &spec, const QString &logDir,
+                const QString &name,
+                const std::shared_ptr<std::atomic_bool> &stopRequested,
+                const std::function<void(double)> &progress) {
+  validate(spec);
+  const Real step = spec.timeStep > 0.0 ? spec.timeStep : 0.001;
+  const Real duration = spec.duration;
+  const Real requestedSteps = std::ceil(duration / step);
+  constexpr Real maximumSteps = 10'000'000.0;
+  if (!std::isfinite(requestedSteps) || requestedSteps < 1.0 ||
+      requestedSteps > maximumSteps)
+    throw std::invalid_argument(
+        "DP DC run requests too many steps. Increase the timestep or reduce "
+        "the duration (maximum 10 million steps).");
+  const int stepCount = static_cast<int>(requestedSteps);
+
+  std::vector<DP::SimNode::Ptr> nodes;
+  nodes.reserve(spec.buses.size() + spec.lines.size());
+  for (const auto &bus : spec.buses)
+    nodes.push_back(DP::SimNode::make(bus.id.toStdString(), PhaseType::DC));
+  const auto nodeAt = [&spec, &nodes](const QString &id) {
+    return nodes.at(busIndex(spec, id));
+  };
+
+  SystemComponentList components;
+  auto source = DP::DC::SSN::TheveninSource::make(spec.sourceId.toStdString(),
+                                                  Logger::Level::off);
+  source->setParameters(spec.voltage, spec.sourceResistance);
+  source->connect({DP::SimNode::GND, nodeAt(spec.sourceBus)});
+  components.push_back(source);
+
+  std::vector<SimPowerComp<Complex>::Ptr> lineParts;
+  std::vector<SimPowerComp<Complex>::Ptr> resistors;
+  std::vector<std::shared_ptr<DP::DC::SSN::ConstantPowerLoad>> loads;
+  std::vector<std::shared_ptr<DP::DC::SSN::CurrentSource>> currentSources;
+  std::vector<std::shared_ptr<DP::DC::SSN::Capacitor>> capacitors;
+  std::vector<std::shared_ptr<DP::DC::SSN::Inductor>> inductors;
+
+  for (const auto &line : spec.lines) {
+    auto middle = DP::SimNode::make(
+        (line.id + QStringLiteral("_series_node")).toStdString(),
+        PhaseType::DC);
+    nodes.push_back(middle);
+    auto resistance = DP::DC::SSN::Resistor::make(
+        (line.id + QStringLiteral("_R")).toStdString(), Logger::Level::off);
+    resistance->setParameters(line.resistance);
+    resistance->connect({nodeAt(line.from), middle});
+    components.push_back(resistance);
+    lineParts.push_back(resistance);
+    if (line.inductance > 0.0) {
+      auto item = DP::DC::SSN::Inductor::make(
+          (line.id + QStringLiteral("_L")).toStdString(), Logger::Level::off);
+      item->setParameters(line.inductance);
+      item->connect({middle, nodeAt(line.to)});
+      components.push_back(item);
+      lineParts.push_back(item);
+    }
+    for (const auto &busId : {line.from, line.to}) {
+      if (line.capacitance > 0.0) {
+        auto item = DP::DC::SSN::Capacitor::make(
+            (line.id + QStringLiteral("_C_") + busId).toStdString(),
+            Logger::Level::off);
+        item->setParameters(line.capacitance / 2.0);
+        item->connect({DP::SimNode::GND, nodeAt(busId)});
+        components.push_back(item);
+        capacitors.push_back(item);
+      }
+      if (line.conductance > 0.0) {
+        auto item = DP::DC::SSN::Resistor::make(
+            (line.id + QStringLiteral("_G_") + busId).toStdString(),
+            Logger::Level::off);
+        item->setParameters(2.0 / line.conductance);
+        item->connect({DP::SimNode::GND, nodeAt(busId)});
+        components.push_back(item);
+        resistors.push_back(item);
+      }
+    }
+  }
+  for (const auto &resistor : spec.resistors) {
+    auto item = DP::DC::SSN::Resistor::make(resistor.id.toStdString(),
+                                            Logger::Level::off);
+    item->setParameters(resistor.resistance);
+    const auto from =
+        resistor.from.isEmpty() ? DP::SimNode::GND : nodeAt(resistor.from);
+    const auto to =
+        resistor.to.isEmpty() ? DP::SimNode::GND : nodeAt(resistor.to);
+    if (from == DP::SimNode::GND && to == DP::SimNode::GND)
+      throw std::invalid_argument("A DP DC resistor must connect to a bus.");
+    item->connect({from, to});
+    components.push_back(item);
+    resistors.push_back(item);
+  }
+  for (const auto &currentSourceSpec : spec.currentSources) {
+    const std::size_t index = busIndex(spec, currentSourceSpec.bus);
+    const Real nominalVoltage = spec.buses[index].nominalVoltage > 0.0
+                                    ? spec.buses[index].nominalVoltage
+                                    : spec.voltage;
+    if (!std::isfinite(nominalVoltage) || nominalVoltage <= 0.0)
+      throw std::invalid_argument(
+          "A DP DC current source needs a positive nominal bus voltage to "
+          "convert its active-power setpoint to current.");
+    auto item = DP::DC::SSN::CurrentSource::make(
+        currentSourceSpec.id.toStdString(), Logger::Level::off);
+    item->setParameters(currentSourceSpec.activePower / nominalVoltage);
+    item->connect({DP::SimNode::GND, nodes[index]});
+    components.push_back(item);
+    currentSources.push_back(item);
+  }
+  for (const auto &load : spec.loads) {
+    const std::size_t index = busIndex(spec, load.bus);
+    const Real nominalVoltage = spec.buses[index].nominalVoltage > 0.0
+                                    ? spec.buses[index].nominalVoltage
+                                    : spec.voltage;
+    auto item = DP::DC::SSN::ConstantPowerLoad::make(load.id.toStdString(),
+                                                     Logger::Level::off);
+    item->setParameters(load.activePower, nominalVoltage);
+    item->connect({DP::SimNode::GND, nodes[index]});
+    components.push_back(item);
+    loads.push_back(item);
+  }
+  for (const auto &passive : spec.passives) {
+    if (passive.kind == QStringLiteral("capacitor")) {
+      auto item = DP::DC::SSN::Capacitor::make(passive.id.toStdString(),
+                                               Logger::Level::off);
+      item->setParameters(passive.value);
+      item->connect({DP::SimNode::GND, nodeAt(passive.bus)});
+      components.push_back(item);
+      capacitors.push_back(item);
+    } else {
+      auto item = DP::DC::SSN::Inductor::make(passive.id.toStdString(),
+                                              Logger::Level::off);
+      item->setParameters(passive.value);
+      item->connect({DP::SimNode::GND, nodeAt(passive.bus)});
+      components.push_back(item);
+      inductors.push_back(item);
+    }
+  }
+  for (const auto &shunt : spec.shunts) {
+    if (shunt.conductance <= 0.0)
+      continue;
+    auto item = DP::DC::SSN::Resistor::make(
+        (shunt.id + QStringLiteral("_G")).toStdString(), Logger::Level::off);
+    item->setParameters(1.0 / shunt.conductance);
+    item->connect({DP::SimNode::GND, nodeAt(shunt.bus)});
+    components.push_back(item);
+    resistors.push_back(item);
+  }
+
+  SystemTopology system(0.0, SystemNodeList(nodes.begin(), nodes.end()),
+                        components);
+  Logger::setLogDirPath(GuiPaths::nativePath(logDir));
+  auto logger = DataLogger::make(name.toStdString());
+  const std::size_t plotIndex = busIndex(spec, spec.plotBus);
+  if (spec.logBusVoltages) {
+    logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
+    for (std::size_t i = 0; i < spec.buses.size(); ++i)
+      logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
+                           nodes[i]->attribute("v"));
+  }
+  if (spec.logComponentCurrents) {
+    for (const auto &component : components)
+      logger->logAttribute("i_" + component->name(),
+                           component->attribute("i_intf"));
+    if (!lineParts.empty())
+      logger->logAttribute("current", lineParts.front()->attribute("i_intf"));
+    else if (!resistors.empty())
+      logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+  }
+  if (spec.logPower && spec.logPowerSetpoints)
+    for (std::size_t i = 0; i < loads.size(); ++i)
+      logger->logAttribute("p_load" + std::to_string(i + 1),
+                           loads[i]->attribute("P_ref"));
+  if (spec.logPower && spec.logPowerMeasurements)
+    for (std::size_t i = 0; i < loads.size(); ++i)
+      logger->logAttribute("active_power_load" + std::to_string(i + 1),
+                           loads[i]->mMeasuredPower);
+
+  Simulation simulation(name.toStdString(), Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::DP);
+  simulation.setSolverType(Solver::Type::MNA);
+  simulation.setTimeStep(step);
+  simulation.setFinalTime(duration);
+  simulation.addLogger(logger);
+  simulation.start();
+  const int progressStride = std::max(1, stepCount / 100);
+  for (int i = 0; i < stepCount && !(stopRequested && stopRequested->load());
+       ++i) {
+    try {
+      simulation.next();
+    } catch (const std::exception &error) {
+      throw std::runtime_error("DP DC step " + std::to_string(i) +
+                               " failed: " + error.what());
+    }
+    if (progress && ((i + 1) % progressStride == 0 || i + 1 == stepCount))
+      progress(std::min(1.0, static_cast<double>(i + 1) / stepCount));
+  }
+  simulation.stop();
+
+  const QString resultPath =
+      QDir(logDir).filePath(name + QStringLiteral(".csv"));
+  const auto samples =
+      GuiNetworkResults::read(resultPath, spec, QStringLiteral("DP-DC"), step);
+  return {
+      {QStringLiteral("mode"), QStringLiteral("DP-DC")},
+      {QStringLiteral("caseName"), QStringLiteral("Editable DC SSN network")},
+      {QStringLiteral("xAxisLabel"), QStringLiteral("Time")},
+      {QStringLiteral("xAxisUnit"), QStringLiteral("s")},
+      {QStringLiteral("time"), samples.time},
+      {QStringLiteral("plotSeries"), samples.plotSeries},
+      {QStringLiteral("voltage"), samples.voltage},
+      {QStringLiteral("current"), samples.current},
+      {QStringLiteral("activePower"), samples.activePower},
+      {QStringLiteral("reactivePower"), samples.reactivePower},
+      {QStringLiteral("rawDataSources"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("path"), resultPath},
+                       {QStringLiteral("sampleCount"), samples.sampleCount}}}},
+      {QStringLiteral("rawSampleCount"), samples.sampleCount},
+      {QStringLiteral("frequency"), samples.frequency},
+      {QStringLiteral("sampleCount"), samples.sampleCount},
+      {QStringLiteral("plotBusName"), spec.buses[plotIndex].name},
+      {QStringLiteral("plotLineName"), spec.plotLine},
+      {QStringLiteral("cancelled"), stopRequested && stopRequested->load()}};
+}
+
+} // namespace GuiNetworkDcDpRunner

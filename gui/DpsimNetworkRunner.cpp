@@ -2,6 +2,7 @@
 
 #include "DpsimNetworkRunner.h"
 #include "DpsimNetworkCaseSpec.h"
+#include "DpsimNetworkDcDpRunner.h"
 #include "DpsimNetworkDcEmtRunner.h"
 #include "DpsimNetworkDpRunner.h"
 #include "DpsimNetworkEmtRunner.h"
@@ -166,6 +167,9 @@ DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
   if (mode == QStringLiteral("EMT-DC"))
     return GuiNetworkDcEmtRunner::run(spec, logDir, name, stopRequested,
                                       progress);
+  if (mode == QStringLiteral("DP-DC"))
+    return GuiNetworkDcDpRunner::run(spec, logDir, name, stopRequested,
+                                     progress);
   if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
     return runDynamic(mode, spec, logDir, name, stopRequested, progress);
   throw std::invalid_argument("Unknown simulation mode.");

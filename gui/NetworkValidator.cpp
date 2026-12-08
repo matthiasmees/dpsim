@@ -53,11 +53,11 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QStringList errors;
   QStringList warnings;
   QSet<QString> errorComponentIds;
-  const bool dynamic = mode == QStringLiteral("DP") ||
-                       mode == QStringLiteral("EMT") ||
-                       mode == QStringLiteral("EMT-DC");
+  const bool dynamic =
+      mode == QStringLiteral("DP") || mode == QStringLiteral("DP-DC") ||
+      mode == QStringLiteral("EMT") || mode == QStringLiteral("EMT-DC");
   const double defaultStep =
-      mode == QStringLiteral("DP")
+      (mode == QStringLiteral("DP") || mode == QStringLiteral("DP-DC"))
           ? 0.001
           : (mode == QStringLiteral("EMT-DC") ? 50e-6 : 0.00005);
   const double timeStep =
@@ -97,6 +97,9 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     errors << QStringLiteral(
         "Scheduled events are not supported in the single-phase steady-state "
         "SP domain.");
+  if (mode == QStringLiteral("DP-DC") && !events.isEmpty())
+    errors << QStringLiteral(
+        "DP DC currently does not support scheduled events.");
   if (mode == QStringLiteral("EMT-DC")) {
     for (const QVariant &entry : events) {
       const QVariantMap event = entry.toMap();

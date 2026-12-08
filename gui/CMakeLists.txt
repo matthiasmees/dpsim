@@ -178,6 +178,8 @@ qt_add_executable(dpsim-gui
 	DpsimNetworkSpRunner.cpp
 	DpsimNetworkSpRunnerVerifier.cpp
 	DpsimNetworkDcEmtRunner.cpp
+	DpsimNetworkDcDpRunner.cpp
+	DpsimNetworkDcDpRunnerVerifier.cpp
 	DpsimNetworkDcEmtRunnerVerifier.cpp
 	DpsimNetworkPowerFlow.h
 	DpsimNetworkCallbackEvent.h

@@ -253,7 +253,7 @@ QtObject {
 	}
 
 	function componentSymbolTint(kind, title, symbolKind) {
-		if (controller && controller.mode === "EMT-DC") return "#c69bff"
+		if (controller && (controller.mode === "EMT-DC" || controller.mode === "DP-DC")) return "#c69bff"
 		var key = String(kind || "").toLowerCase()
 		var label = String(title || "").toLowerCase()
 		var artwork = componentArtworkName(kind, title, symbolKind)

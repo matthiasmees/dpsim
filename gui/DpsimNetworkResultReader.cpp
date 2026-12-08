@@ -240,16 +240,30 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
   };
   const std::size_t timeIndex = columnIndex(QStringLiteral("time"));
   const std::size_t voltageIndex =
-      mode == QStringLiteral("EMT-DC")
-          ? columnIndex(QStringLiteral("voltage"))
+      (mode == QStringLiteral("EMT-DC") || mode == QStringLiteral("DP-DC"))
+          ? (mode == QStringLiteral("EMT-DC")
+                 ? columnIndex(QStringLiteral("voltage"))
+                 : (columnIndex(QStringLiteral("voltage_0.re")) < headers.size()
+                        ? columnIndex(QStringLiteral("voltage_0.re"))
+                        : (columnIndex(QStringLiteral("voltage_0")) <
+                                   headers.size()
+                               ? columnIndex(QStringLiteral("voltage_0"))
+                               : columnIndex(QStringLiteral("voltage.re")))))
           : (columnIndex(QStringLiteral("voltage_0.re")) < headers.size()
                  ? columnIndex(QStringLiteral("voltage_0.re"))
                  : (columnIndex(QStringLiteral("voltage_0")) < headers.size()
                         ? columnIndex(QStringLiteral("voltage_0"))
                         : columnIndex(QStringLiteral("voltage.re"))));
   const std::size_t currentIndex =
-      mode == QStringLiteral("EMT-DC")
-          ? columnIndex(QStringLiteral("current"))
+      (mode == QStringLiteral("EMT-DC") || mode == QStringLiteral("DP-DC"))
+          ? (mode == QStringLiteral("EMT-DC")
+                 ? columnIndex(QStringLiteral("current"))
+                 : (columnIndex(QStringLiteral("current_0.re")) < headers.size()
+                        ? columnIndex(QStringLiteral("current_0.re"))
+                        : (columnIndex(QStringLiteral("current_0")) <
+                                   headers.size()
+                               ? columnIndex(QStringLiteral("current_0"))
+                               : columnIndex(QStringLiteral("current.re")))))
           : (columnIndex(QStringLiteral("current_0.re")) < headers.size()
                  ? columnIndex(QStringLiteral("current_0.re"))
                  : (columnIndex(QStringLiteral("current_0")) < headers.size()
@@ -349,9 +363,10 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
     if (phaseStem.endsWith(QStringLiteral(".re")) ||
         phaseStem.endsWith(QStringLiteral(".im")))
       phaseStem.chop(3);
-    const bool phaseValue = phaseStem.endsWith(QStringLiteral("_0")) ||
-                            phaseStem.endsWith(QStringLiteral("_1")) ||
-                            phaseStem.endsWith(QStringLiteral("_2"));
+    const bool phaseValue = mode != QStringLiteral("DP-DC") &&
+                            (phaseStem.endsWith(QStringLiteral("_0")) ||
+                             phaseStem.endsWith(QStringLiteral("_1")) ||
+                             phaseStem.endsWith(QStringLiteral("_2")));
     const bool voltagePhaseValue =
         phaseValue && (name.startsWith(QStringLiteral("v_")) ||
                        name.startsWith(QStringLiteral("voltage_")));
@@ -1044,7 +1059,7 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
 
     double voltage = voltageIndex < headers.size() ? row[voltageIndex] : 0.0;
     double current = currentIndex < headers.size() ? row[currentIndex] : 0.0;
-    if (mode == QStringLiteral("DP")) {
+    if (mode == QStringLiteral("DP") || mode == QStringLiteral("DP-DC")) {
       if (voltageIndex < headers.size() &&
           voltageImaginaryIndex < headers.size())
         voltage = std::hypot(voltage, row[voltageImaginaryIndex]);

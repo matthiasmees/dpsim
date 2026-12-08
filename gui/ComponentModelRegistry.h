@@ -8,8 +8,8 @@
 QVariantMap componentModelMapping(const QString &kind);
 
 /// Return the registered model class for a simulation domain ("PF", "SP",
-/// "DP", "EMT", or "EMT-DC"). An empty string means that the physical kind
-/// is unsupported.
+/// "DP", "DP-DC", "EMT", or "EMT-DC"). An empty string means that the
+/// physical kind is unsupported.
 QString componentModelForDomain(const QString &kind, const QString &domain);
 
 /// Return whether the registered model for a dynamic domain is a supported

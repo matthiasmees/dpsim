@@ -159,7 +159,7 @@ Rectangle {
 							if (entry.id === controller.templateId && entry.modes)
 								return entry.modes
 						}
-						return ["PF", "SP", "DP", "EMT", "EMT-DC"]
+						return ["PF", "SP", "DP", "DP-DC", "EMT", "EMT-DC"]
 					}
 					currentIndex: model.indexOf(controller.mode)
 					onActivated: controller.mode = currentText

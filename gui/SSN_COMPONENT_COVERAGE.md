@@ -309,6 +309,14 @@ converted to current using bus nominal voltage at event time. Scheduled DC EMT
 switch events use the existing time-queue and variable-SSN switch update path.
 The GUI runner verifier changes a controlled source and closes a bypass
 mid-run, then checks the resulting analytical load-bus operating point. The ideal
-DC voltage-source class remains non-SSN. DP uses the three-phase phasor network path and
-currently has no scalar DC node domain, so the existing DC models must not be
-presented as DP-compatible. Broader example/CIM migration remains open.
+DC voltage-source class remains non-SSN. A separate `DP-DC` scalar SSN path now
+registers a finite-resistance Thevenin source, current source, resistor,
+capacitor, inductor, and constant-power load. DP DC PiLines are assembled from
+series R-L branches and endpoint shunt C/G primitives, with the same network
+configuration and DC palette tint used by EMT DC. The focused component test
+checks analytic source/load, source/resistor, current-source/resistor, and RL
+operating points (including parity with the legacy DP source/resistor circuit).
+The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
+scalar log parsing, and the final operating voltage. DP DC event, switch,
+transformer, and generator models are not yet exposed. Broader example/CIM
+migration remains open.

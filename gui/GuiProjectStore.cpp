@@ -140,15 +140,16 @@ bool load(const QString &path, const QStringList &availableTemplateIds,
        loaded.mode != QStringLiteral("SP") &&
        loaded.mode != QStringLiteral("DP") &&
        loaded.mode != QStringLiteral("EMT") &&
-       loaded.mode != QStringLiteral("EMT-DC"))) {
-    setError(
-        error, QStringLiteral("Unsupported model file"),
-        QStringLiteral("The file is missing required model data or uses "
-                       "an unsupported format, schema, or simulation "
-                       "mode."),
-        QStringLiteral("Open a supported DPsim .sim or legacy "
-                       ".dpsim.json model using PF, SP, DP, EMT, or EMT-DC "
-                       "mode."));
+       loaded.mode != QStringLiteral("EMT-DC") &&
+       loaded.mode != QStringLiteral("DP-DC"))) {
+    setError(error, QStringLiteral("Unsupported model file"),
+             QStringLiteral("The file is missing required model data or uses "
+                            "an unsupported format, schema, or simulation "
+                            "mode."),
+             QStringLiteral(
+                 "Open a supported DPsim .sim or legacy "
+                 ".dpsim.json model using PF, SP, DP, DP-DC, EMT, or EMT-DC "
+                 "mode."));
     return false;
   }
   if (!availableTemplateIds.contains(loaded.templateId)) {
