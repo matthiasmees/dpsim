@@ -228,6 +228,7 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		output-retention
 		ieee9-emt-controller
 		emt-simulation-matrix
+		dp-gfm-stability
 		sp-ph1-ssn-runner
 		dc-emt-ssn-runner
 		dc-dp-ssn-runner
