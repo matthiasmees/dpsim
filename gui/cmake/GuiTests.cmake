@@ -241,8 +241,15 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		cpp-import-export
 	)
 	foreach(verifier IN LISTS DPSIM_GUI_VERIFIERS)
-		add_test(NAME "dpsim-gui-${verifier}"
-			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-${verifier}")
+		if(verifier STREQUAL "network-benchmarks")
+			# Long-running GFM integration is deferred separately; keep the core
+			# IEEE network SSN regressions inside the regular benchmark target.
+			add_test(NAME "dpsim-gui-${verifier}"
+				COMMAND $<TARGET_FILE:dpsim-gui> "--verify-${verifier}" "--skip-gfm")
+		else()
+			add_test(NAME "dpsim-gui-${verifier}"
+				COMMAND $<TARGET_FILE:dpsim-gui> "--verify-${verifier}")
+		endif()
 		set_tests_properties("dpsim-gui-${verifier}" PROPERTIES
 			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 			TIMEOUT 240)

@@ -188,6 +188,8 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
   }
   const bool verifyNetworkBenchmarks =
       arguments.contains(QStringLiteral("--verify-network-benchmarks"));
+  const bool skipGfmBenchmarks =
+      arguments.contains(QStringLiteral("--skip-gfm"));
   if (verifyNetworkBenchmarks) {
     DpsimSimulationAdapter adapter;
     try {
@@ -455,7 +457,7 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
                                        .c_str());
         configuration.insert(QStringLiteral("timeStepSeconds"), 5e-5);
         configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.01);
-        if (templateId == QStringLiteral("ieee39")) {
+        if (!skipGfmBenchmarks && templateId == QStringLiteral("ieee39")) {
           const QString sourceBus =
               configuration.value(QStringLiteral("sourceBus")).toString();
           QString gfmBus;
@@ -1003,6 +1005,12 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
               QStringLiteral("activePowerKw"),
               generator.value(QStringLiteral("activePowerKw")).toDouble() +
                   1000.0);
+        }
+        if (skipGfmBenchmarks) {
+          std::cout << templateId.toStdString()
+                    << " benchmark edit propagation: loads and generator "
+                       "setpoints changed PF results (GFM checks skipped)\n";
+          continue;
         }
         QString addedGeneratorBus;
         for (const QVariant &busValue :

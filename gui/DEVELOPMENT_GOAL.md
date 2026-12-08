@@ -1,5 +1,16 @@
 # DPsim GUI development goal
 
+## Separate deferred GFM integration from core network benchmarks (2026-12-08)
+
+The regular CTest network-benchmark target now passes the IEEE39/IEEE118
+PF/DP/EMT, logging, editing, load-event, and switch-event checks without running
+the longer GFM integration cases. The verifier retains its full default path;
+`--skip-gfm` is scoped to the regular core-network CTest invocation so those
+GFM checks remain available for later work. The core benchmark completes in
+113.70 seconds, below its 480-second limit. CTest command inspection confirms
+the skip flag is present only for that target. The separate GFM behavior and
+long-run stability work remains deferred at the user's direction.
+
 ## Compare the three-phase SSN synchronous generators with VBR references (2026-12-08)
 
 Added equation-level parity checks to the DP fourth-order SSN, DP full-order
