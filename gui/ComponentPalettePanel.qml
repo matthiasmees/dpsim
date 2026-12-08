@@ -34,7 +34,7 @@ Rectangle {
 	color: panelColor
 
 	function paletteGroupCollapsed(group) {
-		return collapsedGroups[group] === undefined ? true : !!collapsedGroups[group]
+		return collapsedGroups[group] === undefined ? group !== "SSN" : !!collapsedGroups[group]
 	}
 	function isDcMode() { return controller.mode === "EMT-DC" || controller.mode === "DP-DC" }
 	function paletteComponents() {

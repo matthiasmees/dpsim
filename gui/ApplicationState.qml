@@ -20,7 +20,10 @@ Item {
 	property var busLookupById: networkState.busLookupById
 	property bool genericCxxExample: networkState.genericCxxExample
 	property bool largeNetworkView: networkState.largeNetworkView
-	property bool showAdvancedModelVariants: false
+	// SSN models are the application's standard component set. Keep their
+	// explicit names visible on first launch so newly implemented blocks do not
+	// look like the legacy model variants they replace.
+	property bool showAdvancedModelVariants: true
 	// SVG symbols share the same scene transform as their connection geometry.
 	// Keep one scene-space size in every canvas mode; viewport zoom then scales
 	// symbols, ports, and wires together instead of pinning overview glyphs.

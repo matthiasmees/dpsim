@@ -129,7 +129,9 @@ static QVariantList buildEmt3ComponentCatalog() {
     QString group = QString::fromLatin1(entry.group);
     const QString mappedGroup =
         mapping.value(QStringLiteral("paletteGroup")).toString();
-    if (!mappedGroup.isEmpty())
+    if (kind.startsWith(QStringLiteral("ssn-")))
+      group = QStringLiteral("SSN");
+    else if (!mappedGroup.isEmpty())
       group = mappedGroup;
     QVariantMap item{
         {QStringLiteral("kind"), kind},
@@ -144,11 +146,11 @@ static QVariantList buildEmt3ComponentCatalog() {
     result.push_back(item);
   }
   const QStringList groupOrder{
-      QStringLiteral("Sources"),      QStringLiteral("Generators"),
-      QStringLiteral("Passives"),     QStringLiteral("Loads"),
-      QStringLiteral("Lines"),        QStringLiteral("Switches"),
-      QStringLiteral("Transformers"), QStringLiteral("Converters"),
-      QStringLiteral("SSN")};
+      QStringLiteral("SSN"),        QStringLiteral("Sources"),
+      QStringLiteral("Generators"), QStringLiteral("Passives"),
+      QStringLiteral("Loads"),      QStringLiteral("Lines"),
+      QStringLiteral("Switches"),   QStringLiteral("Transformers"),
+      QStringLiteral("Converters")};
   std::stable_sort(
       result.begin(), result.end(),
       [&groupOrder](const QVariant &a, const QVariant &b) {

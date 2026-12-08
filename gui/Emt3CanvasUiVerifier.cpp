@@ -823,10 +823,20 @@ int verifyEmt3CanvasUi(GuiController &controller,
   }
   const int defaultPaletteCount =
       palette ? palette->property("count").toInt() : 0;
+  QObject *advancedPaletteSwitch = window->findChild<QObject *>(
+      QStringLiteral("advancedModelVariantsSwitch"));
+  const bool defaultSsnPaletteVisible =
+      advancedPaletteSwitch &&
+      advancedPaletteSwitch->property("checked").toBool() &&
+      findVisualItem(window->contentItem(),
+                     QStringLiteral("componentPaletteBlock-ssn-pi-line"));
   const bool physicalPaletteReady =
       palette && canvas && primaryDynamicCount > 0 &&
       uniquePrimaryPhysicalTypes && registryCoverageReady &&
-      spSsnRegistryReady && defaultPaletteCount == primaryDynamicCount + 1 &&
+      spSsnRegistryReady &&
+      defaultPaletteCount ==
+          advancedSsnVariantCount + primaryDynamicCount + 1 &&
+      defaultSsnPaletteVisible &&
       findVisualItem(window->contentItem(),
                      QStringLiteral("componentPaletteBlock-bus")) &&
       window->findChild<QObject *>(
