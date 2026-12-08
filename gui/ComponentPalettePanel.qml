@@ -23,6 +23,7 @@ Rectangle {
 	required property color lineColor
 	required property color textColor
 	property var collapsedGroups: ({})
+	property var visiblePaletteComponents: []
 	property string paletteDragKind: ""
 	property real paletteDragX: 0
 	property real paletteDragY: 0
@@ -34,7 +35,8 @@ Rectangle {
 	color: panelColor
 
 	function paletteGroupCollapsed(group) {
-		return collapsedGroups[group] === undefined ? group !== "SSN" : !!collapsedGroups[group]
+		if (collapsedGroups[group] !== undefined) return !!collapsedGroups[group]
+		return group !== "SSN" && !isDcMode() && controller.mode !== "SP"
 	}
 	function isDcMode() { return controller.mode === "EMT-DC" || controller.mode === "DP-DC" }
 	function paletteModeHint() {
@@ -44,18 +46,26 @@ Rectangle {
 			return "Single-phase SP SSN blocks"
 		return "Three-phase SSN blocks for DP and EMT"
 	}
-	function paletteComponents() {
+	function paletteComponents(mode, showAdvanced) {
+		if (mode === undefined) mode = controller.mode
+		if (showAdvanced === undefined) showAdvanced = showAdvancedModelVariants
 		var components = controller.emt3Components || []
-		if (controller.mode === "SP")
-			return components.filter(function(component) { return !!component.spSsnModel })
-		if (controller.mode === "EMT-DC")
-			return components.filter(function(component) { return !!component.dcSsnModel })
-		if (controller.mode === "DP-DC")
-			return components.filter(function(component) { return !!component.dpDcSsnModel })
+		if (mode === "SP")
+			return domainSsnPaletteComponents(components.filter(function(component) { return !!component.spSsnModel }))
+		if (mode === "EMT-DC")
+			return domainSsnPaletteComponents(components.filter(function(component) {
+				return !!component.dcSsnModel &&
+					(component.primaryPalette || component.kind === "pq-load")
+			}))
+		if (mode === "DP-DC")
+			return domainSsnPaletteComponents(components.filter(function(component) {
+				return !!component.dpDcSsnModel &&
+					(component.primaryPalette || component.kind === "pq-load")
+			}))
 		components = components.filter(function(component) {
 			return !!component.dpSsnModel && !!component.emtSsnModel
 		})
-		if (showAdvancedModelVariants) {
+		if (showAdvanced) {
 			// Keep new blocks on explicitly registered SSN implementations. Some
 			// legacy generator catalog entries still map to the shared 4th-order
 			// SSN runner for project compatibility, but their names imply models
@@ -68,9 +78,36 @@ Rectangle {
 		}
 		return components.filter(function(component) { return !!component.primaryPalette })
 	}
+	function domainSsnPaletteComponents(components) {
+		// SP and DC modes are SSN-only domains. Group them together so the
+		// available blocks are obvious at the top of the palette rather than
+		// scattered through the legacy physical-type folders.
+		var result = components.map(function(component) {
+			var copy = {}
+			for (var key in component) copy[key] = component[key]
+			copy.group = "SSN"
+			return copy
+		})
+		result.sort(function(a, b) {
+			if (a.kind === "network-injection") return -1
+			if (b.kind === "network-injection") return 1
+			return (a.title || a.kind).localeCompare(b.title || b.kind)
+		})
+		return result
+	}
+	function refreshPaletteComponents() {
+		visiblePaletteComponents = [{kind:"bus", title:"Bus", physicalType:"Bus", mark:"B", group:"Network", primaryPalette:true}]
+			.concat(paletteComponents(controller.mode, showAdvancedModelVariants))
+		// A mode switch can replace a long list while the user is scrolled deep
+		// in the previous mode. Return to the top so the currently supported SSN
+		// blocks are immediately visible.
+		Qt.callLater(function() {
+			if (paletteList.count > 0) paletteList.positionViewAtBeginning()
+		})
+	}
 	function paletteTitleForKind(kind) {
 		if (kind === "bus") return "Bus"
-		var items = paletteComponents()
+		var items = paletteComponents(controller.mode, showAdvancedModelVariants)
 		for (var i = 0; i < items.length; i++)
 			if (items[i].kind === kind) return isDcMode() ? "DC " + (items[i].title || kind) : (items[i].title || kind)
 		return kind || "Component"
@@ -84,6 +121,12 @@ Rectangle {
 	}
 	function setAdvancedPaletteVisible(visible) {
 		advancedModelVariantsRequested(!!visible)
+	}
+	onShowAdvancedModelVariantsChanged: refreshPaletteComponents()
+	Component.onCompleted: refreshPaletteComponents()
+	Connections {
+		target: palettePanel.controller
+		function onModeChanged() { palettePanel.refreshPaletteComponents() }
 	}
 
 	SplitView.preferredWidth: compact ? 150 : 218
@@ -120,12 +163,13 @@ Rectangle {
 			onToggled: palettePanel.setAdvancedPaletteVisible(checked)
 		}
 		ListView {
+			id: paletteList
 			objectName: "componentPaletteRepeater"
 			visible: !palettePanel.genericCxxExample
 			Layout.fillWidth: true; Layout.fillHeight: true
 			clip: true; spacing: 0
 			ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-			model: [{kind:"bus", title:"Bus", physicalType:"Bus", mark:"B", group:"Network", primaryPalette:true}].concat(palettePanel.paletteComponents())
+			model: palettePanel.visiblePaletteComponents
 			section.property: "group"
 			section.criteria: ViewSection.FullString
 			section.delegate: Rectangle {

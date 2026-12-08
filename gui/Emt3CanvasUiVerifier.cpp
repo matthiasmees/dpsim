@@ -850,6 +850,98 @@ int verifyEmt3CanvasUi(GuiController &controller,
       palette->property("count").toInt() ==
           advancedSsnVariantCount + primaryDynamicCount + 1;
   const bool paletteReady = physicalPaletteReady && advancedPaletteReady;
+  QObject *paletteModeHint =
+      window->findChild<QObject *>(QStringLiteral("componentPaletteModeHint"));
+  QObject *paletteModel =
+      window->findChild<QObject *>(QStringLiteral("componentPaletteRepeater"));
+  QStringList paletteModeDiagnostics;
+  bool modeSpecificPaletteReady =
+      paletteModeHint &&
+      paletteModeHint->property("text").toString() ==
+          QStringLiteral("Three-phase SSN blocks for DP and EMT") &&
+      findVisualItem(window->contentItem(),
+                     QStringLiteral("componentPaletteBlock-ssn-gfm"));
+  for (const QString &dcMode :
+       {QStringLiteral("DP-DC"), QStringLiteral("EMT-DC")}) {
+    controller.setMode(dcMode);
+    QCoreApplication::processEvents();
+    QVariant sourceGroupCollapsed;
+    const bool sourceGroupStateInvoked = QMetaObject::invokeMethod(
+        palettePanel, "paletteGroupCollapsed",
+        Q_RETURN_ARG(QVariant, sourceGroupCollapsed),
+        Q_ARG(QVariant, QVariant(QStringLiteral("Sources"))));
+    const QString expectedHint =
+        QStringLiteral("DC SSN blocks · purple badges");
+    const QVariantList visibleComponents =
+        palettePanel->property("visiblePaletteComponents").toList();
+    const bool sourceInPaletteModel = std::any_of(
+        visibleComponents.cbegin(), visibleComponents.cend(),
+        [](const QVariant &component) {
+          return component.toMap().value(QStringLiteral("kind")).toString() ==
+                 QStringLiteral("network-injection");
+        });
+    modeSpecificPaletteReady =
+        modeSpecificPaletteReady && paletteModeHint &&
+        paletteModeHint->property("text").toString() == expectedHint &&
+        sourceInPaletteModel && paletteModel &&
+        paletteModel->property("count").toInt() == visibleComponents.size() &&
+        findVisualItem(
+            window->contentItem(),
+            QStringLiteral("componentPaletteBlock-network-injection")) &&
+        !findVisualItem(window->contentItem(),
+                        QStringLiteral("componentPaletteBlock-ssn-gfm"));
+    paletteModeDiagnostics
+        << QStringLiteral("%1 mode=%2 collapsed=%3/%4 rows=%5 hint=%6 "
+                          "source-model=%7 source-visible=%8 gfm=%9")
+               .arg(dcMode)
+               .arg(controller.mode())
+               .arg(sourceGroupStateInvoked)
+               .arg(sourceGroupCollapsed.toString())
+               .arg(palette ? palette->property("count").toInt() : -1)
+               .arg(paletteModeHint
+                        ? paletteModeHint->property("text").toString()
+                        : QStringLiteral("<missing>"))
+               .arg(sourceInPaletteModel)
+               .arg(findVisualItem(
+                        window->contentItem(),
+                        QStringLiteral(
+                            "componentPaletteBlock-network-injection")) !=
+                    nullptr)
+               .arg(findVisualItem(
+                        window->contentItem(),
+                        QStringLiteral("componentPaletteBlock-ssn-gfm")) !=
+                    nullptr);
+  }
+  controller.setMode(QStringLiteral("SP"));
+  QCoreApplication::processEvents();
+  const QVariantList spVisibleComponents =
+      palettePanel->property("visiblePaletteComponents").toList();
+  const bool spSourceInPaletteModel = std::any_of(
+      spVisibleComponents.cbegin(), spVisibleComponents.cend(),
+      [](const QVariant &component) {
+        return component.toMap().value(QStringLiteral("kind")).toString() ==
+               QStringLiteral("network-injection");
+      });
+  modeSpecificPaletteReady =
+      modeSpecificPaletteReady && paletteModeHint &&
+      paletteModeHint->property("text").toString() ==
+          QStringLiteral("Single-phase SP SSN blocks") &&
+      spSourceInPaletteModel && paletteModel &&
+      paletteModel->property("count").toInt() == spVisibleComponents.size() &&
+      findVisualItem(window->contentItem(),
+                     QStringLiteral("componentPaletteBlock-network-injection"));
+  paletteModeDiagnostics
+      << QStringLiteral("SP hint=%1 source-model=%2 source-visible=%3")
+             .arg(paletteModeHint ? paletteModeHint->property("text").toString()
+                                  : QStringLiteral("<missing>"))
+             .arg(spSourceInPaletteModel)
+             .arg(findVisualItem(
+                      window->contentItem(),
+                      QStringLiteral(
+                          "componentPaletteBlock-network-injection")) !=
+                  nullptr);
+  controller.setMode(QStringLiteral("EMT"));
+  QCoreApplication::processEvents();
   const QString bus1 =
       controller.createComponent(QStringLiteral("bus"), 0.35, 0.5);
   const QString bus2 =
@@ -1722,8 +1814,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       editableComponentParameterWriteback && editableNetworkCaseControlsReady &&
       blankEmtTimingControlsReady && eventsPopoverReady &&
       settingsPopoverReady && invalidEmtCaseRejected &&
-      canvasAppearanceApplied && paletteReady && topologyReady &&
-      ssnBlocksReady && ratioFollowsWindingVoltages &&
+      canvasAppearanceApplied && paletteReady && modeSpecificPaletteReady &&
+      topologyReady && ssnBlocksReady && ratioFollowsWindingVoltages &&
       inconsistentRatioRejected && caseRoundTripPassed &&
       parameterTableBusTabReady && parameterTableLineTabReady &&
       networkLibraryDataReady && networkLibraryPersistenceReady &&
@@ -1820,12 +1912,15 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QTextStream(stdout)
       << "Blank EMT canvas UI: " << (completePassed ? "passed" : "failed")
       << " (palette " << (paletteReady ? "passed" : "failed") << " "
-      << defaultPaletteCount << "/" << (primaryDynamicCount + 1) << " default, "
-      << (palette ? palette->property("count").toInt() : -1) << "/"
-      << (advancedSsnVariantCount + primaryDynamicCount + 1) << " advanced; "
-      << catalogCount << " EMT components, " << primaryCount
+      << (modeSpecificPaletteReady ? "mode filters passed"
+                                   : "mode filters failed")
+      << "; " << defaultPaletteCount << "/" << (primaryDynamicCount + 1)
+      << " default, " << (palette ? palette->property("count").toInt() : -1)
+      << "/" << (advancedSsnVariantCount + primaryDynamicCount + 1)
+      << " advanced; " << catalogCount << " EMT components, " << primaryCount
       << " registry-defined physical palette types; DP SSN mappings use Ph3 "
          "only; "
+      << paletteModeDiagnostics.join(QStringLiteral("; ")) << "; "
       << controller.configuration()
              .value(QStringLiteral("buses"))
              .toList()
