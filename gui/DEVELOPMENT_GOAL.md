@@ -1,5 +1,13 @@
 # DPsim GUI development goal
 
+## Compare the EMT DC Thevenin source with the legacy source circuit (2026-12-08)
+
+The focused EMT DC SSN validation now runs the same 12 V, 2 Ω source resistance,
+and 4 Ω load with both the SSN Thevenin source and the legacy ideal voltage
+source plus explicit resistor. Terminal voltage and load current match exactly
+at 8 V and 2 A. The existing analytic source/load and PiLine parity checks pass
+in the same validation target. DC generator support remains open.
+
 ## Verify optional SSN synchronous-generator governor dynamics (2026-12-08)
 
 Focused DP and EMT checks now perturb rotor speed and the governor/turbine

@@ -18,6 +18,7 @@
 #include <dpsim-models/EMT/EMT_DC_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_TheveninSource.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Transformer.h>
+#include <dpsim-models/EMT/EMT_DC_VoltageSource.h>
 
 using namespace CPS;
 using namespace DPsim;
@@ -334,6 +335,38 @@ void validateResistorAndSources() {
                   theveninLoad->intfVoltage()(0, 0) *
                       theveninLoad->intfCurrent()(0, 0),
               0.0, 1e-12, "DC SSN Thevenin port/load power balance");
+
+  auto legacySourceNode =
+      EMT::SimNode::make("legacy_thevenin_source_node", PhaseType::DC);
+  auto legacyLoadNode =
+      EMT::SimNode::make("legacy_thevenin_load_node", PhaseType::DC);
+  auto legacySource =
+      EMT::DC::VoltageSource::make("legacy_thevenin_ideal_source");
+  legacySource->setParameters(voltage);
+  legacySource->connect({EMT::SimNode::GND, legacySourceNode});
+  auto legacySourceResistance =
+      EMT::DC::SSN::Resistor::make("legacy_thevenin_source_resistance");
+  legacySourceResistance->setParameters(2.0);
+  legacySourceResistance->connect({legacySourceNode, legacyLoadNode});
+  auto legacyLoad = EMT::DC::SSN::Resistor::make("legacy_thevenin_load");
+  legacyLoad->setParameters(resistance);
+  legacyLoad->connect({EMT::SimNode::GND, legacyLoadNode});
+  SystemTopology legacyTheveninSystem(
+      0.0, SystemNodeList{legacySourceNode, legacyLoadNode},
+      SystemComponentList{legacySource, legacySourceResistance, legacyLoad});
+  Simulation legacyTheveninSimulation("EMT_DC_LEGACY_THEVENIN",
+                                      Logger::Level::off);
+  legacyTheveninSimulation.setSystem(legacyTheveninSystem);
+  legacyTheveninSimulation.setDomain(Domain::EMT);
+  legacyTheveninSimulation.setTimeStep(1e-4);
+  legacyTheveninSimulation.setFinalTime(1e-4);
+  legacyTheveninSimulation.run();
+  requireNear(theveninNode->voltage()(0, 0), legacyLoadNode->voltage()(0, 0),
+              1e-12,
+              "DC SSN Thevenin voltage vs legacy source/resistor network");
+  requireNear(theveninLoad->intfCurrent()(0, 0),
+              legacyLoad->intfCurrent()(0, 0), 1e-12,
+              "DC SSN Thevenin current vs legacy source/resistor network");
 
   auto reversedNode =
       EMT::SimNode::make("reversed_resistor_node", PhaseType::DC);
