@@ -48,11 +48,57 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
            {QStringLiteral("DP"), QStringLiteral("EMT")}) {
         const QVariantMap result =
             adapter.run(mode, QStringLiteral("ieee9-pf"), configuration);
+        const QVariantList series =
+            result.value(QStringLiteral("plotSeries")).toList();
         if (result.value(QStringLiteral("rawSampleCount")).toLongLong() < 2 ||
-            result.value(QStringLiteral("plotSeries")).toList().isEmpty())
+            series.isEmpty())
           throw std::runtime_error(
               (QStringLiteral("IEEE9 ") + mode +
                QStringLiteral(" SSN run omitted dynamic results."))
+                  .toStdString());
+        bool hasVoltagePu = false;
+        bool hasVoltageSi = false;
+        bool hasCurrentSi = false;
+        bool hasMeasuredActivePower = false;
+        bool hasMeasuredReactivePower = false;
+        for (const QVariant &entry : series) {
+          const QVariantMap signal = entry.toMap();
+          const QString signalName =
+              signal.value(QStringLiteral("name")).toString();
+          const QVariantList times =
+              signal.value(QStringLiteral("times")).toList();
+          const QVariantList values =
+              signal.value(QStringLiteral("values")).toList();
+          if (times.size() != values.size() || values.size() < 2)
+            continue;
+          const bool finiteValues = std::all_of(
+              values.cbegin(), values.cend(), [](const QVariant &value) {
+                return std::isfinite(value.toDouble());
+              });
+          if (!finiteValues)
+            continue;
+          hasVoltagePu =
+              hasVoltagePu ||
+              signalName.startsWith(QStringLiteral("Voltage RMS · pu · "));
+          hasVoltageSi =
+              hasVoltageSi ||
+              signalName.startsWith(QStringLiteral("Voltage RMS · V · "));
+          hasCurrentSi =
+              hasCurrentSi ||
+              signalName.startsWith(QStringLiteral("Current RMS · A · "));
+          hasMeasuredActivePower =
+              hasMeasuredActivePower ||
+              signalName.startsWith(QStringLiteral("Measured active power · "));
+          hasMeasuredReactivePower =
+              hasMeasuredReactivePower || signalName.startsWith(QStringLiteral(
+                                              "Measured reactive power · "));
+        }
+        if (!hasVoltagePu || !hasVoltageSi || !hasCurrentSi ||
+            !hasMeasuredActivePower || !hasMeasuredReactivePower)
+          throw std::runtime_error(
+              (QStringLiteral("IEEE9 ") + mode +
+               QStringLiteral(" SSN logs are missing finite pu/SI RMS voltage, "
+                              "RMS current, or measured P/Q signals."))
                   .toStdString());
         std::cout << "IEEE9 " << mode.toStdString() << " SSN run: "
                   << result.value(QStringLiteral("rawSampleCount")).toLongLong()
