@@ -355,3 +355,18 @@ setpoint path preserves the live oscillator state across matrix parameter
 updates and signals the MNA variable-component interface to refresh the SSN
 output. In the 20 ms smoke, a 500 W/100 var source responds to a 1.5 kW active
 power step and a later 1 kvar reactive-power step in both DP and EMT.
+
+## Current cross-domain verification (2026-12-08)
+
+After normalizing SP transformer winding orientation, the focused SP benchmark
+verifier passes IEEE9, IEEE39, and IEEE118 with all bus voltage magnitudes in
+range. The SP primitive suite, SP runner integration suite, DP-DC component
+suite, and EMT-DC component suite also pass on the current GUI build. The full
+ENTSO-E CIM archive verifier passes 51 runnable profiles across PF, SP, DP,
+EMT, and logging checks; 11 boundary/difference support profiles import and
+layout but correctly have no standalone model to simulate. This suite scans 62
+archives in total. IEEE9 also passes PF plus 501-sample DP and EMT runs, while
+the IEEE39/118 benchmark verifier passes PF/DP/EMT checks for load/generator
+edits, GFM integration, measured logging, and scheduled load/switch/setpoint
+events. Full-order VBR remains absent from the SSN registry, and long-run GFM
+tracking/stability plus DP-DC transformer/generator coverage remain open.
