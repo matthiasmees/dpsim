@@ -330,9 +330,10 @@ mid-run, then checks the resulting analytical load-bus operating point. The idea
 DC voltage-source class remains non-SSN. A separate `DP-DC` scalar SSN path now
 registers a finite-resistance Thevenin source, current source, resistor,
 capacitor, inductor, constant-power load, and variable-conductance switch. DP
-DC PiLines are assembled from series R-L branches and endpoint shunt C/G
-primitives, with the same network configuration and DC palette tint used by
-EMT DC. The focused component test
+DC now has a reusable `DP::DC::SSN::PiLine` composite matching the EMT DC
+composite, and the runner builds each line through that registered class. It
+contains series R/L and endpoint shunt C/G SSN primitives, with the same
+network configuration and DC palette tint used by EMT DC. The focused component test
 checks analytic source/load, source/resistor, current-source/resistor, and RL
 operating points (including parity with the legacy DP source/resistor circuit).
 The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,

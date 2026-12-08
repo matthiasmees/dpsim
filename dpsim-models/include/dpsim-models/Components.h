@@ -62,6 +62,14 @@
 #ifdef WITH_VILLAS
 #include <dpsim-models/DP/DP_Ph1_ProfileVoltageSource.h>
 #endif
+#include <dpsim-models/DP/DP_DC_SSN_Capacitor.h>
+#include <dpsim-models/DP/DP_DC_SSN_ConstantPowerLoad.h>
+#include <dpsim-models/DP/DP_DC_SSN_CurrentSource.h>
+#include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_DC_SSN_PiLine.h>
+#include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
+#include <dpsim-models/DP/DP_DC_SSN_Switch.h>
+#include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_ITypeSSNComp.h>
 #include <dpsim-models/DP/DP_Ph1_AvVoltSourceInverterStateSpace.h>
 #include <dpsim-models/DP/DP_Ph1_ControlledCurrentSource.h>

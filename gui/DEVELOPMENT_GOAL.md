@@ -1,5 +1,14 @@
 # DPsim GUI development goal
 
+## Add reusable DP DC SSN pi-line (2026-12-08)
+
+Added `DP::DC::SSN::PiLine` as a composite of the DP DC SSN resistor,
+inductor, and shunt capacitor primitives. The DP DC network runner now assembles each line through this class
+instead of expanding it into unrelated primitives. The macOS GUI build and
+focused DP DC analytic runner validation pass with R/L/C values; the existing
+EMT DC SSN runner validation also passes. DC transformer/generator support and
+the full-order Ph3 synchronous-machine SSN model remain open.
+
 ## Expose SP voltage magnitudes in SI units (2026-12-08)
 
 The SP SSN runner now returns bus-voltage magnitude in volts as well as pu.

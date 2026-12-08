@@ -10,6 +10,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_ConstantPowerLoad.h>
 #include <dpsim-models/DP/DP_DC_SSN_CurrentSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_DC_SSN_PiLine.h>
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_DC_SSN_Switch.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
@@ -126,44 +127,13 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   std::vector<std::shared_ptr<DP::DC::SSN::Switch>> switches;
 
   for (const auto &line : spec.lines) {
-    auto middle = DP::SimNode::make(
-        (line.id + QStringLiteral("_series_node")).toStdString(),
-        PhaseType::DC);
-    nodes.push_back(middle);
-    auto resistance = DP::DC::SSN::Resistor::make(
-        (line.id + QStringLiteral("_R")).toStdString(), Logger::Level::off);
-    resistance->setParameters(line.resistance);
-    resistance->connect({nodeAt(line.from), middle});
-    components.push_back(resistance);
-    lineParts.push_back(resistance);
-    if (line.inductance > 0.0) {
-      auto item = DP::DC::SSN::Inductor::make(
-          (line.id + QStringLiteral("_L")).toStdString(), Logger::Level::off);
-      item->setParameters(line.inductance);
-      item->connect({middle, nodeAt(line.to)});
-      components.push_back(item);
-      lineParts.push_back(item);
-    }
-    for (const auto &busId : {line.from, line.to}) {
-      if (line.capacitance > 0.0) {
-        auto item = DP::DC::SSN::Capacitor::make(
-            (line.id + QStringLiteral("_C_") + busId).toStdString(),
-            Logger::Level::off);
-        item->setParameters(line.capacitance / 2.0);
-        item->connect({DP::SimNode::GND, nodeAt(busId)});
-        components.push_back(item);
-        capacitors.push_back(item);
-      }
-      if (line.conductance > 0.0) {
-        auto item = DP::DC::SSN::Resistor::make(
-            (line.id + QStringLiteral("_G_") + busId).toStdString(),
-            Logger::Level::off);
-        item->setParameters(2.0 / line.conductance);
-        item->connect({DP::SimNode::GND, nodeAt(busId)});
-        components.push_back(item);
-        resistors.push_back(item);
-      }
-    }
+    auto item =
+        DP::DC::SSN::PiLine::make(line.id.toStdString(), Logger::Level::off);
+    item->setParameters(line.resistance, line.inductance, line.capacitance,
+                        line.conductance);
+    item->connect({nodeAt(line.from), nodeAt(line.to)});
+    components.push_back(item);
+    lineParts.push_back(item);
   }
   for (const auto &resistor : spec.resistors) {
     auto item = DP::DC::SSN::Resistor::make(resistor.id.toStdString(),
