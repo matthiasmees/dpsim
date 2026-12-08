@@ -77,6 +77,8 @@ int verifyDpsimNetworkSpRunner() {
   spec.sourceKind = QStringLiteral("network-injection");
   spec.voltage = 230.0;
   spec.sourceResistance = 0.35;
+  spec.duration = 0.003;
+  spec.timeStep = 1e-4;
   spec.shunts.push_back({QStringLiteral("load"), QStringLiteral("bus1"),
                          1.0 / 6.0, 0.0, QStringLiteral("6 ohm load")});
 
@@ -86,11 +88,14 @@ int verifyDpsimNetworkSpRunner() {
     const QVariantList voltages =
         result.value(QStringLiteral("voltagePu")).toList();
     constexpr double expected = 6.0 / (6.0 + 0.35);
-    const bool valid = result.value(QStringLiteral("mode")).toString() ==
-                           QStringLiteral("SP") &&
-                       result.value(QStringLiteral("converged")).toBool() &&
-                       voltages.size() == 1 &&
-                       std::abs(voltages.first().toDouble() - expected) < 1e-8;
+    const bool valid =
+        result.value(QStringLiteral("mode")).toString() ==
+            QStringLiteral("SP") &&
+        result.value(QStringLiteral("converged")).toBool() &&
+        std::abs(result.value(QStringLiteral("durationSeconds")).toDouble() -
+                 spec.duration) < 1e-12 &&
+        voltages.size() == 1 &&
+        std::abs(voltages.first().toDouble() - expected) < 1e-8;
     if (!valid) {
       std::cerr << "SP SSN source/shunt runner check failed; expected "
                 << expected << " pu, got "
@@ -264,6 +269,43 @@ int verifyDpsimNetworkSpRunner() {
                  expectedCurrentSourceVoltage) > 1e-8) {
       std::cerr
           << "SP controlled current-source operating-point check failed.\n";
+      return 1;
+    }
+
+    GuiNetworkCase::CaseSpec switchEventSpec;
+    switchEventSpec.buses.push_back({QStringLiteral("source-bus"),
+                                     QStringLiteral("Source bus"), 0.3, 0.5,
+                                     230.0});
+    switchEventSpec.buses.push_back({QStringLiteral("load-bus"),
+                                     QStringLiteral("Load bus"), 0.7, 0.5,
+                                     230.0});
+    switchEventSpec.sourceBus = QStringLiteral("source-bus");
+    switchEventSpec.sourceId = QStringLiteral("source");
+    switchEventSpec.voltage = 230.0;
+    switchEventSpec.sourceResistance = 0.1;
+    switchEventSpec.duration = 0.01;
+    switchEventSpec.timeStep = 1e-4;
+    switchEventSpec.switches.push_back(
+        {QStringLiteral("tie"), QStringLiteral("source-bus"),
+         QStringLiteral("load-bus"), 1e6, 1e-3, true, QStringLiteral("Tie")});
+    switchEventSpec.shunts.push_back({QStringLiteral("load"),
+                                      QStringLiteral("load-bus"), 1.0 / 10.0,
+                                      0.0, QStringLiteral("10 ohm load")});
+    switchEventSpec.events.push_back({QStringLiteral("switch"),
+                                      QStringLiteral("tie"),
+                                      {},
+                                      0.005,
+                                      0.0,
+                                      false});
+    bool rejectedSpEvent = false;
+    try {
+      (void)GuiNetworkSp::run(switchEventSpec, output.path(),
+                              QStringLiteral("SP_SSN_EVENT_REJECTION"));
+    } catch (const std::invalid_argument &) {
+      rejectedSpEvent = true;
+    }
+    if (!rejectedSpEvent) {
+      std::cerr << "SP accepted a scheduled event without applying it.\n";
       return 1;
     }
 

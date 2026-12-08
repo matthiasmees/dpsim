@@ -32,6 +32,18 @@ void requireModel(const QString &kind, const QString &expected,
 
 QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
                      const QString &name) {
+  if (!spec.events.empty())
+    throw std::invalid_argument(
+        "SP currently does not support scheduled dynamic events.");
+  const Real step = spec.timeStep > 0.0 ? spec.timeStep : 1e-4;
+  const Real requestedSteps = std::ceil(spec.duration / step);
+  constexpr Real maximumSteps = 10'000'000.0;
+  if (!std::isfinite(requestedSteps) || requestedSteps < 1.0 ||
+      requestedSteps > maximumSteps)
+    throw std::invalid_argument(
+        "SP simulation requests too many steps. Increase the timestep or "
+        "reduce the duration (maximum 10 million steps).");
+
   std::vector<SP::SimNode::Ptr> nodes;
   nodes.reserve(spec.buses.size());
   for (const auto &bus : spec.buses)
@@ -213,8 +225,8 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   Simulation simulation(name.toStdString(), Logger::Level::off);
   simulation.setSystem(topology);
   simulation.setDomain(Domain::SP);
-  simulation.setTimeStep(0.01);
-  simulation.setFinalTime(0.01);
+  simulation.setTimeStep(step);
+  simulation.setFinalTime(spec.duration);
   simulation.run();
 
   QVariantList labels, voltagePu, voltageAngleDeg;
@@ -234,6 +246,7 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
       {QStringLiteral("labels"), labels},
       {QStringLiteral("voltagePu"), voltagePu},
       {QStringLiteral("voltageAngleDeg"), voltageAngleDeg},
+      {QStringLiteral("durationSeconds"), spec.duration},
       {QStringLiteral("converged"), true}};
 }
 } // namespace
