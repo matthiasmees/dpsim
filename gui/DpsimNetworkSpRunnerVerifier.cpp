@@ -194,6 +194,23 @@ int verifyDpsimNetworkSpRunner() {
       return 1;
     }
 
+    GuiNetworkCase::CaseSpec negativeReactanceTransformerSpec = transformerSpec;
+    negativeReactanceTransformerSpec.transformers.front().inductance = -1e-3;
+    const QVariantMap negativeReactanceTransformerResult = GuiNetworkSp::run(
+        negativeReactanceTransformerSpec, output.path(),
+        QStringLiteral("SP_SSN_NEGATIVE_LEAKAGE_REACTANCE_VALIDATION"));
+    const QVariantList negativeReactanceVoltages =
+        negativeReactanceTransformerResult.value(QStringLiteral("voltagePu"))
+            .toList();
+    if (negativeReactanceVoltages.size() != 2 ||
+        !std::isfinite(negativeReactanceVoltages[0].toDouble()) ||
+        !std::isfinite(negativeReactanceVoltages[1].toDouble()) ||
+        negativeReactanceVoltages[1].toDouble() <= 0.0) {
+      std::cerr << "SP SSN transformer failed with negative leakage "
+                   "reactance.\n";
+      return 1;
+    }
+
     GuiNetworkCase::CaseSpec currentSourceSpec;
     currentSourceSpec.buses.push_back(
         {QStringLiteral("bus"), QStringLiteral("Bus 1"), 0.5, 0.5, 230.0});

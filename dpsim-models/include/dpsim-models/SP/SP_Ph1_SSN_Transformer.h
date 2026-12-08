@@ -49,6 +49,8 @@ private:
   std::shared_ptr<Inductor> mSeriesInductor;
   std::shared_ptr<Resistor> mSeriesResistor2;
   std::shared_ptr<Inductor> mSeriesInductor2;
+  std::shared_ptr<Capacitor> mSeriesCapacitor;
+  std::shared_ptr<Capacitor> mSeriesCapacitor2;
   std::shared_ptr<Resistor> mMagnetizingResistor;
   std::shared_ptr<Inductor> mMagnetizingInductor;
   Real mNoLoadCurrent = 0.01;

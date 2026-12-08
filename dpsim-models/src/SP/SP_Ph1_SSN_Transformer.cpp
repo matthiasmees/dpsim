@@ -38,7 +38,7 @@ void SP::Ph1::SSN::Transformer::setParameters(
       ratedPower <= 0.0 || !Math::isFinite(ratioMagnitude) ||
       ratioMagnitude <= 0.0 || !Math::isFinite(ratioPhase) ||
       !Math::isFinite(resistanceOhm) || resistanceOhm < 0.0 ||
-      !Math::isFinite(inductanceHenry) || inductanceHenry <= 0.0) {
+      !Math::isFinite(inductanceHenry) || inductanceHenry == 0.0) {
     throw std::invalid_argument(
         "Invalid SP SSN transformer parameters (Vpri=" +
         std::to_string(nominalVoltagePrimary) +
@@ -97,6 +97,25 @@ void SP::Ph1::SSN::Transformer::createSubComponents() {
 
   const String componentName = **mName;
   const auto midpoint = mVirtualNodes[2];
+  const auto addLeakageBranch = [this, &componentName](
+                                    const SimNode::Ptr &from,
+                                    const SimNode::Ptr &to,
+                                    const String &suffix,
+                                    std::shared_ptr<Inductor> &inductor,
+                                    std::shared_ptr<Capacitor> &capacitor) {
+    if (**mInductance > 0.0) {
+      inductor = Inductor::make(componentName + suffix + "_ssn_l", mLogLevel);
+      inductor->setParameters(**mInductance / 2.0);
+      inductor->connect({from, to});
+      addMNASubComponent(inductor, MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
+                         MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
+    } else {
+      capacitor = Capacitor::make(componentName + suffix + "_ssn_c", mLogLevel);
+      capacitor->connect({from, to});
+      addMNASubComponent(capacitor, MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
+                         MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
+    }
+  };
   if (mWithResistiveLosses && **mResistance > 0.0) {
     mSeriesResistor = Resistor::make(componentName + "_ssn_r0", mLogLevel);
     mSeriesResistor->setParameters(**mResistance / 2.0);
@@ -111,32 +130,15 @@ void SP::Ph1::SSN::Transformer::createSubComponents() {
     addMNASubComponent(mSeriesResistor2,
                        MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
                        MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
-    mSeriesInductor = Inductor::make(componentName + "_ssn_l0", mLogLevel);
-    mSeriesInductor->setParameters(**mInductance / 2.0);
-    mSeriesInductor->connect({mVirtualNodes[3], midpoint});
-    addMNASubComponent(mSeriesInductor,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
-    mSeriesInductor2 = Inductor::make(componentName + "_ssn_l1", mLogLevel);
-    mSeriesInductor2->setParameters(**mInductance / 2.0);
-    mSeriesInductor2->connect({mVirtualNodes[4], mVirtualNodes[0]});
-    addMNASubComponent(mSeriesInductor2,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
+    addLeakageBranch(mVirtualNodes[3], midpoint, "_0", mSeriesInductor,
+                     mSeriesCapacitor);
+    addLeakageBranch(mVirtualNodes[4], mVirtualNodes[0], "_1", mSeriesInductor2,
+                     mSeriesCapacitor2);
   } else {
-    mSeriesInductor = Inductor::make(componentName + "_ssn_l0", mLogLevel);
-    mSeriesInductor->setParameters(**mInductance / 2.0);
-    mSeriesInductor->connect(
-        {mTerminals[mReferenceTerminal]->node(), midpoint});
-    addMNASubComponent(mSeriesInductor,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
-    mSeriesInductor2 = Inductor::make(componentName + "_ssn_l1", mLogLevel);
-    mSeriesInductor2->setParameters(**mInductance / 2.0);
-    mSeriesInductor2->connect({midpoint, mVirtualNodes[0]});
-    addMNASubComponent(mSeriesInductor2,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT,
-                       MNA_SUBCOMP_TASK_ORDER::TASK_BEFORE_PARENT, true);
+    addLeakageBranch(mTerminals[mReferenceTerminal]->node(), midpoint, "_0",
+                     mSeriesInductor, mSeriesCapacitor);
+    addLeakageBranch(midpoint, mVirtualNodes[0], "_1", mSeriesInductor2,
+                     mSeriesCapacitor2);
   }
 
   mMagnetizingResistor =
@@ -160,6 +162,16 @@ void SP::Ph1::SSN::Transformer::initializeParentFromNodesAndTerminals(
   if (mOmega <= 0.0)
     throw std::invalid_argument(
         "SP SSN transformer requires positive frequency.");
+  if (**mInductance < 0.0) {
+    // At the configured SP frequency, a series capacitor represents the
+    // imported negative leakage reactance. Each of the two branches models
+    // half of the total signed leakage inductance.
+    const Real capacitance = -2.0 / (mOmega * mOmega * **mInductance);
+    if (mSeriesCapacitor)
+      mSeriesCapacitor->setParameters(capacitance);
+    if (mSeriesCapacitor2)
+      mSeriesCapacitor2->setParameters(capacitance);
+  }
   const Real referenceVoltage = nominalVoltageAt(mReferenceTerminal);
   mMagnetizingResistance =
       referenceVoltage * referenceVoltage / (mNoLoadLoss * **mRatedPower);
@@ -211,8 +223,10 @@ void SP::Ph1::SSN::Transformer::mnaCompApplySystemMatrixStamp(
 }
 
 void SP::Ph1::SSN::Transformer::mnaCompUpdateCurrent(const Matrix &) {
-  (**mIntfCurrent)(0, 0) =
-      mOrientationSign * mSeriesInductor->intfCurrent()(0, 0);
+  const Complex leakageCurrent = mSeriesInductor
+                                     ? mSeriesInductor->intfCurrent()(0, 0)
+                                     : mSeriesCapacitor->intfCurrent()(0, 0);
+  (**mIntfCurrent)(0, 0) = mOrientationSign * leakageCurrent;
 }
 
 void SP::Ph1::SSN::Transformer::mnaCompUpdateVoltage(const Matrix &leftVector) {
