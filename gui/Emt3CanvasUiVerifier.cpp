@@ -1620,21 +1620,25 @@ int verifyEmt3CanvasUi(GuiController &controller,
       gfmPowerFilterCutoffEditable && gfmSettingsGenerated &&
       invalidGfmResistanceRejected && invalidGfmFilterRejected &&
       invalidGfmPowerFilterRejectedByEditor &&
-      generatedSource.contains(QStringLiteral("EMT::Ph3::GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL")) &&
       generatedSource.contains(QStringLiteral("EMT::Ph3::SSN_GFL_Split")) &&
-      generatedSource.contains(
-          QStringLiteral("EMT::Ph3::AvVoltageSourceInverterDQ")) &&
       generatedSource.contains(
           QStringLiteral("EMT::Ph3::AvVoltSourceInverterStateSpace")) &&
       generatedSource.contains(QStringLiteral("0.0015")) &&
       generatedSource.contains(
+          QStringLiteral("EMT::Ph3::SSN::SynchronGenerator4Order")) &&
+      generatedSource.contains(
+          QStringLiteral("setParametersOperationalPerUnit")) &&
+      !generatedSource.contains(QStringLiteral("EMT::Ph3::GFL::")) &&
+      !generatedSource.contains(
+          QStringLiteral("EMT::Ph3::AvVoltageSourceInverterDQ")) &&
+      !generatedSource.contains(
           QStringLiteral("EMT::Ph3::SynchronGeneratorTrStab")) &&
-      generatedSource.contains(
-          QStringLiteral("EMT::Ph3::SynchronGenerator4OrderVBR")) &&
-      generatedSource.contains(
-          QStringLiteral("setOperationalParametersPerUnit")) &&
-      generatedSource.contains(
+      !generatedSource.contains(
+          QStringLiteral("EMT::Ph3::SynchronGenerator4OrderPCM")) &&
+      !generatedSource.contains(
+          QStringLiteral("EMT::Ph3::SynchronGeneratorIdeal")) &&
+      !generatedSource.contains(
           QStringLiteral("EMT::Ph3::VSIVoltageControlVCO")) &&
       generatedSource.contains(
           QStringLiteral("Matrix::Identity(3, 3) * 0.5")) &&
@@ -1886,16 +1890,17 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << (!gfl.isEmpty() && !ssnGfl.isEmpty() && !ssnGflSplit.isEmpty()
               ? "generated"
               : "missing")
-      << "; average-value VSI "
-      << (!averageDqVsi.isEmpty() ? "generated" : "missing")
+      << "; legacy average-value VSI mapped to SSN GFL "
+      << (!averageDqVsi.isEmpty() ? "passed" : "missing")
       << "; state-space VSI "
       << (!stateSpaceVsi.isEmpty() ? "generated" : "missing")
-      << "; transient-stability generator "
-      << (!transientStabilityGenerator.isEmpty() ? "generated" : "missing")
-      << "; fourth-order VBR generator "
-      << (!reducedOrderVbrGenerator.isEmpty() ? "generated" : "missing")
-      << "; voltage-control VCO "
-      << (!voltageControlVco.isEmpty() ? "generated" : "missing")
+      << "; legacy synchronous-generator aliases mapped to SSN 4th-order "
+      << (!transientStabilityGenerator.isEmpty() &&
+                  !reducedOrderVbrGenerator.isEmpty()
+              ? "passed"
+              : "missing")
+      << "; voltage-control VCO mapped to SSN GFM "
+      << (!voltageControlVco.isEmpty() ? "passed" : "missing")
       << "; component context events for loads/generators/inverters/switches "
       << (contextLoadEventsReady && contextGeneratorEventsReady &&
                   contextInverterEventsReady && contextSwitchEventsReady &&

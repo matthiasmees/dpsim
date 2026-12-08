@@ -20,12 +20,15 @@ QString generate(const DpsimEmt3CaseModel::Network &network, double frequency) {
   using DpsimEmt3SourceFormatting::safeId;
   for (const Component &generator : generators) {
     const QString variable = safeId(generator.id);
-    if (generator.kind == QStringLiteral("ssn-gfm")) {
+    if (generator.kind == QStringLiteral("ssn-gfm") ||
+        generator.kind == QStringLiteral("vsi-voltage-control-vco")) {
       source += generateGfmEmtSource(
           generator.id, busVariables.at(generator.connections.front()),
           busNominalVoltages.at(generator.connections.front()), frequency,
           generator.parameters);
-    } else if (generator.kind == QStringLiteral("ssn-synchronous-generator")) {
+    } else if (generator.kind == QStringLiteral("ssn-synchronous-generator") ||
+               generator.kind.contains(QStringLiteral("synchronous-generator"),
+                                       Qt::CaseInsensitive)) {
       const double rated =
           generator.parameters
               .value(QStringLiteral("ratedApparentPowerVA"), 100000.0)
