@@ -21,11 +21,13 @@ public:
   void initializeFromNodesAndTerminals(Real frequency) override;
 
 protected:
-  Bool updateComponentParameters() override { return false; }
+  Bool updateComponentParameters() override;
 
 private:
   const Attribute<Real>::Ptr mCurrentReference;
   Real mCurrent = 0.0;
+  Real mAppliedCurrent = 0.0;
+  Bool mModelInitialized = false;
   Bool mConfigured = false;
 };
 

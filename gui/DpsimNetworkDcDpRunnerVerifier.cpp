@@ -123,7 +123,10 @@ int verifyDpsimNetworkDcDpRunner() {
           QStringLiteral("DP::DC::SSN::ConstantPowerLoad") &&
       componentModelForDomain(QStringLiteral("switch"),
                               QStringLiteral("DP-DC")) ==
-          QStringLiteral("DP::DC::SSN::Switch");
+          QStringLiteral("DP::DC::SSN::Switch") &&
+      componentModelForDomain(QStringLiteral("controlled-current-source"),
+                              QStringLiteral("DP-DC")) ==
+          QStringLiteral("DP::DC::SSN::CurrentSource");
   if (!mappingsValid) {
     std::cerr << "DP DC SSN palette mapping validation failed.\n";
     return 1;
@@ -145,6 +148,37 @@ int verifyDpsimNetworkDcDpRunner() {
                 << (directVoltage.isEmpty() ? -1.0
                                             : directVoltage.last().toDouble())
                 << " V.\n";
+      return 1;
+    }
+    QVariantMap controlledSourceConfiguration = configuration;
+    controlledSourceConfiguration.insert(
+        QStringLiteral("currentSources"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("controlled-source")},
+            {QStringLiteral("bus"), QStringLiteral("bus2")},
+            {QStringLiteral("activePowerKw"), 0.0},
+            {QStringLiteral("reactivePowerKvar"), 0.0},
+            {QStringLiteral("controlled"), true}}});
+    controlledSourceConfiguration.insert(
+        QStringLiteral("events"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("setpoint")},
+            {QStringLiteral("target"), QStringLiteral("controlled-source")},
+            {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+            {QStringLiteral("timeSeconds"), 0.01},
+            {QStringLiteral("value"), 100.0}}});
+    const auto controlledSourceSpec =
+        GuiNetworkCase::parse(controlledSourceConfiguration);
+    const QVariantMap controlledSourceResult = GuiNetworkDcDpRunner::run(
+        controlledSourceSpec, output.path(),
+        QStringLiteral("DP_DC_CONTROLLED_SOURCE"), {}, {});
+    const QVariantList controlledSourceVoltage =
+        controlledSourceResult.value(QStringLiteral("voltage")).toList();
+    if (controlledSourceVoltage.isEmpty() ||
+        std::abs(controlledSourceVoltage.last().toDouble() -
+                 directVoltage.last().toDouble()) < 1.0) {
+      std::cerr << "DP DC controlled current-source power setpoint did not "
+                   "change the bus voltage.\n";
       return 1;
     }
     QVariantMap canvasConfiguration = configuration;
@@ -285,6 +319,6 @@ int verifyDpsimNetworkDcDpRunner() {
     return 1;
   }
   std::cout
-      << "DP DC SSN source/PiLine/load/switch runner validation passed.\n";
+      << "DP DC SSN source/PiLine/load/switch/setpoint validation passed.\n";
   return 0;
 }

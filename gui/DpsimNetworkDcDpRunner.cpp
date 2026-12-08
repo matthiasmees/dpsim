@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace GuiNetworkDcDpRunner {
 namespace {
@@ -26,19 +27,47 @@ using namespace CPS;
 using namespace DPsim;
 using namespace GuiNetworkCase;
 
+class CurrentSourcePowerEvent final : public DPsim::Event {
+public:
+  CurrentSourcePowerEvent(Real time,
+                          std::shared_ptr<DP::DC::SSN::CurrentSource> source,
+                          Real nominalVoltage, Real activePower)
+      : Event(time), mSource(std::move(source)),
+        mNominalVoltage(nominalVoltage), mActivePower(activePower) {}
+
+  void execute() override {
+    mSource->setParameters(mActivePower / mNominalVoltage);
+  }
+
+private:
+  std::shared_ptr<DP::DC::SSN::CurrentSource> mSource;
+  Real mNominalVoltage;
+  Real mActivePower;
+};
+
 void validate(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
         "DP DC currently requires a registered SSN Thevenin source.");
   if (!spec.transformers.empty() || !spec.generators.empty() ||
       std::any_of(spec.events.cbegin(), spec.events.cend(),
-                  [](const EventSpec &event) {
-                    return event.type != QStringLiteral("switch");
+                  [&spec](const EventSpec &event) {
+                    if (event.type == QStringLiteral("switch"))
+                      return false;
+                    if (event.type != QStringLiteral("setpoint") ||
+                        event.parameter != QStringLiteral("activePowerW"))
+                      return true;
+                    return std::none_of(
+                        spec.currentSources.cbegin(),
+                        spec.currentSources.cend(),
+                        [&event](const CurrentSourceSpec &source) {
+                          return source.id == event.target && source.controlled;
+                        });
                   }))
     throw std::invalid_argument(
         "DP DC currently supports a Thevenin source, PiLines, PQ loads, "
         "current sources, resistors, capacitors, inductors, switches, and "
-        "conductance shunts; transformers, generators, and non-switch events "
+        "conductance shunts; transformers, generators, and unsupported events "
         "are not available yet.");
   for (const auto &load : spec.loads)
     if (load.modelKind != QStringLiteral("pq-load"))
@@ -261,6 +290,30 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
+    if (event.type == QStringLiteral("setpoint")) {
+      const auto it =
+          std::find_if(spec.currentSources.cbegin(), spec.currentSources.cend(),
+                       [&event](const CurrentSourceSpec &source) {
+                         return source.id == event.target && source.controlled;
+                       });
+      if (it == spec.currentSources.cend() ||
+          event.parameter != QStringLiteral("activePowerW"))
+        throw std::invalid_argument(
+            "DP DC setpoint events require a controlled current source and "
+            "the activePowerW field.");
+      const auto index = static_cast<std::size_t>(
+          std::distance(spec.currentSources.cbegin(), it));
+      const auto bus = busIndex(spec, it->bus);
+      const Real nominalVoltage = spec.buses[bus].nominalVoltage > 0.0
+                                      ? spec.buses[bus].nominalVoltage
+                                      : spec.voltage;
+      if (index >= currentSources.size() || !currentSources[index])
+        throw std::logic_error(
+            "Validated DP DC setpoint has no assembled SSN current source.");
+      simulation.addEvent(std::make_shared<CurrentSourcePowerEvent>(
+          event.time, currentSources[index], nominalVoltage, event.value));
+      continue;
+    }
     const auto it = std::find_if(
         spec.switches.cbegin(), spec.switches.cend(),
         [&event](const SwitchSpec &item) { return item.id == event.target; });

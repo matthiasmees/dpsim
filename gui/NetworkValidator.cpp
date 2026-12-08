@@ -99,11 +99,16 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         "SP domain.");
   if (mode == QStringLiteral("DP-DC")) {
     for (const QVariant &entry : events) {
-      const QString type =
-          entry.toMap().value(QStringLiteral("type")).toString();
-      if (type != QStringLiteral("switch")) {
+      const QVariantMap event = entry.toMap();
+      const QString type = event.value(QStringLiteral("type")).toString();
+      const bool currentSourceSetpoint =
+          type == QStringLiteral("setpoint") &&
+          event.value(QStringLiteral("parameter")).toString() ==
+              QStringLiteral("activePowerW");
+      if (type != QStringLiteral("switch") && !currentSourceSetpoint) {
         errors << QStringLiteral(
-            "DP DC supports scheduled switch events only.");
+            "DP DC supports switch events and controlled current-source "
+            "active-power setpoints.");
         break;
       }
     }

@@ -29,12 +29,6 @@ void DP::DC::SSN::CurrentSource::setParameters(Real currentAmp) {
   mCurrent = currentAmp;
   mConfigured = true;
   **mCurrentReference = currentAmp;
-
-  Matrix f = Matrix::Zero(2, 1);
-  f(0, 0) = currentAmp;
-  DP::Ph1::MixedVTypeVariableSSNComp::setParameters(
-      Matrix::Zero(0, 0), Matrix::Zero(0, 2), Matrix::Zero(2, 0),
-      Matrix::Zero(2, 2), Matrix::Zero(0, 1), f);
 }
 
 void DP::DC::SSN::CurrentSource::initializeFromNodesAndTerminals(Real) {
@@ -44,4 +38,22 @@ void DP::DC::SSN::CurrentSource::initializeFromNodesAndTerminals(Real) {
   (**mIntfVoltage) = buildInitialInputFromNodes(0.0);
   **mX = Matrix::Zero(0, 1);
   (**mIntfCurrent)(0, 0) = Complex(mCurrent, 0.0);
+}
+
+Bool DP::DC::SSN::CurrentSource::updateComponentParameters() {
+  if (!mConfigured)
+    throw std::logic_error(
+        "Configure the DP DC SSN current source before use.");
+  const Real current = **mCurrentReference;
+  if (mModelInitialized && current == mAppliedCurrent)
+    return false;
+
+  Matrix f = Matrix::Zero(2, 1);
+  f(0, 0) = current;
+  DP::Ph1::MixedVTypeVariableSSNComp::setParameters(
+      Matrix::Zero(0, 0), Matrix::Zero(0, 2), Matrix::Zero(2, 0),
+      Matrix::Zero(2, 2), Matrix::Zero(0, 1), f);
+  mCurrent = mAppliedCurrent = current;
+  mModelInitialized = true;
+  return true;
 }
