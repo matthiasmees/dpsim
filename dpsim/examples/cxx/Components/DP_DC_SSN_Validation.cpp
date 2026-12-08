@@ -4,7 +4,9 @@
 #include <dpsim-models/DP/DP_DC_SSN_ConstantPowerLoad.h>
 #include <dpsim-models/DP/DP_DC_SSN_CurrentSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_DC_SSN_PiLine.h>
 #include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
+#include <dpsim-models/DP/DP_DC_SSN_Switch.h>
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
 #include <dpsim-models/DP/DP_Ph1_Capacitor.h>
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 using namespace CPS;
@@ -434,6 +437,107 @@ Real runSsnInductorCircuit() {
   simulation.run();
   return std::abs(inductor->intfCurrent()(0, 0).real());
 }
+
+Real runSsnSwitchCircuit(Bool initiallyClosed) {
+  constexpr Real supplyVoltage = 12.0;
+  constexpr Real sourceResistance = 1e-3;
+  constexpr Real openResistance = 1e8;
+  constexpr Real closedResistance = 1e-3;
+  constexpr Real loadResistance = 5.0;
+  const String suffix = initiallyClosed ? "closed" : "open";
+  auto supplyBus =
+      DP::SimNode::make("dc_switch_supply_" + suffix, PhaseType::DC);
+  auto loadBus = DP::SimNode::make("dc_switch_load_" + suffix, PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("dc_switch_source_" + suffix);
+  source->setParameters(supplyVoltage, sourceResistance);
+  source->connect({DP::SimNode::GND, supplyBus});
+  auto switchComponent = DP::DC::SSN::Switch::make("dc_switch_" + suffix);
+  switchComponent->setParameters(openResistance, closedResistance,
+                                 initiallyClosed);
+  switchComponent->connect({supplyBus, loadBus});
+  auto load = DP::DC::SSN::Resistor::make("dc_switch_load_resistor_" + suffix);
+  load->setParameters(loadResistance);
+  load->connect({DP::SimNode::GND, loadBus});
+  SystemTopology topology(0.0, {supplyBus, loadBus},
+                          {source, switchComponent, load});
+  DPsim::Simulation simulation("DP_DC_SSN_SWITCH_" + suffix,
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-4);
+  simulation.run();
+  return loadBus->singleVoltage(PhaseType::DC).real() / loadResistance;
+}
+
+std::pair<Real, Real> runSsnPiLineCircuit() {
+  constexpr Real sourceVoltage = 100.0;
+  constexpr Real sourceResistance = 1.0;
+  constexpr Real lineResistance = 0.5;
+  constexpr Real lineInductance = 0.01;
+  constexpr Real lineCapacitance = 1e-3;
+  constexpr Real loadResistance = 10.0;
+  auto supplyBus = DP::SimNode::make("dc_pi_line_supply", PhaseType::DC);
+  auto loadBus = DP::SimNode::make("dc_pi_line_load", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("dc_pi_line_source");
+  source->setParameters(sourceVoltage, sourceResistance);
+  source->connect({DP::SimNode::GND, supplyBus});
+  auto line = DP::DC::SSN::PiLine::make("dc_ssn_pi_line");
+  line->setParameters(lineResistance, lineInductance, lineCapacitance);
+  line->connect({loadBus, supplyBus});
+  auto load = DP::DC::SSN::Resistor::make("dc_pi_line_load_resistor");
+  load->setParameters(loadResistance);
+  load->connect({DP::SimNode::GND, loadBus});
+  SystemTopology topology(0.0, {supplyBus, loadBus}, {source, line, load});
+  DPsim::Simulation simulation("DP_DC_SSN_PI_LINE_VALIDATION",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(0.05);
+  simulation.run();
+  return {line->intfCurrent()(0, 0).real(),
+          loadBus->singleVoltage(PhaseType::DC).real()};
+}
+
+std::pair<Real, Real> runSsnSwitchTransition() {
+  constexpr Real supplyVoltage = 12.0;
+  constexpr Real sourceResistance = 1e-3;
+  constexpr Real openResistance = 1e8;
+  constexpr Real closedResistance = 1e-3;
+  constexpr Real loadResistance = 5.0;
+  auto supplyBus =
+      DP::SimNode::make("dc_switch_transition_supply", PhaseType::DC);
+  auto loadBus = DP::SimNode::make("dc_switch_transition_load", PhaseType::DC);
+  auto source =
+      DP::DC::SSN::TheveninSource::make("dc_switch_transition_source");
+  source->setParameters(supplyVoltage, sourceResistance);
+  source->connect({DP::SimNode::GND, supplyBus});
+  auto switchComponent = DP::DC::SSN::Switch::make("dc_switch_transition");
+  switchComponent->setParameters(openResistance, closedResistance, true);
+  switchComponent->connect({supplyBus, loadBus});
+  auto load = DP::DC::SSN::Resistor::make("dc_switch_transition_load_resistor");
+  load->setParameters(loadResistance);
+  load->connect({DP::SimNode::GND, loadBus});
+  SystemTopology topology(0.0, {supplyBus, loadBus},
+                          {source, switchComponent, load});
+  DPsim::Simulation simulation("DP_DC_SSN_SWITCH_TRANSITION",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(2e-4);
+  simulation.start();
+  simulation.step();
+  const Real closedCurrent =
+      loadBus->singleVoltage(PhaseType::DC).real() / loadResistance;
+  switchComponent->openSwitch();
+  simulation.step();
+  const Real openCurrent =
+      loadBus->singleVoltage(PhaseType::DC).real() / loadResistance;
+  simulation.stop();
+  return {closedCurrent, openCurrent};
+}
 } // namespace
 
 int main() {
@@ -454,6 +558,22 @@ int main() {
     const Real ssnCapacitorVoltage = runSsnCapacitorCircuit();
     const Real legacyInductorCurrent = runLegacyInductorCircuit();
     const Real ssnInductorCurrent = runSsnInductorCircuit();
+    constexpr Real switchSupplyVoltage = 12.0;
+    constexpr Real switchSourceResistance = 1e-3;
+    constexpr Real switchOpenResistance = 1e8;
+    constexpr Real switchClosedResistance = 1e-3;
+    constexpr Real switchLoadResistance = 5.0;
+    constexpr Real expectedPiLineCurrent = 100.0 / (1.0 + 0.5 + 10.0);
+    const Real closedSwitchCurrent = runSsnSwitchCircuit(true);
+    const Real openSwitchCurrent = runSsnSwitchCircuit(false);
+    const auto [closedBeforeTrip, openAfterTrip] = runSsnSwitchTransition();
+    const auto [piLineCurrent, piLineLoadVoltage] = runSsnPiLineCircuit();
+    const Real expectedClosedSwitchCurrent =
+        switchSupplyVoltage / (switchSourceResistance + switchClosedResistance +
+                               switchLoadResistance);
+    const Real expectedOpenSwitchCurrent =
+        switchSupplyVoltage /
+        (switchSourceResistance + switchOpenResistance + switchLoadResistance);
     if (!std::isfinite(ssnVoltage) ||
         !std::isfinite(sourceStep.initialBusVoltage) ||
         !std::isfinite(sourceStep.finalBusVoltage) ||
@@ -467,6 +587,10 @@ int main() {
         !std::isfinite(ssnCapacitorVoltage) ||
         !std::isfinite(legacyInductorCurrent) ||
         !std::isfinite(ssnInductorCurrent) ||
+        !std::isfinite(closedSwitchCurrent) ||
+        !std::isfinite(openSwitchCurrent) || !std::isfinite(closedBeforeTrip) ||
+        !std::isfinite(openAfterTrip) || !std::isfinite(piLineCurrent) ||
+        !std::isfinite(piLineLoadVoltage) ||
         !std::isfinite(transformer.primaryVoltage) ||
         !std::isfinite(transformer.secondaryVoltage) ||
         !std::isfinite(transformer.primaryCurrent) ||
@@ -491,9 +615,15 @@ int main() {
         std::abs(transformer.primaryCurrent - 14.285714285714286) > 1e-6 ||
         std::abs(transformer.secondaryCurrent - 7.142857142857143) > 1e-6 ||
         std::abs(transformerRlVoltage -
-                 (100.0 * 20.0 / (2.0 * 7.0)) * (1.0 - std::exp(-1.0))) > 0.5) {
-      std::cerr << "DP DC SSN source/resistor comparison failed: SSN="
-                << ssnVoltage << " V, legacy=" << legacyVoltage
+                 (100.0 * 20.0 / (2.0 * 7.0)) * (1.0 - std::exp(-1.0))) > 0.5 ||
+        std::abs(closedSwitchCurrent - expectedClosedSwitchCurrent) > 1e-8 ||
+        std::abs(openSwitchCurrent - expectedOpenSwitchCurrent) > 1e-12 ||
+        std::abs(closedBeforeTrip - expectedClosedSwitchCurrent) > 1e-8 ||
+        std::abs(openAfterTrip - expectedOpenSwitchCurrent) > 1e-12 ||
+        std::abs(piLineCurrent - expectedPiLineCurrent) > 0.02 ||
+        std::abs(piLineLoadVoltage - expectedPiLineCurrent * 10.0) > 0.02) {
+      std::cerr << "DP DC SSN component validation failed: SSN=" << ssnVoltage
+                << " V, legacy=" << legacyVoltage
                 << " V, source-step initial/final="
                 << sourceStep.initialBusVoltage << "/"
                 << sourceStep.finalBusVoltage << " V"
@@ -511,7 +641,10 @@ int main() {
                 << ssnCapacitorVoltage
                 << " V, inductor legacy/SSN=" << legacyInductorCurrent << "/"
                 << ssnInductorCurrent << " A, expected=" << expectedVoltage
-                << " V.\n";
+                << " V, DC switch closed/open/trip=" << closedSwitchCurrent
+                << "/" << openSwitchCurrent << "/" << closedBeforeTrip << "->"
+                << openAfterTrip << " A, PiLine=" << piLineCurrent << " A / "
+                << piLineLoadVoltage << " V.\n";
       return 1;
     }
     std::cout << "DP DC capacitor at one time constant: legacy="
@@ -523,6 +656,12 @@ int main() {
     std::cout << "DP DC SSN source reference step: bus voltage "
               << sourceStep.initialBusVoltage << " -> "
               << sourceStep.finalBusVoltage << " V.\n";
+    std::cout << "DP DC SSN switch: closed/open current=" << closedSwitchCurrent
+              << "/" << openSwitchCurrent
+              << " A, transition=" << closedBeforeTrip << "->" << openAfterTrip
+              << " A.\n";
+    std::cout << "DP DC SSN pi-line: current=" << piLineCurrent
+              << " A, load voltage=" << piLineLoadVoltage << " V.\n";
   } catch (const std::exception &error) {
     std::cerr << "DP DC SSN validation threw: " << error.what() << '\n';
     return 1;
