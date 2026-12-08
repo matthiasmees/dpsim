@@ -1,5 +1,14 @@
 # DPsim GUI development goal
 
+## Compare the EMT DC SSN transformer with its legacy-equivalent circuit (2026-12-08)
+
+The EMT DC component validation now compares the SSN transformer with a legacy
+single-phase source/resistor/load circuit using the exact secondary-referred
+winding resistance. The loaded secondary voltage matches at 166.667 V, and the
+secondary current magnitude matches at 8.333 A after accounting for opposite
+passive and delivered-current directions. The focused `EMT_DC_SSN_Validation`
+target builds and passes, including the analytical leakage-inductance transient.
+
 ## Compare the DP DC SSN transformer with its legacy-equivalent circuit (2026-12-08)
 
 The DP DC component validation now runs the transformer and a legacy single-phase

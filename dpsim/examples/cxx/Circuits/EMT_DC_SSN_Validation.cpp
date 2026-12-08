@@ -847,6 +847,42 @@ void validateTransformer() {
   requireNear(powerResidual, 0.0, 1e-8,
               "DC SSN transformer power balance with series loss");
 
+  // There is no legacy DC/DC transformer component. Its exact secondary-
+  // referred equivalent uses an ideal source at ratio*Vprimary and reflects
+  // the primary-referred winding resistance by ratio squared.
+  auto legacySourceNode =
+      EMT::SimNode::make("dc_legacy_transformer_source", PhaseType::DC);
+  auto legacyLoadNode =
+      EMT::SimNode::make("dc_legacy_transformer_load", PhaseType::DC);
+  auto legacySource =
+      EMT::DC::VoltageSource::make("dc_legacy_transformer_ideal_source");
+  legacySource->setParameters(ratio * sourceVoltage);
+  legacySource->connect({EMT::SimNode::GND, legacySourceNode});
+  auto legacyWindingResistance =
+      EMT::DC::SSN::Resistor::make("dc_legacy_reflected_winding_resistance");
+  legacyWindingResistance->setParameters(seriesResistance * ratio * ratio);
+  legacyWindingResistance->connect({legacySourceNode, legacyLoadNode});
+  auto legacyLoad =
+      EMT::DC::SSN::Resistor::make("dc_legacy_transformer_load_resistor");
+  legacyLoad->setParameters(loadResistance);
+  legacyLoad->connect({EMT::SimNode::GND, legacyLoadNode});
+  SystemTopology legacySystem(
+      0.0, SystemNodeList{legacySourceNode, legacyLoadNode},
+      SystemComponentList{legacySource, legacyWindingResistance, legacyLoad});
+  Simulation legacySimulation("EMT_DC_LEGACY_TRANSFORMER_EQUIVALENT",
+                              Logger::Level::off);
+  legacySimulation.setSystem(legacySystem);
+  legacySimulation.setDomain(Domain::EMT);
+  legacySimulation.setTimeStep(1e-4);
+  legacySimulation.setFinalTime(1e-4);
+  legacySimulation.run();
+  requireNear(legacyLoadNode->voltage()(0, 0), secondaryNode->voltage()(0, 0),
+              1e-10,
+              "DC SSN transformer vs legacy-equivalent secondary voltage");
+  requireNear(legacyLoad->intfCurrent()(0, 0),
+              -**transformer->mSecondaryCurrent, 1e-10,
+              "DC SSN transformer vs legacy-equivalent secondary current");
+
   constexpr Real leakageInductance = 6e-3;
   constexpr Real dynamicTimeStep = 1e-5;
   constexpr Real dynamicTime = 1e-3;
