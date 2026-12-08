@@ -129,6 +129,34 @@ private:
   const Attribute<Real>::Ptr mInductance;
 };
 
+/// Single-phase fundamental-frequency equivalent of an odd-symmetric,
+/// piecewise-linear saturating inductor. SP linearizes its fundamental current
+/// at the initialized voltage phasor; DP/EMT retain the nonlinear waveform.
+class PiecewiseLinearInductor final
+    : public SP::Ph1::SSNTypeV2T,
+      public SharedFactory<PiecewiseLinearInductor> {
+public:
+  using SharedFactory<PiecewiseLinearInductor>::make;
+  PiecewiseLinearInductor(String uid, String name,
+                          Logger::Level logLevel = Logger::Level::off);
+  PiecewiseLinearInductor(String name,
+                          Logger::Level logLevel = Logger::Level::off)
+      : PiecewiseLinearInductor(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real nominalFrequency,
+                     const std::vector<Real> &fluxBreakpoints,
+                     const std::vector<Real> &currentBreakpoints);
+  void initializeFromNodesAndTerminals(Real frequency) override;
+
+private:
+  Real fundamentalCurrent(Real fluxPeak) const;
+  Real fundamentalGain(Real fluxPeak) const;
+
+  Real mNominalFrequency = 0.0;
+  std::vector<Real> mFluxBreakpoints;
+  std::vector<Real> mCurrentBreakpoints;
+};
+
 /// Single-phase capacitor, with terminal voltage as its state and current input.
 class Capacitor final : public SP::Ph1::SSNTypeI2T,
                         public SharedFactory<Capacitor> {

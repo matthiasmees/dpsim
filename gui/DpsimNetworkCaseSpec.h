@@ -82,6 +82,10 @@ struct PassiveSpec {
   QVariantMap modelParameters;
   QString name;
 };
+struct PiecewiseInductorCharacteristic {
+  std::vector<Real> fluxBreakpoints;
+  std::vector<Real> currentBreakpoints;
+};
 struct ShuntSpec {
   QString id, bus;
   Real conductance = 0.0, susceptance = 0.0;
@@ -141,5 +145,7 @@ struct CaseSpec {
 CaseSpec parse(const QVariantMap &configuration);
 std::size_t busIndex(const CaseSpec &spec, const QString &id);
 Real nominalVoltageForBus(const CaseSpec &spec, const QString &id);
+PiecewiseInductorCharacteristic
+piecewiseInductorCharacteristic(const PassiveSpec &passive);
 
 } // namespace GuiNetworkCase

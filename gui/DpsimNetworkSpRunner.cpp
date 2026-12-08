@@ -161,6 +161,17 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
       item->setParameters(passive.value);
       item->connect({SP::SimNode::GND, nodeAt(passive.bus)});
       components.push_back(item);
+    } else if (passive.kind == QStringLiteral("piecewise-linear-inductor")) {
+      requireModel(passive.kind,
+                   QStringLiteral("SP::Ph1::SSN::PiecewiseLinearInductor"),
+                   passive.id);
+      const auto characteristic = piecewiseInductorCharacteristic(passive);
+      auto item = SP::Ph1::SSN::PiecewiseLinearInductor::make(
+          passive.id.toStdString(), Logger::Level::off);
+      item->setParameters(spec.frequency, characteristic.fluxBreakpoints,
+                          characteristic.currentBreakpoints);
+      item->connect({SP::SimNode::GND, nodeAt(passive.bus)});
+      components.push_back(item);
     } else if (passive.kind == QStringLiteral("inductor")) {
       requireModel(passive.kind, QStringLiteral("SP::Ph1::SSN::Inductor"),
                    passive.id);

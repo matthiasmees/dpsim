@@ -88,7 +88,9 @@ Mapping mappingFor(const QString &kind) {
             "DP::Ph3::SSN::PiecewiseLinearInductor",
             "EMT::Ph3::PiecewiseLinearInductor",
             "Passives",
-            true};
+            true,
+            "Saturable inductor · SSN",
+            "SP::Ph1::SSN::PiecewiseLinearInductor"};
   if (kind == QStringLiteral("ssn-impedance-load"))
     return {"Load",
             "SP::Ph1::Load",
@@ -132,7 +134,7 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("inductor"),
             "",
             kind == QStringLiteral("piecewise-linear-inductor")
-                ? ""
+                ? "SP::Ph1::SSN::PiecewiseLinearInductor"
                 : "SP::Ph1::SSN::Inductor",
             kind == QStringLiteral("piecewise-linear-inductor")
                 ? ""

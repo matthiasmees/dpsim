@@ -286,22 +286,12 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
           passive.id.toStdString() + ".");
     } else if (model ==
                QStringLiteral("DP::Ph3::SSN::PiecewiseLinearInductor")) {
-      const QVariantMap &p = passive.modelParameters;
-      const Real inductance =
-          p.value(QStringLiteral("inductanceH"), 0.01).toDouble();
-      const Real kneeCurrent =
-          p.value(QStringLiteral("kneeCurrentA"), 100.0).toDouble();
-      const Real saturationCurrent =
-          p.value(QStringLiteral("saturationCurrentA"), 200.0).toDouble();
-      const Real saturationInductance =
-          p.value(QStringLiteral("saturationInductanceH"), 0.001).toDouble();
-      const Real kneeFlux = inductance * kneeCurrent;
-      const Real saturationFlux =
-          kneeFlux + saturationInductance * (saturationCurrent - kneeCurrent);
+      const auto characteristic =
+          GuiNetworkCase::piecewiseInductorCharacteristic(passive);
       auto component = DP::Ph3::SSN::PiecewiseLinearInductor::make(
           passive.id.toStdString(), Logger::Level::off);
-      component->setParameters(spec.frequency, {0.0, kneeFlux, saturationFlux},
-                               {0.0, kneeCurrent, saturationCurrent});
+      component->setParameters(spec.frequency, characteristic.fluxBreakpoints,
+                               characteristic.currentBreakpoints);
       component->connect({nodes[GuiNetworkCase::busIndex(spec, passive.bus)],
                           DP::SimNode::GND});
       components.push_back(component);

@@ -254,22 +254,12 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       }
       if (passive.kind == QStringLiteral("piecewise-linear-inductor") &&
           emtSsnModel == QStringLiteral("EMT::Ph3::PiecewiseLinearInductor")) {
-        const QVariantMap &p = passive.modelParameters;
-        const Real inductance =
-            p.value(QStringLiteral("inductanceH"), passive.value).toDouble();
-        const Real kneeCurrent =
-            p.value(QStringLiteral("kneeCurrentA"), 100.0).toDouble();
-        const Real saturationCurrent =
-            p.value(QStringLiteral("saturationCurrentA"), 200.0).toDouble();
-        const Real saturationInductance =
-            p.value(QStringLiteral("saturationInductanceH"), 0.001).toDouble();
-        const Real kneeFlux = inductance * kneeCurrent;
-        const Real saturationFlux =
-            kneeFlux + saturationInductance * (saturationCurrent - kneeCurrent);
+        const auto characteristic =
+            GuiNetworkCase::piecewiseInductorCharacteristic(passive);
         auto component = EMT::Ph3::PiecewiseLinearInductor::make(
             passive.id.toStdString(), Logger::Level::off);
-        component->setParameters({0.0, kneeFlux, saturationFlux},
-                                 {0.0, kneeCurrent, saturationCurrent});
+        component->setParameters(characteristic.fluxBreakpoints,
+                                 characteristic.currentBreakpoints);
         component->connect(
             {EMT::SimNode::GND,
              nodes[GuiNetworkCase::busIndex(spec, passive.bus)]});

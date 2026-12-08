@@ -302,4 +302,33 @@ CaseSpec parse(const QVariantMap &config) {
   return spec;
 }
 
+PiecewiseInductorCharacteristic
+piecewiseInductorCharacteristic(const PassiveSpec &passive) {
+  const QVariantMap &parameters = passive.modelParameters;
+  const Real inductance = parameters
+                              .value(QStringLiteral("inductanceH"),
+                                     passive.value > 0.0 ? passive.value : 0.01)
+                              .toDouble();
+  const Real kneeCurrent =
+      parameters.value(QStringLiteral("kneeCurrentA"), 100.0).toDouble();
+  const Real saturationCurrent =
+      parameters.value(QStringLiteral("saturationCurrentA"), 200.0).toDouble();
+  const Real saturationInductance =
+      parameters.value(QStringLiteral("saturationInductanceH"), 0.001)
+          .toDouble();
+  if (!std::isfinite(inductance) || inductance <= 0.0 ||
+      !std::isfinite(kneeCurrent) || kneeCurrent <= 0.0 ||
+      !std::isfinite(saturationCurrent) || saturationCurrent <= kneeCurrent ||
+      !std::isfinite(saturationInductance) || saturationInductance <= 0.0)
+    throw std::invalid_argument(
+        "Piecewise-linear inductor '" + passive.id.toStdString() +
+        "' needs positive inductance, knee current and saturation inductance, "
+        "with saturation current above the knee.");
+  const Real kneeFlux = inductance * kneeCurrent;
+  const Real saturationFlux =
+      kneeFlux + saturationInductance * (saturationCurrent - kneeCurrent);
+  return {{0.0, kneeFlux, saturationFlux},
+          {0.0, kneeCurrent, saturationCurrent}};
+}
+
 } // namespace GuiNetworkCase

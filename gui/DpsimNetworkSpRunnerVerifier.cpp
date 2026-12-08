@@ -83,6 +83,13 @@ int verifyDpsimNetworkSpRunner() {
                          1.0 / 6.0, 0.0, QStringLiteral("6 ohm load")});
 
   try {
+    if (componentModelForDomain(QStringLiteral("piecewise-linear-inductor"),
+                                QStringLiteral("SP")) !=
+        QStringLiteral("SP::Ph1::SSN::PiecewiseLinearInductor")) {
+      std::cerr << "SP piecewise-linear inductor registry mapping failed.\n";
+      return 1;
+    }
+
     const QVariantMap result = GuiNetworkSp::run(
         spec, output.path(), QStringLiteral("SP_SSNRUNNER_VALIDATION"));
     const QVariantList voltages =
@@ -101,6 +108,28 @@ int verifyDpsimNetworkSpRunner() {
                 << expected << " pu, got "
                 << (voltages.isEmpty() ? -1.0 : voltages.first().toDouble())
                 << " pu.\n";
+      return 1;
+    }
+
+    GuiNetworkCase::CaseSpec saturableSpec = spec;
+    saturableSpec.passives.push_back(
+        {QStringLiteral("saturable"),
+         QStringLiteral("piecewise-linear-inductor"),
+         QStringLiteral("bus1"),
+         0.01,
+         {{QStringLiteral("kneeCurrentA"), 5.0},
+          {QStringLiteral("saturationCurrentA"), 10.0},
+          {QStringLiteral("saturationInductanceH"), 0.001}},
+         QStringLiteral("Saturable inductor")});
+    const QVariantMap saturableResult = GuiNetworkSp::run(
+        saturableSpec, output.path(),
+        QStringLiteral("SP_SSN_SATURABLE_INDUCTOR_VALIDATION"));
+    const QVariantList saturableVoltages =
+        saturableResult.value(QStringLiteral("voltagePu")).toList();
+    if (saturableVoltages.size() != 1 ||
+        !std::isfinite(saturableVoltages.first().toDouble()) ||
+        saturableVoltages.first().toDouble() <= 0.0) {
+      std::cerr << "SP SSN saturable inductor runner result is invalid.\n";
       return 1;
     }
 

@@ -246,6 +246,7 @@ list(APPEND MODELS_SOURCES
 	SP/SP_Ph1_SSNTypeI2T.cpp
 	SP/SP_Ph1_SSNTypeV2T.cpp
 	SP/SP_Ph1_SSN_Primitives.cpp
+	SP/SP_Ph1_SSN_PiecewiseLinearInductor.cpp
 	SP/SP_Ph1_SSN_PiLine.cpp
 	SP/SP_Ph1_SSN_Transformer.cpp
 

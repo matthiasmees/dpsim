@@ -74,6 +74,84 @@ bool validateCurrentSourceNetwork() {
   return std::abs(bus->voltage()(0, 0) - Complex(expectedVoltage, 0.0)) < 1e-8;
 }
 
+bool validatePiecewiseLinearInductor() {
+  constexpr Real frequency = 50.0;
+  constexpr Real omega = 2.0 * PI * frequency;
+  constexpr Real sourceVoltage = 230.0;
+  constexpr Real sourceResistance = 0.35;
+  constexpr Real loadResistance = 6.0;
+  constexpr Real kneeCurrent = 5.0;
+  constexpr Real saturationCurrent = 10.0;
+  constexpr Real saturationInductance = 0.001;
+  const Real kneeFlux = 0.01 * kneeCurrent;
+  const Real saturationFlux =
+      kneeFlux + saturationInductance * (saturationCurrent - kneeCurrent);
+  const std::vector<Real> flux{0.0, kneeFlux, saturationFlux};
+  const std::vector<Real> current{0.0, kneeCurrent, saturationCurrent};
+
+  auto bus =
+      SimNode<Complex>::make("ssn-piecewise-inductor-bus", PhaseType::Single,
+                             std::vector<Complex>{Complex(sourceVoltage, 0.0)});
+  auto source = SP::Ph1::SSN::TheveninSource::make("ssn-piecewise-source");
+  source->setParameters(Complex(sourceVoltage, 0.0), sourceResistance);
+  source->connect({SP::SimNode::GND, bus});
+  auto load = SP::Ph1::SSN::Resistor::make("ssn-piecewise-load");
+  load->setParameters(loadResistance);
+  load->connect({SP::SimNode::GND, bus});
+  auto inductor =
+      SP::Ph1::SSN::PiecewiseLinearInductor::make("ssn-piecewise-inductor");
+  inductor->setParameters(frequency, flux, current);
+  inductor->connect({SP::SimNode::GND, bus});
+
+  SystemTopology topology(frequency, SystemNodeList{bus},
+                          SystemComponentList{source, load, inductor});
+  Simulation simulation("SP_SSN_PiecewiseLinearInductorValidation",
+                        Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(Domain::SP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+
+  // Independent numerical fundamental extraction for i(phi), where
+  // phi=Phi_peak*cos(theta), provides a reference for the analytic integral
+  // used by the SP class.
+  const Real fluxPeak = std::sqrt(2.0) * sourceVoltage / omega;
+  constexpr int intervals = 200000;
+  Real currentFundamentalPeak = 0.0;
+  for (int i = 0; i <= intervals; ++i) {
+    const Real theta = PI * static_cast<Real>(i) / intervals;
+    const Real phi = fluxPeak * std::cos(theta);
+    const Real magnitude = std::abs(phi);
+    Real currentMagnitude = 0.0;
+    if (magnitude <= kneeFlux) {
+      currentMagnitude = magnitude / 0.01;
+    } else {
+      currentMagnitude =
+          kneeCurrent + (magnitude - kneeFlux) / saturationInductance;
+    }
+    const Real sample = std::copysign(currentMagnitude, phi) * std::cos(theta);
+    const Real weight = (i == 0 || i == intervals) ? 0.5 : 1.0;
+    currentFundamentalPeak += weight * sample;
+  }
+  currentFundamentalPeak *= 2.0 / intervals;
+  const Real gain = currentFundamentalPeak / fluxPeak;
+  const Complex inductorAdmittance(0.0, -gain / omega);
+  const Complex expectedVoltage =
+      Complex(sourceVoltage, 0.0) /
+      (Complex(1.0, 0.0) +
+       sourceResistance *
+           (Complex(1.0 / loadResistance, 0.0) + inductorAdmittance));
+  const Complex actualVoltage = bus->singleVoltage();
+  if (std::abs(actualVoltage - expectedVoltage) > 2e-6) {
+    std::cerr << "SP SSN saturating-inductor voltage " << actualVoltage
+              << " differs from describing-function reference "
+              << expectedVoltage << '\n';
+    return false;
+  }
+  return true;
+}
+
 std::pair<Complex, Complex> runPiLineNetwork(bool useSsn) {
   constexpr Real sourceVoltage = 230.0;
   constexpr Real sourceResistance = 0.2;
@@ -188,6 +266,10 @@ int main() {
   }
   if (!validateCurrentSourceNetwork()) {
     std::cerr << "SP SSN current-source MNA load-line check failed.\n";
+    return 1;
+  }
+  if (!validatePiecewiseLinearInductor()) {
+    std::cerr << "SP SSN piecewise-linear inductor validation failed.\n";
     return 1;
   }
   if (!validateSsnPiLineAgainstLegacy()) {
