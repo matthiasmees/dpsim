@@ -199,8 +199,8 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
         return QStringList{};
       };
       if (modesFor(QStringLiteral("ieee9-pf")) !=
-              QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
-                          QStringLiteral("EMT")} ||
+              QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                          QStringLiteral("DP"), QStringLiteral("EMT")} ||
           modesFor(QStringLiteral("emt3-canvas")) !=
               QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
                           QStringLiteral("DP"), QStringLiteral("DP-DC"),
@@ -284,23 +284,21 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
   if (arguments.contains(QStringLiteral("--run-ieee9-timing-smoke"))) {
     DpsimIeee9Runner runner;
     try {
+      QVariantMap configuration =
+          GuiDefaultNetworkConfiguration::ieee9Network();
+      configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
+      configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.02);
       for (const QString &mode :
            {QStringLiteral("DP"), QStringLiteral("EMT")}) {
-        bool rejected = false;
-        try {
-          runner.run(mode, {});
-        } catch (const std::invalid_argument &error) {
-          rejected = std::string(error.what())
-                         .find("registered three-phase SSN models") !=
-                     std::string::npos;
-        }
-        if (!rejected)
+        const QVariantMap result = runner.run(mode, configuration);
+        if (result.value(QStringLiteral("rawSampleCount")).toLongLong() < 2 ||
+            result.value(QStringLiteral("plotSeries")).toList().isEmpty())
           throw std::runtime_error(
-              (mode + QStringLiteral(" bypassed the IEEE9 SSN-only gate."))
+              (mode + QStringLiteral(" IEEE9 SSN run omitted dynamic results."))
                   .toStdString());
       }
-      std::cout << "IEEE 9-bus direct dynamic runner rejects conventional "
-                   "models.\n";
+      std::cout << "IEEE9 direct runner uses the shared DP/EMT SSN network "
+                   "assembly.\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       std::cerr << "IEEE 9-bus timing smoke failed: " << error.what() << '\n';

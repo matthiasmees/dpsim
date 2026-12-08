@@ -1,5 +1,17 @@
 # DPsim GUI development goal
 
+## Route IEEE9 direct DP/EMT runs through the shared SSN runner (2026-12-08)
+
+The standalone `DpsimIeee9Runner` no longer rejects the built-in benchmark or
+leaves a separate conventional path. It translates the standard IEEE9
+configuration through `DpsimIeee9NetworkAdapter` and delegates DP/EMT assembly
+to `DpsimNetworkRunner`, matching the main simulation adapter. The dynamic
+mode verifier now includes the already implemented SP mode, and the Network
+Library description advertises PF, SP, DP, and EMT. The macOS GUI build passes;
+the IEEE9 dynamic mode verifier passes 101-sample DP and 1001-sample EMT runs,
+the direct runner smoke passes both domains, and the SP benchmark verifier
+passes IEEE9, IEEE39, and IEEE118 with finite bus magnitudes.
+
 ## DC SSN transformers in DP and EMT (2026-12-08)
 
 Added shared DC-transformer parameters and direct MNA SSN ports for DP and EMT.
@@ -41,9 +53,9 @@ components through `DpsimIeee9NetworkAdapter` into the shared CaseSpec and
 registered Ph3 SSN builders. A focused verifier passes PF and 501-sample DP and
 EMT runs; both dynamic runs must include finite pu and SI RMS voltage, SI RMS
 current, and measured active/reactive power signals. The case-file round-trip
-verifier passes with the new dynamic path. IEEE9 SP remains unavailable because
-its single-phase transient returns zero voltage at Bus 4. The built-in IEEE9 SP
-capability is not claimed until that result is fixed.
+verifier passes with the new dynamic path. The initial IEEE9 SP attempt returned
+zero voltage at Bus 4; this was later resolved, and the SP benchmark verifier
+now checks IEEE9 alongside IEEE39 and IEEE118 below.
 
 ## Use RMS traces in network benchmark regressions (2026-12-08)
 

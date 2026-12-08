@@ -281,8 +281,8 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
               .toList()
               .size();
       buses = previewBuses;
-      description = QStringLiteral(
-          "Built-in IEEE 9-bus reference network · editable PF, DP and EMT");
+      description = QStringLiteral("Built-in IEEE 9-bus reference network · "
+                                   "editable PF, SP, DP and EMT");
     }
     const QVariantMap validation = templateValidation(id);
     const QVariantMap cimPreview = cimPreviews.value(id);

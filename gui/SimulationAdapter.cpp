@@ -7,6 +7,7 @@
 #include "DpsimEmt3CaseGenerator.h"
 #include "DpsimExternalSimulationRunner.h"
 #include "DpsimIeee9NetworkAdapter.h"
+#include "DpsimIeee9Runner.h"
 #include "GuiTimeSeriesCsvReader.h"
 
 #include "DpsimNetworkRunner.h"
@@ -234,7 +235,11 @@ QVariantMap DpsimSimulationAdapter::run(
     if (!canvasNetwork.isEmpty())
       return DpsimNetworkRunner{}.run(mode, canvasNetwork, stopRequested,
                                       progress);
-    if (mode != QStringLiteral("PF")) {
+    if (mode == QStringLiteral("DP") || mode == QStringLiteral("EMT")) {
+      return DpsimIeee9Runner{}.run(mode, withLoggingOptions(configuration),
+                                    stopRequested, progress);
+    }
+    if (mode == QStringLiteral("SP")) {
       const QVariantMap network = DpsimIeee9NetworkAdapter::dynamicNetworkInput(
           withLoggingOptions(configuration));
       return DpsimNetworkRunner{}.run(mode, network, stopRequested, progress);
