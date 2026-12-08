@@ -1037,6 +1037,49 @@ int runCanvasMultiDomainSmoke() {
       throw std::runtime_error(
           "Power flow did not hold the grid-forming inverter at its PV "
           "voltage setpoint.");
+
+    QVariantMap gflPqCanvas = gfmPvCanvas;
+    QVariantList gflPqComponents =
+        gflPqCanvas.value(QStringLiteral("emt3Components")).toList();
+    gflPqComponents.back() =
+        component(QStringLiteral("pq_gfl"), QStringLiteral("ssn-gfl"),
+                  {QStringLiteral("load_bus")},
+                  {{QStringLiteral("ratedApparentPowerVA"), 100e3},
+                   {QStringLiteral("activePowerW"), 4e3},
+                   {QStringLiteral("reactivePowerVar"), 0.0},
+                   {QStringLiteral("voltageV"), 420.0}});
+    gflPqCanvas.insert(QStringLiteral("emt3Components"), gflPqComponents);
+    const QVariantMap gflPqTranslation =
+        DpsimCanvasNetworkAdapter::toNetworkConfiguration(gflPqCanvas);
+    QVariantMap gflPqConfiguration =
+        gflPqTranslation.value(QStringLiteral("configuration")).toMap();
+    QVariantList gflPqGenerators =
+        gflPqConfiguration.value(QStringLiteral("generators")).toList();
+    for (QVariant &entry : gflPqGenerators) {
+      QVariantMap generator = entry.toMap();
+      if (generator.value(QStringLiteral("id")).toString() !=
+          QStringLiteral("pq_gfl"))
+        continue;
+      QVariantMap modelParameters =
+          generator.value(QStringLiteral("modelParameters")).toMap();
+      modelParameters.remove(QStringLiteral("powerFlowRole"));
+      generator.insert(QStringLiteral("modelParameters"), modelParameters);
+      entry = generator;
+    }
+    gflPqConfiguration.insert(QStringLiteral("generators"), gflPqGenerators);
+    const QVariantMap gflPqResult =
+        runner.run(QStringLiteral("PF"), gflPqConfiguration);
+    const QVariantList gflPqVoltages =
+        gflPqResult.value(QStringLiteral("voltagePu")).toList();
+    if (!gflPqTranslation.value(QStringLiteral("errors"))
+             .toStringList()
+             .isEmpty() ||
+        !gflPqResult.value(QStringLiteral("converged")).toBool() ||
+        gflPqVoltages.size() != 2 || gflPqVoltages[1].toDouble() < 0.97 ||
+        gflPqVoltages[1].toDouble() > 1.03)
+      throw std::runtime_error(
+          "Power flow did not default a grid-following inverter to PQ when "
+          "no explicit role was supplied.");
     const QVariantMap sourceFreeGfmDp =
         runner.run(QStringLiteral("DP"), sourceFreeGfmPfConfiguration);
     const QVariantMap sourceFreeGfmEmt =
