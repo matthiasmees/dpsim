@@ -61,6 +61,8 @@ public:
         (0.7 - 0.8) / (2.0 * machine->mH);
     if (std::abs(dynamicGovernorF(4, 0) - expectedGovernorRate) > 1e-12 ||
         std::abs(dynamicGovernorF(5, 0) - expectedTurbineRate) > 1e-12 ||
+        std::abs(dynamicDefaultF(4, 0)) > 1e-12 ||
+        std::abs(dynamicDefaultF(5, 0)) > 1e-12 ||
         std::abs(dynamicGovernorF(2, 0) - dynamicDefaultF(2, 0) -
                  expectedMechanicalPowerEffect) > 1e-12)
       throw std::runtime_error(
