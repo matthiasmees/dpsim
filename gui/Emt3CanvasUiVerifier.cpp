@@ -664,6 +664,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QTemporaryDir libraryProjectsDirectory;
   bool myNetworkIndexed = false;
   bool importedNetworkIndexed = false;
+  QString networkLibraryPersistenceDetails;
   if (libraryProjectsDirectory.isValid()) {
     GuiController savedLibraryController;
     savedLibraryController.createStarterModel();
@@ -681,8 +682,11 @@ int verifyEmt3CanvasUi(GuiController &controller,
                QStringLiteral("My Networks") &&
            entry.value(QStringLiteral("busCount")).toInt() == 2 &&
            entry.value(QStringLiteral("availableModes"))
-                   .toStringList()
-                   .size() == 3);
+               .toStringList()
+               .contains(QStringLiteral("DP-DC")) &&
+           entry.value(QStringLiteral("availableModes"))
+               .toStringList()
+               .contains(QStringLiteral("EMT-DC")));
     }
     myNetworkIndexed = starterSaved && myNetworkIndexed;
     GuiController importedLibraryController;
@@ -708,10 +712,22 @@ int verifyEmt3CanvasUi(GuiController &controller,
                QStringLiteral("Imported Networks") &&
            entry.value(QStringLiteral("busCount")).toInt() == 9 &&
            entry.value(QStringLiteral("availableModes"))
-                   .toStringList()
-                   .size() == 3);
+               .toStringList()
+               .contains(QStringLiteral("DP")) &&
+           entry.value(QStringLiteral("availableModes"))
+               .toStringList()
+               .contains(QStringLiteral("EMT")));
     }
     importedNetworkIndexed = importedRestored && importedNetworkIndexed;
+    networkLibraryPersistenceDetails =
+        QStringLiteral("starterSaved=%1/myIndexed=%2, importedTemplate=%3/"
+                       "saved=%4/restored=%5/indexed=%6")
+            .arg(starterSaved)
+            .arg(myNetworkIndexed)
+            .arg(importedLibraryController.templateId())
+            .arg(importedSaved)
+            .arg(importedRestored)
+            .arg(importedNetworkIndexed);
   }
   const bool networkLibraryPersistenceReady =
       myNetworkIndexed && importedNetworkIndexed;
@@ -1796,6 +1812,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << QStringLiteral("[%1]").arg(dynamicExampleIds.join(QLatin1Char(',')))
       << "; startup recovery choice "
       << (recoveryDialogReady ? "present" : "missing")
+      << "; saved project library indexing "
+      << (networkLibraryPersistenceReady ? "passed" : "failed") << " ("
+      << networkLibraryPersistenceDetails << ")"
       << "; C++ export options and integration controls "
       << (cppExportOptionsReady ? "passed" : "failed")
       << "; parameter table fits without horizontal scrolling "
