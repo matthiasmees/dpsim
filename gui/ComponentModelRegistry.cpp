@@ -146,7 +146,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("ssn-transformer") ? "Transformers" : "",
             kind == QStringLiteral("ssn-transformer"),
             kind == QStringLiteral("ssn-transformer") ? "Transformer · SSN"
-                                                      : ""};
+                                                      : "",
+            "SP::Ph1::SSN::Transformer"};
   if (kind == QStringLiteral("pi-line") || kind == QStringLiteral("rx-line"))
     return {"AC line",
             "SP::Ph1::PiLine",

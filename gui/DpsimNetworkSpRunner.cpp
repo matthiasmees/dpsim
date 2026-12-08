@@ -8,6 +8,7 @@
 #include <DPsim.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_PiLine.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
+#include <dpsim-models/SP/SP_Ph1_SSN_Transformer.h>
 
 #include <cmath>
 #include <stdexcept>
@@ -31,10 +32,6 @@ void requireModel(const QString &kind, const QString &expected,
 
 QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
                      const QString &name) {
-  if (!spec.transformers.empty())
-    throw std::invalid_argument(
-        "Single-phase SSN transformer assembly is not available yet.");
-
   std::vector<SP::SimNode::Ptr> nodes;
   nodes.reserve(spec.buses.size());
   for (const auto &bus : spec.buses)
@@ -52,6 +49,22 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   source->setParameters(Complex(spec.voltage, 0.0), spec.sourceResistance);
   source->connect({SP::SimNode::GND, nodeAt(spec.sourceBus)});
   components.push_back(source);
+
+  for (const auto &transformer : spec.transformers) {
+    requireModel(transformer.modelKind,
+                 QStringLiteral("SP::Ph1::SSN::Transformer"), transformer.id);
+    auto item = SP::Ph1::SSN::Transformer::make(transformer.id.toStdString(),
+                                                transformer.id.toStdString(),
+                                                Logger::Level::off, true);
+    item->setParameters(transformer.primaryVoltage,
+                        transformer.secondaryVoltage, transformer.ratedPower,
+                        transformer.ratio, transformer.phase,
+                        transformer.resistance, transformer.inductance);
+    item->setMagnetizingBranch(transformer.noLoadCurrent,
+                               transformer.noLoadLoss);
+    item->connect({nodeAt(transformer.from), nodeAt(transformer.to)});
+    components.push_back(item);
+  }
 
   for (const auto &line : spec.lines) {
     const QString mapped =

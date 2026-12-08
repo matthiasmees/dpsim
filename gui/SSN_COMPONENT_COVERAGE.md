@@ -269,14 +269,14 @@ voltage and line current for a source/π-line/load network against the legacy SP
 
 The editable canvas now has an `SP` mode backed by `DpsimNetworkSpRunner`.
 It assembles the registered single-phase SSN sources, branches, passives,
-switches, impedance loads, P/Q injections, and the averaged VSI operating point
-on the same canvas topology and
-returns bus voltage magnitude and angle profiles. Its focused GUI runner
-verification checks a source/shunt case and a two-bus PiLine case against
-analytical expectations and checks inverter/current-source operating-point
-equivalence. SP SSN transformers and the SP dynamic equivalents of conventional
-machines and controlled converters remain unsupported; the runner rejects
-transformer assembly rather than substituting a legacy model.
+switches, impedance loads, transformers, P/Q injections, and the averaged VSI
+operating point on the same canvas topology and returns bus voltage magnitude
+and angle profiles. The SP SSN transformer uses SSN leakage R/L branches, an
+optional magnetizing branch, and the complex ideal turns-ratio constraint. Its
+focused GUI runner verification checks a loaded two-bus transformer against the
+legacy SP transformer result as well as a nominal-ratio operating point.
+Conventional-machine and controlled-converter SP dynamic equivalents remain
+unsupported and are still rejected by the runner.
 
 Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
 the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive

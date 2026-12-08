@@ -24,6 +24,7 @@
 #include <dpsim-models/SP/SP_Ph1_SSNTypeV2T.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_PiLine.h>
 #include <dpsim-models/SP/SP_Ph1_SSN_Primitives.h>
+#include <dpsim-models/SP/SP_Ph1_SSN_Transformer.h>
 #include <dpsim-models/SP/SP_Ph1_Shunt.h>
 #include <dpsim-models/SP/SP_Ph1_SolidStateTransformer.h>
 #include <dpsim-models/SP/SP_Ph1_Switch.h>

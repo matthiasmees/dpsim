@@ -5,10 +5,61 @@
 #include "ComponentModelRegistry.h"
 #include "DpsimNetworkSpRunner.h"
 
+#include <DPsim.h>
+#include <dpsim-models/SP/SP_Ph1_SSN_Transformer.h>
+#include <dpsim-models/SP/SP_Ph1_Transformer.h>
+
 #include <QTemporaryDir>
 
 #include <cmath>
 #include <iostream>
+
+namespace {
+double runTransformerCircuit(bool useSsn) {
+  auto primary = CPS::SimNode<CPS::Complex>::make(
+      useSsn ? "ssn-primary" : "legacy-primary", CPS::PhaseType::Single);
+  auto secondary = CPS::SimNode<CPS::Complex>::make(
+      useSsn ? "ssn-secondary" : "legacy-secondary", CPS::PhaseType::Single);
+  auto source = CPS::SP::Ph1::SSN::TheveninSource::make(
+      useSsn ? "ssn-source" : "legacy-source");
+  source->setParameters(CPS::Complex(230.0, 0.0), 0.1);
+  source->connect({CPS::SP::SimNode::GND, primary});
+
+  CPS::SimPowerComp<CPS::Complex>::Ptr transformer;
+  if (useSsn) {
+    auto model = CPS::SP::Ph1::SSN::Transformer::make(
+        "ssn-transformer", "ssn-transformer", CPS::Logger::Level::off, true);
+    model->setParameters(230.0, 115.0, 10000.0, 2.0, 0.0, 0.3, 5e-3);
+    model->setMagnetizingBranch(0.01, 1e-3);
+    transformer = model;
+  } else {
+    auto model = CPS::SP::Ph1::Transformer::make("legacy-transformer",
+                                                 "legacy-transformer",
+                                                 CPS::Logger::Level::off, true);
+    model->setParameters(230.0, 115.0, 10000.0, 2.0, 0.0, 0.3, 5e-3);
+    model->setMagnetizingBranch(0.01, 1e-3);
+    transformer = model;
+  }
+  transformer->connect({primary, secondary});
+
+  auto load =
+      CPS::SP::Ph1::SSN::Resistor::make(useSsn ? "ssn-load" : "legacy-load");
+  load->setParameters(500.0);
+  load->connect({CPS::SP::SimNode::GND, secondary});
+
+  CPS::SystemTopology topology(50.0, {primary, secondary},
+                               {source, transformer, load});
+  DPsim::Simulation simulation(useSsn ? "SP_SSN_TransformerComparison"
+                                      : "SP_Legacy_TransformerComparison",
+                               CPS::Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::SP);
+  simulation.setTimeStep(1e-4);
+  simulation.setFinalTime(1e-3);
+  simulation.run();
+  return std::abs(secondary->singleVoltage()) / 115.0;
+}
+} // namespace
 
 int verifyDpsimNetworkSpRunner() {
   QTemporaryDir output;
@@ -73,6 +124,57 @@ int verifyDpsimNetworkSpRunner() {
         lineVoltages[0].toDouble() <= lineVoltages[1].toDouble() ||
         lineVoltages[1].toDouble() <= 0.0) {
       std::cerr << "SP SSN source/PiLine/load runner check failed.\n";
+      return 1;
+    }
+
+    GuiNetworkCase::CaseSpec transformerSpec;
+    transformerSpec.buses.push_back({QStringLiteral("primary"),
+                                     QStringLiteral("Primary"), 0.3, 0.5,
+                                     230.0});
+    transformerSpec.buses.push_back({QStringLiteral("secondary"),
+                                     QStringLiteral("Secondary"), 0.7, 0.5,
+                                     115.0});
+    transformerSpec.sourceBus = QStringLiteral("primary");
+    transformerSpec.sourceId = QStringLiteral("source");
+    transformerSpec.voltage = 230.0;
+    transformerSpec.sourceResistance = 0.1;
+    transformerSpec.transformers.push_back(
+        {QStringLiteral("transformer"), QStringLiteral("primary"),
+         QStringLiteral("secondary"), 230.0, 115.0, 10000.0, 2.0, 0.0, 1e-8,
+         1e-9, 2e-9, 1e-9, QStringLiteral("ssn-transformer"),
+         QStringLiteral("SSN Transformer")});
+    transformerSpec.shunts.push_back({QStringLiteral("load"),
+                                      QStringLiteral("secondary"), 1.0 / 500.0,
+                                      0.0, QStringLiteral("500 ohm load")});
+    if (componentModelForDomain(QStringLiteral("ssn-transformer"),
+                                QStringLiteral("SP")) !=
+        QStringLiteral("SP::Ph1::SSN::Transformer")) {
+      std::cerr << "SP transformer SSN registry mapping failed.\n";
+      return 1;
+    }
+    const QVariantMap transformerResult = GuiNetworkSp::run(
+        transformerSpec, output.path(), QStringLiteral("SP_SSNTRANSFORMER"));
+    const QVariantList transformerVoltages =
+        transformerResult.value(QStringLiteral("voltagePu")).toList();
+    const double legacyTransformerVoltage = runTransformerCircuit(false);
+    const double ssnTransformerVoltage = runTransformerCircuit(true);
+    if (transformerVoltages.size() != 2 ||
+        !std::isfinite(transformerVoltages[0].toDouble()) ||
+        !std::isfinite(transformerVoltages[1].toDouble()) ||
+        transformerVoltages[0].toDouble() < 0.98 ||
+        transformerVoltages[1].toDouble() < 0.98 ||
+        transformerVoltages[1].toDouble() > 1.02 ||
+        std::abs(ssnTransformerVoltage - legacyTransformerVoltage) > 1e-8) {
+      std::cerr << "SP SSN transformer ratio/load check failed; pu voltages: "
+                << (transformerVoltages.size() > 0
+                        ? transformerVoltages[0].toDouble()
+                        : -1.0)
+                << ", "
+                << (transformerVoltages.size() > 1
+                        ? transformerVoltages[1].toDouble()
+                        : -1.0)
+                << "; SSN/legacy circuit comparison: " << ssnTransformerVoltage
+                << " vs " << legacyTransformerVoltage << ".\n";
       return 1;
     }
 
@@ -170,7 +272,7 @@ int verifyDpsimNetworkSpRunner() {
     return 1;
   }
 
-  std::cout << "SP single-phase SSN runner source/shunt/pi-line/current-source/"
-               "inverter validation passed.\n";
+  std::cout << "SP single-phase SSN runner source/shunt/pi-line/transformer/"
+               "current-source/inverter validation passed.\n";
   return 0;
 }
