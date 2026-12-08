@@ -550,6 +550,14 @@ QString SignalNameIndex::humanReadableSignalName(const QString &rawName,
           .arg(phases.at(phase),
                magnitude ? QStringLiteral(" magnitude") : QString{});
   }
+  // Prefer the component-specific entry recorded by the signal catalog.
+  // The generic phase fallback below cannot distinguish passive current
+  // labels ("Current through …") from load current labels ("Current in …").
+  const auto found = m_signalNames.constFind(name);
+  if (found != m_signalNames.cend())
+    return found.value() + (magnitude && name.contains(QStringLiteral("phase "))
+                                ? QStringLiteral(" magnitude")
+                                : QString{});
   if (name.startsWith(QStringLiteral("i_"))) {
     const qsizetype phaseSeparator = name.lastIndexOf(QLatin1Char('_'));
     bool phaseOk = false;
@@ -568,11 +576,6 @@ QString SignalNameIndex::humanReadableSignalName(const QString &rawName,
                magnitude ? QStringLiteral(" magnitude") : QString{});
     }
   }
-  const auto found = m_signalNames.constFind(name);
-  if (found != m_signalNames.cend())
-    return found.value() + (magnitude && name.contains(QStringLiteral("phase "))
-                                ? QStringLiteral(" magnitude")
-                                : QString{});
   // The legacy formatter ends by returning rawName for unrecognized
   // controller/state columns, but scans every component before reaching that
   // result. Large CIM cases have many such columns; keep the indexed reader

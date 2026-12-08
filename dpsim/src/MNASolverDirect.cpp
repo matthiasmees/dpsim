@@ -35,6 +35,35 @@ String safeLogFileComponent(const String &name) {
   }
   return safeName.empty() ? "solver" : safeName;
 }
+
+void reserveSparseStampCapacity(DPsim::SparseMatrix &matrix,
+                                std::size_t componentCount) {
+  const Eigen::Index rowCount = matrix.rows();
+  if (rowCount <= 0 || componentCount == 0)
+    return;
+
+  matrix.makeCompressed();
+  Eigen::VectorXi rowCapacity(rowCount);
+  const auto *outer = matrix.outerIndexPtr();
+  for (Eigen::Index row = 0; row < rowCount; ++row)
+    rowCapacity(row) = outer[row + 1] - outer[row];
+
+  // A three-phase two-terminal stamp has at most twelve scalar entries. Share
+  // that conservative estimate across rows, with a cap to prevent a crowded
+  // single-node network from reserving an unbounded amount of unused storage.
+  constexpr std::size_t maxExtraPerRow = 64;
+  const std::size_t extraSlots = componentCount * 12;
+  const std::size_t averageExtra =
+      (extraSlots + static_cast<std::size_t>(rowCount) - 1) /
+      static_cast<std::size_t>(rowCount);
+  const auto extraPerRow =
+      static_cast<Eigen::Index>(std::min(averageExtra, maxExtraPerRow));
+  if (extraPerRow == 0)
+    return;
+  for (Eigen::Index row = 0; row < rowCount; ++row)
+    rowCapacity(row) += extraPerRow;
+  matrix.reserve(rowCapacity);
+}
 } // namespace
 
 namespace DPsim {
@@ -68,6 +97,7 @@ void MnaSolverDirect<VarType>::switchedMatrixStamp(
     std::size_t index, std::vector<std::shared_ptr<CPS::MNAInterface>> &comp) {
   auto bit = std::bitset<SWITCH_NUM>(index);
   auto &sys = mSwitchedMatrices[bit][0];
+  reserveSparseStampCapacity(sys, comp.size() + mSwitches.size());
   for (auto component : comp) {
     component->mnaApplySystemMatrixStamp(sys);
   }
@@ -90,6 +120,7 @@ void MnaSolverDirect<VarType>::switchedMatrixStamp(
     CPS::MNASwitchInterface::List &switches) {
   const auto bit = std::bitset<SWITCH_NUM>(swIdx);
   auto &systemMatrix = mSwitchedMatrices[bit][freqIdx];
+  reserveSparseStampCapacity(systemMatrix, components.size() + switches.size());
   for (auto component : components)
     component->mnaApplySystemMatrixStampHarm(systemMatrix, freqIdx);
   systemMatrix.makeCompressed();
@@ -138,8 +169,7 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
       SPDLOG_LOGGER_INFO(mSLog, "Base matrix with only static elements: {}",
                          Logger::matrixToString(mBaseSystemMatrix));
     else
-      SPDLOG_LOGGER_INFO(mSLog,
-                         "Base matrix: {}x{}, {} nonzero entries",
+      SPDLOG_LOGGER_INFO(mSLog, "Base matrix: {}x{}, {} nonzero entries",
                          mBaseSystemMatrix.rows(), mBaseSystemMatrix.cols(),
                          mBaseSystemMatrix.nonZeros());
   }
@@ -147,6 +177,15 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
 
   // Continue from base matrix
   mVariableSystemMatrix = mBaseSystemMatrix;
+
+  // Variable SSN stamps add a small, predictable number of entries per
+  // component.  Eigen's coeffRef path is especially expensive when inserting
+  // into a compressed row-major matrix: each new coefficient may shift the
+  // remainder of that row.  Reserve the expected variable pattern per row
+  // before stamping so large imported networks do not spend minutes growing
+  // rows one coefficient at a time.
+  reserveSparseStampCapacity(mVariableSystemMatrix,
+                             mMNAIntfVariableComps.size() + mSwitches.size());
 
   // Now stamp initial state of variable elements and switches into matrix
   SPDLOG_LOGGER_INFO(mSLog, "Stamping variable elements");
@@ -158,8 +197,8 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
     for (auto varElem : mMNAIntfVariableComps)
       varElem->mnaApplySystemMatrixStamp(mVariableSystemMatrix);
     for (UInt i = 0; i < mSwitches.size(); ++i)
-      mSwitches[i]->mnaApplySwitchSystemMatrixStamp(
-          mCurrentSwitchStatus[i], mVariableSystemMatrix, 0);
+      mSwitches[i]->mnaApplySwitchSystemMatrixStamp(mCurrentSwitchStatus[i],
+                                                    mVariableSystemMatrix, 0);
   }
 
   // Keep structural slots for entries that can change later, even if their
@@ -183,11 +222,10 @@ void MnaSolverDirect<VarType>::stampVariableSystemMatrix() {
                          "Initial system matrix with variable elements {}",
                          Logger::matrixToString(mVariableSystemMatrix));
     else
-      SPDLOG_LOGGER_INFO(mSLog,
-                         "Initial system matrix: {}x{}, {} nonzero entries",
-                         mVariableSystemMatrix.rows(),
-                         mVariableSystemMatrix.cols(),
-                         mVariableSystemMatrix.nonZeros());
+      SPDLOG_LOGGER_INFO(
+          mSLog, "Initial system matrix: {}x{}, {} nonzero entries",
+          mVariableSystemMatrix.rows(), mVariableSystemMatrix.cols(),
+          mVariableSystemMatrix.nonZeros());
   }
   /* TODO: find replacement for flush() */
   mSLog->flush();
@@ -249,9 +287,8 @@ void MnaSolverDirect<VarType>::solveWithSystemMatrixRecomputation(
   const auto previousSwitchStatus = mCurrentSwitchStatus;
   if (!mIsInInitialization)
     MnaSolver<VarType>::updateSwitchStatus();
-  mVariableComponentChanged =
-      mVariableComponentChanged ||
-      (mCurrentSwitchStatus != previousSwitchStatus);
+  mVariableComponentChanged = mVariableComponentChanged ||
+                              (mCurrentSwitchStatus != previousSwitchStatus);
   profileEnd = std::chrono::steady_clock::now();
   if (Solver::mLogSolveTimes)
     recordProfileMeasurement("variable_change_detection", profileStart,
@@ -364,8 +401,8 @@ void MnaSolverDirect<VarType>::recomputeSystemMatrix(Real time) {
   for (auto comp : mMNAIntfVariableComps)
     comp->mnaApplySystemMatrixStamp(mVariableSystemMatrix);
   for (UInt i = 0; i < mSwitches.size(); ++i)
-    mSwitches[i]->mnaApplySwitchSystemMatrixStamp(
-        mCurrentSwitchStatus[i], mVariableSystemMatrix, 0);
+    mSwitches[i]->mnaApplySwitchSystemMatrixStamp(mCurrentSwitchStatus[i],
+                                                  mVariableSystemMatrix, 0);
   const auto profileEnd = std::chrono::steady_clock::now();
   if (Solver::mLogSolveTimes)
     recordProfileMeasurement("matrix_reset_and_variable_stamping", profileStart,
@@ -811,11 +848,10 @@ template <typename VarType> void MnaSolverDirect<VarType>::logSystemMatrices() {
                          "Initial system matrix with variable elements {}",
                          Logger::matrixToString(mVariableSystemMatrix));
     else
-      SPDLOG_LOGGER_INFO(mSLog,
-                         "Initial system matrix: {}x{}, {} nonzero entries",
-                         mVariableSystemMatrix.rows(),
-                         mVariableSystemMatrix.cols(),
-                         mVariableSystemMatrix.nonZeros());
+      SPDLOG_LOGGER_INFO(
+          mSLog, "Initial system matrix: {}x{}, {} nonzero entries",
+          mVariableSystemMatrix.rows(), mVariableSystemMatrix.cols(),
+          mVariableSystemMatrix.nonZeros());
     SPDLOG_LOGGER_INFO(mSLog, "Right side vector: {}",
                        Logger::matrixToString(mRightSideVector));
   } else {

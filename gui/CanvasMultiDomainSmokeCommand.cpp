@@ -604,13 +604,50 @@ int runCanvasMultiDomainSmoke() {
     double emtSaturablePeak = 0.0, emtSaturableMinimum = 0.0,
            emtSaturableMaximum = 0.0;
     if (!signalPeak(
-            emt, QStringLiteral("Current through Saturable inductor at Bus 3"),
+            emt,
+            QStringLiteral("Current RMS · A · Current through Saturable "
+                           "inductor at Bus 3"),
             emtSaturablePeak, emtSaturableMinimum, emtSaturableMaximum) ||
         emtSaturablePeak < 1.0 || emtSaturablePeak > 5000.0 ||
-        emtSaturableMaximum - emtSaturableMinimum < 1.0)
+        emtSaturableMinimum <= 0.0 ||
+        emtSaturableMaximum - emtSaturableMinimum > 0.05 * emtSaturablePeak)
       throw std::runtime_error(
-          "EMT saturable-inductor trace is missing, non-finite, flat, or "
-          "outside the expected bounded current range.");
+          ("EMT saturable-inductor three-phase RMS trace is missing, "
+           "non-finite, "
+           "or outside the expected bounded current range (peak=" +
+           std::to_string(emtSaturablePeak) +
+           ", min=" + std::to_string(emtSaturableMinimum) +
+           ", max=" + std::to_string(emtSaturableMaximum) + ").")
+              .c_str());
+    double emtSaturablePhasePeak = 0.0, emtSaturablePhaseMinimum = 0.0,
+           emtSaturablePhaseMaximum = 0.0;
+    if (!signalPeak(
+            emt,
+            QStringLiteral("Current through Saturable inductor at Bus 3 · "
+                           "phase A"),
+            emtSaturablePhasePeak, emtSaturablePhaseMinimum,
+            emtSaturablePhaseMaximum) ||
+        emtSaturablePhasePeak < 1.0 || emtSaturablePhasePeak > 5000.0 ||
+        emtSaturablePhaseMaximum - emtSaturablePhaseMinimum < 1.0) {
+      QStringList matchingSignals;
+      for (const QVariant &entry :
+           emt.value(QStringLiteral("plotSeries")).toList()) {
+        const QVariantMap signal = entry.toMap();
+        const QString name = signal.value(QStringLiteral("name")).toString();
+        if (name.contains(QStringLiteral("Saturable"), Qt::CaseInsensitive))
+          matchingSignals
+              << QStringLiteral("%1 [%2; %3 samples]")
+                     .arg(name, signal.value(QStringLiteral("unit")).toString(),
+                          QString::number(signal.value(QStringLiteral("values"))
+                                              .toList()
+                                              .size()));
+      }
+      throw std::runtime_error(
+          ("EMT saturable-inductor phase-A waveform is missing, non-finite, "
+           "flat, or outside the expected bounded current range. Signals: " +
+           matchingSignals.join(QStringLiteral("; ")).toStdString())
+              .c_str());
+    }
     if (!hasPassiveTrace(emt, QStringLiteral("SSN impedance load")))
       throw std::runtime_error(
           "EMT run did not emit an SSN impedance-load component trace.");
