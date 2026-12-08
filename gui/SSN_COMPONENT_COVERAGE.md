@@ -369,6 +369,11 @@ when it exists instead of always selecting the slack bus. DC generators remain
 unsupported; the network Thevenin source is the supported DC voltage boundary.
 Broader standalone C++ example migration remains open.
 
+The DP DC component regression also changes the SSN Thevenin source reference
+during a run without rebuilding its port matrices. A 100 V to 110 V source step
+drives the resistive-load bus from 90.909 V to 100 V, matching the analytical
+operating points.
+
 The shared network-case validator now permits a zero series inductance for a
 line. Both DP and EMT DC SSN PiLine models omit the inductor and virtual node in
 that case. The DP and EMT DC runner verifiers cover a pure-resistance line

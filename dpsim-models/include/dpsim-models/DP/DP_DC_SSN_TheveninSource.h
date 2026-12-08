@@ -18,6 +18,9 @@ public:
 
   SimPowerComp<Complex>::Ptr clone(String name) override;
   void setParameters(Real voltageReference, Real seriesResistanceOhm);
+  /// Change the source reference during a run without rebuilding its SSN
+  /// matrices. The source resistance must remain unchanged.
+  void setVoltageReference(Real voltageReference);
   void initializeFromNodesAndTerminals(Real frequency) override;
 
 protected:

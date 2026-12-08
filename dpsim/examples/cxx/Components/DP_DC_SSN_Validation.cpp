@@ -20,6 +20,49 @@
 namespace {
 using namespace CPS;
 
+struct SourceStepResult {
+  Real initialBusVoltage;
+  Real finalBusVoltage;
+};
+
+SourceStepResult runSsnSourceStepCircuit() {
+  constexpr Real timeStep = 1e-4;
+  constexpr Real stepTime = 5e-3;
+  auto bus = DP::SimNode::make("ssn_dc_step_bus", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_dc_step_source");
+  source->setParameters(100.0, 1.0);
+  source->connect({DP::SimNode::GND, bus});
+
+  auto load = DP::DC::SSN::Resistor::make("ssn_dc_step_load");
+  load->setParameters(10.0);
+  load->connect({DP::SimNode::GND, bus});
+
+  SystemTopology topology(0.0, {bus}, {source, load});
+  DPsim::Simulation simulation("DP_DC_SSN_SourceStep_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(timeStep);
+  simulation.setFinalTime(0.01);
+  simulation.initialize();
+
+  simulation.start();
+  simulation.step();
+  const Real initialVoltage = bus->singleVoltage(PhaseType::DC).real();
+  Bool sourceChanged = false;
+  while (simulation.time() < simulation.finalTime()) {
+    if (!sourceChanged && simulation.time() >= stepTime - 0.5 * timeStep) {
+      source->setVoltageReference(110.0);
+      sourceChanged = true;
+    }
+    simulation.step();
+  }
+  simulation.stop();
+  if (!sourceChanged)
+    throw std::runtime_error("DP DC SSN source-voltage step was not applied.");
+  return {initialVoltage, bus->singleVoltage(PhaseType::DC).real()};
+}
+
 Real runSsnCircuit() {
   auto bus = DP::SimNode::make("ssn_dc_bus", PhaseType::DC);
   auto source = DP::DC::SSN::TheveninSource::make("ssn_dc_source");
@@ -397,6 +440,7 @@ int main() {
   constexpr Real expectedVoltage = 100.0 * 10.0 / 11.0;
   try {
     const Real ssnVoltage = runSsnCircuit();
+    const SourceStepResult sourceStep = runSsnSourceStepCircuit();
     const Real legacyVoltage = runLegacyCircuit();
     const Real ssnRlVoltage = runSsnRlCircuit();
     const Real ssnCurrentSourceVoltage = runSsnCurrentSourceCircuit();
@@ -410,8 +454,10 @@ int main() {
     const Real ssnCapacitorVoltage = runSsnCapacitorCircuit();
     const Real legacyInductorCurrent = runLegacyInductorCircuit();
     const Real ssnInductorCurrent = runSsnInductorCircuit();
-    if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
-        !std::isfinite(ssnRlVoltage) ||
+    if (!std::isfinite(ssnVoltage) ||
+        !std::isfinite(sourceStep.initialBusVoltage) ||
+        !std::isfinite(sourceStep.finalBusVoltage) ||
+        !std::isfinite(legacyVoltage) || !std::isfinite(ssnRlVoltage) ||
         !std::isfinite(ssnCurrentSourceVoltage) ||
         !std::isfinite(legacyCurrentSourceVoltage) ||
         !std::isfinite(ssnConstantPowerVoltage) ||
@@ -426,6 +472,8 @@ int main() {
         !std::isfinite(transformer.primaryCurrent) ||
         !std::isfinite(transformer.secondaryCurrent) ||
         std::abs(ssnVoltage - expectedVoltage) > 0.02 ||
+        std::abs(sourceStep.initialBusVoltage - expectedVoltage) > 0.02 ||
+        std::abs(sourceStep.finalBusVoltage - 100.0) > 0.02 ||
         std::abs(ssnVoltage - legacyVoltage) > 0.02 ||
         std::abs(ssnRlVoltage - expectedVoltage) > 0.02 ||
         std::abs(ssnCurrentSourceVoltage - 20.0) > 1e-6 ||
@@ -446,6 +494,9 @@ int main() {
                  (100.0 * 20.0 / (2.0 * 7.0)) * (1.0 - std::exp(-1.0))) > 0.5) {
       std::cerr << "DP DC SSN source/resistor comparison failed: SSN="
                 << ssnVoltage << " V, legacy=" << legacyVoltage
+                << " V, source-step initial/final="
+                << sourceStep.initialBusVoltage << "/"
+                << sourceStep.finalBusVoltage << " V"
                 << " V, RL=" << ssnRlVoltage
                 << " V, current-source=" << ssnCurrentSourceVoltage
                 << " V, constant-power=" << ssnConstantPowerVoltage
@@ -469,6 +520,9 @@ int main() {
     std::cout << "DP DC inductor at one time constant: legacy="
               << legacyInductorCurrent << " A, SSN=" << ssnInductorCurrent
               << " A.\n";
+    std::cout << "DP DC SSN source reference step: bus voltage "
+              << sourceStep.initialBusVoltage << " -> "
+              << sourceStep.finalBusVoltage << " V.\n";
   } catch (const std::exception &error) {
     std::cerr << "DP DC SSN validation threw: " << error.what() << '\n';
     return 1;

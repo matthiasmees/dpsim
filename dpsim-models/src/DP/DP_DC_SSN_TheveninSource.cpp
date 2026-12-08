@@ -42,6 +42,18 @@ void DP::DC::SSN::TheveninSource::setParameters(Real voltageReference,
       a, b, c, d, Matrix::Zero(1, 1), Matrix::Zero(2, 1));
 }
 
+void DP::DC::SSN::TheveninSource::setVoltageReference(Real voltageReference) {
+  if (!mConfigured)
+    throw std::logic_error("Configure the DP DC SSN source before use.");
+  if (!std::isfinite(voltageReference) || voltageReference <= 0.0)
+    throw std::invalid_argument(
+        "DP DC SSN source reference voltage must be positive and finite.");
+
+  mVoltageReference = voltageReference;
+  if ((**mX).rows() == 1 && (**mX).cols() == 1)
+    (**mX)(0, 0) = voltageReference;
+}
+
 void DP::DC::SSN::TheveninSource::initializeFromNodesAndTerminals(Real) {
   if (!mConfigured)
     throw std::logic_error("Configure the DP DC SSN source before use.");
