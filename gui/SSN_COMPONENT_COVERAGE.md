@@ -329,8 +329,9 @@ terminal voltage/current use independent logging options; the GUI verifier
 disables setpoint logging and confirms the measured active-power signal remains
 available and matches the load’s 48 W operating point. Current-source
 active-power setpoints are converted to current using the connected bus nominal voltage.
-Transformers, impedance/RX loads, generators, and unsupported event types are
-explicitly rejected by this initial DC runner. Controlled current sources map
+Impedance/RX loads, generators, and unsupported event types are explicitly
+rejected by this initial DC runner. Two-winding transformers use the registered
+DC SSN transformer model in both DP and EMT. Controlled current sources map
 to the same scalar SSN current-source port; EMT-DC active-power setpoints are
 converted to current using bus nominal voltage at event time. Scheduled DC EMT
 switch events use the existing time-queue and variable-SSN switch update path.
@@ -349,10 +350,12 @@ The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
 scalar log parsing, the final operating voltage, and a measured active-power
 trace from a constant-power load; it also schedules a DP DC switch closure and
 checks the resulting load-bus voltage change and a controlled current-source
-power-reference step. Canvas network translation now honors a requested plot
-bus when it exists instead of always selecting the slack bus. DP DC transformer
-and generator models are not yet exposed. Broader example/CIM migration
-remains open.
+power-reference step. The DP and EMT runner verifiers check a DC SSN transformer
+against its analytical step-up voltage and confirm that the secondary-current
+signal is present. Canvas network translation now honors a requested plot bus
+when it exists instead of always selecting the slack bus. DC generators remain
+unsupported; the network Thevenin source is the supported DC voltage boundary.
+Broader standalone C++ example migration remains open.
 
 The shared network-case validator now permits a zero series inductance for a
 line. Both DP and EMT DC SSN PiLine models omit the inductor and virtual node in
