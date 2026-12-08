@@ -177,7 +177,8 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
                           QStringLiteral("filterCapacitanceF"),
                           QStringLiteral("filterResistanceOhm"),
                           QStringLiteral("couplingResistanceOhm")}
-      : kind == QStringLiteral("ssn-synchronous-generator")
+      : kind == QStringLiteral("ssn-synchronous-generator") ||
+              kind == QStringLiteral("ssn-synchronous-generator-full-order")
           ? QSet<QString>{QStringLiteral("ratedApparentPowerVA"),
                           QStringLiteral("activePowerW"),
                           QStringLiteral("voltageV"),
@@ -189,7 +190,14 @@ ComponentParameterEditResult apply(QVariantMap &configuration,
                           QStringLiteral("xqPu"),
                           QStringLiteral("td0TransientSeconds"),
                           QStringLiteral("tq0TransientSeconds"),
-                          QStringLiteral("dampingPu")}
+                          QStringLiteral("dampingPu"),
+                          QStringLiteral("xdSubtransientPu"),
+                          QStringLiteral("xqSubtransientPu"),
+                          QStringLiteral("td0SubtransientSeconds"),
+                          QStringLiteral("tq0SubtransientSeconds"),
+                          QStringLiteral("poleNumber"),
+                          QStringLiteral("nominalFieldCurrentA"),
+                          QStringLiteral("leakageInductancePu")}
       : kind == QStringLiteral("pq-load") ||
               kind == QStringLiteral("rx-load") ||
               kind == QStringLiteral("gfl") ||

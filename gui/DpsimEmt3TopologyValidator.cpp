@@ -45,6 +45,7 @@ DpsimEmt3TopologyValidator::Result DpsimEmt3TopologyValidator::validate(
   }
   const QStringList generatedEmtReferenceKinds{
       QStringLiteral("ssn-synchronous-generator"),
+      QStringLiteral("ssn-synchronous-generator-full-order"),
       QStringLiteral("ssn-gfm"),
       QStringLiteral("synchronous-generator-ideal"),
       QStringLiteral("synchronous-generator-transient-stability"),

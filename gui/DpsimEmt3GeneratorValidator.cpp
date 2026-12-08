@@ -13,6 +13,7 @@ bool isGeneratorKind(const QString &kind) {
   return kind == QStringLiteral("synchronous-generator-ideal") ||
          kind == QStringLiteral("ssn-gfm") ||
          kind == QStringLiteral("ssn-synchronous-generator") ||
+         kind == QStringLiteral("ssn-synchronous-generator-full-order") ||
          kind == QStringLiteral("synchronous-generator-transient-stability") ||
          kind == QStringLiteral("synchronous-generator-3vbr") ||
          kind == QStringLiteral("synchronous-generator-4vbr") ||
@@ -68,7 +69,9 @@ bool DpsimEmt3GeneratorValidator::validate(
     errors << QStringLiteral("%1 needs positive finite rating and voltage "
                              "and non-negative active power.")
                   .arg(component.id);
-  if (component.kind == QStringLiteral("ssn-synchronous-generator")) {
+  if (component.kind == QStringLiteral("ssn-synchronous-generator") ||
+      component.kind ==
+          QStringLiteral("ssn-synchronous-generator-full-order")) {
     const double inertia =
         component.parameters.value(QStringLiteral("inertiaSeconds"), 3.5)
             .toDouble();
@@ -106,6 +109,42 @@ bool DpsimEmt3GeneratorValidator::validate(
                     "transient/synchronous reactances and time constants, "
                     "plus non-negative resistance and damping.")
                     .arg(component.id);
+    if (component.kind ==
+        QStringLiteral("ssn-synchronous-generator-full-order")) {
+      const double xdSub =
+          component.parameters.value(QStringLiteral("xdSubtransientPu"), 0.2)
+              .toDouble();
+      const double xqSub =
+          component.parameters.value(QStringLiteral("xqSubtransientPu"), 0.2)
+              .toDouble();
+      const double tdSub =
+          component.parameters
+              .value(QStringLiteral("td0SubtransientSeconds"), 0.03)
+              .toDouble();
+      const double tqSub =
+          component.parameters
+              .value(QStringLiteral("tq0SubtransientSeconds"), 0.05)
+              .toDouble();
+      const double fieldCurrent =
+          component.parameters
+              .value(QStringLiteral("nominalFieldCurrentA"), 1300.0)
+              .toDouble();
+      const double leakage =
+          component.parameters
+              .value(QStringLiteral("leakageInductancePu"), 0.15)
+              .toDouble();
+      if (!std::isfinite(xdSub) || xdSub <= 0.0 || xdSub >= xdTransient ||
+          !std::isfinite(xqSub) || xqSub <= 0.0 || xqSub >= xqTransient ||
+          !std::isfinite(tdSub) || tdSub <= 0.0 || !std::isfinite(tqSub) ||
+          tqSub <= 0.0 || !std::isfinite(fieldCurrent) || fieldCurrent <= 0.0 ||
+          !std::isfinite(leakage) || leakage <= 0.0)
+        errors << QStringLiteral(
+                      "%1 full-order machine needs positive subtransient "
+                      "reactances below transient reactances, positive "
+                      "subtransient time constants, field current, and "
+                      "leakage inductance.")
+                      .arg(component.id);
+    }
     if (component.parameters.value(QStringLiteral("governorEnabled"), false)
             .toBool()) {
       const double droop =

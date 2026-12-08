@@ -344,6 +344,7 @@ QVariantMap DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
       continue;
     }
     if (kind == QStringLiteral("ssn-synchronous-generator") ||
+        kind == QStringLiteral("ssn-synchronous-generator-full-order") ||
         kind == QStringLiteral("ssn-gfm") ||
         kind.startsWith(QStringLiteral("ssn-gfl")) ||
         kind == QStringLiteral("vsi-state-space")) {
@@ -405,6 +406,8 @@ QVariantMap DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
         "provide the EMT reference.");
   else if (sourceKind != QStringLiteral("network-injection") &&
            sourceKind != QStringLiteral("ssn-synchronous-generator") &&
+           sourceKind !=
+               QStringLiteral("ssn-synchronous-generator-full-order") &&
            sourceKind != QStringLiteral("ssn-gfm"))
     errors << QStringLiteral("The selected source '%1' has no registered "
                              "three-phase SSN model. "

@@ -114,6 +114,7 @@ void GuiController::setComponentPowerFlowRole(const QString &componentId,
     const QString kind = component.value(QStringLiteral("kind")).toString();
     if (!kind.startsWith(QStringLiteral("synchronous-generator")) &&
         kind != QStringLiteral("ssn-synchronous-generator") &&
+        kind != QStringLiteral("ssn-synchronous-generator-full-order") &&
         kind != QStringLiteral("ssn-gfm"))
       return;
     QVariantMap parameters =

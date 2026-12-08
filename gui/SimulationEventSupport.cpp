@@ -35,7 +35,13 @@ bool supportsMechanicalPowerSetpoint(const QString &kind,
       domain == QStringLiteral("DP")
           ? QStringLiteral("DP::Ph3::SSN::SynchronGenerator4Order")
           : QStringLiteral("EMT::Ph3::SSN::SynchronGenerator4Order");
-  return model == expectedModel;
+  if (model == expectedModel)
+    return true;
+  const QString fullOrderModel =
+      domain == QStringLiteral("DP")
+          ? QStringLiteral("DP::Ph3::SSN::SynchronGeneratorFullOrder")
+          : QStringLiteral("EMT::Ph3::SSN::SynchronGeneratorFullOrder");
+  return model == fullOrderModel;
 }
 
 bool supportsGeneratedEmtMechanicalPowerSetpoint(const QString &kind) {

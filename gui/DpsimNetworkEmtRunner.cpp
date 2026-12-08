@@ -29,6 +29,7 @@
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGeneratorFullOrder.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_TheveninSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Transformer.h>
 #include <dpsim-models/EMT/EMT_Ph3_Shunt.h>
@@ -150,6 +151,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       stateSpaceGridFollowingConverters;
   std::vector<std::shared_ptr<EMT::Ph3::SSN::SynchronGenerator4Order>>
       synchronousGenerators;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN::SynchronGeneratorFullOrder>>
+      fullOrderSynchronousGenerators;
   std::vector<std::shared_ptr<EMT::Ph3::SSN::ImpedanceLoad>> ssnLoads;
   std::vector<std::shared_ptr<EMT::Ph3::SSN_InductionMotor>> inductionMotors;
   std::vector<std::shared_ptr<EMT::Ph3::SSN::Switch>> switchComponents;
@@ -489,11 +492,45 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
     } else {
       const QString model =
           componentModelForDomain(generator.modelKind, QStringLiteral("EMT"));
+      const QVariantMap &parameters = generator.modelParameters;
+      if (model ==
+          QStringLiteral("EMT::Ph3::SSN::SynchronGeneratorFullOrder")) {
+        auto fullOrder = EMT::Ph3::SSN::SynchronGeneratorFullOrder::make(
+            generator.id.toStdString(), Logger::Level::off);
+        fullOrder->setParametersOperationalPerUnit(
+            generator.ratedPower, generator.voltage, spec.frequency,
+            parameters.value(QStringLiteral("poleNumber"), 2).toInt(),
+            parameters.value(QStringLiteral("nominalFieldCurrentA"), 1300.0)
+                .toDouble(),
+            parameters.value(QStringLiteral("resistancePu"), 0.003).toDouble(),
+            parameters.value(QStringLiteral("xdPu"), 1.8).toDouble(),
+            parameters.value(QStringLiteral("xqPu"), 1.7).toDouble(),
+            parameters.value(QStringLiteral("xdTransientPu"), 0.3).toDouble(),
+            parameters.value(QStringLiteral("xqTransientPu"), 0.55).toDouble(),
+            parameters.value(QStringLiteral("xdSubtransientPu"), 0.2)
+                .toDouble(),
+            parameters.value(QStringLiteral("xqSubtransientPu"), 0.2)
+                .toDouble(),
+            parameters.value(QStringLiteral("leakageInductancePu"), 0.15)
+                .toDouble(),
+            parameters.value(QStringLiteral("td0TransientSeconds"), 8.0)
+                .toDouble(),
+            parameters.value(QStringLiteral("tq0TransientSeconds"), 0.4)
+                .toDouble(),
+            parameters.value(QStringLiteral("td0SubtransientSeconds"), 0.03)
+                .toDouble(),
+            parameters.value(QStringLiteral("tq0SubtransientSeconds"), 0.05)
+                .toDouble(),
+            parameters.value(QStringLiteral("inertiaSeconds"), 3.5).toDouble());
+        fullOrder->connect({EMT::SimNode::GND, bus});
+        components.push_back(fullOrder);
+        fullOrderSynchronousGenerators.push_back(fullOrder);
+        continue;
+      }
       if (model != QStringLiteral("EMT::Ph3::SSN::SynchronGenerator4Order"))
         throw std::invalid_argument(
             "No registered three-phase EMT SSN generator model for " +
             generator.id.toStdString() + ".");
-      const QVariantMap &parameters = generator.modelParameters;
       auto component = EMT::Ph3::SSN::SynchronGenerator4Order::make(
           generator.id.toStdString(), Logger::Level::off);
       component->setParametersOperationalPerUnit(
@@ -640,6 +677,14 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                            generator->attribute("rotor_speed_pu"));
     }
   }
+  for (const auto &generator : fullOrderSynchronousGenerators) {
+    if (spec.logDeviceState) {
+      logger->logAttribute("frequency_" + generator->name(),
+                           generator->attribute("rotor_frequency_hz"));
+      logger->logAttribute("rotor_speed_pu_" + generator->name(),
+                           generator->attribute("rotor_speed_pu"));
+    }
+  }
   if (spec.logComponentCurrents && !spec.plotLine.isEmpty()) {
     const auto plotLineIndex = static_cast<std::size_t>(std::distance(
         spec.lines.begin(), std::find_if(spec.lines.begin(), spec.lines.end(),
@@ -748,6 +793,10 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
         };
         if (GuiNetworkSimulation::addNamedSetpointEvent(
                 simulation, event, synchronousGenerators, setMechanicalPower))
+          continue;
+        if (GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, fullOrderSynchronousGenerators,
+                setMechanicalPower))
           continue;
       }
     }

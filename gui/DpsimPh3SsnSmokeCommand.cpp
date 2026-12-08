@@ -106,6 +106,74 @@ int runDpsimPh3SsnSmoke() {
               {QStringLiteral("timeSeconds"), 3.2e-1},
               {QStringLiteral("value"), 1500.0}}});
   try {
+    // Run the full-order flux-winding model through both shared network
+    // assemblers and verify that it provides finite frequency samples.
+    for (const QString &domain :
+         {QStringLiteral("DP"), QStringLiteral("EMT")}) {
+      QVariantMap fullOrderConfiguration = configuration;
+      fullOrderConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                    0.02);
+      fullOrderConfiguration.insert(QStringLiteral("timeStepSeconds"),
+                                    domain == QStringLiteral("DP") ? 1e-5
+                                                                   : 5e-5);
+      fullOrderConfiguration.insert(
+          QStringLiteral("events"),
+          QVariantList{QVariantMap{
+              {QStringLiteral("type"), QStringLiteral("setpoint")},
+              {QStringLiteral("target"), QStringLiteral("gfl1")},
+              {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+              {QStringLiteral("timeSeconds"), 0.01},
+              {QStringLiteral("value"), 5500.0}}});
+      fullOrderConfiguration.insert(QStringLiteral("logDeviceState"), true);
+      QVariantList fullOrderGenerators =
+          fullOrderConfiguration.value(QStringLiteral("generators")).toList();
+      QVariantMap generator = fullOrderGenerators.front().toMap();
+      generator.insert(QStringLiteral("modelKind"),
+                       QStringLiteral("ssn-synchronous-generator-full-order"));
+      QVariantMap parameters =
+          generator.value(QStringLiteral("modelParameters")).toMap();
+      parameters.insert(QStringLiteral("poleNumber"), 2);
+      parameters.insert(QStringLiteral("nominalFieldCurrentA"), 1300.0);
+      parameters.insert(QStringLiteral("xdSubtransientPu"), 0.2);
+      parameters.insert(QStringLiteral("xqSubtransientPu"), 0.2);
+      parameters.insert(QStringLiteral("td0SubtransientSeconds"), 0.03);
+      parameters.insert(QStringLiteral("tq0SubtransientSeconds"), 0.05);
+      parameters.insert(QStringLiteral("leakageInductancePu"), 0.15);
+      generator.insert(QStringLiteral("modelParameters"), parameters);
+      fullOrderGenerators.front() = generator;
+      fullOrderConfiguration.insert(QStringLiteral("generators"),
+                                    fullOrderGenerators);
+      const QVariantMap fullOrderResult = DpsimSimulationAdapter{}.run(
+          domain, QStringLiteral("slack-piline-load"), fullOrderConfiguration,
+          std::make_shared<std::atomic_bool>(false));
+      const QVariantList fullOrderPlots =
+          fullOrderResult.value(QStringLiteral("plotSeries")).toList();
+      const auto frequency = std::find_if(
+          fullOrderPlots.cbegin(), fullOrderPlots.cend(),
+          [](const QVariant &entry) {
+            const QVariantMap plot = entry.toMap();
+            const QString name = plot.value(QStringLiteral("name")).toString();
+            return name.contains(QStringLiteral("Generator 1 at Bus 2")) &&
+                   name.startsWith(QStringLiteral("Frequency · "));
+          });
+      if (frequency == fullOrderPlots.cend())
+        throw std::runtime_error(
+            (domain + QStringLiteral(" full-order SSN run omitted generator "
+                                     "frequency logging."))
+                .toStdString());
+      const QVariantList values =
+          frequency->toMap().value(QStringLiteral("values")).toList();
+      if (values.size() < 10 ||
+          !std::all_of(values.cbegin(), values.cend(),
+                       [](const QVariant &value) {
+                         const double hz = value.toDouble();
+                         return std::isfinite(hz) && hz > 45.0 && hz < 55.0;
+                       }))
+        throw std::runtime_error(
+            (domain + QStringLiteral(" full-order SSN frequency samples are "
+                                     "missing or non-finite."))
+                .toStdString());
+    }
     const QVariantMap result = DpsimSimulationAdapter{}.run(
         QStringLiteral("DP"), QStringLiteral("slack-piline-load"),
         configuration, std::make_shared<std::atomic_bool>(false));

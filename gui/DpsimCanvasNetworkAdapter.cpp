@@ -462,6 +462,7 @@ QVariantMap DpsimCanvasNetworkAdapter::toNetworkConfiguration(
     if (kind == QStringLiteral("synchronous-generator-ideal") ||
         kind.startsWith(QStringLiteral("synchronous-generator-")) ||
         kind == QStringLiteral("ssn-synchronous-generator") ||
+        kind == QStringLiteral("ssn-synchronous-generator-full-order") ||
         kind == QStringLiteral("ssn-gfm") ||
         kind == QStringLiteral("vsi-voltage-control-vco")) {
       if (connections.size() != 1 || connections.front().isEmpty()) {
@@ -501,6 +502,7 @@ QVariantMap DpsimCanvasNetworkAdapter::toNetworkConfiguration(
       // each domain can select its registered implementation.
       if (kind == QStringLiteral("ssn-gfm") ||
           kind == QStringLiteral("ssn-synchronous-generator") ||
+          kind == QStringLiteral("ssn-synchronous-generator-full-order") ||
           kind.startsWith(QStringLiteral("synchronous-generator-"))) {
         generator.insert(QStringLiteral("modelKind"), kind);
         generator.insert(QStringLiteral("modelParameters"), parameters);

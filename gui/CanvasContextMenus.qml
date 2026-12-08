@@ -63,7 +63,8 @@ Item {
 		if (!component) return false
 		var kind = String(component.kind || "")
 		return kind.indexOf("synchronous-generator") === 0 ||
-			kind === "ssn-synchronous-generator" || kind === "ssn-gfm"
+			kind === "ssn-synchronous-generator" ||
+			kind === "ssn-synchronous-generator-full-order" || kind === "ssn-gfm"
 	}
 	function contextComponentSupportsEvent(type) {
 		var component = selectionState.contextComponent

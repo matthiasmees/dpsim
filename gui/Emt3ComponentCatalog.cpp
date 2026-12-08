@@ -69,6 +69,9 @@ static QVariantList buildEmt3ComponentCatalog() {
       {"ssn-pi-line", "SSN PiLine", "SSN", "EMT::Ph3::SSN::PiLine", 2, true},
       {"ssn-synchronous-generator", "SSN synchronous generator", "SSN",
        "EMT::Ph3::SSN::SynchronGenerator4Order", 1, true},
+      {"ssn-synchronous-generator-full-order",
+       "SSN synchronous generator · full-order", "SSN",
+       "EMT::Ph3::SSN::SynchronGeneratorFullOrder", 1, false},
       {"ssn-transformer", "SSN transformer", "SSN",
        "EMT::Ph3::SSN::Transformer", 2, true},
       {"series-resistor", "Series resistor", "Passives",
@@ -309,7 +312,8 @@ QVariantMap emt3ComponentDefaultParameters(const QString &kind,
                   {"statorResistancePu", 0.003},
                   {"leakageInductancePu", 0.15}};
   else if (kind.startsWith(QStringLiteral("synchronous-generator-")) ||
-           kind == QStringLiteral("ssn-synchronous-generator"))
+           kind == QStringLiteral("ssn-synchronous-generator") ||
+           kind == QStringLiteral("ssn-synchronous-generator-full-order"))
     parameters = {{"ratedApparentPowerVA",
                    NetworkGeneratorDefaults::ratedApparentPowerVA},
                   {"activePowerW", NetworkGeneratorDefaults::activePowerW},
@@ -326,6 +330,10 @@ QVariantMap emt3ComponentDefaultParameters(const QString &kind,
                   {"xqSubtransientPu", 0.2},
                   {"td0SubtransientSeconds", 0.03},
                   {"tq0SubtransientSeconds", 0.05},
+                  {"poleNumber", 2},
+                  {"nominalFieldCurrentA", 1300.0},
+                  {"resistancePu", 0.003},
+                  {"leakageInductancePu", 0.15},
                   {"dampingPu", 0.0}};
   else if (kind == QStringLiteral("vsi-average-dq") ||
            kind == QStringLiteral("gfl"))

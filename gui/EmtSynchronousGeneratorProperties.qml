@@ -11,13 +11,13 @@ ColumnLayout {
 	spacing: 12
 
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Pole count"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("poleNumber", 2))
@@ -29,13 +29,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Nominal field current · A"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("nominalFieldCurrentA", 1300))
@@ -67,13 +67,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Leakage inductance · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("leakageInductancePu", 0.15))
@@ -244,7 +244,7 @@ ColumnLayout {
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("xdSubtransientPu", 0.2))
@@ -257,13 +257,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		text: (["synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal", "synchronous-generator-vbr"].includes(selectionState.selectedComponentKind) ? "q-axis subtransient inductance · pu" : "q-axis subtransient reactance · pu")
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("xqSubtransientPu", 0.2))
@@ -276,13 +276,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		text: "d-axis subtransient time constant · s"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("td0SubtransientSeconds", 0.03))
@@ -295,13 +295,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		text: "q-axis subtransient time constant · s"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["synchronous-generator-5vbr", "synchronous-generator-6avbr", "synchronous-generator-6bvbr", "synchronous-generator-vbr", "ssn-synchronous-generator-full-order", "synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("tq0SubtransientSeconds", 0.05))
@@ -314,13 +314,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
 		text: "Inertia constant · s"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("inertiaSeconds", 3.5))
@@ -333,13 +333,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
 		text: "Armature resistance · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("resistancePu", 0.003))
@@ -371,13 +371,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Transient d-axis reactance · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("xdTransientPu", 0.3))
@@ -390,13 +390,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Transient q-axis reactance · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("xqTransientPu", 0.55))
@@ -409,13 +409,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Synchronous d-axis reactance · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("xdPu", 1.8))
@@ -428,13 +428,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "Synchronous q-axis reactance · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("xqPu", 1.7))
@@ -447,13 +447,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "d-axis transient time constant · s"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("td0TransientSeconds", 8.0))
@@ -466,13 +466,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		text: "q-axis transient time constant · s"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && selectionState.selectedComponentKind === "ssn-synchronous-generator"
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("tq0TransientSeconds", 0.4))
@@ -485,13 +485,13 @@ ColumnLayout {
 		onAccepted: focus = false
 	}
 	Label {
-		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
 		text: "Mechanical damping · pu"
 		color: mutedColor
 		font.pixelSize: 10
 	}
 	TextField {
-		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
+		visible: controller.templateId === "emt3-canvas" && ["ssn-synchronous-generator", "ssn-synchronous-generator-full-order", "synchronous-generator-transient-stability"].includes(selectionState.selectedComponentKind)
 		Layout.fillWidth: true
 		implicitHeight: 32
 		text: String(propertiesState.selectedComponentValue("dampingPu", 1.0))

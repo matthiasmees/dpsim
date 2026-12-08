@@ -255,6 +255,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set(DPSIM_SSN_MODEL_VALIDATORS
 		DP_Ph3_SSN_SynchronGenerator4Order_JacobianCheck
 		EMT_Ph3_SSN_SynchronGenerator4Order_GovernorCheck
+		DP_Ph3_SSN_SynchronGeneratorFullOrder_JacobianCheck
+		EMT_Ph3_SSN_SynchronGeneratorFullOrder_JacobianCheck
 		EMT_Ph3_SSN_GFM_JacobianCheck
 		SP_Ph1_SSN_Primitives_Validation)
 	foreach(validator IN LISTS DPSIM_SSN_MODEL_VALIDATORS)

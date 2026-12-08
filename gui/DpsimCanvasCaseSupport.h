@@ -95,11 +95,12 @@ inline bool isTransformerKind(const QString &kind) {
          kind == QStringLiteral("ssn-transformer");
 }
 
-inline QString
-selectReferenceGeneratorId(const QVariantList &generators,
-                           const QStringList &supportedKinds = {
-                               QStringLiteral("ssn-synchronous-generator"),
-                               QStringLiteral("ssn-gfm")}) {
+inline QString selectReferenceGeneratorId(
+    const QVariantList &generators,
+    const QStringList &supportedKinds = {
+        QStringLiteral("ssn-synchronous-generator"),
+        QStringLiteral("ssn-synchronous-generator-full-order"),
+        QStringLiteral("ssn-gfm")}) {
   QString selectedId;
   double selectedRating = -1.0;
   bool selectedIsExplicitReference = false;

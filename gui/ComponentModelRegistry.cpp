@@ -209,6 +209,15 @@ Mapping mappingFor(const QString &kind) {
   if (kind.contains(QStringLiteral("load"), Qt::CaseInsensitive))
     return {"Load", "SP::Ph1::Load", "", "",
             "",     false,           "", "SP::Ph1::SSN::ImpedanceLoad"};
+  if (kind == QStringLiteral("ssn-synchronous-generator-full-order"))
+    return {"Synchronous generator",
+            "SP::Ph1::SynchronGenerator",
+            "DP::Ph3::SSN::SynchronGeneratorFullOrder",
+            "EMT::Ph3::SSN::SynchronGeneratorFullOrder",
+            "Generators",
+            false,
+            "Synchronous generator · full-order SSN",
+            "SP::Ph1::SSN::SynchronGenerator"};
   if (kind.contains(QStringLiteral("synchronous-generator"),
                     Qt::CaseInsensitive) ||
       kind == QStringLiteral("ssn-synchronous-generator"))

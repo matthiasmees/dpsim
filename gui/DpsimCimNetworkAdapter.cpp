@@ -418,6 +418,21 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                            QStringLiteral("td0TransientSeconds"));
     insertDynamicParameter(parameters, fields, QStringLiteral("tpqo"),
                            QStringLiteral("tq0TransientSeconds"));
+    insertDynamicParameter(parameters, fields,
+                           QStringLiteral("xDirectSubtrans"),
+                           QStringLiteral("xdSubtransientPu"));
+    insertDynamicParameter(parameters, fields, QStringLiteral("xQuadSubtrans"),
+                           QStringLiteral("xqSubtransientPu"));
+    insertDynamicParameter(parameters, fields, QStringLiteral("tppdo"),
+                           QStringLiteral("td0SubtransientSeconds"));
+    insertDynamicParameter(parameters, fields, QStringLiteral("tppqo"),
+                           QStringLiteral("tq0SubtransientSeconds"));
+    if (parameters.contains(QStringLiteral("xdSubtransientPu")) &&
+        parameters.contains(QStringLiteral("xqSubtransientPu")) &&
+        parameters.contains(QStringLiteral("td0SubtransientSeconds")) &&
+        parameters.contains(QStringLiteral("tq0SubtransientSeconds")))
+      parameters.insert(QStringLiteral("modelKind"),
+                        QStringLiteral("ssn-synchronous-generator-full-order"));
     if (!parameters.isEmpty())
       synchronousMachineParameters.insert(machineId, parameters);
   }
@@ -541,10 +556,14 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       machine.voltage = voltage;
       machine.referencePriority =
           valueOf(it.key(), {QStringLiteral("referencePriority")});
-      machine.modelKind = gridFollowingConverter
-                              ? QStringLiteral("ssn-gfl")
-                              : QStringLiteral("ssn-synchronous-generator");
       machine.modelParameters = synchronousMachineParameters.value(it.key());
+      machine.modelKind =
+          gridFollowingConverter
+              ? QStringLiteral("ssn-gfl")
+              : machine.modelParameters
+                    .value(QStringLiteral("modelKind"),
+                           QStringLiteral("ssn-synchronous-generator"))
+                    .toString();
       machine.externalInjection =
           type == QStringLiteral("ExternalNetworkInjection");
       machine.gridFollowingConverter = gridFollowingConverter;

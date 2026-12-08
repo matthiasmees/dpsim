@@ -27,6 +27,7 @@
 #include <dpsim-models/DP/DP_Ph3_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Switch.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/DP/DP_Ph3_SSN_SynchronGeneratorFullOrder.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Transformer.h>
 #include <dpsim-models/DP/DP_Ph3_Switch.h>
@@ -186,6 +187,8 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
       stateSpaceGridFollowingConverters;
   std::vector<std::shared_ptr<DP::Ph3::SSN::SynchronGenerator4Order>>
       generators;
+  std::vector<std::shared_ptr<DP::Ph3::SSN::SynchronGeneratorFullOrder>>
+      fullOrderGenerators;
   std::vector<std::shared_ptr<DP::Ph3::SSN::Switch>> switches;
   std::vector<SimPowerComp<Complex>::Ptr> transformers;
 
@@ -458,6 +461,40 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
       stateSpaceGridFollowingConverters.push_back(converter);
       continue;
     }
+    if (dpSsnModel ==
+        QStringLiteral("DP::Ph3::SSN::SynchronGeneratorFullOrder")) {
+      auto fullOrder = DP::Ph3::SSN::SynchronGeneratorFullOrder::make(
+          generatorSpec.id.toStdString(), Logger::Level::off);
+      fullOrder->setParametersOperationalPerUnit(
+          generatorSpec.ratedPower, generatorSpec.voltage, spec.frequency,
+          parameters.value(QStringLiteral("poleNumber"), 2).toInt(),
+          parameters.value(QStringLiteral("nominalFieldCurrentA"), 1300.0)
+              .toDouble(),
+          parameters.value(QStringLiteral("resistancePu"), 0.003).toDouble(),
+          parameters.value(QStringLiteral("xdPu"), 1.8).toDouble(),
+          parameters.value(QStringLiteral("xqPu"), 1.7).toDouble(),
+          parameters.value(QStringLiteral("xdTransientPu"), 0.3).toDouble(),
+          parameters.value(QStringLiteral("xqTransientPu"), 0.55).toDouble(),
+          parameters.value(QStringLiteral("xdSubtransientPu"), 0.2).toDouble(),
+          parameters.value(QStringLiteral("xqSubtransientPu"), 0.2).toDouble(),
+          parameters.value(QStringLiteral("leakageInductancePu"), 0.15)
+              .toDouble(),
+          parameters.value(QStringLiteral("td0TransientSeconds"), 8.0)
+              .toDouble(),
+          parameters.value(QStringLiteral("tq0TransientSeconds"), 0.4)
+              .toDouble(),
+          parameters.value(QStringLiteral("td0SubtransientSeconds"), 0.03)
+              .toDouble(),
+          parameters.value(QStringLiteral("tq0SubtransientSeconds"), 0.05)
+              .toDouble(),
+          parameters.value(QStringLiteral("inertiaSeconds"), 3.5).toDouble());
+      fullOrder->connect(
+          {DP::SimNode::GND,
+           nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});
+      components.push_back(fullOrder);
+      fullOrderGenerators.push_back(fullOrder);
+      continue;
+    }
     if (dpSsnModel != QStringLiteral("DP::Ph3::SSN::SynchronGenerator4Order"))
       throw std::invalid_argument(
           "No registered three-phase DP SSN generator model for " +
@@ -703,6 +740,14 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
                            generator->attribute("rotor_speed_pu"));
     }
   }
+  for (const auto &generator : fullOrderGenerators) {
+    if (spec.logDeviceState) {
+      logger->logAttribute("frequency_" + generator->name(),
+                           generator->attribute("rotor_frequency_hz"));
+      logger->logAttribute("rotor_speed_pu_" + generator->name(),
+                           generator->attribute("rotor_speed_pu"));
+    }
+  }
   Simulation simulation(name.toStdString(), Logger::Level::off);
   simulation.setSystem(system);
   simulation.setDomain(Domain::DP);
@@ -751,6 +796,9 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
         };
         if (GuiNetworkSimulation::addNamedSetpointEvent(
                 simulation, event, generators, setMechanicalPower))
+          continue;
+        if (GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, fullOrderGenerators, setMechanicalPower))
           continue;
       }
     }

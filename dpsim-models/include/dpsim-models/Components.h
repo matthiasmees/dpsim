@@ -123,6 +123,7 @@
 #include <dpsim-models/DP/DP_Ph3_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Switch.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/DP/DP_Ph3_SSN_SynchronGeneratorFullOrder.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_Ph3_SeriesResistor.h>
 #include <dpsim-models/DP/DP_Ph3_SeriesSwitch.h>
@@ -200,6 +201,7 @@
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Switch.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGeneratorFullOrder.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_TheveninSource.h>
 #include <dpsim-models/EMT/EMT_Ph3_SeriesResistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SeriesSwitch.h>

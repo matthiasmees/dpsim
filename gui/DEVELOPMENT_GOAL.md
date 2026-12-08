@@ -1,5 +1,25 @@
 # DPsim GUI development goal
 
+## Add DP/EMT full-order synchronous-generator SSN models (2026-12-08)
+
+Added positive-sequence DP and instantaneous three-phase EMT SSN synchronous
+machines with seven flux-winding states plus rotor angle and speed. Both use
+the shared synchronous-machine parameter base, expose measured rotor frequency
+and speed, and support scheduled mechanical-power references. CIM import now
+maps linked subtransient reactances and time constants and selects the
+full-order model only when all four fields are present; incomplete dynamics
+continue to use the fourth-order SSN model. Canvas validation, editing, PF
+initialization, DP/EMT assembly, logging, events, and generated EMT source
+preserve the chosen model.
+
+Focused numerical Jacobian checks pass for both models (maximum scaled errors
+2.24e-8 DP and 7.92e-9 EMT). The shared DP/EMT smoke now runs the full-order
+machine with an active-power event and verifies finite frequency logs. The
+macOS GUI target and CIM import plus DP/EMT DC validations pass. GFM work is
+currently deferred at the user's direction; the remaining SSN-only coverage
+and broader example/CIM validation are still in progress. Do not rebuild the
+Dock bundle until the full objective succeeds.
+
 ## Compare the EMT DC SSN transformer with its legacy-equivalent circuit (2026-12-08)
 
 The EMT DC component validation now compares the SSN transformer with a legacy

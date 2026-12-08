@@ -15,7 +15,7 @@ QtObject {
 		"synchronous-generator-5vbr", "synchronous-generator-6avbr",
 		"synchronous-generator-6bvbr", "synchronous-generator-vbr",
 		"synchronous-generator-dq-ode", "synchronous-generator-dq-trapezoidal",
-		"ssn-gfm", "ssn-synchronous-generator",
+		"ssn-gfm", "ssn-synchronous-generator", "ssn-synchronous-generator-full-order",
 		"synchronous-generator-transient-stability", "vsi-voltage-control-vco"]
 
 	function selectedComponentSupportsSetpoints() {

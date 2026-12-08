@@ -26,6 +26,44 @@ QString generate(const DpsimEmt3CaseModel::Network &network, double frequency) {
           generator.id, busVariables.at(generator.connections.front()),
           busNominalVoltages.at(generator.connections.front()), frequency,
           generator.parameters);
+    } else if (generator.kind ==
+               QStringLiteral("ssn-synchronous-generator-full-order")) {
+      const auto value = [&generator](const QString &key, double fallback) {
+        return generator.parameters.value(key, fallback).toDouble();
+      };
+      const QString bus = busVariables.at(generator.connections.front());
+      source +=
+          QStringLiteral(
+              "  auto %1EMT = "
+              "EMT::Ph3::SSN::SynchronGeneratorFullOrder::make(%2);\n"
+              "  %1EMT->setParametersOperationalPerUnit(\n"
+              "      %3, %4, frequency, %5, %6, %7, %8, %9, %10, %11, %12, "
+              "%13, %14, %15, %16, %17, %18, %19);\n"
+              "  %1EMT->connect({EMT::SimNode::GND, %20EMT});\n")
+              .arg(variable, cppString(generator.id + QStringLiteral("_EMT")))
+              .arg(number(
+                  value(QStringLiteral("ratedApparentPowerVA"), 100000.)))
+              .arg(number(
+                  value(QStringLiteral("voltageV"),
+                        busNominalVoltages.at(generator.connections.front()))))
+              .arg(number(value(QStringLiteral("poleNumber"), 2.)))
+              .arg(number(value(QStringLiteral("nominalFieldCurrentA"), 1300.)))
+              .arg(number(value(QStringLiteral("resistancePu"), 0.003)))
+              .arg(number(value(QStringLiteral("xdPu"), 1.8)))
+              .arg(number(value(QStringLiteral("xqPu"), 1.7)))
+              .arg(number(value(QStringLiteral("xdTransientPu"), 0.3)))
+              .arg(number(value(QStringLiteral("xqTransientPu"), 0.55)))
+              .arg(number(value(QStringLiteral("xdSubtransientPu"), 0.2)))
+              .arg(number(value(QStringLiteral("xqSubtransientPu"), 0.2)))
+              .arg(number(value(QStringLiteral("leakageInductancePu"), 0.15)))
+              .arg(number(value(QStringLiteral("td0TransientSeconds"), 8.)))
+              .arg(number(value(QStringLiteral("tq0TransientSeconds"), 0.4)))
+              .arg(
+                  number(value(QStringLiteral("td0SubtransientSeconds"), 0.03)))
+              .arg(
+                  number(value(QStringLiteral("tq0SubtransientSeconds"), 0.05)))
+              .arg(number(value(QStringLiteral("inertiaSeconds"), 3.5)))
+              .arg(bus);
     } else if (generator.kind == QStringLiteral("ssn-synchronous-generator") ||
                generator.kind.contains(QStringLiteral("synchronous-generator"),
                                        Qt::CaseInsensitive)) {

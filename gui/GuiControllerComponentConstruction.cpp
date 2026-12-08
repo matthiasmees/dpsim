@@ -308,6 +308,7 @@ void GuiController::connectComponent(const QString &kind,
           const bool generator =
               kind.startsWith(QStringLiteral("synchronous-generator-")) ||
               kind == QStringLiteral("ssn-synchronous-generator") ||
+              kind == QStringLiteral("ssn-synchronous-generator-full-order") ||
               kind == QStringLiteral("ssn-gfm") ||
               kind == QStringLiteral("vsi-voltage-control-vco") ||
               kind == QStringLiteral("network-injection") ||
