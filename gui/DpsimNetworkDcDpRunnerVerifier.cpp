@@ -54,6 +54,14 @@ int verifyDpsimNetworkDcDpRunner() {
        QVariantMap{{QStringLiteral("powerMeasurements"), true}}}};
   configuration.insert(QStringLiteral("nominalVoltageV"), 48.0);
   configuration.insert(
+      QStringLiteral("loads"),
+      QVariantList{
+          QVariantMap{{QStringLiteral("id"), QStringLiteral("pq")},
+                      {QStringLiteral("bus"), QStringLiteral("bus2")},
+                      {QStringLiteral("modelKind"), QStringLiteral("pq-load")},
+                      {QStringLiteral("activePowerKw"), 0.001},
+                      {QStringLiteral("reactivePowerKvar"), 0.0}}});
+  configuration.insert(
       QStringLiteral("emt3Components"),
       QVariantList{
           QVariantMap{
@@ -73,6 +81,13 @@ int verifyDpsimNetworkDcDpRunner() {
                            {QStringLiteral("inductanceH"), 2e-3},
                            {QStringLiteral("capacitanceF"), 5e-6},
                            {QStringLiteral("conductanceS"), 0.0}}}},
+          QVariantMap{{QStringLiteral("id"), QStringLiteral("pq")},
+                      {QStringLiteral("kind"), QStringLiteral("pq-load")},
+                      {QStringLiteral("connections"),
+                       QVariantList{QStringLiteral("bus2")}},
+                      {QStringLiteral("parameters"),
+                       QVariantMap{{QStringLiteral("activePowerW"), 1.0},
+                                   {QStringLiteral("reactivePowerVar"), 0.0}}}},
           QVariantMap{{QStringLiteral("id"), QStringLiteral("load")},
                       {QStringLiteral("kind"), QStringLiteral("resistor")},
                       {QStringLiteral("connections"),
@@ -109,7 +124,8 @@ int verifyDpsimNetworkDcDpRunner() {
         {}, {});
     const QVariantList directVoltage =
         directResult.value(QStringLiteral("voltage")).toList();
-    const double expectedVoltage = 48.0 * 20.0 / 21.0;
+    const double expectedVoltage =
+        (48.0 + std::sqrt(48.0 * 48.0 - 4.0 * 1.05)) / (2.0 * 1.05);
     if (directVoltage.isEmpty() ||
         std::abs(directVoltage.last().toDouble() - expectedVoltage) > 0.1) {
       std::cerr << "DP DC SSN operating point differs from the analytic "
@@ -120,9 +136,12 @@ int verifyDpsimNetworkDcDpRunner() {
                 << " V.\n";
       return 1;
     }
+    QVariantMap canvasConfiguration = configuration;
+    canvasConfiguration.insert(QStringLiteral("sourceResistanceOhm"), 0.001);
     const auto preflight = GuiSimulationPreflight::prepare(
-        QStringLiteral("DP-DC"), QStringLiteral("emt3-canvas"), configuration,
-        configuration.value(QStringLiteral("guiLoggingOptions")).toMap());
+        QStringLiteral("DP-DC"), QStringLiteral("emt3-canvas"),
+        canvasConfiguration,
+        canvasConfiguration.value(QStringLiteral("guiLoggingOptions")).toMap());
     if (!preflight.errors.isEmpty()) {
       std::cerr << "DP DC canvas preflight failed: "
                 << preflight.errors.join(QStringLiteral("; ")).toStdString()
@@ -143,7 +162,18 @@ int verifyDpsimNetworkDcDpRunner() {
         result.value(QStringLiteral("current")).toList();
     const QVariantList plotSeries =
         result.value(QStringLiteral("plotSeries")).toList();
-    const double expectedCanvasVoltage = 48.0 * 20.0 / 21.0;
+    // Include the canvas source, PiLine, parallel resistor, and constant-
+    // power load in the steady-state equation.
+    const double sourceAndLineResistance =
+        spec.sourceResistance + spec.lines.front().resistance;
+    const double loadResistance = spec.resistors.front().resistance;
+    const double loadPower = spec.loads.front().activePower;
+    const double quadratic = 1.0 + sourceAndLineResistance / loadResistance;
+    const double expectedCanvasVoltage =
+        (spec.voltage +
+         std::sqrt(spec.voltage * spec.voltage -
+                   4.0 * quadratic * sourceAndLineResistance * loadPower)) /
+        (2.0 * quadratic);
     const bool hasSiVoltage = std::any_of(
         plotSeries.cbegin(), plotSeries.cend(), [](const QVariant &entry) {
           const QVariantMap series = entry.toMap();
@@ -158,12 +188,22 @@ int verifyDpsimNetworkDcDpRunner() {
           return entry.toMap().value(QStringLiteral("unit")).toString() ==
                  QStringLiteral("A");
         });
+    const bool hasMeasuredPower = std::any_of(
+        plotSeries.cbegin(), plotSeries.cend(), [](const QVariant &entry) {
+          const QVariantMap series = entry.toMap();
+          return series.value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("W") &&
+                 series.value(QStringLiteral("name"))
+                     .toString()
+                     .startsWith(QStringLiteral("Measured active power")) &&
+                 !series.value(QStringLiteral("values")).toList().isEmpty();
+        });
     if (result.value(QStringLiteral("mode")).toString() !=
             QStringLiteral("DP-DC") ||
         result.value(QStringLiteral("rawSampleCount")).toLongLong() < 100 ||
         times.size() < 100 || voltages.isEmpty() || currents.isEmpty() ||
         !std::isfinite(voltages.last().toDouble()) || !hasSiVoltage ||
-        !hasSiCurrent ||
+        !hasSiCurrent || !hasMeasuredPower ||
         std::abs(voltages.last().toDouble() - expectedCanvasVoltage) > 1.2) {
       std::cerr << "DP DC runner produced invalid or unexpected samples. "
                 << "Expected final bus voltage near " << expectedCanvasVoltage
@@ -171,7 +211,9 @@ int verifyDpsimNetworkDcDpRunner() {
                 << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
                 << " V; series="
                 << result.value(QStringLiteral("plotSeries")).toList().size()
-                << "; csv="
+                << "; SI voltage=" << hasSiVoltage
+                << "; SI current=" << hasSiCurrent
+                << "; measured power=" << hasMeasuredPower << "; csv="
                 << result.value(QStringLiteral("rawDataSources"))
                        .toList()
                        .value(0)

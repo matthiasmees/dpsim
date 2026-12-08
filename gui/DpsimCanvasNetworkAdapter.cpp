@@ -630,7 +630,15 @@ QVariantMap DpsimCanvasNetworkAdapter::toNetworkConfiguration(
                  appendExisting("currentSources", currentSources));
   network.insert(QStringLiteral("generators"),
                  appendExisting("generators", generators));
-  network.insert(QStringLiteral("plotBus"), sourceBus);
+  const QString requestedPlotBus =
+      configuration.value(QStringLiteral("plotBus")).toString();
+  const bool requestedPlotBusExists = std::any_of(
+      buses.cbegin(), buses.cend(), [&requestedPlotBus](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("id")).toString() ==
+               requestedPlotBus;
+      });
+  network.insert(QStringLiteral("plotBus"),
+                 requestedPlotBusExists ? requestedPlotBus : sourceBus);
   network.insert(QStringLiteral("plotLine"),
                  !lines.isEmpty()
                      ? lines.front().toMap().value(QStringLiteral("id"))

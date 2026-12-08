@@ -210,6 +210,8 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
     const auto &load = spec.loads[i];
     const QString suffix = QString::number(i + 1);
     const QString displayName = componentDisplayName(spec, load.id);
+    if (name == QStringLiteral("active_power_load") + suffix)
+      return QStringLiteral("Measured active power · %1").arg(displayName);
     if (name == QStringLiteral("p_load") + suffix)
       return spec.loads[i].modelKind == QStringLiteral("ssn-induction-motor")
                  ? QStringLiteral("Measured active power · %1").arg(displayName)
@@ -316,7 +318,8 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
     : m_sourceId(spec.sourceId), m_sourceName(spec.sourceName) {
   QHash<QString, QString> buses;
   for (const auto &bus : spec.buses) {
-    const QString display = bus.name.isEmpty() ? QStringLiteral("Bus") : bus.name;
+    const QString display =
+        bus.name.isEmpty() ? QStringLiteral("Bus") : bus.name;
     buses.insert(bus.id, display);
   }
   const auto busName = [&buses](const QString &id) {
@@ -358,10 +361,11 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
   }
   addSignal(QStringLiteral("voltage"),
             QStringLiteral("Voltage at %1").arg(busName(spec.plotBus)));
-  addSignal(QStringLiteral("current"), QStringLiteral("Current in selected branch"));
-  addPhases(QStringLiteral("voltage"),
-            QStringLiteral("Voltage at %1 · phase %2")
-                .arg(busName(spec.plotBus)));
+  addSignal(QStringLiteral("current"),
+            QStringLiteral("Current in selected branch"));
+  addPhases(
+      QStringLiteral("voltage"),
+      QStringLiteral("Voltage at %1 · phase %2").arg(busName(spec.plotBus)));
   QString plotLineName = QStringLiteral("selected branch");
   for (const auto &line : spec.lines)
     if (line.id == spec.plotLine) {
@@ -374,8 +378,8 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
 
   for (std::size_t i = 0; i < spec.lines.size(); ++i) {
     const auto &line = spec.lines[i];
-    const QString terminal = QStringLiteral("Line %1–%2")
-                                 .arg(busName(line.from), busName(line.to));
+    const QString terminal =
+        QStringLiteral("Line %1–%2").arg(busName(line.from), busName(line.to));
     addComponent(line.id, line.name.isEmpty() ? terminal : line.name);
     addSignal(QStringLiteral("i_") + line.id,
               QStringLiteral("Current in %1").arg(terminal));
@@ -389,20 +393,19 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
     addComponent(item.id, item.name.isEmpty() ? terminal : item.name);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current in %1").arg(componentName(item.id)));
-    addPhases(QStringLiteral("i_") + item.id,
-              QStringLiteral("Current in %1 · phase %2")
-                  .arg(componentName(item.id)));
+    addPhases(
+        QStringLiteral("i_") + item.id,
+        QStringLiteral("Current in %1 · phase %2").arg(componentName(item.id)));
   }
   for (std::size_t i = 0; i < spec.loads.size(); ++i) {
     const auto &item = spec.loads[i];
-    const QString fallback = QStringLiteral("Load %1 at %2")
-                                 .arg(i + 1)
-                                 .arg(busName(item.bus));
+    const QString fallback =
+        QStringLiteral("Load %1 at %2").arg(i + 1).arg(busName(item.bus));
     addComponent(item.id, item.name.isEmpty() ? fallback : item.name);
     const QString display = componentName(item.id);
-    addSignal(QStringLiteral("v_") + item.id,
-              QStringLiteral("Voltage at %1 · %2")
-                  .arg(display, busName(item.bus)));
+    addSignal(
+        QStringLiteral("v_") + item.id,
+        QStringLiteral("Voltage at %1 · %2").arg(display, busName(item.bus)));
     addPhases(QStringLiteral("v_") + item.id,
               QStringLiteral("Voltage at %1 · %2 · phase %3")
                   .arg(display, busName(item.bus)));
@@ -410,6 +413,8 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
               QStringLiteral("Current in %1").arg(display));
     addPhases(QStringLiteral("i_") + item.id,
               QStringLiteral("Current in %1 · phase %2").arg(display));
+    addSignal(QStringLiteral("active_power_load%1").arg(i + 1),
+              QStringLiteral("Measured active power · %1").arg(display));
     if (item.modelKind == QStringLiteral("ssn-induction-motor")) {
       addSignal(QStringLiteral("p_load%1").arg(i + 1),
                 QStringLiteral("Measured active power · %1").arg(display));
@@ -428,9 +433,8 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
   }
   for (std::size_t i = 0; i < spec.generators.size(); ++i) {
     const auto &item = spec.generators[i];
-    const QString fallback = QStringLiteral("Generator %1 at %2")
-                                 .arg(i + 1)
-                                 .arg(busName(item.bus));
+    const QString fallback =
+        QStringLiteral("Generator %1 at %2").arg(i + 1).arg(busName(item.bus));
     addComponent(item.id, item.name.isEmpty() ? fallback : item.name);
     const QString display = componentName(item.id);
     addSignal(QStringLiteral("i_") + item.id,
@@ -453,10 +457,11 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
               QStringLiteral("PLL angular speed · %1").arg(display));
   }
   for (const auto &item : spec.currentSources) {
-    addComponent(item.id, item.name.isEmpty()
-                              ? QStringLiteral("Current source at %1")
-                                    .arg(busName(item.bus))
-                              : item.name);
+    addComponent(
+        item.id,
+        item.name.isEmpty()
+            ? QStringLiteral("Current source at %1").arg(busName(item.bus))
+            : item.name);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current from %1").arg(componentName(item.id)));
     addPhases(QStringLiteral("i_") + item.id,
@@ -474,10 +479,11 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
                   .arg(componentName(item.id)));
   }
   for (const auto &item : spec.resistors) {
-    const QString fallback = item.from.isEmpty()
-                                  ? QStringLiteral("Resistor at %1").arg(busName(item.to))
-                                  : QStringLiteral("Resistor %1–%2")
-                                        .arg(busName(item.from), busName(item.to));
+    const QString fallback =
+        item.from.isEmpty()
+            ? QStringLiteral("Resistor at %1").arg(busName(item.to))
+            : QStringLiteral("Resistor %1–%2")
+                  .arg(busName(item.from), busName(item.to));
     addComponent(item.id, item.name.isEmpty() ? fallback : item.name);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current through %1").arg(componentName(item.id)));
@@ -486,11 +492,13 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
                   .arg(componentName(item.id)));
   }
   for (const auto &item : spec.passives) {
-    const QString fallback = QStringLiteral("%1 at %2")
-                                 .arg(item.kind.contains(QStringLiteral("capacitor"), Qt::CaseInsensitive)
-                                          ? QStringLiteral("Capacitor")
-                                          : QStringLiteral("Inductor"),
-                                      busName(item.bus));
+    const QString fallback =
+        QStringLiteral("%1 at %2")
+            .arg(item.kind.contains(QStringLiteral("capacitor"),
+                                    Qt::CaseInsensitive)
+                     ? QStringLiteral("Capacitor")
+                     : QStringLiteral("Inductor"),
+                 busName(item.bus));
     addComponent(item.id, item.name.isEmpty() ? fallback : item.name);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current through %1").arg(componentName(item.id)));
@@ -499,9 +507,10 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
                   .arg(componentName(item.id)));
   }
   for (const auto &item : spec.shunts) {
-    addComponent(item.id, item.name.isEmpty()
-                              ? QStringLiteral("Shunt at %1").arg(busName(item.bus))
-                              : item.name);
+    addComponent(item.id,
+                 item.name.isEmpty()
+                     ? QStringLiteral("Shunt at %1").arg(busName(item.bus))
+                     : item.name);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current through %1").arg(componentName(item.id)));
     addPhases(QStringLiteral("i_") + item.id,
@@ -525,10 +534,9 @@ QString SignalNameIndex::humanReadableSignalName(const QString &rawName,
     name.chop(3);
   const auto found = m_signalNames.constFind(name);
   if (found != m_signalNames.cend())
-    return found.value() +
-           (magnitude && name.contains(QStringLiteral("phase "))
-                ? QStringLiteral(" magnitude")
-                : QString{});
+    return found.value() + (magnitude && name.contains(QStringLiteral("phase "))
+                                ? QStringLiteral(" magnitude")
+                                : QString{});
   // The legacy formatter ends by returning rawName for unrecognized
   // controller/state columns, but scans every component before reaching that
   // result. Large CIM cases have many such columns; keep the indexed reader

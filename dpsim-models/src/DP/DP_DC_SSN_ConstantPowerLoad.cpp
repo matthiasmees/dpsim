@@ -11,10 +11,12 @@ DP::DC::SSN::ConstantPowerLoad::ConstantPowerLoad(String uid, String name,
                                                   Logger::Level logLevel)
     : DP::Ph1::MixedVTypeVariableSSNComp(uid, name, 0, 0, logLevel),
       mMeasuredPower(mAttributes->create<Real>("p")),
+      mReactivePower(mAttributes->create<Real>("Q_ref")),
       mActivePower(mAttributes->create<Real>("P_ref")),
       mNominalVoltage(mAttributes->create<Real>("V_nom")) {
   mPhaseType = PhaseType::DC;
   **mMeasuredPower = 0.0;
+  **mReactivePower = 0.0;
   **mActivePower = 0.0;
   **mNominalVoltage = 0.0;
   DP::Ph1::MixedVTypeVariableSSNComp::setParameters(

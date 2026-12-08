@@ -222,9 +222,12 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
       logger->logAttribute("current", resistors.front()->attribute("i_intf"));
   }
   if (spec.logPower && spec.logPowerSetpoints)
-    for (std::size_t i = 0; i < loads.size(); ++i)
+    for (std::size_t i = 0; i < loads.size(); ++i) {
       logger->logAttribute("p_load" + std::to_string(i + 1),
                            loads[i]->attribute("P_ref"));
+      logger->logAttribute("q_load" + std::to_string(i + 1),
+                           loads[i]->mReactivePower);
+    }
   if (spec.logPower && spec.logPowerMeasurements)
     for (std::size_t i = 0; i < loads.size(); ++i)
       logger->logAttribute("active_power_load" + std::to_string(i + 1),

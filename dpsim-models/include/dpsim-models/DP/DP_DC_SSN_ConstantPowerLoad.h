@@ -12,6 +12,7 @@ public:
   using SharedFactory<ConstantPowerLoad>::make;
 
   const Attribute<Real>::Ptr mMeasuredPower;
+  const Attribute<Real>::Ptr mReactivePower;
 
   ConstantPowerLoad(String uid, String name,
                     Logger::Level logLevel = Logger::Level::off);
