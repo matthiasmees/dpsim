@@ -13,6 +13,7 @@ struct Mapping {
   bool primaryPalette = false;
   const char *parameterLabel = "";
   const char *spSsn = "";
+  const char *dcSsn = "";
 };
 
 Mapping mappingFor(const QString &kind) {
@@ -24,7 +25,8 @@ Mapping mappingFor(const QString &kind) {
             "Sources",
             true,
             "Grid source · SSN",
-            "SP::Ph1::SSN::TheveninSource"};
+            "SP::Ph1::SSN::TheveninSource",
+            "EMT::DC::SSN::TheveninSource"};
   if (kind == QStringLiteral("voltage-source") ||
       kind == QStringLiteral("controlled-voltage-source") ||
       kind == QStringLiteral("voltage-source-norton"))
@@ -78,7 +80,8 @@ Mapping mappingFor(const QString &kind) {
             "Lines",
             true,
             "AC line · SSN",
-            "SP::Ph1::SSN::PiLine"};
+            "SP::Ph1::SSN::PiLine",
+            "EMT::DC::SSN::PiLine"};
   if (kind.contains(QStringLiteral("capacitor"), Qt::CaseInsensitive))
     return {"Capacitor",
             "SP::Ph1::Shunt",
@@ -87,7 +90,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("capacitor") ? "Passives" : "",
             kind == QStringLiteral("capacitor"),
             "",
-            "SP::Ph1::SSN::Capacitor"};
+            "SP::Ph1::SSN::Capacitor",
+            "EMT::DC::SSN::Capacitor"};
   if (kind.contains(QStringLiteral("inductor"), Qt::CaseInsensitive))
     return {"Inductor",
             "SP::Ph1::Shunt",
@@ -101,7 +105,10 @@ Mapping mappingFor(const QString &kind) {
             "",
             kind == QStringLiteral("piecewise-linear-inductor")
                 ? ""
-                : "SP::Ph1::SSN::Inductor"};
+                : "SP::Ph1::SSN::Inductor",
+            kind == QStringLiteral("piecewise-linear-inductor")
+                ? ""
+                : "EMT::DC::SSN::Inductor"};
   if (kind == QStringLiteral("ssn-rlc"))
     return {"Series RLC",
             "SP::Ph1::PiLine",
@@ -204,7 +211,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("switch") ? "Switches" : "",
             kind == QStringLiteral("switch"),
             "",
-            "SP::Ph1::SSN::Switch"};
+            "SP::Ph1::SSN::Switch",
+            "EMT::DC::SSN::Switch"};
   if (kind.contains(QStringLiteral("resistor"), Qt::CaseInsensitive) ||
       kind == QStringLiteral("shunt"))
     return {"Resistor",
@@ -214,7 +222,8 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("resistor") ? "Passives" : "",
             kind == QStringLiteral("resistor"),
             "",
-            "SP::Ph1::SSN::Resistor"};
+            "SP::Ph1::SSN::Resistor",
+            "EMT::DC::SSN::Resistor"};
   return {"", "", "", ""};
 }
 } // namespace
@@ -225,6 +234,7 @@ QVariantMap componentModelMapping(const QString &kind) {
   const QString dp = QString::fromLatin1(mapping.dpSsn);
   const QString emt = QString::fromLatin1(mapping.emtSsn);
   const QString sp = QString::fromLatin1(mapping.spSsn);
+  const QString dc = QString::fromLatin1(mapping.dcSsn);
   QStringList domains;
   if (!pf.isEmpty())
     domains << QStringLiteral("PF");
@@ -234,12 +244,15 @@ QVariantMap componentModelMapping(const QString &kind) {
     domains << QStringLiteral("EMT");
   if (!sp.isEmpty())
     domains << QStringLiteral("SP");
+  if (!dc.isEmpty())
+    domains << QStringLiteral("EMT-DC");
   return {{QStringLiteral("physicalType"),
            QString::fromLatin1(mapping.physicalType)},
           {QStringLiteral("pfModel"), pf},
           {QStringLiteral("dpSsnModel"), dp},
           {QStringLiteral("emtSsnModel"), emt},
           {QStringLiteral("spSsnModel"), sp},
+          {QStringLiteral("dcSsnModel"), dc},
           {QStringLiteral("paletteGroup"),
            QString::fromLatin1(mapping.paletteGroup)},
           {QStringLiteral("primaryPalette"), mapping.primaryPalette},
@@ -258,6 +271,8 @@ QString componentModelForDomain(const QString &kind, const QString &domain) {
     return QString::fromLatin1(mapping.emtSsn);
   if (domain == QStringLiteral("SP"))
     return QString::fromLatin1(mapping.spSsn);
+  if (domain == QStringLiteral("EMT-DC"))
+    return QString::fromLatin1(mapping.dcSsn);
   return {};
 }
 

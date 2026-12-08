@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "DpsimNetworkDcEmtRunnerVerifier.h"
+
+#include "ComponentModelRegistry.h"
+#include "DpsimNetworkCaseSpec.h"
+#include "DpsimNetworkDcEmtRunner.h"
+#include "GuiSimulationPreflight.h"
+
+#include <QTemporaryDir>
+
+#include <cmath>
+#include <iostream>
+
+int verifyDpsimNetworkDcEmtRunner() {
+  QTemporaryDir output;
+  if (!output.isValid()) {
+    std::cerr << "DC EMT runner verifier could not create a temporary output "
+                 "directory.\n";
+    return 1;
+  }
+  QVariantMap sourceBus{
+      {QStringLiteral("id"), QStringLiteral("dc-source")},
+      {QStringLiteral("name"), QStringLiteral("DC source bus")},
+      {QStringLiteral("x"), 0.25},
+      {QStringLiteral("y"), 0.5},
+      {QStringLiteral("nominalVoltageV"), 48.0}};
+  QVariantMap loadBus{{QStringLiteral("id"), QStringLiteral("dc-load")},
+                      {QStringLiteral("name"), QStringLiteral("DC load bus")},
+                      {QStringLiteral("x"), 0.75},
+                      {QStringLiteral("y"), 0.5},
+                      {QStringLiteral("nominalVoltageV"), 48.0}};
+  QVariantMap thevenin{
+      {QStringLiteral("id"), QStringLiteral("dc-thevenin")},
+      {QStringLiteral("kind"), QStringLiteral("network-injection")},
+      {QStringLiteral("connections"),
+       QVariantList{QStringLiteral("dc-source")}},
+      {QStringLiteral("parameters"),
+       QVariantMap{{QStringLiteral("voltageV"), 48.0}}}};
+  QVariantMap piLine{
+      {QStringLiteral("id"), QStringLiteral("dc-line")},
+      {QStringLiteral("kind"), QStringLiteral("ssn-pi-line")},
+      {QStringLiteral("connections"),
+       QVariantList{QStringLiteral("dc-source"), QStringLiteral("dc-load")}},
+      {QStringLiteral("parameters"),
+       QVariantMap{{QStringLiteral("resistanceOhm"), 0.5},
+                   {QStringLiteral("inductanceH"), 2e-3},
+                   {QStringLiteral("capacitanceF"), 5e-6},
+                   {QStringLiteral("conductanceS"), 0.0}}}};
+  QVariantMap load{{QStringLiteral("id"), QStringLiteral("dc-load-resistor")},
+                   {QStringLiteral("kind"), QStringLiteral("resistor")},
+                   {QStringLiteral("connections"),
+                    QVariantList{QStringLiteral("dc-load"), QString{}}},
+                   {QStringLiteral("parameters"),
+                    QVariantMap{{QStringLiteral("resistanceOhm"), 20.0}}}};
+  QVariantMap configuration{
+      {QStringLiteral("nominalVoltageV"), 48.0},
+      {QStringLiteral("timeStepSeconds"), 10e-6},
+      {QStringLiteral("simulationTimeSeconds"), 0.02},
+      {QStringLiteral("plotBus"), QStringLiteral("dc-load")},
+      {QStringLiteral("buses"), QVariantList{sourceBus, loadBus}},
+      {QStringLiteral("emt3Components"), QVariantList{thevenin, piLine, load}}};
+
+  const bool mappingsValid =
+      componentModelForDomain(QStringLiteral("network-injection"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("ssn-pi-line"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::PiLine") &&
+      componentModelForDomain(QStringLiteral("resistor"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::Resistor");
+  if (!mappingsValid) {
+    std::cerr << "DC EMT SSN palette mapping validation failed.\n";
+    return 1;
+  }
+
+  const auto preflight = GuiSimulationPreflight::prepare(
+      QStringLiteral("EMT-DC"), QStringLiteral("emt3-canvas"), configuration,
+      {});
+  if (!preflight.errors.isEmpty()) {
+    std::cerr << "DC EMT canvas preflight failed: "
+              << preflight.errors.join(QStringLiteral("; ")).toStdString()
+              << '\n';
+    return 1;
+  }
+  QVariantMap network =
+      preflight.configuration
+          .value(QStringLiteral("_inProcessEmtNetworkConfiguration"))
+          .toMap();
+  network.insert(QStringLiteral("plotBus"), QStringLiteral("dc-load"));
+  const auto spec = GuiNetworkCase::parse(network);
+
+  try {
+    const QVariantMap result = GuiNetworkDcEmtRunner::run(
+        spec, output.path(), QStringLiteral("DC_EMT_CANVAS_VALIDATION"), {},
+        {});
+    const QVariantList times = result.value(QStringLiteral("time")).toList();
+    const QVariantList voltages =
+        result.value(QStringLiteral("voltage")).toList();
+    const QVariantList currents =
+        result.value(QStringLiteral("current")).toList();
+    const double expectedVoltage = 48.0 * 20.0 / (20.0 + 0.001 + 0.5);
+    const bool samplesValid =
+        result.value(QStringLiteral("mode")).toString() ==
+            QStringLiteral("EMT-DC") &&
+        result.value(QStringLiteral("rawSampleCount")).toLongLong() > 10 &&
+        times.size() > 10 && !voltages.isEmpty() && !currents.isEmpty() &&
+        std::isfinite(times.last().toDouble()) &&
+        std::isfinite(voltages.last().toDouble()) &&
+        std::isfinite(currents.last().toDouble()) &&
+        std::abs(voltages.last().toDouble() - expectedVoltage) < 0.1;
+    if (!samplesValid) {
+      std::cerr << "DC EMT source/PiLine/load canvas run produced invalid or "
+                   "unexpected samples. Expected final load-bus voltage "
+                << expectedVoltage << " V; got "
+                << (voltages.isEmpty() ? -1.0 : voltages.last().toDouble())
+                << " V; CSV="
+                << result.value(QStringLiteral("rawDataSources"))
+                       .toList()
+                       .value(0)
+                       .toMap()
+                       .value(QStringLiteral("path"))
+                       .toString()
+                       .toStdString()
+                << ".\n";
+      return 1;
+    }
+  } catch (const std::exception &error) {
+    std::cerr << "DC EMT canvas runner threw: " << error.what() << '\n';
+    return 1;
+  }
+
+  std::cout << "DC EMT SSN runner source/PiLine/load validation passed.\n";
+  return 0;
+}

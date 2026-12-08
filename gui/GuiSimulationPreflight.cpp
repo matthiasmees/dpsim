@@ -86,7 +86,7 @@ GuiSimulationPreflight::prepare(const QString &mode, const QString &templateId,
   }
 
   if (templateId == QStringLiteral("emt3-canvas")) {
-    if (mode == QStringLiteral("EMT")) {
+    if (mode == QStringLiteral("EMT") || mode == QStringLiteral("EMT-DC")) {
       const QVariantMap translated =
           DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
               result.configuration);

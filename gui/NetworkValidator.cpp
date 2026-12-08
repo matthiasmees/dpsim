@@ -53,9 +53,13 @@ QVariantMap NetworkValidator::validate(const QString &mode,
   QStringList errors;
   QStringList warnings;
   QSet<QString> errorComponentIds;
-  const bool dynamic =
-      mode == QStringLiteral("DP") || mode == QStringLiteral("EMT");
-  const double defaultStep = mode == QStringLiteral("DP") ? 0.001 : 0.00005;
+  const bool dynamic = mode == QStringLiteral("DP") ||
+                       mode == QStringLiteral("EMT") ||
+                       mode == QStringLiteral("EMT-DC");
+  const double defaultStep =
+      mode == QStringLiteral("DP")
+          ? 0.001
+          : (mode == QStringLiteral("EMT-DC") ? 50e-6 : 0.00005);
   const double timeStep =
       configuration.value(QStringLiteral("timeStepSeconds"), defaultStep)
           .toDouble();
@@ -93,6 +97,10 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     errors << QStringLiteral(
         "Scheduled events are not supported in the single-phase steady-state "
         "SP domain.");
+  if (mode == QStringLiteral("EMT-DC") && !events.isEmpty())
+    errors << QStringLiteral(
+        "Scheduled events are not supported by the current EMT DC canvas "
+        "runner.");
 
   QSet<QString> allComponents;
   QSet<QString> loads;

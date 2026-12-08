@@ -240,17 +240,21 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
   };
   const std::size_t timeIndex = columnIndex(QStringLiteral("time"));
   const std::size_t voltageIndex =
-      columnIndex(QStringLiteral("voltage_0.re")) < headers.size()
-          ? columnIndex(QStringLiteral("voltage_0.re"))
-          : (columnIndex(QStringLiteral("voltage_0")) < headers.size()
-                 ? columnIndex(QStringLiteral("voltage_0"))
-                 : columnIndex(QStringLiteral("voltage.re")));
+      mode == QStringLiteral("EMT-DC")
+          ? columnIndex(QStringLiteral("voltage"))
+          : (columnIndex(QStringLiteral("voltage_0.re")) < headers.size()
+                 ? columnIndex(QStringLiteral("voltage_0.re"))
+                 : (columnIndex(QStringLiteral("voltage_0")) < headers.size()
+                        ? columnIndex(QStringLiteral("voltage_0"))
+                        : columnIndex(QStringLiteral("voltage.re"))));
   const std::size_t currentIndex =
-      columnIndex(QStringLiteral("current_0.re")) < headers.size()
-          ? columnIndex(QStringLiteral("current_0.re"))
-          : (columnIndex(QStringLiteral("current_0")) < headers.size()
-                 ? columnIndex(QStringLiteral("current_0"))
-                 : columnIndex(QStringLiteral("current.re")));
+      mode == QStringLiteral("EMT-DC")
+          ? columnIndex(QStringLiteral("current"))
+          : (columnIndex(QStringLiteral("current_0.re")) < headers.size()
+                 ? columnIndex(QStringLiteral("current_0.re"))
+                 : (columnIndex(QStringLiteral("current_0")) < headers.size()
+                        ? columnIndex(QStringLiteral("current_0"))
+                        : columnIndex(QStringLiteral("current.re"))));
   if (timeIndex >= headers.size())
     throw std::runtime_error("DPsim result CSV is missing the time signal.");
 
@@ -397,8 +401,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
         label = name.left(name.size() - 3) + QStringLiteral(" magnitude");
       }
     } else if (name.endsWith(QStringLiteral(".im")) &&
-               columnIndex(name.left(name.size() - 3) +
-                           QStringLiteral(".re")) < headers.size()) {
+               columnIndex(name.left(name.size() - 3) + QStringLiteral(".re")) <
+                   headers.size()) {
       continue;
     }
     unit = GuiSignalMetadata::unitForSignal(name);
@@ -596,12 +600,12 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
             2,
             std::llround(1.0 / (static_cast<double>(spec.frequency) * step))));
         const std::size_t sampleCount = static_cast<std::size_t>(rowCount);
-        active.windowSize =
-            std::min(cycle, sampleCount);
+        active.windowSize = std::min(cycle, sampleCount);
         active.outputWarmup = active.windowSize;
         reactive.delaySamples = std::min(cycle / 4, sampleCount - 1);
         reactive.windowSize = std::min(
-            cycle, std::max<std::size_t>(1, sampleCount - reactive.delaySamples));
+            cycle,
+            std::max<std::size_t>(1, sampleCount - reactive.delaySamples));
         reactive.outputWarmup = reactive.delaySamples + reactive.windowSize;
         active.window.resize(active.windowSize);
         reactive.window.resize(reactive.windowSize);
@@ -684,7 +688,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       if (columnIndex(base + QStringLiteral(".re")) >= headers.size() &&
           !load.name.isEmpty())
         base = QStringLiteral("v_%1").arg(load.name);
-      const QString component = signalNames.humanReadableSignalName(base, false);
+      const QString component =
+          signalNames.humanReadableSignalName(base, false);
       DerivedSignal perUnit;
       perUnit.name = QStringLiteral("Voltage RMS · pu · %1").arg(component);
       perUnit.unit = QStringLiteral("pu");
@@ -794,7 +799,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       const double baseCurrent = nominalVoltage > 0.0 && spec.basePower > 0.0
                                      ? spec.basePower / nominalVoltage
                                      : 0.0;
-      const QString component = signalNames.humanReadableSignalName(base, false);
+      const QString component =
+          signalNames.humanReadableSignalName(base, false);
       const auto makeScalarCurrentSignal = [&](const QString &unit,
                                                double scale) {
         DerivedSignal signal;
@@ -942,10 +948,11 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
                         .arg(signalNames.humanReadableSignalName(base, false)),
                     QStringLiteral("A"), 1.0, true);
           if (baseCurrent > 0.0)
-            appendRms(base,
-                      QStringLiteral("Current RMS · pu · %1")
-                          .arg(signalNames.humanReadableSignalName(base, false)),
-                      QStringLiteral("pu"), baseCurrent, true);
+            appendRms(
+                base,
+                QStringLiteral("Current RMS · pu · %1")
+                    .arg(signalNames.humanReadableSignalName(base, false)),
+                QStringLiteral("pu"), baseCurrent, true);
         }
 
         // Some built-in balanced EnergyConsumer models expose only one
@@ -963,8 +970,9 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
           if (index >= headers.size())
             continue;
           RmsSignal signal;
-          signal.name = QStringLiteral("Current RMS · A · %1")
-                            .arg(signalNames.humanReadableSignalName(header, false));
+          signal.name =
+              QStringLiteral("Current RMS · A · %1")
+                  .arg(signalNames.humanReadableSignalName(header, false));
           signal.unit = QStringLiteral("A");
           signal.combinedPhaseMagnitude = true;
           // The scalar load logger records one phase; the combined magnitude

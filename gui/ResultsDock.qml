@@ -59,7 +59,7 @@ Rectangle {
 							visible: workspaceState.resultsExpanded && !plotResultState.usesLoggedSignalPlots()
 							Layout.preferredWidth: compact ? 120 : 145; Layout.preferredHeight: 30
 							objectName: "secondaryMetricPicker"
-							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : (plotResultState.resultMode() === "SP" ? ["Voltage magnitude", "Voltage angle"] : ["Current", "Active power", "Reactive power", "Frequency"])
+							model: plotResultState.resultMode() === "PF" ? ["Active power", "Reactive power", "Load consumption", "Voltage angle"] : (plotResultState.resultMode() === "SP" ? ["Voltage magnitude", "Voltage angle"] : (plotResultState.resultMode() === "EMT-DC" ? ["Voltage", "Current"] : ["Current", "Active power", "Reactive power", "Frequency"]))
 							currentIndex: Math.max(0, model.indexOf(plotResultState.resultMetric))
 							onModelChanged: if (model.indexOf(plotResultState.resultMetric) < 0) plotResultState.resultMetric = plotResultState.resultMode() === "PF" ? "Active power" : (plotResultState.resultMode() === "SP" ? "Voltage magnitude" : "Current")
 							onActivated: plotResultState.resultMetric = currentText
@@ -136,7 +136,7 @@ Rectangle {
 						ResultPlot {
 							objectName: "compactPrimaryPlot"
 							Layout.fillWidth: true; Layout.fillHeight: true
-							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name : (resultsDock.staticProfileMode ? "Voltage magnitude" : "Voltage · " + (controller.results.plotBusName || "selected bus")); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit : (resultsDock.staticProfileMode ? "pu" : (plotResultState.resultMode() === "EMT" ? "V" : "V rms"))
+							title: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).name : (resultsDock.staticProfileMode ? "Voltage magnitude" : "Voltage · " + (controller.results.plotBusName || "selected bus")); unit: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).unit : (resultsDock.staticProfileMode ? "pu" : (plotResultState.resultMode() === "EMT" || plotResultState.resultMode() === "EMT-DC" ? "V" : "V rms"))
 							values: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).values : (resultsDock.staticProfileMode ? (controller.results.voltagePu || []) : (controller.results.voltage || []))
 							labels: controller.results.labels || []
 							times: plotResultState.usesLoggedSignalPlots() ? plotResultState.genericSeries(plotResultState.genericPrimaryIndex).times : (controller.results.time || []); timeDomainStart: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeStart); timeDomainEnd: Number(plotResultState.genericSeries(plotResultState.genericPrimaryIndex).timeEnd); busProfile: !plotResultState.usesLoggedSignalPlots() && resultsDock.staticProfileMode

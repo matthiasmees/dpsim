@@ -68,7 +68,7 @@ QVariantList DpsimSimulationAdapter::templates() const {
         QVariantMap{{"id", "emt3-canvas"},
                     {"name", "New SSN network canvas"},
                     {"source", "Shared topology with registered domain models"},
-                    {"modes", QStringList{"PF", "SP", "DP", "EMT"}},
+                    {"modes", QStringList{"PF", "SP", "DP", "EMT", "EMT-DC"}},
                     {"executionKind", "generated-emt3"}},
         QVariantMap{
             {"id", "ieee9-pf"},
@@ -81,7 +81,7 @@ QVariantList DpsimSimulationAdapter::templates() const {
                     {"name", "Editable slack + PiLine + PQ network"},
                     {"source", "dpsim/examples/cxx/Circuits/"
                                "DP_Slack_PiLine_PQLoad_with_PF_Init.cpp"},
-                    {"modes", QStringList{"PF", "SP", "DP", "EMT"}}},
+                    {"modes", QStringList{"PF", "SP", "DP", "EMT", "EMT-DC"}}},
         QVariantMap{{"id", "ieee39"},
                     {"name", "IEEE 39-bus benchmark"},
                     {"source", "MATPOWER case39 · PF / DP / EMT"},
