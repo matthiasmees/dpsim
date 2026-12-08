@@ -19,7 +19,10 @@ to its analytical transformer current and RL checks. The same test also
 compares the DP DC SSN capacitor with a legacy single-phase RC circuit at one
 time constant; both match the analytical response. The legacy library has no
 standalone DC/DC transformer component, so the comparison uses the exact
-secondary-referred equivalent circuit.
+secondary-referred equivalent circuit. The DP DC SSN inductor now matches the
+legacy DP Ph1 inductor's current during an RL step. The legacy phasor inductor
+has a zero-frequency initialization singularity, so its reference circuit uses
+a 1 mHz nominal frequency over a 0.5 ms transient interval.
 
 ## Compare the EMT DC Thevenin source with the legacy source circuit (2026-12-08)
 

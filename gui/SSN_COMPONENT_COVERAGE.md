@@ -354,6 +354,9 @@ RL operating points (including parity with the legacy DP source/resistor
 circuit). The DP DC transformer also matches an exact legacy single-phase
 secondary-referred source/resistor/load equivalent at its loaded output. The DP
 DC SSN capacitor matches a legacy single-phase RC circuit at one time constant.
+The DP DC SSN inductor also matches the legacy DP Ph1 inductor in an RL step;
+the legacy phasor model requires a small positive nominal frequency at
+initialization, so that comparison uses 1 mHz and a 0.5 ms transient window.
 The GUI verifier covers DP DC preflight, canvas translation, runner dispatch,
 scalar log parsing, the final operating voltage, and a measured active-power
 trace from a constant-power load; it also schedules a DP DC switch closure and

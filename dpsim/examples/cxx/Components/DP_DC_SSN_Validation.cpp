@@ -8,6 +8,7 @@
 #include <dpsim-models/DP/DP_DC_SSN_TheveninSource.h>
 #include <dpsim-models/DP/DP_DC_SSN_Transformer.h>
 #include <dpsim-models/DP/DP_Ph1_Capacitor.h>
+#include <dpsim-models/DP/DP_Ph1_Inductor.h>
 #include <dpsim-models/DP/DP_Ph1_Resistor.h>
 #include <dpsim-models/DP/DP_Ph1_VoltageSource.h>
 
@@ -305,6 +306,70 @@ Real runSsnCapacitorCircuit() {
   simulation.run();
   return bus->singleVoltage(PhaseType::DC).real();
 }
+
+Real runLegacyInductorCircuit() {
+  constexpr Real sourceVoltage = 10.0;
+  constexpr Real resistance = 2.0;
+  constexpr Real inductance = 1e-3;
+  constexpr Real timeConstant = inductance / resistance;
+  auto sourceBus =
+      DP::SimNode::make("legacy_inductor_source_bus", PhaseType::Single);
+  auto inductorBus =
+      DP::SimNode::make("legacy_inductor_bus", PhaseType::Single);
+  auto source = DP::Ph1::VoltageSource::make("legacy_inductor_source");
+  source->setParameters(Complex(sourceVoltage, 0.0), 0.0);
+  source->connect({DP::SimNode::GND, sourceBus});
+  auto resistor = DP::Ph1::Resistor::make("legacy_inductor_resistor");
+  resistor->setParameters(resistance);
+  resistor->connect({sourceBus, inductorBus});
+  auto inductor = DP::Ph1::Inductor::make("legacy_inductor");
+  inductor->setParameters(inductance);
+  inductor->connect({DP::SimNode::GND, inductorBus});
+
+  // A tiny positive reference frequency avoids the legacy phasor inductor's
+  // zero-frequency initialization division while approximating DC closely.
+  SystemTopology topology(1e-3, {sourceBus, inductorBus},
+                          {source, resistor, inductor});
+  DPsim::Simulation simulation("DP_DC_Legacy_Inductor_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(timeConstant);
+  simulation.run();
+  return std::abs(inductor->intfCurrent()(0, 0));
+}
+
+Real runSsnInductorCircuit() {
+  constexpr Real sourceVoltage = 10.0;
+  constexpr Real sourceResistance = 0.5;
+  constexpr Real seriesResistance = 1.5;
+  constexpr Real inductance = 1e-3;
+  constexpr Real totalResistance = sourceResistance + seriesResistance;
+  constexpr Real timeConstant = inductance / totalResistance;
+  auto sourceBus = DP::SimNode::make("ssn_inductor_source_bus", PhaseType::DC);
+  auto inductorBus = DP::SimNode::make("ssn_inductor_bus", PhaseType::DC);
+  auto source = DP::DC::SSN::TheveninSource::make("ssn_inductor_source");
+  source->setParameters(sourceVoltage, sourceResistance);
+  source->connect({DP::SimNode::GND, sourceBus});
+  auto resistor = DP::DC::SSN::Resistor::make("ssn_inductor_resistor");
+  resistor->setParameters(seriesResistance);
+  resistor->connect({sourceBus, inductorBus});
+  auto inductor = DP::DC::SSN::Inductor::make("ssn_inductor");
+  inductor->setParameters(inductance);
+  inductor->connect({DP::SimNode::GND, inductorBus});
+
+  SystemTopology topology(0.0, {sourceBus, inductorBus},
+                          {source, resistor, inductor});
+  DPsim::Simulation simulation("DP_DC_SSN_Inductor_Parity_Validation",
+                               Logger::Level::off);
+  simulation.setSystem(topology);
+  simulation.setDomain(DPsim::Domain::DP);
+  simulation.setTimeStep(1e-5);
+  simulation.setFinalTime(timeConstant);
+  simulation.run();
+  return std::abs(inductor->intfCurrent()(0, 0).real());
+}
 } // namespace
 
 int main() {
@@ -321,6 +386,8 @@ int main() {
         runLegacyTransformerEquivalentCircuit();
     const Real legacyCapacitorVoltage = runLegacyCapacitorCircuit();
     const Real ssnCapacitorVoltage = runSsnCapacitorCircuit();
+    const Real legacyInductorCurrent = runLegacyInductorCircuit();
+    const Real ssnInductorCurrent = runSsnInductorCircuit();
     if (!std::isfinite(ssnVoltage) || !std::isfinite(legacyVoltage) ||
         !std::isfinite(ssnRlVoltage) ||
         !std::isfinite(ssnCurrentSourceVoltage) ||
@@ -329,6 +396,8 @@ int main() {
         !std::isfinite(legacyTransformerVoltage) ||
         !std::isfinite(legacyCapacitorVoltage) ||
         !std::isfinite(ssnCapacitorVoltage) ||
+        !std::isfinite(legacyInductorCurrent) ||
+        !std::isfinite(ssnInductorCurrent) ||
         !std::isfinite(transformer.primaryVoltage) ||
         !std::isfinite(transformer.secondaryVoltage) ||
         !std::isfinite(transformer.primaryCurrent) ||
@@ -345,6 +414,8 @@ int main() {
             1e-6 ||
         std::abs(legacyCapacitorVoltage - ssnCapacitorVoltage) > 0.02 ||
         std::abs(ssnCapacitorVoltage - 10.0 * (1.0 - std::exp(-1.0))) > 0.02 ||
+        std::abs(legacyInductorCurrent - ssnInductorCurrent) > 0.02 ||
+        std::abs(ssnInductorCurrent - 5.0 * (1.0 - std::exp(-1.0))) > 0.02 ||
         std::abs(transformer.primaryCurrent - 14.285714285714286) > 1e-6 ||
         std::abs(transformer.secondaryCurrent - 7.142857142857143) > 1e-6 ||
         std::abs(transformerRlVoltage -
@@ -361,12 +432,19 @@ int main() {
                 << transformer.secondaryCurrent << " A, transformer RL "
                 << transformerRlVoltage << " V"
                 << ", reflected legacy equivalent=" << legacyTransformerVoltage
-                << " V, expected=" << expectedVoltage << " V.\n";
+                << " V, capacitor legacy/SSN=" << legacyCapacitorVoltage << "/"
+                << ssnCapacitorVoltage
+                << " V, inductor legacy/SSN=" << legacyInductorCurrent << "/"
+                << ssnInductorCurrent << " A, expected=" << expectedVoltage
+                << " V.\n";
       return 1;
     }
     std::cout << "DP DC capacitor at one time constant: legacy="
               << legacyCapacitorVoltage << " V, SSN=" << ssnCapacitorVoltage
               << " V.\n";
+    std::cout << "DP DC inductor at one time constant: legacy="
+              << legacyInductorCurrent << " A, SSN=" << ssnInductorCurrent
+              << " A.\n";
   } catch (const std::exception &error) {
     std::cerr << "DP DC SSN validation threw: " << error.what() << '\n';
     return 1;
