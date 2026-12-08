@@ -363,12 +363,13 @@ verifier passes IEEE9, IEEE39, and IEEE118 with all bus voltage magnitudes in
 range. The SP primitive suite, SP runner integration suite, DP-DC component
 suite, EMT-DC component suite, SSN-only canvas multidomain smoke, and analytic
 DP generator/EMT governor Jacobian checks also pass on the current GUI build.
-The full ENTSO-E CIM archive verifier passes 51 runnable profiles across PF,
-SP, DP, EMT, and logging checks; 11 boundary/difference support profiles import
-and layout but correctly have no standalone model to simulate. This suite
-scans 62 archives in total. IEEE9 also passes PF plus 501-sample DP and EMT
-runs, while the IEEE39/118 benchmark verifier passes PF/DP/EMT checks for
-load/generator edits, GFM integration, measured logging, and scheduled
-load/switch/setpoint events. Full-order VBR remains absent from the SSN
-registry, and long-run GFM tracking/stability plus DP-DC transformer/generator
-coverage remain open.
+The canvas UI verifier passes its SSN palette, generated model, event, and
+Network Library checks. The full ENTSO-E CIM archive verifier passes 51
+runnable profiles across PF, SP, DP, EMT, and logging checks; 11
+boundary/difference support profiles import and layout but correctly have no
+standalone model to simulate. This suite scans 62 archives in total. IEEE9
+also passes PF plus 501-sample DP and EMT runs, while the IEEE39/118 benchmark
+verifier passes PF/DP/EMT checks for load/generator edits, GFM integration,
+measured logging, and scheduled load/switch/setpoint events. Full-order VBR
+remains absent from the SSN registry, and long-run GFM tracking/stability plus
+DP-DC transformer/generator coverage remain open.

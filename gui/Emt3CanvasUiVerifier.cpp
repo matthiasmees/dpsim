@@ -589,12 +589,14 @@ int verifyEmt3CanvasUi(GuiController &controller,
   bool libraryHasIeee118 = false;
   for (const QVariant &value : std::as_const(libraryEntries)) {
     const QVariantMap entry = value.toMap();
-    libraryHasIeee39 =
-        libraryHasIeee39 ||
-        (entry.value(QStringLiteral("templateId")).toString() ==
-             QStringLiteral("ieee39") &&
-         entry.value(QStringLiteral("availableModes")).toStringList().size() ==
-             3);
+    const QStringList ieee39Modes =
+        entry.value(QStringLiteral("availableModes")).toStringList();
+    libraryHasIeee39 = libraryHasIeee39 ||
+                       (entry.value(QStringLiteral("templateId")).toString() ==
+                            QStringLiteral("ieee39") &&
+                        ieee39Modes.contains(QStringLiteral("PF")) &&
+                        ieee39Modes.contains(QStringLiteral("DP")) &&
+                        ieee39Modes.contains(QStringLiteral("EMT")));
     libraryHasIeee118 =
         libraryHasIeee118 ||
         (entry.value(QStringLiteral("templateId")).toString() ==
