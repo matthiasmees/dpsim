@@ -154,6 +154,36 @@ int verifyDpsimNetworkDcDpRunner() {
       return 1;
     }
 
+    QVariantMap sourceStepConfiguration = configuration;
+    sourceStepConfiguration.insert(
+        QStringLiteral("events"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("setpoint")},
+            {QStringLiteral("target"), QStringLiteral("grid")},
+            {QStringLiteral("parameter"), QStringLiteral("voltageV")},
+            {QStringLiteral("timeSeconds"), 0.01},
+            {QStringLiteral("value"), 50.0}}});
+    const auto sourceStepSpec = GuiNetworkCase::parse(sourceStepConfiguration);
+    const QVariantMap sourceStepResult = GuiNetworkDcDpRunner::run(
+        sourceStepSpec, output.path(),
+        QStringLiteral("DP_DC_SOURCE_VOLTAGE_STEP_VALIDATION"), {}, {});
+    const QVariantList sourceStepVoltage =
+        sourceStepResult.value(QStringLiteral("voltage")).toList();
+    const double expectedSteppedVoltage = 50.0 * 20.0 / 21.0;
+    if (sourceStepVoltage.isEmpty() ||
+        !std::isfinite(sourceStepVoltage.last().toDouble()) ||
+        std::abs(sourceStepVoltage.last().toDouble() - expectedSteppedVoltage) >
+            0.1) {
+      std::cerr << "DP DC SSN GUI source-voltage setpoint did not produce the "
+                   "analytical load-bus voltage. Expected "
+                << expectedSteppedVoltage << " V; got "
+                << (sourceStepVoltage.isEmpty()
+                        ? -1.0
+                        : sourceStepVoltage.last().toDouble())
+                << " V.\n";
+      return 1;
+    }
+
     // A DC PiLine may be purely resistive; the SSN composite omits the
     // inductor and its virtual node when L=0. Keep the case validator aligned
     // with that model capability and verify the assembled runner path.

@@ -280,6 +280,22 @@ int verifyNetworkValidator() {
           QStringLiteral("inverter") &&
       dpGfmTargets.first().toMap().value(QStringLiteral("name")).toString() ==
           QStringLiteral("benchmark_gfm · bus1");
+  const QVariantMap dcSourceEventConfiguration{
+      {QStringLiteral("sourceId"), QStringLiteral("dc-grid")},
+      {QStringLiteral("sourceVoltageKv"), 48.0},
+      {QStringLiteral("source"),
+       QVariantMap{{QStringLiteral("name"), QStringLiteral("DC grid")}}}};
+  const CanvasEventCreation dcSourceEvent = CanvasEventEditor::createDefault(
+      QStringLiteral("emt3-canvas"), QStringLiteral("DP-DC"),
+      dcSourceEventConfiguration, QStringLiteral("setpoint"));
+  const bool dcSourceVoltageEventAvailable =
+      dcSourceEvent.created &&
+      dcSourceEvent.event.value(QStringLiteral("target")).toString() ==
+          QStringLiteral("dc-grid") &&
+      dcSourceEvent.event.value(QStringLiteral("parameter")).toString() ==
+          QStringLiteral("voltageV") &&
+      std::abs(dcSourceEvent.event.value(QStringLiteral("value")).toDouble() -
+               48000.0) < 1e-9;
   QVariantMap invalidCanvasGfmConfiguration = gfmEventConfiguration;
   invalidCanvasGfmConfiguration.remove(QStringLiteral("events"));
   QVariantList invalidCanvasGfmComponents =
@@ -613,7 +629,8 @@ int verifyNetworkValidator() {
       !inverterEventAccepted || !inverterEventRejectedInDp ||
       !gfmEventAccepted || !benchmarkGfmEventAccepted ||
       !benchmarkGfmEventAcceptedInDp || !dpGfmTargetAvailable ||
-      !danglingBusRejected || !invalidCanvasGfmControllerRejected ||
+      !dcSourceVoltageEventAvailable || !danglingBusRejected ||
+      !invalidCanvasGfmControllerRejected ||
       !invalidNetworkGfmControllerRejected ||
       !invalidNetworkGfmBandwidthRejected ||
       !infiniteNetworkGfmFilterRejected || !oneBusGroundingAccepted ||
@@ -634,6 +651,7 @@ int verifyNetworkValidator() {
         << ", benchmark generator-list GFM event=" << benchmarkGfmEventAccepted
         << ", benchmark DP GFM acceptance=" << benchmarkGfmEventAcceptedInDp
         << ", DP GFM event target=" << dpGfmTargetAvailable
+        << ", DC source voltage event target=" << dcSourceVoltageEventAvailable
         << " (created=" << dpGfmEvent.created << ", target="
         << dpGfmEvent.event.value(QStringLiteral("target"))
                .toString()

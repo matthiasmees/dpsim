@@ -183,6 +183,30 @@ QVariantList CanvasEventEditor::targets(const QString &templateId,
             .toDouble(),
         componentName(component));
   }
+  if (type == QStringLiteral("setpoint") &&
+      (mode == QStringLiteral("DP-DC") || mode == QStringLiteral("EMT-DC"))) {
+    const QVariantMap source =
+        configuration.value(QStringLiteral("source")).toMap();
+    QString sourceId =
+        configuration.value(QStringLiteral("sourceId"), QStringLiteral("Slack"))
+            .toString();
+    if (sourceId.isEmpty())
+      sourceId = QStringLiteral("Slack");
+    if (!seen.contains(sourceId)) {
+      QString sourceName = componentName(source);
+      if (sourceName.isEmpty())
+        sourceName = sourceId;
+      targets.push_back(QVariantMap{
+          {QStringLiteral("id"), sourceId},
+          {QStringLiteral("kind"), QStringLiteral("source")},
+          {QStringLiteral("voltageV"),
+           configuration.value(QStringLiteral("sourceVoltageKv"), 20.0)
+                   .toDouble() *
+               1000.0},
+          {QStringLiteral("parameter"), QStringLiteral("voltageV")},
+          {QStringLiteral("name"), sourceName}});
+    }
+  }
   return targets;
 }
 
@@ -211,8 +235,14 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
     return {false, {}, message};
   }
   const QVariantMap defaultTarget = targets.first().toMap();
+  const bool voltageSourceTarget =
+      defaultTarget.value(QStringLiteral("kind")).toString() ==
+      QStringLiteral("source");
   double defaultSetpoint =
-      defaultTarget.value(QStringLiteral("activePowerW")).toDouble() * 1.1;
+      voltageSourceTarget
+          ? defaultTarget.value(QStringLiteral("voltageV")).toDouble()
+          : defaultTarget.value(QStringLiteral("activePowerW")).toDouble() *
+                1.1;
   if (defaultTarget.value(QStringLiteral("kind")).toString() ==
       QStringLiteral("generator")) {
     const double ratedPower =
@@ -231,8 +261,11 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
       {QStringLiteral("timeSeconds"), std::min(0.05, duration * 0.5)},
       {QStringLiteral("type"), type},
       {QStringLiteral("target"), defaultTarget.value(QStringLiteral("id"))},
-      {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
-      {QStringLiteral("displayUnit"), defaultPowerUnit},
+      {QStringLiteral("parameter"), voltageSourceTarget
+                                        ? QStringLiteral("voltageV")
+                                        : QStringLiteral("activePowerW")},
+      {QStringLiteral("displayUnit"),
+       voltageSourceTarget ? QStringLiteral("V") : defaultPowerUnit},
       {QStringLiteral("value"), defaultSetpoint}};
   if (switchEvent) {
     event.insert(QStringLiteral("parameter"), QStringLiteral("closed"));

@@ -434,17 +434,23 @@ void validate(CaseSpec &spec) {
            (event.value >= 0.0 && event.value <= 1e9)) &&
           (event.parameter != QStringLiteral("reactivePowerVar") ||
            std::abs(event.value) <= 1e9);
+      const bool validTheveninVoltageEvent =
+          event.type == QStringLiteral("setpoint") &&
+          event.target == spec.sourceId &&
+          spec.sourceKind == QStringLiteral("network-injection") &&
+          event.parameter == QStringLiteral("voltageV") &&
+          std::isfinite(event.value) && event.value > 0.0 && event.value <= 1e9;
       if ((!loadExists || !loadParameter || !std::isfinite(event.value) ||
            (event.parameter == QStringLiteral("activePowerW") &&
             event.value < 0.0)) &&
           !validConverterEvent && !validMechanicalPowerEvent &&
-          !validControlledCurrentSourceEvent)
+          !validControlledCurrentSourceEvent && !validTheveninVoltageEvent)
         throw std::invalid_argument(
             QStringLiteral("Setpoint event '%1' needs an existing load, "
                            "supported SSN converter, synchronous generator, "
-                           "or controlled current-source target, a supported "
-                           "field, and a finite setpoint within its valid "
-                           "range.")
+                           "controlled current source, or network Thevenin "
+                           "source target, a supported field, and a finite "
+                           "setpoint within its valid range.")
                 .arg(event.target)
                 .toStdString());
     } else if (event.type == QStringLiteral("switch")) {

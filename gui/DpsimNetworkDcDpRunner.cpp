@@ -47,6 +47,20 @@ private:
   Real mActivePower;
 };
 
+class TheveninVoltageEvent final : public DPsim::Event {
+public:
+  TheveninVoltageEvent(Real time,
+                       std::shared_ptr<DP::DC::SSN::TheveninSource> source,
+                       Real voltage)
+      : Event(time), mSource(std::move(source)), mVoltage(voltage) {}
+
+  void execute() override { mSource->setVoltageReference(mVoltage); }
+
+private:
+  std::shared_ptr<DP::DC::SSN::TheveninSource> mSource;
+  Real mVoltage;
+};
+
 void validate(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
@@ -56,8 +70,12 @@ void validate(const CaseSpec &spec) {
                   [&spec](const EventSpec &event) {
                     if (event.type == QStringLiteral("switch"))
                       return false;
-                    if (event.type != QStringLiteral("setpoint") ||
-                        event.parameter != QStringLiteral("activePowerW"))
+                    if (event.type != QStringLiteral("setpoint"))
+                      return true;
+                    if (event.target == spec.sourceId &&
+                        event.parameter == QStringLiteral("voltageV"))
+                      return false;
+                    if (event.parameter != QStringLiteral("activePowerW"))
                       return true;
                     return std::none_of(
                         spec.currentSources.cbegin(),
@@ -281,6 +299,12 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
     if (event.type == QStringLiteral("setpoint")) {
+      if (event.target == spec.sourceId &&
+          event.parameter == QStringLiteral("voltageV")) {
+        simulation.addEvent(std::make_shared<TheveninVoltageEvent>(
+            event.time, source, event.value));
+        continue;
+      }
       const auto it =
           std::find_if(spec.currentSources.cbegin(), spec.currentSources.cend(),
                        [&event](const CurrentSourceSpec &source) {

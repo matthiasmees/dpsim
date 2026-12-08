@@ -369,6 +369,11 @@ when it exists instead of always selecting the slack bus. DC generators remain
 unsupported; the network Thevenin source is the supported DC voltage boundary.
 Broader standalone C++ example migration remains open.
 
+The DC canvas event editor now offers a network-source voltage setpoint in both
+DP-DC and EMT-DC. The runner verifiers schedule a 48 V to 50 V step and check
+the final resistive-load bus voltage against the corresponding circuit
+equation.
+
 The DP DC component regression also changes the SSN Thevenin source reference
 during a run without rebuilding its port matrices. A 100 V to 110 V source step
 drives the resistive-load bus from 90.909 V to 100 V, matching the analytical

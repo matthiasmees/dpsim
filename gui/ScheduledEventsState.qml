@@ -34,6 +34,7 @@ QtObject {
 		var targets = eventTargets(type)
 		for (var i = 0; i < targets.length; i++) {
 			if (targets[i].id !== targetId) continue
+			if (targets[i].kind === "source") return [{key:"voltageV", label:"Final voltage setpoint after event"}]
 			if (targets[i].kind === "generator") return [{key:"activePowerW", label:"Final mechanical power after event"}]
 			if (targets[i].kind === "inverter") return [{key:"activePowerW", label:"Final active power after event"},{key:"reactivePowerVar", label:"Final reactive power after event"}]
 		}

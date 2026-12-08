@@ -46,6 +46,22 @@ private:
   Real mActivePower;
 };
 
+class TheveninVoltageEvent final : public DPsim::Event {
+public:
+  TheveninVoltageEvent(Real time,
+                       std::shared_ptr<EMT::DC::SSN::TheveninSource> source,
+                       Real voltage, Real resistance)
+      : Event(time), mSource(std::move(source)), mVoltage(voltage),
+        mResistance(resistance) {}
+
+  void execute() override { mSource->setParameters(mVoltage, mResistance); }
+
+private:
+  std::shared_ptr<EMT::DC::SSN::TheveninSource> mSource;
+  Real mVoltage;
+  Real mResistance;
+};
+
 void requireDcOnlyCase(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
@@ -73,10 +89,12 @@ void requireDcOnlyCase(const CaseSpec &spec) {
   for (const auto &event : spec.events)
     if (event.type != QStringLiteral("switch") &&
         !(event.type == QStringLiteral("setpoint") &&
-          event.parameter == QStringLiteral("activePowerW")))
+          ((event.parameter == QStringLiteral("activePowerW")) ||
+           (event.target == spec.sourceId &&
+            event.parameter == QStringLiteral("voltageV")))))
       throw std::invalid_argument(
-          "DC EMT supports switch events and active-power setpoints for "
-          "controlled current sources.");
+          "DC EMT supports switch events, active-power setpoints for "
+          "controlled current sources, and network-source voltage steps.");
 }
 } // namespace
 
@@ -263,6 +281,12 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
     if (event.type == QStringLiteral("setpoint")) {
+      if (event.target == spec.sourceId &&
+          event.parameter == QStringLiteral("voltageV")) {
+        simulation.addEvent(std::make_shared<TheveninVoltageEvent>(
+            event.time, source, event.value, spec.sourceResistance));
+        continue;
+      }
       const auto it =
           std::find_if(spec.currentSources.cbegin(), spec.currentSources.cend(),
                        [&event](const CurrentSourceSpec &source) {

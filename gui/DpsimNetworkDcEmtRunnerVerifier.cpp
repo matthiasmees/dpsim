@@ -204,6 +204,44 @@ int verifyDpsimNetworkDcEmtRunner() {
                 << ".\n";
       return 1;
     }
+
+    QVariantMap sourceStepNetwork = network;
+    sourceStepNetwork.insert(
+        QStringLiteral("events"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("setpoint")},
+            {QStringLiteral("target"), spec.sourceId},
+            {QStringLiteral("parameter"), QStringLiteral("voltageV")},
+            {QStringLiteral("timeSeconds"), 0.015},
+            {QStringLiteral("value"), 50.0}}});
+    auto sourceStepSpec = GuiNetworkCase::parse(sourceStepNetwork);
+    sourceStepSpec.loads.clear();
+    sourceStepSpec.currentSources.clear();
+    sourceStepSpec.switches.clear();
+    const QVariantMap sourceStepResult = GuiNetworkDcEmtRunner::run(
+        sourceStepSpec, output.path(),
+        QStringLiteral("EMT_DC_SOURCE_VOLTAGE_STEP_VALIDATION"), {}, {});
+    const QVariantList sourceStepVoltage =
+        sourceStepResult.value(QStringLiteral("voltage")).toList();
+    const double sourceStepLoadResistance =
+        sourceStepSpec.resistors.front().resistance;
+    const double expectedSteppedVoltage =
+        50.0 * sourceStepLoadResistance /
+        (sourceStepSpec.sourceResistance +
+         sourceStepSpec.lines.front().resistance + sourceStepLoadResistance);
+    if (sourceStepVoltage.isEmpty() ||
+        !std::isfinite(sourceStepVoltage.last().toDouble()) ||
+        std::abs(sourceStepVoltage.last().toDouble() - expectedSteppedVoltage) >
+            0.1) {
+      std::cerr << "EMT DC SSN GUI source-voltage setpoint did not produce the "
+                   "analytical load-bus voltage. Expected "
+                << expectedSteppedVoltage << " V; got "
+                << (sourceStepVoltage.isEmpty()
+                        ? -1.0
+                        : sourceStepVoltage.last().toDouble())
+                << " V.\n";
+      return 1;
+    }
     const auto measuredPower = std::find_if(
         plotSeries.cbegin(), plotSeries.cend(), [](const QVariant &entry) {
           const QVariantMap series = entry.toMap();
