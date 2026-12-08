@@ -224,15 +224,27 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   }
 
   for (const auto &generator : spec.generators) {
-    requireModel(generator.modelKind,
-                 QStringLiteral("SP::Ph1::SSN::PQInjection"), generator.id);
-    auto item = SP::Ph1::SSN::PQInjection::make(generator.id.toStdString(),
-                                                Logger::Level::off);
-    item->setParameters(
-        generator.activePower, generator.reactivePower,
-        Complex(nominalVoltageForBus(spec, generator.bus), 0.0));
-    item->connect({SP::SimNode::GND, nodeAt(generator.bus)});
-    components.push_back(item);
+    const QString spModel =
+        componentModelForDomain(generator.modelKind, QStringLiteral("SP"));
+    const Complex nominalVoltage(nominalVoltageForBus(spec, generator.bus),
+                                 0.0);
+    if (spModel == QStringLiteral("SP::Ph1::SSN::SynchronGenerator")) {
+      auto item = SP::Ph1::SSN::SynchronGenerator::make(
+          generator.id.toStdString(), Logger::Level::off);
+      item->setParameters(generator.activePower, generator.reactivePower,
+                          nominalVoltage);
+      item->connect({SP::SimNode::GND, nodeAt(generator.bus)});
+      components.push_back(item);
+    } else {
+      requireModel(generator.modelKind,
+                   QStringLiteral("SP::Ph1::SSN::PQInjection"), generator.id);
+      auto item = SP::Ph1::SSN::PQInjection::make(generator.id.toStdString(),
+                                                  Logger::Level::off);
+      item->setParameters(generator.activePower, generator.reactivePower,
+                          nominalVoltage);
+      item->connect({SP::SimNode::GND, nodeAt(generator.bus)});
+      components.push_back(item);
+    }
   }
 
   for (const auto &injection : spec.currentSources) {

@@ -32,6 +32,19 @@ labels that do not describe the simulated model. The macOS Release GUI target
 builds, and the full blank EMT canvas verifier passes, including default and
 advanced palette counts. The Dock app remains unchanged.
 
+## Single-phase SSN synchronous-generator port (2026-12-08)
+
+Added `SP::Ph1::SSN::SynchronGenerator` as the dedicated algebraic
+positive-sequence generator port for the SP domain. It stamps the solved
+terminal P/Q operating point through the single-phase SSN state-space base;
+rotor and governor dynamics remain in the DP/EMT fourth-order SSN models. The
+shared component registry and SP runner now select this class for synchronous
+generator kinds, while GFL/GFM operating points continue to use the P/Q SSN
+injection. Primitive validation confirms the generator port produces the
+configured complex power and matches the existing P/Q injection equation. The
+focused SP runner verifier passes for the SSN generator and legacy generator
+kind aliases. The full VBR SSN model and broad example migration remain open.
+
 ## Large CIM archive validation and SP compact stamps (2026-12-08)
 
 The full bundled ENTSO-E CIM archive verifier scanned 62 archives: all 51

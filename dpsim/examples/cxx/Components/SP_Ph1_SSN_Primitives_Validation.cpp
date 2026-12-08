@@ -214,6 +214,7 @@ int main() {
 
   SP::Ph1::SSN::TheveninSource ssnSource("ssn-source");
   SP::Ph1::SSN::PQInjection ssnPqInjection("ssn-pq-injection");
+  SP::Ph1::SSN::SynchronGenerator ssnGenerator("ssn-generator");
   SP::Ph1::SSN::Resistor ssnR("ssn-r");
   SP::Ph1::SSN::Inductor ssnL("ssn-l");
   SP::Ph1::SSN::Capacitor ssnC("ssn-c");
@@ -230,6 +231,8 @@ int main() {
   const Complex pqNominalVoltage = std::polar(400.0, 0.15);
   ssnPqInjection.setParameters(loadActivePower, loadReactivePower,
                                pqNominalVoltage);
+  ssnGenerator.setParameters(loadActivePower, loadReactivePower,
+                             pqNominalVoltage);
   ssnR.setParameters(resistance);
   ssnL.setParameters(inductance);
   ssnC.setParameters(capacitance);
@@ -262,6 +265,17 @@ int main() {
       tolerance) {
     std::cerr << "SP SSN P/Q source does not inject its configured nominal "
                  "complex power.\n";
+    return 1;
+  }
+  const Complex generatorPower =
+      -pqNominalVoltage *
+      std::conj(ssnGenerator.currentAt(pqNominalVoltage, omega));
+  if (std::abs(generatorPower - Complex(loadActivePower, loadReactivePower)) >
+          tolerance ||
+      std::abs(ssnGenerator.currentAt(pqNominalVoltage, omega) -
+               ssnPqInjection.currentAt(pqNominalVoltage, omega)) > tolerance) {
+    std::cerr << "SP SSN synchronous generator does not match its solved P/Q "
+                 "operating-point injection.\n";
     return 1;
   }
   SP::Ph1::SSN::PQInjection idlePqInjection("idle-pq-injection");

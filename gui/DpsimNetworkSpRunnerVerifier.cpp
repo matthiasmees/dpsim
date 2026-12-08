@@ -346,9 +346,14 @@ int verifyDpsimNetworkSpRunner() {
     for (const QString &kind :
          {QStringLiteral("ssn-gfl"), QStringLiteral("ssn-gfl-split"),
           QStringLiteral("ssn-gfm"),
+          QStringLiteral("synchronous-generator-4vbr"),
           QStringLiteral("ssn-synchronous-generator")}) {
+      const QString expectedModel =
+          kind.contains(QStringLiteral("synchronous-generator"))
+              ? QStringLiteral("SP::Ph1::SSN::SynchronGenerator")
+              : QStringLiteral("SP::Ph1::SSN::PQInjection");
       if (componentModelForDomain(kind, QStringLiteral("SP")) !=
-          QStringLiteral("SP::Ph1::SSN::PQInjection")) {
+          expectedModel) {
         std::cerr << "SP SSN operating-point mapping failed for "
                   << kind.toStdString() << ".\n";
         return 1;

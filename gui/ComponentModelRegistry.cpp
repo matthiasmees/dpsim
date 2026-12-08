@@ -210,7 +210,7 @@ Mapping mappingFor(const QString &kind) {
             kind == QStringLiteral("ssn-synchronous-generator")
                 ? "Synchronous generator · SSN"
                 : "",
-            "SP::Ph1::SSN::PQInjection"};
+            "SP::Ph1::SSN::SynchronGenerator"};
   if (kind == QStringLiteral("ssn-gfm"))
     return {"Grid-forming converter",
             "SP::Ph1::SynchronGenerator",

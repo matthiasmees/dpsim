@@ -64,6 +64,31 @@ private:
   const Attribute<Complex>::Ptr mCurrentReference;
 };
 
+/// Single-phase phasor-domain synchronous generator SSN port.
+///
+/// SP uses the generator's solved P/Q operating point as an algebraic
+/// positive-sequence current injection; rotor and controller states remain in
+/// the DP/EMT machine models.
+class SynchronGenerator final : public SP::Ph1::SSNTypeV2T,
+                                public SharedFactory<SynchronGenerator> {
+public:
+  using SharedFactory<SynchronGenerator>::make;
+  SynchronGenerator(String uid, String name,
+                    Logger::Level logLevel = Logger::Level::off);
+  SynchronGenerator(String name, Logger::Level logLevel = Logger::Level::off)
+      : SynchronGenerator(name, name, logLevel) {}
+  SimPowerComp<Complex>::Ptr clone(String name) override;
+  void setParameters(Real activePowerW, Real reactivePowerVar,
+                     Complex nominalVoltage);
+  Complex currentAt(Complex terminalVoltage, Real omega);
+
+private:
+  const Attribute<Real>::Ptr mActivePower;
+  const Attribute<Real>::Ptr mReactivePower;
+  const Attribute<Complex>::Ptr mNominalVoltage;
+  const Attribute<Complex>::Ptr mCurrentReference;
+};
+
 /// Single-phase resistor expressed as a stateless SSN voltage-current map.
 class Resistor final : public SP::Ph1::SSNTypeV2T,
                        public SharedFactory<Resistor> {
