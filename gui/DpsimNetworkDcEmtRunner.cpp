@@ -7,6 +7,7 @@
 
 #include <DPsim.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Capacitor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_ConstantPowerLoad.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_CurrentSource.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Inductor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>
@@ -30,12 +31,15 @@ void requireDcOnlyCase(const CaseSpec &spec) {
   if (spec.sourceKind != QStringLiteral("network-injection"))
     throw std::invalid_argument(
         "DC EMT requires a registered SSN Thevenin network source.");
-  if (!spec.transformers.empty() || !spec.loads.empty() ||
-      !spec.generators.empty())
+  if (!spec.transformers.empty() || !spec.generators.empty())
     throw std::invalid_argument(
         "This DC EMT path currently supports a Thevenin source, PiLines, "
-        "current sources, resistors, capacitors, inductors, conductance "
-        "shunts, and switches.");
+        "PQ loads, current sources, resistors, capacitors, inductors, "
+        "conductance shunts, and switches.");
+  for (const auto &load : spec.loads)
+    if (load.modelKind != QStringLiteral("pq-load"))
+      throw std::invalid_argument(
+          "DC EMT currently supports constant-power PQ loads only.");
   for (const auto &currentSource : spec.currentSources)
     if (currentSource.controlled)
       throw std::invalid_argument(
@@ -91,6 +95,7 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
 
   std::vector<SimPowerComp<Real>::Ptr> lines;
   std::vector<SimPowerComp<Real>::Ptr> resistors;
+  std::vector<std::shared_ptr<EMT::DC::SSN::ConstantPowerLoad>> loads;
   for (const auto &line : spec.lines) {
     auto item =
         EMT::DC::SSN::PiLine::make(line.id.toStdString(), Logger::Level::off);
@@ -128,6 +133,18 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     item->setParameters(currentSource.activePower / nominalVoltage);
     item->connect({EMT::SimNode::GND, nodes[index]});
     components.push_back(item);
+  }
+  for (const auto &load : spec.loads) {
+    const auto index = busIndex(spec, load.bus);
+    const Real nominalVoltage = spec.buses[index].nominalVoltage > 0.0
+                                    ? spec.buses[index].nominalVoltage
+                                    : spec.voltage;
+    auto item = EMT::DC::SSN::ConstantPowerLoad::make(load.id.toStdString(),
+                                                      Logger::Level::off);
+    item->setParameters(load.activePower, nominalVoltage);
+    item->connect({EMT::SimNode::GND, nodes[index]});
+    components.push_back(item);
+    loads.push_back(item);
   }
   for (const auto &passive : spec.passives) {
     if (passive.kind == QStringLiteral("capacitor")) {
@@ -180,6 +197,13 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
     logger->logAttribute("current", lines.front()->attribute("i_intf"));
   else if (spec.logComponentCurrents && !resistors.empty())
     logger->logAttribute("current", resistors.front()->attribute("i_intf"));
+  if (spec.logPower && spec.logPowerSetpoints)
+    for (std::size_t i = 0; i < loads.size(); ++i) {
+      logger->logAttribute("p_load" + std::to_string(i + 1),
+                           loads[i]->mMeasuredPower);
+      logger->logAttribute("q_load" + std::to_string(i + 1),
+                           loads[i]->mMeasuredReactivePower);
+    }
 
   Simulation simulation(name.toStdString(), Logger::Level::off);
   simulation.setSystem(system);

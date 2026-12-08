@@ -133,6 +133,7 @@
 #include <dpsim-models/EMT/EMT_DC_PiLine.h>
 #include <dpsim-models/EMT/EMT_DC_Resistor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Capacitor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_ConstantPowerLoad.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_CurrentSource.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Inductor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>

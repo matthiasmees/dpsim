@@ -163,7 +163,8 @@ Mapping mappingFor(const QString &kind) {
             "",
             false,
             "",
-            "SP::Ph1::SSN::ImpedanceLoad"};
+            "SP::Ph1::SSN::ImpedanceLoad",
+            "EMT::DC::SSN::ConstantPowerLoad"};
   if (kind.contains(QStringLiteral("load"), Qt::CaseInsensitive))
     return {"Load", "SP::Ph1::Load", "", "",
             "",     false,           "", "SP::Ph1::SSN::ImpedanceLoad"};

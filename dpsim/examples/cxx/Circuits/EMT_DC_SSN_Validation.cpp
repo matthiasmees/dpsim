@@ -9,6 +9,7 @@
 
 #include <DPsim.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Capacitor.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_ConstantPowerLoad.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_CurrentSource.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_Inductor.h>
 #include <dpsim-models/EMT/EMT_DC_SSN_PiLine.h>
@@ -88,6 +89,13 @@ void validateInvalidParameters() {
         currentSource->setParameters(std::numeric_limits<Real>::quiet_NaN());
       },
       "Non-finite DC SSN source current");
+
+  auto constantPowerLoad =
+      EMT::DC::SSN::ConstantPowerLoad::make("invalid_constant_power_load");
+  requireInvalidParameter([&] { constantPowerLoad->setParameters(-1.0, 48.0); },
+                          "Negative DC constant-power load");
+  requireInvalidParameter([&] { constantPowerLoad->setParameters(1.0, 0.0); },
+                          "Zero DC constant-power load nominal voltage");
 
   auto switchComponent = EMT::DC::SSN::Switch::make("invalid_switch");
   requireInvalidParameter([&] { switchComponent->setParameters(0.0, 1.0); },
@@ -420,6 +428,39 @@ void validateResistorAndSources() {
             << ", current_source=" << currentSourcePower << '\n';
 }
 
+void validateConstantPowerLoad() {
+  constexpr Real sourceVoltage = 48.0;
+  constexpr Real sourceResistance = 0.5;
+  constexpr Real activePower = 200.0;
+  auto node = EMT::SimNode::make("constant_power_node", PhaseType::DC);
+  auto source = EMT::DC::SSN::TheveninSource::make("constant_power_source");
+  source->setParameters(sourceVoltage, sourceResistance);
+  source->connect({EMT::SimNode::GND, node});
+  auto load = EMT::DC::SSN::ConstantPowerLoad::make("constant_power_load");
+  load->setParameters(activePower, sourceVoltage);
+  load->connect({EMT::SimNode::GND, node});
+
+  SystemTopology system(0.0, SystemNodeList{node},
+                        SystemComponentList{source, load});
+  Simulation simulation("EMT_DC_SSN_CONSTANT_POWER_LOAD", Logger::Level::off);
+  simulation.setSystem(system);
+  simulation.setDomain(Domain::EMT);
+  simulation.setTimeStep(5e-6);
+  simulation.setFinalTime(0.02);
+  simulation.run();
+
+  const Real expectedVoltage =
+      (sourceVoltage + std::sqrt(sourceVoltage * sourceVoltage -
+                                 4.0 * sourceResistance * activePower)) /
+      2.0;
+  const Real voltage = node->voltage()(0, 0);
+  const Real current = load->intfCurrent()(0, 0);
+  requireNear(voltage, expectedVoltage, 0.05,
+              "DC SSN constant-power load analytical voltage");
+  requireNear(voltage * current, activePower, 0.5,
+              "DC SSN constant-power load consumed power");
+}
+
 void validateRC() {
   constexpr Real sourceVoltage = 10.0;
   constexpr Real resistance = 2.0;
@@ -662,6 +703,7 @@ int main() {
     validateInvalidParameters();
     validateSwitch();
     validateResistorAndSources();
+    validateConstantPowerLoad();
     validateRC();
     validateRL();
     validatePiLineSteadyState();
