@@ -50,7 +50,10 @@ palette and are rejected by dynamic-run validation.
   groups. The GUI verifier checks the 14 unique physical types, coverage
   metadata, and that all registered DP SSN class names are Ph3. The palette
   filters out kinds without both DP and EMT SSN mappings, even in its variant
-  view. DP simulations
+  view. The advanced palette adds only explicitly named SSN variants and the
+  state-space inverter; legacy generator aliases that share the 4th-order SSN
+  runner remain loadable in existing projects but are no longer offered as new
+  blocks under misleading VBR/order labels. DP simulations
   now always build `PhaseType::ABC` nodes and use the Ph3 runner, even when the
   canvas has no SSN-mapped part; the former Ph1 fallback has been removed.
   Unsupported DP/EMT physical components fail validation rather than falling

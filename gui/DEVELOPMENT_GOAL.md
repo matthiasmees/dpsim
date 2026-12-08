@@ -1,5 +1,15 @@
 # DPsim GUI development goal
 
+## Keep new canvas blocks on registered SSN variants (2026-12-08)
+
+The advanced component palette now retains its primary physical SSN blocks and
+adds only explicitly named SSN variants plus the state-space inverter. Legacy
+synchronous-generator aliases remain accepted in existing projects and use the
+shared 4th-order SSN runner, but no longer appear as new blocks with VBR/order
+labels that do not describe the simulated model. The macOS Release GUI target
+builds, and the full blank EMT canvas verifier passes, including default and
+advanced palette counts. The Dock app remains unchanged.
+
 ## Large CIM archive validation and SP compact stamps (2026-12-08)
 
 The full bundled ENTSO-E CIM archive verifier scanned 62 archives: all 51

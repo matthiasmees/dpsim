@@ -49,11 +49,14 @@ Rectangle {
 			return !!component.dpSsnModel && !!component.emtSsnModel
 		})
 		if (showAdvancedModelVariants) {
-			// The advanced palette exposes alternative SSN implementations of
-			// registered physical components. Keep legacy non-SSN model variants
-			// loadable in existing projects, but do not offer them for new blocks.
+			// Keep new blocks on explicitly registered SSN implementations. Some
+			// legacy generator catalog entries still map to the shared 4th-order
+			// SSN runner for project compatibility, but their names imply models
+			// that the canvas does not actually simulate.
 			return components.filter(function(component) {
-				return component.kind !== "vsi-state-space"
+				return !!component.primaryPalette ||
+					component.kind.indexOf("ssn-") === 0 ||
+					component.kind === "vsi-state-space"
 			})
 		}
 		return components.filter(function(component) { return !!component.primaryPalette })

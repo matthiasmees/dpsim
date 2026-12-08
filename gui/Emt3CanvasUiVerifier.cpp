@@ -753,7 +753,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QSet<QString> primaryPhysicalTypes;
   int primaryCount = 0;
   int primaryDynamicCount = 0;
-  int ssnPaletteCount = 0;
+  int advancedSsnVariantCount = 0;
   bool uniquePrimaryPhysicalTypes = true;
   bool registryCoverageReady = true;
   const bool spSsnRegistryReady =
@@ -787,10 +787,12 @@ int verifyEmt3CanvasUi(GuiController &controller,
         descriptor.value(QStringLiteral("dpSsnModel")).toString();
     const QString emtSsnModel =
         descriptor.value(QStringLiteral("emtSsnModel")).toString();
-    if (!dpSsnModel.isEmpty() && !emtSsnModel.isEmpty() &&
-        descriptor.value(QStringLiteral("kind")).toString() !=
-            QStringLiteral("vsi-state-space"))
-      ++ssnPaletteCount;
+    const QString kind = descriptor.value(QStringLiteral("kind")).toString();
+    const bool registeredSsnVariant = kind.startsWith(QStringLiteral("ssn-")) ||
+                                      kind == QStringLiteral("vsi-state-space");
+    if (!descriptor.value(QStringLiteral("primaryPalette")).toBool() &&
+        registeredSsnVariant && !dpSsnModel.isEmpty() && !emtSsnModel.isEmpty())
+      ++advancedSsnVariantCount;
     registryCoverageReady =
         registryCoverageReady &&
         (dpSsnModel.isEmpty() ||
@@ -832,7 +834,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QCoreApplication::processEvents();
   const bool advancedPaletteReady =
       advancedPaletteEnabled && palette &&
-      palette->property("count").toInt() == ssnPaletteCount + 1;
+      palette->property("count").toInt() ==
+          advancedSsnVariantCount + primaryDynamicCount + 1;
   const bool paletteReady = physicalPaletteReady && advancedPaletteReady;
   const QString bus1 =
       controller.createComponent(QStringLiteral("bus"), 0.35, 0.5);
@@ -1753,8 +1756,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << " (palette " << (paletteReady ? "passed" : "failed") << " "
       << defaultPaletteCount << "/" << (primaryDynamicCount + 1) << " default, "
       << (palette ? palette->property("count").toInt() : -1) << "/"
-      << (ssnPaletteCount + 1) << " advanced; " << catalogCount
-      << " EMT components, " << primaryCount
+      << (advancedSsnVariantCount + primaryDynamicCount + 1) << " advanced; "
+      << catalogCount << " EMT components, " << primaryCount
       << " registry-defined physical palette types; DP SSN mappings use Ph3 "
          "only; "
       << controller.configuration()
