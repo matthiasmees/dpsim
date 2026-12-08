@@ -280,9 +280,15 @@ switch test checks open and closed load current and verifies that an open
 command during a run changes network current on the next step. The built-in
 `EMT_DC_PiLine_SourceStep` example now uses SSN Thevenin, resistor, and PiLine
 models and converges to the analytical final current and voltages within
-2.4e-5 V and 2e-5 A. The ideal DC voltage-source class remains non-SSN. The
-scalar DC models are still not exposed by the editable GUI runner. A dedicated
-DC EMT canvas path and DC-tinted palette entries are outstanding. DP uses the
-three-phase phasor network path and currently has no scalar DC node domain, so
-the existing DC models must not be presented as DP-compatible. Broader
-example/CIM migration remains open.
+2.4e-5 V and 2e-5 A. The editable GUI now exposes a separate `EMT-DC` mode
+with a DC-tinted palette and a scalar runner for the registered Thevenin
+source, PiLine, current source, resistor, capacitor, inductor, conductance
+shunt, and switch models. Its focused verifier exercises canvas translation,
+registry selection, and a source/PiLine/load/current-source circuit against
+the analytical steady-state voltage. Current-source active-power setpoints are
+converted to current using the connected bus nominal voltage. Transformers,
+loads, generators, controlled current sources, and scheduled events are
+explicitly rejected by this initial DC runner. The ideal DC voltage-source
+class remains non-SSN. DP uses the three-phase phasor network path and
+currently has no scalar DC node domain, so the existing DC models must not be
+presented as DP-compatible. Broader example/CIM migration remains open.
