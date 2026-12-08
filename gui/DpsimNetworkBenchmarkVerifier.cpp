@@ -114,7 +114,9 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
   if (arguments.contains(QStringLiteral("--verify-network-sp-benchmarks"))) {
     DpsimSimulationAdapter adapter;
     try {
-      for (const QString &templateId : {QStringLiteral("ieee39")}) {
+      for (const QString &templateId :
+           {QStringLiteral("ieee9-pf"), QStringLiteral("ieee39"),
+            QStringLiteral("ieee118")}) {
         QVariantMap configuration;
         for (const QVariant &value : adapter.templates()) {
           const QVariantMap entry = value.toMap();
@@ -140,24 +142,37 @@ verifyDpsimNetworkBenchmarkCommands(const QStringList &arguments) {
             adapter.run(QStringLiteral("SP"), templateId, configuration);
         const QVariantList voltagePu =
             result.value(QStringLiteral("voltagePu")).toList();
-        const QVariantList buses =
-            configuration.value(QStringLiteral("buses")).toList();
+        const QString busListKey = templateId == QStringLiteral("ieee9-pf")
+                                       ? QStringLiteral("layoutBuses")
+                                       : QStringLiteral("buses");
+        const QVariantList buses = configuration.value(busListKey).toList();
         if (result.value(QStringLiteral("mode")).toString() !=
                 QStringLiteral("SP") ||
             !result.value(QStringLiteral("converged")).toBool() ||
             voltagePu.size() != buses.size())
           throw std::runtime_error(
-              (templateId +
-               QStringLiteral(" SP run returned incomplete bus voltages."))
+              (QStringLiteral("%1 SP run returned incomplete bus voltages "
+                              "(mode=%2, converged=%3, buses=%4, results=%5).")
+                   .arg(templateId,
+                        result.value(QStringLiteral("mode")).toString())
+                   .arg(result.value(QStringLiteral("converged")).toBool())
+                   .arg(buses.size())
+                   .arg(voltagePu.size()))
                   .toStdString());
-        for (const QVariant &value : voltagePu) {
-          const double pu = value.toDouble();
+        for (qsizetype i = 0; i < voltagePu.size(); ++i) {
+          const double pu = voltagePu[i].toDouble();
           if (!std::isfinite(pu) || pu <= 0.0 || pu > 2.0)
             throw std::runtime_error(
                 (templateId +
-                 QStringLiteral(" SP run returned an invalid voltage "
-                                "magnitude (%1 pu).")
-                     .arg(pu, 0, 'g', 8))
+                 QStringLiteral(" SP run returned invalid voltage %1 pu at "
+                                "bus '%2'.")
+                     .arg(pu, 0, 'g', 8)
+                     .arg(buses[i]
+                              .toMap()
+                              .value(
+                                  QStringLiteral("name"),
+                                  buses[i].toMap().value(QStringLiteral("id")))
+                              .toString()))
                     .toStdString());
         }
         std::cout << templateId.toStdString()

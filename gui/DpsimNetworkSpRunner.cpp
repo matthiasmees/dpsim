@@ -97,16 +97,31 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   for (const auto &transformer : spec.transformers) {
     requireModel(transformer.modelKind,
                  QStringLiteral("SP::Ph1::SSN::Transformer"), transformer.id);
+    QString primaryBus = transformer.from;
+    QString secondaryBus = transformer.to;
+    Real primaryVoltage = transformer.primaryVoltage;
+    Real secondaryVoltage = transformer.secondaryVoltage;
+    Real ratio = transformer.ratio;
+    Real phase = transformer.phase;
+    // The SP transformer stamps its leakage and magnetizing branches on the
+    // higher-voltage reference winding. Normalize the connection here so
+    // imported endpoint ordering cannot select the low-voltage side as the
+    // reference, while preserving the original ideal turns relationship.
+    if (primaryVoltage < secondaryVoltage) {
+      std::swap(primaryBus, secondaryBus);
+      std::swap(primaryVoltage, secondaryVoltage);
+      ratio = 1.0 / ratio;
+      phase = -phase;
+    }
     auto item = SP::Ph1::SSN::Transformer::make(transformer.id.toStdString(),
                                                 transformer.id.toStdString(),
                                                 Logger::Level::off, true);
-    item->setParameters(transformer.primaryVoltage,
-                        transformer.secondaryVoltage, transformer.ratedPower,
-                        transformer.ratio, transformer.phase,
+    item->setParameters(primaryVoltage, secondaryVoltage,
+                        transformer.ratedPower, ratio, phase,
                         transformer.resistance, transformer.inductance);
     item->setMagnetizingBranch(transformer.noLoadCurrent,
                                transformer.noLoadLoss);
-    item->connect({nodeAt(transformer.from), nodeAt(transformer.to)});
+    item->connect({nodeAt(primaryBus), nodeAt(secondaryBus)});
     components.push_back(item);
   }
 
@@ -289,13 +304,23 @@ QVariantMap runModel(const CaseSpec &spec, const QString &logDir,
   for (std::size_t i = 0; i < nodes.size(); ++i) {
     const Complex voltage = nodes[i]->singleVoltage();
     const Real magnitude = std::abs(voltage);
-    if (!std::isfinite(magnitude) || magnitude <= 0.0)
+    if (!std::isfinite(magnitude) || magnitude <= 0.0) {
+      QStringList finalVoltages;
+      for (std::size_t j = 0; j < nodes.size(); ++j)
+        finalVoltages.push_back(
+            QStringLiteral("%1=%2 V")
+                .arg(spec.buses[j].name)
+                .arg(std::abs(nodes[j]->singleVoltage()), 0, 'g', 6));
       throw std::runtime_error(
-          QStringLiteral(
-              "SP returned an invalid voltage magnitude at %1: %2 V.")
+          QStringLiteral("SP returned an invalid voltage magnitude at %1: %2 V "
+                         "(PF initialization was %3 V; final buses: %4).")
               .arg(spec.buses[i].name)
               .arg(magnitude, 0, 'g', 8)
+              .arg(std::abs(powerFlowModel.nodes[i]->singleVoltage()), 0, 'g',
+                   8)
+              .arg(finalVoltages.join(QStringLiteral(", ")))
               .toStdString());
+    }
     labels.push_back(spec.buses[i].name);
     voltagePu.push_back(magnitude / spec.buses[i].nominalVoltage);
     voltageAngleDeg.push_back(std::arg(voltage) * 180.0 / std::acos(-1.0));

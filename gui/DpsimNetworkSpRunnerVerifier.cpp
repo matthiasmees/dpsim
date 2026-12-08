@@ -228,6 +228,46 @@ int verifyDpsimNetworkSpRunner() {
       return 1;
     }
 
+    GuiNetworkCase::CaseSpec lowToHighTransformerSpec;
+    lowToHighTransformerSpec.buses.push_back(
+        {QStringLiteral("low"), QStringLiteral("Low side"), 0.3, 0.5, 115.0});
+    lowToHighTransformerSpec.buses.push_back(
+        {QStringLiteral("high"), QStringLiteral("High side"), 0.7, 0.5, 230.0});
+    lowToHighTransformerSpec.sourceBus = QStringLiteral("low");
+    lowToHighTransformerSpec.sourceId = QStringLiteral("source");
+    lowToHighTransformerSpec.voltage = 115.0;
+    lowToHighTransformerSpec.sourceResistance = 0.1;
+    lowToHighTransformerSpec.transformers.push_back(
+        {QStringLiteral("step_up"), QStringLiteral("high"),
+         QStringLiteral("low"), 230.0, 115.0, 10000.0, 2.0, 0.0, 1e-8, 1e-9,
+         2e-9, 1e-9, QStringLiteral("ssn-transformer"),
+         QStringLiteral("Low-to-high SSN Transformer")});
+    lowToHighTransformerSpec.shunts.push_back(
+        {QStringLiteral("load"), QStringLiteral("high"), 1.0 / 500.0, 0.0,
+         QStringLiteral("500 ohm load")});
+    const QVariantMap lowToHighResult =
+        GuiNetworkSp::run(lowToHighTransformerSpec, output.path(),
+                          QStringLiteral("SP_SSN_TRANSFORMER_LOW_TO_HIGH"));
+    const QVariantList lowToHighVoltagePu =
+        lowToHighResult.value(QStringLiteral("voltagePu")).toList();
+    if (lowToHighVoltagePu.size() != 2 ||
+        !std::isfinite(lowToHighVoltagePu[0].toDouble()) ||
+        !std::isfinite(lowToHighVoltagePu[1].toDouble()) ||
+        lowToHighVoltagePu[0].toDouble() < 0.98 ||
+        lowToHighVoltagePu[1].toDouble() < 0.98 ||
+        lowToHighVoltagePu[1].toDouble() > 1.02) {
+      std::cerr << "SP SSN low-to-high transformer check failed; pu voltages: "
+                << (lowToHighVoltagePu.size() > 0
+                        ? lowToHighVoltagePu[0].toDouble()
+                        : -1.0)
+                << ", "
+                << (lowToHighVoltagePu.size() > 1
+                        ? lowToHighVoltagePu[1].toDouble()
+                        : -1.0)
+                << ".\n";
+      return 1;
+    }
+
     GuiNetworkCase::CaseSpec negativeReactanceTransformerSpec = transformerSpec;
     negativeReactanceTransformerSpec.transformers.front().inductance = -1e-3;
     const QVariantMap negativeReactanceTransformerResult = GuiNetworkSp::run(

@@ -112,8 +112,11 @@ palette and are rejected by dynamic-run validation.
   `DpsimIeee9NetworkAdapter` to translate its base topology into the shared
   CaseSpec for DP/EMT; every dynamic component is checked against the
   registered Ph3 SSN model. The focused native IEEE9 verifier passes PF plus
-  501-sample DP and EMT runs. IEEE9 SP is still unavailable: its current SP
-  transient leaves Bus 4 at zero voltage despite PF initialization.
+  501-sample DP and EMT runs. The SP benchmark verifier now also passes IEEE9,
+  IEEE39, and IEEE118 with finite positive voltage magnitudes at every bus;
+  its transformer assembler normalizes winding orientation to keep the
+  high-voltage winding as the reference side regardless of imported endpoint
+  ordering.
   Generated conventional EMT code is a development-verification-only path,
   selected by a test flag and rejected in installed builds. Standalone C++
   sample programs remain a separate “As authored” execution feature and are
@@ -282,11 +285,10 @@ optional magnetizing branch, and the complex ideal turns-ratio constraint. Its
 focused GUI runner verification checks a loaded two-bus transformer against the
 legacy SP transformer result as well as a nominal-ratio operating point.
 SP network runs now initialize all bus phasors from the sparse PF solution
-before transient assembly. The built-in IEEE39 benchmark passes a focused SP
-run with finite positive voltage magnitudes at all 39 buses and is exposed in
-SP mode. IEEE118 remains unavailable in SP: Bus 1 returns zero magnitude even
-when initialized from PF, so that case needs island/source and startup
-diagnosis before it can be offered as supported.
+before transient assembly. The focused SP benchmark verifier passes the
+built-in IEEE9, IEEE39, and IEEE118 cases with finite positive voltage
+magnitudes at all 9, 39, and 118 buses respectively. A low-to-high transformer
+orientation fixture also passes, covering imported winding order normalization.
 SP represents synchronous generators with a dedicated `SSN::SynchronGenerator`
 positive-sequence algebraic P/Q port; GFL/GFM variants use the matching
 `SSN::PQInjection` operating-point equivalent. Their controller and rotor
