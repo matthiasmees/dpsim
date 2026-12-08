@@ -342,12 +342,38 @@ int verifyDpsimNetworkSpRunner() {
       std::cerr << "SP SSN inverter operating-point check failed.\n";
       return 1;
     }
+
+    for (const QString &kind :
+         {QStringLiteral("ssn-gfl"), QStringLiteral("ssn-gfl-split"),
+          QStringLiteral("ssn-gfm"),
+          QStringLiteral("ssn-synchronous-generator")}) {
+      if (componentModelForDomain(kind, QStringLiteral("SP")) !=
+          QStringLiteral("SP::Ph1::SSN::PQInjection")) {
+        std::cerr << "SP SSN operating-point mapping failed for "
+                  << kind.toStdString() << ".\n";
+        return 1;
+      }
+      auto steadyStateSpec = inverterSpec;
+      steadyStateSpec.generators.front().modelKind = kind;
+      const QVariantMap steadyStateResult = GuiNetworkSp::run(
+          steadyStateSpec, output.path(),
+          QStringLiteral("SP_SSN_") + kind + QStringLiteral("_VALIDATION"));
+      const QVariantList steadyStateVoltages =
+          steadyStateResult.value(QStringLiteral("voltagePu")).toList();
+      if (steadyStateVoltages.size() != 1 ||
+          std::abs(steadyStateVoltages.first().toDouble() -
+                   expectedCurrentSourceVoltage) > 1e-8) {
+        std::cerr << "SP steady-state P/Q equivalent failed for "
+                  << kind.toStdString() << ".\n";
+        return 1;
+      }
+    }
   } catch (const std::exception &error) {
     std::cerr << "SP SSN runner threw: " << error.what() << '\n';
     return 1;
   }
 
   std::cout << "SP single-phase SSN runner source/shunt/pi-line/transformer/"
-               "current-source/inverter validation passed.\n";
+               "current-source/GFL/GFM/generator validation passed.\n";
   return 0;
 }

@@ -275,8 +275,11 @@ and angle profiles. The SP SSN transformer uses SSN leakage R/L branches, an
 optional magnetizing branch, and the complex ideal turns-ratio constraint. Its
 focused GUI runner verification checks a loaded two-bus transformer against the
 legacy SP transformer result as well as a nominal-ratio operating point.
-Conventional-machine and controlled-converter SP dynamic equivalents remain
-unsupported and are still rejected by the runner.
+SP represents synchronous generators and the SSN GFL/GFM variants with their
+steady-state P/Q operating-point injection; their dynamic controller and rotor
+equations remain DP/EMT-only. The GUI runner verifier checks each registered
+GFL/GFM/synchronous-generator kind against the same single-phase SSN P/Q
+injection operating point.
 
 Added EMT DC SSN resistor, capacitor, inductor, and PiLine implementations on
 the scalar DC SSN bases. `EMT_DC_SSN_Validation` compares source and passive
