@@ -854,6 +854,33 @@ int verifyEmt3CanvasUi(GuiController &controller,
       window->findChild<QObject *>(QStringLiteral("componentPaletteModeHint"));
   QObject *paletteModel =
       window->findChild<QObject *>(QStringLiteral("componentPaletteRepeater"));
+  const auto paletteCoversDomain =
+      [&controller, palettePanel](const QString &modelKey, bool primaryOnly) {
+        QStringList expectedKinds;
+        for (const QVariant &entry : controller.emt3Components()) {
+          const QVariantMap component = entry.toMap();
+          if (component.value(modelKey).toString().isEmpty())
+            continue;
+          if (primaryOnly &&
+              !component.value(QStringLiteral("primaryPalette")).toBool() &&
+              component.value(QStringLiteral("kind")).toString() !=
+                  QStringLiteral("pq-load"))
+            continue;
+          expectedKinds.push_back(
+              component.value(QStringLiteral("kind")).toString());
+        }
+        QStringList actualKinds;
+        for (const QVariant &entry :
+             palettePanel->property("visiblePaletteComponents").toList()) {
+          const QString kind =
+              entry.toMap().value(QStringLiteral("kind")).toString();
+          if (kind != QStringLiteral("bus"))
+            actualKinds.push_back(kind);
+        }
+        expectedKinds.sort(Qt::CaseInsensitive);
+        actualKinds.sort(Qt::CaseInsensitive);
+        return expectedKinds == actualKinds;
+      };
   QStringList paletteModeDiagnostics;
   bool modeSpecificPaletteReady =
       paletteModeHint &&
@@ -874,6 +901,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
         QStringLiteral("DC SSN blocks · purple badges");
     const QVariantList visibleComponents =
         palettePanel->property("visiblePaletteComponents").toList();
+    const QString modelKey = dcMode == QStringLiteral("DP-DC")
+                                 ? QStringLiteral("dpDcSsnModel")
+                                 : QStringLiteral("dcSsnModel");
+    const bool fullDomainCoverage = paletteCoversDomain(modelKey, true);
     const bool sourceInPaletteModel = std::any_of(
         visibleComponents.cbegin(), visibleComponents.cend(),
         [](const QVariant &component) {
@@ -883,7 +914,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
     modeSpecificPaletteReady =
         modeSpecificPaletteReady && paletteModeHint &&
         paletteModeHint->property("text").toString() == expectedHint &&
-        sourceInPaletteModel && paletteModel &&
+        sourceInPaletteModel && fullDomainCoverage && paletteModel &&
         paletteModel->property("count").toInt() == visibleComponents.size() &&
         findVisualItem(
             window->contentItem(),
@@ -891,8 +922,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
         !findVisualItem(window->contentItem(),
                         QStringLiteral("componentPaletteBlock-ssn-gfm"));
     paletteModeDiagnostics
-        << QStringLiteral("%1 mode=%2 collapsed=%3/%4 rows=%5 hint=%6 "
-                          "source-model=%7 source-visible=%8 gfm=%9")
+        << QStringLiteral(
+               "%1 mode=%2 collapsed=%3/%4 rows=%5 hint=%6 "
+               "source-model=%7 coverage=%8 source-visible=%9 gfm=%10")
                .arg(dcMode)
                .arg(controller.mode())
                .arg(sourceGroupStateInvoked)
@@ -902,6 +934,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
                         ? paletteModeHint->property("text").toString()
                         : QStringLiteral("<missing>"))
                .arg(sourceInPaletteModel)
+               .arg(fullDomainCoverage)
                .arg(findVisualItem(
                         window->contentItem(),
                         QStringLiteral(
@@ -916,6 +949,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QCoreApplication::processEvents();
   const QVariantList spVisibleComponents =
       palettePanel->property("visiblePaletteComponents").toList();
+  const bool spFullDomainCoverage =
+      paletteCoversDomain(QStringLiteral("spSsnModel"), false);
   const bool spSourceInPaletteModel = std::any_of(
       spVisibleComponents.cbegin(), spVisibleComponents.cend(),
       [](const QVariant &component) {
@@ -926,15 +961,17 @@ int verifyEmt3CanvasUi(GuiController &controller,
       modeSpecificPaletteReady && paletteModeHint &&
       paletteModeHint->property("text").toString() ==
           QStringLiteral("Single-phase SP SSN blocks") &&
-      spSourceInPaletteModel && paletteModel &&
+      spSourceInPaletteModel && spFullDomainCoverage && paletteModel &&
       paletteModel->property("count").toInt() == spVisibleComponents.size() &&
       findVisualItem(window->contentItem(),
                      QStringLiteral("componentPaletteBlock-network-injection"));
   paletteModeDiagnostics
-      << QStringLiteral("SP hint=%1 source-model=%2 source-visible=%3")
+      << QStringLiteral(
+             "SP hint=%1 source-model=%2 coverage=%3 source-visible=%4")
              .arg(paletteModeHint ? paletteModeHint->property("text").toString()
                                   : QStringLiteral("<missing>"))
              .arg(spSourceInPaletteModel)
+             .arg(spFullDomainCoverage)
              .arg(findVisualItem(
                       window->contentItem(),
                       QStringLiteral(
