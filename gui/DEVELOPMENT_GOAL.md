@@ -23,17 +23,18 @@ long-run stability work remains deferred at the user's direction.
 ## Compare the three-phase SSN synchronous generators with VBR references (2026-12-08)
 
 Added equation-level parity checks to the DP fourth-order SSN, DP full-order
-SSN, and EMT full-order SSN generator Jacobian targets. Each target evaluates
-the SSN model and its legacy VBR reference at the same operating state,
-comparing state derivatives and terminal phase currents. All three checks pass
-with zero measured equation/output error, and their finite-difference Jacobian
-checks pass (maximum scaled errors 2.1605e-7, 2.23937e-8, and 7.92007e-9,
-respectively). This confirms local equation parity at those operating points;
-it does not replace full transient parity across assembled networks. EMT
-fourth-order reference comparison, broader parameter-state coverage,
-full-network transient parity, and CGMES dynamics coverage remain open. GFM
-long-run validation remains deferred per user direction. The Dock bundle
-remains unchanged.
+SSN, EMT fourth-order SSN, and EMT full-order SSN generator targets. Each check
+compares the SSN model's state derivatives and terminal phase currents with
+the corresponding legacy VBR equations at the same operating state. All four
+checks pass. The EMT fourth-order check matches the legacy VBR equations to
+7.11e-14; its maximum scaled finite-difference Jacobian error is 2.32e-7. The
+other Jacobian checks have maximum scaled errors 2.1605e-7, 2.23937e-8, and
+7.92007e-9. The legacy EMT VBR class has no stator-resistance parameter, so its
+comparison uses a zero-resistance SSN fixture. These local equation checks do
+not replace full transient parity across assembled networks. Broader
+parameter-state coverage, full-network transient parity, and CGMES dynamics
+coverage remain open. GFM long-run validation remains deferred per user
+direction. The Dock bundle remains unchanged.
 
 ## Add DP/EMT full-order synchronous-generator SSN models (2026-12-08)
 

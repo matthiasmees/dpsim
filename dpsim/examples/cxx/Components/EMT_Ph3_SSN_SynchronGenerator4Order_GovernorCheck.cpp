@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include <dpsim-models/EMT/EMT_Ph3_SSN_SynchronGenerator4Order.h>
+#include <dpsim-models/EMT/EMT_Ph3_SynchronGenerator4OrderVBR.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,9 +11,87 @@
 
 using namespace CPS;
 
+namespace {
+class LegacyFourOrderVbrProbe : public EMT::Ph3::SynchronGenerator4OrderVBR {
+public:
+  using SynchronGenerator4OrderVBR::SynchronGenerator4OrderVBR;
+
+  Real baseVoltagePeak() const { return mBase_V; }
+  Real baseCurrentPeak() const { return mBase_I; }
+  Real xd() const { return mLd; }
+  Real xq() const { return mLq; }
+  Real xdTransient() const { return mLd_t; }
+  Real xqTransient() const { return mLq_t; }
+  Real td0Transient() const { return mTd0_t; }
+  Real tq0Transient() const { return mTq0_t; }
+  Real inertia() const { return mH; }
+  Real damping() const { return mDamping; }
+};
+} // namespace
+
 namespace CPS::EMT::Ph3::SSN {
 class SynchronGenerator4OrderJacobianCheck {
 public:
+  static Real
+  verifyLegacyVbrEquationParity(const SynchronGenerator4Order &machine,
+                                const Matrix &x, const Matrix &u) {
+    LegacyFourOrderVbrProbe legacy("legacy_four_order_vbr_reference");
+    legacy.setOperationalParametersPerUnit(100e6, 230e3, 50., 3.5, 1.9, 1.8, 0.,
+                                           1.8, 1.7, 8., 0.4);
+    legacy.setDamping(1.);
+
+    Real vd = 0., vq = 0.;
+    const Real phaseStep = 2. * PI / 3.;
+    for (Int phase = 0; phase < 3; ++phase) {
+      const Real angle = x(3, 0) - phaseStep * phase;
+      vd +=
+          (2. / 3.) * std::cos(angle) * u(phase, 0) / legacy.baseVoltagePeak();
+      vq -=
+          (2. / 3.) * std::sin(angle) * u(phase, 0) / legacy.baseVoltagePeak();
+    }
+    // The legacy EMT VBR model has no stator-resistance parameter. Compare
+    // against the matching zero-resistance configuration of the SSN machine.
+    constexpr Real ra = 0.;
+    const Real xdp = legacy.xdTransient();
+    const Real xqp = legacy.xqTransient();
+    const Real determinant = ra * ra + xdp * xqp;
+    const Real id = (ra * (vd - x(0, 0)) + xqp * (vq - x(1, 0))) / determinant;
+    const Real iq = (-xdp * (vd - x(0, 0)) + ra * (vq - x(1, 0))) / determinant;
+    MatrixFixedSize<4, 1> referenceDerivative;
+    referenceDerivative(0, 0) = (-(x(0, 0) - machine.mEd0) -
+                                 (legacy.xq() - xqp) * (iq - machine.mIq0)) /
+                                legacy.tq0Transient();
+    referenceDerivative(1, 0) = (-(x(1, 0) - machine.mEq0) +
+                                 (legacy.xd() - xdp) * (id - machine.mId0)) /
+                                legacy.td0Transient();
+    referenceDerivative(2, 0) =
+        (machine.mPm + vd * id + vq * iq - legacy.damping() * (x(2, 0) - 1.)) /
+        (2. * legacy.inertia());
+    referenceDerivative(3, 0) = 2. * PI * 50. * x(2, 0);
+
+    MatrixFixedSize<3, 1> referenceCurrent;
+    for (Int phase = 0; phase < 3; ++phase) {
+      const Real angle = x(3, 0) - phaseStep * phase;
+      referenceCurrent(phase, 0) =
+          legacy.baseCurrentPeak() *
+          (std::cos(angle) * id - std::sin(angle) * iq);
+    }
+    MatrixFixedSize<6, 1> derivative;
+    MatrixFixedSize<3, 1> output;
+    machine.evaluate(x, u, derivative, output);
+    const Real derivativeError =
+        (derivative.head(4) - referenceDerivative).lpNorm<Eigen::Infinity>();
+    const Real currentError =
+        (output - referenceCurrent).lpNorm<Eigen::Infinity>();
+    if (derivativeError > 2e-12 || currentError > 2e-12)
+      throw std::runtime_error(
+          "EMT fourth-order SSN equations differ from the legacy VBR "
+          "reference; derivative error=" +
+          std::to_string(derivativeError) +
+          ", current error=" + std::to_string(currentError));
+    return std::max(derivativeError, currentError);
+  }
+
   static void run() {
     constexpr Real nominalPower = 100e6;
     constexpr Real nominalVoltage = 230e3;
@@ -23,6 +102,21 @@ public:
                                              3.5, 0.003, 1.8, 1.7, 1.9, 1.8, 8.,
                                              0.4, 1.);
     machine->setPowerflowInitialValues(0.8, 0.1, 1.0, 0.0);
+    auto parityMachine = SynchronGenerator4Order::make("vbr_parity_generator");
+    parityMachine->setParametersOperationalPerUnit(nominalPower, nominalVoltage,
+                                                   50., 3.5, 0., 1.8, 1.7, 1.9,
+                                                   1.8, 8., 0.4, 1.);
+    parityMachine->setPowerflowInitialValues(0.8, 0.1, 1.0, 0.0);
+    Matrix initialPhaseVoltage(3, 1);
+    initialPhaseVoltage << baseVoltage, -0.5 * baseVoltage, -0.5 * baseVoltage;
+    parityMachine->initializeState(initialPhaseVoltage);
+    Matrix parityX(6, 1);
+    parityX << 0.94, 1.03, 1.01, -0.2, 0.8, 0.8;
+    Matrix parityU(3, 1);
+    parityU << baseVoltage, baseVoltage * SHIFT_TO_PHASE_B.real(),
+        baseVoltage * SHIFT_TO_PHASE_C.real();
+    const Real legacyVbrParityError =
+        verifyLegacyVbrEquationParity(*parityMachine, parityX, parityU);
     auto mechanicalPowerReference =
         machine->attributeTyped<Real>("mechanical_power_reference_w");
     if (std::abs(**mechanicalPowerReference - 0.8 * nominalPower) > 1e-6)
@@ -126,7 +220,8 @@ public:
                                std::to_string(maxScaledError));
     std::cout << "EMT SSN generator governor Jacobian check passed; "
                  "max scaled error="
-              << maxScaledError << '\n';
+              << maxScaledError << "; legacy 4th-order VBR equation error="
+              << legacyVbrParityError << '\n';
   }
 };
 } // namespace CPS::EMT::Ph3::SSN

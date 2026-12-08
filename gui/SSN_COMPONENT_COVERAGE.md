@@ -31,12 +31,16 @@ are still unsupported, and CIM DC converter and transformer dynamics have not
 been comprehensively validated.
 
 Three-phase synchronous-generator parity evidence was extended on 2026-12-08:
-DP fourth-order, DP full-order, and EMT full-order SSN equations and terminal
-currents match their legacy VBR equation references at the tested operating
-states with zero measured error. Their numerical Jacobian checks pass with
-maximum scaled errors 2.1605e-7, 2.23937e-8, and 7.92007e-9, respectively.
-Full-network transient parity remains distinct and unverified; EMT fourth-order
-reference parity and broader parameter-state sweeps remain open.
+DP fourth-order, DP full-order, EMT fourth-order, and EMT full-order SSN
+equations and terminal currents match legacy VBR equation references at the
+tested operating states. The three prior checks report zero error at their
+chosen operating points; the new EMT fourth-order check has a maximum error of
+7.11e-14 and a finite-difference Jacobian error of 2.32e-7. Its legacy EMT VBR
+reference lacks a stator-resistance parameter, so the parity fixture compares
+the corresponding zero-resistance SSN configuration. The other Jacobian
+checks have maximum scaled errors 2.1605e-7, 2.23937e-8, and 7.92007e-9.
+Full-network transient parity and broader parameter-state sweeps remain
+unverified.
 
 DP SSN coverage in this audit and the GUI runner is three-phase only. Ph1 DP SSN
 models are not a target requirement. Unsupported physical types remain in the
