@@ -202,8 +202,9 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
               QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
                           QStringLiteral("EMT")} ||
           modesFor(QStringLiteral("emt3-canvas")) !=
-              QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
-                          QStringLiteral("EMT")})
+              QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                          QStringLiteral("DP"), QStringLiteral("DP-DC"),
+                          QStringLiteral("EMT"), QStringLiteral("EMT-DC")})
         throw std::runtime_error(
             "The GUI domain selector does not match the supported run modes.");
       GuiController startupDefaults;
