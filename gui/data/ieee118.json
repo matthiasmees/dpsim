@@ -3413,7 +3413,7 @@
   ],
   "plotBus": "bus69",
   "plotLine": "line1",
-  "simulationTimeSeconds": 0.01,
+  "simulationTimeSeconds": 1.0,
   "benchmarkCase": "case118",
   "benchmarkSource": "MATPOWER case data (MATPOWER/matpower)"
 }

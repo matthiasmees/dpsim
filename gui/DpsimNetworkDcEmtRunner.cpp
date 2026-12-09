@@ -2,6 +2,7 @@
 
 #include "DpsimNetworkDcEmtRunner.h"
 
+#include "ComponentModelRegistry.h"
 #include "DpsimNetworkResultReader.h"
 #include "GuiPaths.h"
 
@@ -46,6 +47,24 @@ private:
   Real mActivePower;
 };
 
+class LoadPowerEvent final : public DPsim::Event {
+public:
+  LoadPowerEvent(Real time,
+                 std::shared_ptr<EMT::DC::SSN::ConstantPowerLoad> load,
+                 Real nominalVoltage, Real activePower)
+      : Event(time), mLoad(std::move(load)), mNominalVoltage(nominalVoltage),
+        mActivePower(activePower) {}
+
+  void execute() override {
+    mLoad->setParameters(mActivePower, mNominalVoltage);
+  }
+
+private:
+  std::shared_ptr<EMT::DC::SSN::ConstantPowerLoad> mLoad;
+  Real mNominalVoltage;
+  Real mActivePower;
+};
+
 class TheveninVoltageEvent final : public DPsim::Event {
 public:
   TheveninVoltageEvent(Real time,
@@ -63,9 +82,10 @@ private:
 };
 
 void requireDcOnlyCase(const CaseSpec &spec) {
-  if (spec.sourceKind != QStringLiteral("network-injection"))
+  if (componentModelForDomain(spec.sourceKind, QStringLiteral("EMT-DC")) !=
+      QStringLiteral("EMT::DC::SSN::TheveninSource"))
     throw std::invalid_argument(
-        "DC EMT requires a registered SSN Thevenin network source.");
+        "DC EMT requires a source registered to the SSN Thevenin model.");
   if (!spec.generators.empty())
     throw std::invalid_argument(
         "This DC EMT path currently supports a Thevenin source, PiLines, "
@@ -88,13 +108,21 @@ void requireDcOnlyCase(const CaseSpec &spec) {
           "DC EMT supports SSN capacitors and inductors only.");
   for (const auto &event : spec.events)
     if (event.type != QStringLiteral("switch") &&
+        !(event.type == QStringLiteral("load-step") &&
+          event.parameter == QStringLiteral("activePowerW") &&
+          std::any_of(spec.loads.cbegin(), spec.loads.cend(),
+                      [&event](const LoadSpec &load) {
+                        return load.id == event.target &&
+                               load.modelKind == QStringLiteral("pq-load");
+                      })) &&
         !(event.type == QStringLiteral("setpoint") &&
           ((event.parameter == QStringLiteral("activePowerW")) ||
            (event.target == spec.sourceId &&
             event.parameter == QStringLiteral("voltageV")))))
       throw std::invalid_argument(
-          "DC EMT supports switch events, active-power setpoints for "
-          "controlled current sources, and network-source voltage steps.");
+          "DC EMT supports switch events, PQ-load active-power steps, "
+          "controlled current-source power setpoints, and source-voltage "
+          "steps.");
 }
 } // namespace
 
@@ -280,6 +308,30 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
+    if (event.type == QStringLiteral("load-step")) {
+      const auto it =
+          std::find_if(spec.loads.cbegin(), spec.loads.cend(),
+                       [&event](const LoadSpec &load) {
+                         return load.id == event.target &&
+                                load.modelKind == QStringLiteral("pq-load");
+                       });
+      if (it == spec.loads.cend() ||
+          event.parameter != QStringLiteral("activePowerW"))
+        throw std::invalid_argument(
+            "DC EMT load steps require a PQ load and activePowerW field.");
+      const auto index =
+          static_cast<std::size_t>(std::distance(spec.loads.cbegin(), it));
+      const auto bus = busIndex(spec, it->bus);
+      const Real nominalVoltage = spec.buses[bus].nominalVoltage > 0.0
+                                      ? spec.buses[bus].nominalVoltage
+                                      : spec.voltage;
+      if (index >= loads.size() || !loads[index])
+        throw std::logic_error(
+            "Validated DC EMT load step has no assembled PQ load.");
+      simulation.addEvent(std::make_shared<LoadPowerEvent>(
+          event.time, loads[index], nominalVoltage, event.value));
+      continue;
+    }
     if (event.type == QStringLiteral("setpoint")) {
       if (event.target == spec.sourceId &&
           event.parameter == QStringLiteral("voltageV")) {

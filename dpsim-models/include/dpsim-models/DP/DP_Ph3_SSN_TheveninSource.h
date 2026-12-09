@@ -22,6 +22,9 @@ public:
   SimPowerComp<Complex>::Ptr clone(String copySuffix) override;
   void setParameters(Complex phaseAPeakEnvelope, Real frequencyHz,
                      Real resistanceOhm);
+  /// Set the solved phase-A RMS current injected by the PF reference source.
+  /// This offsets the internal EMF so the SSN boundary preserves the PF point.
+  void setPowerFlowInitialCurrent(Complex phaseARmsCurrent);
   void initializeFromNodesAndTerminals(Real frequency) override;
 
 protected:
@@ -31,6 +34,7 @@ private:
   Complex mSourceVoltage = Complex(0.0, 0.0);
   Real mFrequency = 0.0;
   Real mResistance = 0.0;
+  Complex mPowerFlowInitialCurrent = Complex(0.0, 0.0);
   Bool mConfigured = false;
 };
 

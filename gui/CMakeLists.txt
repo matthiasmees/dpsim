@@ -448,6 +448,10 @@ qt_add_qml_module(dpsim-gui
 		assets/symbols.json
 		assets/ac_source_horizontal.svg
 		assets/ac_source_vertical.svg
+		assets/dc_voltage_source_horizontal.svg
+		assets/dc_voltage_source_vertical.svg
+		assets/dc_current_source_horizontal.svg
+		assets/dc_current_source_vertical.svg
 		assets/busbar_horizontal.svg
 		assets/busbar_vertical.svg
 		assets/capacitor_horizontal.svg

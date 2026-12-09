@@ -298,7 +298,7 @@ public:
   Q_INVOKABLE void clearError();
   Q_INVOKABLE int addCanvasEvent(const QString &type);
   Q_INVOKABLE bool canvasEventsSupported() const;
-  Q_INVOKABLE void updateCanvasEvent(int index, const QString &key,
+  Q_INVOKABLE bool updateCanvasEvent(int index, const QString &key,
                                      const QVariant &value);
   Q_INVOKABLE void removeCanvasEvent(int index);
   Q_INVOKABLE QVariantList canvasEventTargets(const QString &type) const;

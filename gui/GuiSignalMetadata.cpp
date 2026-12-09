@@ -5,11 +5,13 @@ namespace GuiSignalMetadata {
 
 QString unitForSignal(const QString &name, const QString &mode) {
   if (!mode.isEmpty() && name == QStringLiteral("voltage"))
-    return mode == QStringLiteral("EMT") ? QStringLiteral("V")
-                                         : QStringLiteral("V rms");
+    return mode == QStringLiteral("EMT") || mode.endsWith(QStringLiteral("-DC"))
+               ? QStringLiteral("V")
+               : QStringLiteral("V rms");
   if (!mode.isEmpty() && name == QStringLiteral("current"))
-    return mode == QStringLiteral("EMT") ? QStringLiteral("A")
-                                         : QStringLiteral("A rms");
+    return mode == QStringLiteral("EMT") || mode.endsWith(QStringLiteral("-DC"))
+               ? QStringLiteral("A")
+               : QStringLiteral("A rms");
   if (!mode.isEmpty() && name == QStringLiteral("activePower"))
     return QStringLiteral("MW");
   if (!mode.isEmpty() && name == QStringLiteral("reactivePower"))

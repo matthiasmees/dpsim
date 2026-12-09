@@ -1,6 +1,17 @@
 # GUI focused/unit tests and behavior verifiers.
 
 if(DPSIM_GUI_ENABLE_QML_TESTS)
+	add_executable(dpsim-gui-gfl-parameter-scaling-tests
+		GflParameterScalingTests.cpp
+		GflParameterScaling.h)
+	target_link_libraries(dpsim-gui-gfl-parameter-scaling-tests PRIVATE
+			Qt6::Core Qt6::Test)
+	target_compile_features(dpsim-gui-gfl-parameter-scaling-tests PRIVATE
+		cxx_std_17)
+	add_test(NAME dpsim-gui-gfl-parameter-scaling
+			COMMAND $<TARGET_FILE:dpsim-gui-gfl-parameter-scaling-tests>)
+	set_tests_properties(dpsim-gui-gfl-parameter-scaling PROPERTIES TIMEOUT 30)
+
 	add_executable(dpsim-gui-gfm-parameter-scaling-tests
 		GfmParameterScalingTests.cpp
 		GfmParameterScaling.h

@@ -2,6 +2,7 @@
 
 #include "DpsimNetworkDcDpRunner.h"
 
+#include "ComponentModelRegistry.h"
 #include "DpsimNetworkResultReader.h"
 #include "GuiPaths.h"
 
@@ -47,6 +48,24 @@ private:
   Real mActivePower;
 };
 
+class LoadPowerEvent final : public DPsim::Event {
+public:
+  LoadPowerEvent(Real time,
+                 std::shared_ptr<DP::DC::SSN::ConstantPowerLoad> load,
+                 Real nominalVoltage, Real activePower)
+      : Event(time), mLoad(std::move(load)), mNominalVoltage(nominalVoltage),
+        mActivePower(activePower) {}
+
+  void execute() override {
+    mLoad->setParameters(mActivePower, mNominalVoltage);
+  }
+
+private:
+  std::shared_ptr<DP::DC::SSN::ConstantPowerLoad> mLoad;
+  Real mNominalVoltage;
+  Real mActivePower;
+};
+
 class TheveninVoltageEvent final : public DPsim::Event {
 public:
   TheveninVoltageEvent(Real time,
@@ -62,31 +81,41 @@ private:
 };
 
 void validate(const CaseSpec &spec) {
-  if (spec.sourceKind != QStringLiteral("network-injection"))
+  if (componentModelForDomain(spec.sourceKind, QStringLiteral("DP-DC")) !=
+      QStringLiteral("DP::DC::SSN::TheveninSource"))
     throw std::invalid_argument(
-        "DP DC currently requires a registered SSN Thevenin source.");
+        "DP DC requires a source registered to the SSN Thevenin model.");
   if (!spec.generators.empty() ||
-      std::any_of(spec.events.cbegin(), spec.events.cend(),
-                  [&spec](const EventSpec &event) {
-                    if (event.type == QStringLiteral("switch"))
-                      return false;
-                    if (event.type != QStringLiteral("setpoint"))
-                      return true;
-                    if (event.target == spec.sourceId &&
-                        event.parameter == QStringLiteral("voltageV"))
-                      return false;
-                    if (event.parameter != QStringLiteral("activePowerW"))
-                      return true;
-                    return std::none_of(
-                        spec.currentSources.cbegin(),
-                        spec.currentSources.cend(),
-                        [&event](const CurrentSourceSpec &source) {
-                          return source.id == event.target && source.controlled;
-                        });
-                  }))
+      std::any_of(
+          spec.events.cbegin(), spec.events.cend(),
+          [&spec](const EventSpec &event) {
+            if (event.type == QStringLiteral("switch"))
+              return false;
+            if (event.type == QStringLiteral("load-step"))
+              return event.parameter != QStringLiteral("activePowerW") ||
+                     std::none_of(spec.loads.cbegin(), spec.loads.cend(),
+                                  [&event](const LoadSpec &load) {
+                                    return load.id == event.target &&
+                                           load.modelKind ==
+                                               QStringLiteral("pq-load");
+                                  });
+            if (event.type != QStringLiteral("setpoint"))
+              return true;
+            if (event.target == spec.sourceId &&
+                event.parameter == QStringLiteral("voltageV"))
+              return false;
+            if (event.parameter != QStringLiteral("activePowerW"))
+              return true;
+            return std::none_of(
+                spec.currentSources.cbegin(), spec.currentSources.cend(),
+                [&event](const CurrentSourceSpec &source) {
+                  return source.id == event.target && source.controlled;
+                });
+          }))
     throw std::invalid_argument(
         "DP DC currently supports a Thevenin source, PiLines, PQ loads, "
-        "current sources, resistors, capacitors, inductors, switches, and "
+        "current sources, PQ-load steps, resistors, capacitors, inductors, "
+        "switches, and "
         "conductance shunts, and two-winding DC transformers; generators "
         "and unsupported events are not available yet.");
   for (const auto &load : spec.loads)
@@ -298,6 +327,30 @@ QVariantMap run(const CaseSpec &spec, const QString &logDir,
   simulation.setFinalTime(duration);
   simulation.addLogger(logger);
   for (const auto &event : spec.events) {
+    if (event.type == QStringLiteral("load-step")) {
+      const auto it =
+          std::find_if(spec.loads.cbegin(), spec.loads.cend(),
+                       [&event](const LoadSpec &load) {
+                         return load.id == event.target &&
+                                load.modelKind == QStringLiteral("pq-load");
+                       });
+      if (it == spec.loads.cend() ||
+          event.parameter != QStringLiteral("activePowerW"))
+        throw std::invalid_argument(
+            "DP DC load steps require a PQ load and activePowerW field.");
+      const auto index =
+          static_cast<std::size_t>(std::distance(spec.loads.cbegin(), it));
+      const auto bus = busIndex(spec, it->bus);
+      const Real nominalVoltage = spec.buses[bus].nominalVoltage > 0.0
+                                      ? spec.buses[bus].nominalVoltage
+                                      : spec.voltage;
+      if (index >= loads.size() || !loads[index])
+        throw std::logic_error(
+            "Validated DP DC load step has no assembled PQ load.");
+      simulation.addEvent(std::make_shared<LoadPowerEvent>(
+          event.time, loads[index], nominalVoltage, event.value));
+      continue;
+    }
     if (event.type == QStringLiteral("setpoint")) {
       if (event.target == spec.sourceId &&
           event.parameter == QStringLiteral("voltageV")) {

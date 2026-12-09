@@ -134,7 +134,7 @@ Item {
 		title: "Save changes?"
 		modal: true
 		closePolicy: Popup.NoAutoClose
-		anchors.centerIn: parent
+		anchors.centerIn: Overlay.overlay
 		width: Math.min(420, applicationWindow.width - 40)
 		standardButtons: Dialog.NoButton
 		contentItem: ColumnLayout {
@@ -180,7 +180,7 @@ Item {
 		title: "Recover unsaved work?"
 		modal: true
 		closePolicy: Popup.NoAutoClose
-		anchors.centerIn: parent
+		anchors.centerIn: Overlay.overlay
 		width: Math.min(440, applicationWindow.width - 40)
 		standardButtons: Dialog.NoButton
 		contentItem: ColumnLayout {

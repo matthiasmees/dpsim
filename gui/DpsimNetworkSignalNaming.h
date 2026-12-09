@@ -9,6 +9,7 @@
 
 namespace GuiNetworkResults {
 
+QString busDisplayName(const GuiNetworkCase::CaseSpec &spec, const QString &id);
 QString componentDisplayName(const GuiNetworkCase::CaseSpec &spec,
                              const QString &id);
 QString humanReadableSignalName(const QString &rawName,
@@ -22,8 +23,7 @@ public:
   explicit SignalNameIndex(const GuiNetworkCase::CaseSpec &spec);
 
   QString componentDisplayName(const QString &id) const;
-  QString humanReadableSignalName(const QString &rawName,
-                                  bool magnitude) const;
+  QString humanReadableSignalName(const QString &rawName, bool magnitude) const;
 
 private:
   QString m_sourceId;

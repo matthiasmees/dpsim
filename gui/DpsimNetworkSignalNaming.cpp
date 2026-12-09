@@ -11,14 +11,29 @@ QString busDisplayName(const CaseSpec &spec, const QString &id) {
   const auto bus =
       std::find_if(spec.buses.cbegin(), spec.buses.cend(),
                    [&id](const BusSpec &entry) { return entry.id == id; });
-  return bus == spec.buses.cend()
-             ? id
-             : (bus->name.isEmpty() ? QStringLiteral("Bus") : bus->name);
+  if (bus == spec.buses.cend())
+    return id;
+  const QString name = bus->name.isEmpty() ? QStringLiteral("Bus") : bus->name;
+  const qsizetype duplicateCount = std::count_if(
+      spec.buses.cbegin(), spec.buses.cend(), [&name](const BusSpec &entry) {
+        return (entry.name.isEmpty() ? QStringLiteral("Bus") : entry.name) ==
+               name;
+      });
+  if (duplicateCount < 2)
+    return name;
+
+  const auto busIndex = std::distance(spec.buses.cbegin(), bus);
+  const QString shortId =
+      id.startsWith(QLatin1Char('_')) ? id.mid(1, 8) : id.left(8);
+  return QStringLiteral("%1 [Bus %2 · %3]")
+      .arg(name)
+      .arg(busIndex + 1)
+      .arg(shortId);
 }
 
 QString componentDisplayName(const CaseSpec &spec, const QString &id) {
   if (id == spec.sourceId)
-    return spec.sourceName.isEmpty() ? QStringLiteral("Grid source")
+    return spec.sourceName.isEmpty() ? QStringLiteral("Network injection")
                                      : spec.sourceName;
   for (std::size_t i = 0; i < spec.lines.size(); ++i) {
     const auto &line = spec.lines[i];
@@ -113,12 +128,16 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
   if (name.endsWith(QStringLiteral(".re")) ||
       name.endsWith(QStringLiteral(".im")))
     name.chop(3);
+  if (name == QStringLiteral("i_") + spec.sourceId)
+    return QStringLiteral("Current from %1")
+        .arg(spec.sourceName.isEmpty() ? QStringLiteral("Voltage source")
+                                       : spec.sourceName);
   static const QStringList phases{QStringLiteral("A"), QStringLiteral("B"),
                                   QStringLiteral("C")};
   for (int phase = 0; phase < phases.size(); ++phase) {
     const QString suffix = QStringLiteral("_%1").arg(phase);
     if (name == QStringLiteral("i_") + spec.sourceId + suffix)
-      return QStringLiteral("Current from Grid source · phase %1%2")
+      return QStringLiteral("Current from Network injection · phase %1%2")
           .arg(phases[phase],
                magnitude ? QStringLiteral(" magnitude") : QString{});
     if (name == QStringLiteral("voltage") + suffix ||
@@ -330,9 +349,7 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
     : m_sourceId(spec.sourceId), m_sourceName(spec.sourceName) {
   QHash<QString, QString> buses;
   for (const auto &bus : spec.buses) {
-    const QString display =
-        bus.name.isEmpty() ? QStringLiteral("Bus") : bus.name;
-    buses.insert(bus.id, display);
+    buses.insert(bus.id, busDisplayName(spec, bus.id));
   }
   const auto busName = [&buses](const QString &id) {
     return buses.value(id, id);
@@ -358,7 +375,7 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
   };
 
   addComponent(spec.sourceId, spec.sourceName.isEmpty()
-                                  ? QStringLiteral("Grid source")
+                                  ? QStringLiteral("Network injection")
                                   : spec.sourceName);
   for (const auto &bus : spec.buses) {
     const QString display = busName(bus.id);
@@ -546,7 +563,7 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
 
 QString SignalNameIndex::componentDisplayName(const QString &id) const {
   if (id == m_sourceId)
-    return m_sourceName.isEmpty() ? QStringLiteral("Grid source")
+    return m_sourceName.isEmpty() ? QStringLiteral("Network injection")
                                   : m_sourceName;
   return m_componentNames.value(id, id);
 }

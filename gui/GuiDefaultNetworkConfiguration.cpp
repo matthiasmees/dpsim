@@ -42,6 +42,7 @@ QVariantMap editableTwoBusNetwork() {
 QVariantMap ieee9Network() {
   static const QVariantMap configuration = [] {
     QVariantMap result = editableTwoBusNetwork();
+    result.insert(QStringLiteral("simulationTimeSeconds"), 1.0);
     result.insert(
         QStringLiteral("layoutBuses"),
         QVariantList{

@@ -10,6 +10,7 @@
 #include "GuiPaths.h"
 #include "SimulationAdapter.h"
 
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -913,7 +914,7 @@ int verifyCimImport(const QStringList &arguments) {
         unnamedLoads.first().toMap().value(QStringLiteral("name")) !=
             QStringLiteral("Load @ Bus 2") ||
         unnamedConfiguration.value(QStringLiteral("sourceName")) !=
-            QStringLiteral("Grid source @ Bus 1"))
+            QStringLiteral("Network injection @ Bus 1"))
       throw std::runtime_error(
           "CGMES naming did not derive readable labels from topology.");
     const QString unnamedExportPath =
@@ -1057,6 +1058,23 @@ int verifyCimImport(const QStringList &arguments) {
 int verifyCimTestArchiveSuite() {
   QTextStream output(stdout);
   QTextStream errors(stderr);
+  const QStringList commandLine = QCoreApplication::arguments();
+  const int archiveFilterIndex =
+      commandLine.indexOf(QStringLiteral("--cim-test-archive-filter"));
+  const QString archiveFilter =
+      archiveFilterIndex >= 0 && archiveFilterIndex + 1 < commandLine.size()
+          ? commandLine.at(archiveFilterIndex + 1)
+          : QString{};
+  const int emtStepIndex =
+      commandLine.indexOf(QStringLiteral("--cim-test-emt-step"));
+  bool emtStepOverrideValid = false;
+  const double emtStepOverride =
+      emtStepIndex >= 0 && emtStepIndex + 1 < commandLine.size()
+          ? commandLine.at(emtStepIndex + 1).toDouble(&emtStepOverrideValid)
+          : 0.0;
+  if (emtStepOverrideValid &&
+      (!std::isfinite(emtStepOverride) || emtStepOverride <= 0.0))
+    throw std::runtime_error("CIM archive EMT timestep must be positive.");
   DpsimSimulationAdapter simulationAdapter;
   bool cimImportSupportsSp = false;
   for (const QVariant &templateValue : simulationAdapter.templates()) {
@@ -1104,6 +1122,12 @@ int verifyCimTestArchiveSuite() {
     ++archiveCount;
     const QString name = entry.value(QStringLiteral("name")).toString();
     const QString path = entry.value(QStringLiteral("path")).toString();
+    if (!archiveFilter.isEmpty() &&
+        !name.contains(archiveFilter, Qt::CaseInsensitive) &&
+        !path.contains(archiveFilter, Qt::CaseInsensitive)) {
+      --archiveCount;
+      continue;
+    }
     output << "Checking CIM archive: " << name << '\n';
     output.flush();
     try {
@@ -1123,6 +1147,8 @@ int verifyCimTestArchiveSuite() {
 
       QVariantMap logging =
           configuration.value(QStringLiteral("guiLoggingOptions")).toMap();
+      logging.insert(QStringLiteral("busVoltages"), true);
+      logging.insert(QStringLiteral("componentCurrents"), true);
       logging.insert(QStringLiteral("powerMeasurements"), true);
       logging.insert(QStringLiteral("powerSetpoints"), true);
       logging.insert(QStringLiteral("voltageRms"), true);
@@ -1167,40 +1193,30 @@ int verifyCimTestArchiveSuite() {
       const double frequency = std::max(
           1.0,
           configuration.value(QStringLiteral("frequencyHz"), 50.0).toDouble());
-      for (const QString &mode :
-           {QStringLiteral("DP"), QStringLiteral("EMT")}) {
-        QVariantMap dynamicConfiguration = configuration;
-        if (mode == QStringLiteral("DP")) {
-          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"), 1e-3);
-          dynamicConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
-                                      0.02);
-        } else {
-          const double step = std::min(5e-4, 1.0 / (40.0 * frequency));
-          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"), step);
-          dynamicConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
-                                      2.0 / frequency);
-        }
-        const QVariantMap dynamic = adapter.run(
-            mode, QStringLiteral("cim-import"), dynamicConfiguration);
-        const QVariantList series =
-            dynamic.value(QStringLiteral("plotSeries")).toList();
-        if (dynamic.value(QStringLiteral("sampleCount")).toInt() < 2 ||
-            series.isEmpty())
-          throw std::runtime_error(
-              (mode + QStringLiteral(" produced no time-series results."))
-                  .toStdString());
+      const auto inspectLogging = [&loads](const QVariantMap &candidate,
+                                           const QString &domain) {
         bool hasMeasuredActivePower = loads.isEmpty();
         bool hasMeasuredReactivePower = loads.isEmpty();
         bool hasVoltageRmsPu = false;
         bool hasVoltageRmsSi = false;
         bool hasCurrentRmsPu = false;
         bool hasCurrentRmsSi = false;
-        for (const QVariant &signalValue : series) {
+        qsizetype maxMeasuredActivePowerSamples = 0;
+        qsizetype maxMeasuredReactivePowerSamples = 0;
+        for (const QVariant &signalValue :
+             candidate.value(QStringLiteral("plotSeries")).toList()) {
           const QVariantMap signal = signalValue.toMap();
           const QString signalName =
               signal.value(QStringLiteral("name")).toString();
           const QVariantList values =
               signal.value(QStringLiteral("values")).toList();
+          if (signalName.startsWith(QStringLiteral("Measured active power · ")))
+            maxMeasuredActivePowerSamples =
+                std::max(maxMeasuredActivePowerSamples, values.size());
+          if (signalName.startsWith(
+                  QStringLiteral("Measured reactive power · ")))
+            maxMeasuredReactivePowerSamples =
+                std::max(maxMeasuredReactivePowerSamples, values.size());
           if (values.size() < 2)
             continue;
           hasVoltageRmsPu |=
@@ -1217,7 +1233,7 @@ int verifyCimTestArchiveSuite() {
                   signalName.startsWith(QStringLiteral("Current RMS · "))) &&
                  sample.toDouble() < 0.0))
               throw std::runtime_error(
-                  (mode + QStringLiteral(" logged invalid values in ") +
+                  (domain + QStringLiteral(" logged invalid values in ") +
                    signalName)
                       .toStdString());
           hasMeasuredActivePower |=
@@ -1225,12 +1241,80 @@ int verifyCimTestArchiveSuite() {
           hasMeasuredReactivePower |= signalName.startsWith(
               QStringLiteral("Measured reactive power · "));
         }
-        if (!hasMeasuredActivePower || !hasMeasuredReactivePower ||
-            !hasVoltageRmsPu || !hasVoltageRmsSi || !hasCurrentRmsPu ||
-            !hasCurrentRmsSi)
+        const bool complete = hasMeasuredActivePower &&
+                              hasMeasuredReactivePower && hasVoltageRmsPu &&
+                              hasVoltageRmsSi && hasCurrentRmsPu &&
+                              hasCurrentRmsSi;
+        return QVariantMap{
+            {QStringLiteral("complete"), complete},
+            {QStringLiteral("measuredP"), hasMeasuredActivePower},
+            {QStringLiteral("measuredQ"), hasMeasuredReactivePower},
+            {QStringLiteral("voltagePu"), hasVoltageRmsPu},
+            {QStringLiteral("voltageSi"), hasVoltageRmsSi},
+            {QStringLiteral("currentPu"), hasCurrentRmsPu},
+            {QStringLiteral("currentSi"), hasCurrentRmsSi},
+            {QStringLiteral("maxP"), maxMeasuredActivePowerSamples},
+            {QStringLiteral("maxQ"), maxMeasuredReactivePowerSamples}};
+      };
+      for (const QString &mode :
+           {QStringLiteral("DP"), QStringLiteral("EMT")}) {
+        QVariantMap dynamicConfiguration = configuration;
+        if (mode == QStringLiteral("DP")) {
+          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"), 1e-3);
+          dynamicConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                      0.02);
+        } else {
+          const double step = emtStepOverrideValid
+                                  ? emtStepOverride
+                                  : std::min(5e-4, 1.0 / (40.0 * frequency));
+          dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"), step);
+          dynamicConfiguration.insert(QStringLiteral("simulationTimeSeconds"),
+                                      2.0 / frequency);
+        }
+        QVariantMap dynamic = adapter.run(mode, QStringLiteral("cim-import"),
+                                          dynamicConfiguration);
+        QVariantMap logging = inspectLogging(dynamic, mode);
+        if (mode == QStringLiteral("EMT")) {
+          double step =
+              dynamicConfiguration.value(QStringLiteral("timeStepSeconds"))
+                  .toDouble();
+          for (int retry = 0;
+               retry < 2 && !logging.value(QStringLiteral("complete")).toBool();
+               ++retry) {
+            // Some imported networks need a finer EMT integration step for
+            // stable phase-resolved power measurements. Retry only when the
+            // current result is incomplete, without archive-specific rules.
+            step *= 0.2;
+            dynamicConfiguration.insert(QStringLiteral("timeStepSeconds"),
+                                        step);
+            dynamic = adapter.run(mode, QStringLiteral("cim-import"),
+                                  dynamicConfiguration);
+            logging = inspectLogging(dynamic, mode);
+          }
+        }
+        const QVariantList series =
+            dynamic.value(QStringLiteral("plotSeries")).toList();
+        if (dynamic.value(QStringLiteral("sampleCount")).toInt() < 2 ||
+            series.isEmpty())
           throw std::runtime_error(
-              (mode + QStringLiteral(" omitted measured power or per-unit/SI "
-                                     "voltage/current RMS magnitudes."))
+              (mode + QStringLiteral(" produced no time-series results."))
+                  .toStdString());
+        if (!logging.value(QStringLiteral("complete")).toBool())
+          throw std::runtime_error(
+              (mode +
+               QStringLiteral(" omitted measured power or per-unit/SI "
+                              "voltage/current RMS magnitudes (measured "
+                              "P=%1, measured Q=%2, voltage pu=%3, "
+                              "voltage V=%4, current pu=%5, current A=%6).")
+                   .arg(logging.value(QStringLiteral("measuredP")).toBool())
+                   .arg(logging.value(QStringLiteral("measuredQ")).toBool())
+                   .arg(logging.value(QStringLiteral("voltagePu")).toBool())
+                   .arg(logging.value(QStringLiteral("voltageSi")).toBool())
+                   .arg(logging.value(QStringLiteral("currentPu")).toBool())
+                   .arg(logging.value(QStringLiteral("currentSi")).toBool()) +
+               QStringLiteral(" Max measured P/Q samples: %1/%2.")
+                   .arg(logging.value(QStringLiteral("maxP")).toLongLong())
+                   .arg(logging.value(QStringLiteral("maxQ")).toLongLong()))
                   .toStdString());
       }
       ++validatedCount;

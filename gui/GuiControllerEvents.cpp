@@ -30,11 +30,17 @@ QVariantList GuiController::canvasEventTargets(const QString &type) const {
                                     m_model.configuration, type);
 }
 
-void GuiController::updateCanvasEvent(int index, const QString &key,
+bool GuiController::updateCanvasEvent(int index, const QString &key,
                                       const QVariant &value) {
   if (!CanvasEventEditor::update(m_model.configuration, index, key, value))
-    return;
-  emit configurationChanged();
+    return false;
+  // Event-time editing is local to the scheduled-event field. Re-emitting
+  // configurationChanged here rebuilds the ListView delegate while a user is
+  // still editing the text, which drops focus and can restore the old time.
+  // The committed value is already in the model used by Save and Run.
+  if (key != QStringLiteral("timeSeconds"))
+    emit configurationChanged();
+  return true;
 }
 
 void GuiController::removeCanvasEvent(int index) {

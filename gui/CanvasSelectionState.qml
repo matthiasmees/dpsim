@@ -356,7 +356,7 @@ QtObject {
 				removable = i === buses.length - 1
 			else
 				removable = controller.templateId === "emt3-canvas"
-					? buses.length > 2
+					? true
 					: buses.length > 2 && selectedBusId !== config.sourceBus
 			break
 		}

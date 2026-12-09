@@ -458,12 +458,10 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
                            QStringLiteral("td0SubtransientSeconds"));
     insertDynamicParameter(parameters, fields, QStringLiteral("tppqo"),
                            QStringLiteral("tq0SubtransientSeconds"));
-    if (parameters.contains(QStringLiteral("xdSubtransientPu")) &&
-        parameters.contains(QStringLiteral("xqSubtransientPu")) &&
-        parameters.contains(QStringLiteral("td0SubtransientSeconds")) &&
-        parameters.contains(QStringLiteral("tq0SubtransientSeconds")))
-      parameters.insert(QStringLiteral("modelKind"),
-                        QStringLiteral("ssn-synchronous-generator-full-order"));
+    // Imported synchronous machines always use the palette's runnable
+    // 4th-order SSN generator. Keep the CGMES subtransient parameters above as
+    // import metadata for future model support, but do not silently route a
+    // CIM network through the hidden, currently non-runnable full-order model.
     if (!parameters.isEmpty())
       synchronousMachineParameters.insert(machineId, parameters);
   }
@@ -931,7 +929,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     sourceMachineMrid = slack->mrid;
     sourceMachineOriginalName = names.value(slack->id);
     sourceMachineName = slack->name.isEmpty()
-                            ? QStringLiteral("Grid source @ %1")
+                            ? QStringLiteral("Network injection @ %1")
                                   .arg(busDisplayNames.value(slack->bus))
                             : slack->name;
     sourceVoltageKv = slack->voltage / 1000.0;
@@ -1118,7 +1116,7 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       {QStringLiteral("cgmesCompatibilityWarnings"),
        profileAssessment.warnings},
       {QStringLiteral("cgmesProfileAssessment"), profileAssessment.status()},
-      {QStringLiteral("simulationTimeSeconds"), 0.02},
+      {QStringLiteral("simulationTimeSeconds"), 1.0},
       {QStringLiteral("timeStepSeconds"), 50e-6},
       {QStringLiteral("plotBus"), sourceBus},
       {QStringLiteral("plotLine"),

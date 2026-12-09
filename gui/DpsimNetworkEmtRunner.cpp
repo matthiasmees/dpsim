@@ -3,6 +3,7 @@
 #include "DpsimNetworkEmtRunner.h"
 #include "ComponentModelRegistry.h"
 #include "DpsimNetworkEventScheduling.h"
+#include "GflParameterScaling.h"
 #include "GfmParameterScaling.h"
 #include "GuiPaths.h"
 
@@ -92,6 +93,8 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       GuiNetworkSimulation::CurrentSourcePowerReferences<
           EMT::Ph3::SSN::CurrentSource>;
   std::vector<std::shared_ptr<CurrentSourceReference>> currentSourceReferences;
+  std::vector<std::pair<QString, std::shared_ptr<EMT::Ph3::SSN::CurrentSource>>>
+      cimConverterEquivalentSources;
   if (usesNetworkInjection) {
     auto ssnNetworkSource = EMT::Ph3::SSN::TheveninSource::make(
         spec.sourceId.toStdString(), Logger::Level::off);
@@ -100,6 +103,15 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
             ->singleVoltage();
     ssnNetworkSource->setParameters(RMS3PH_TO_PEAK1PH * sourceBusVoltage,
                                     spec.frequency, spec.sourceResistance);
+    if (!powerFlowModel.networkInjection)
+      throw std::runtime_error(
+          "Power-flow initialization did not retain the network injection.");
+    const Complex sourcePower(
+        **powerFlowModel.networkInjection->mActivePowerInjection,
+        **powerFlowModel.networkInjection->mReactivePowerInjection);
+    const Complex phaseCurrentRms =
+        std::conj(sourcePower / (std::sqrt(3.0) * sourceBusVoltage));
+    ssnNetworkSource->setPowerFlowInitialCurrent(phaseCurrentRms);
     ssnNetworkSource->connect(
         {EMT::SimNode::GND,
          nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
@@ -361,6 +373,42 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
 
   for (const auto &generator : spec.generators) {
     const auto bus = nodes[GuiNetworkCase::busIndex(spec, generator.bus)];
+    const QVariantMap &parameters = generator.modelParameters;
+    if (parameters.contains(QStringLiteral("cgmesConverterType"))) {
+      // These imported converters have no CGMES DY controller profile. A
+      // generic GFL controller invents control dynamics that are absent from
+      // the archive and can become unstable on the full-grid HVDC case. Keep
+      // the solved AC-terminal P/Q injection as a balanced SSN current-source
+      // equivalent until the corresponding converter/DC controls are modeled.
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      const Complex busVoltage =
+          pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]
+              ->singleVoltage();
+      if (std::abs(busVoltage) <= std::numeric_limits<Real>::epsilon())
+        throw std::invalid_argument(
+            "Cannot initialize imported converter on a zero-voltage bus: " +
+            generator.id.toStdString() + ".");
+      const Complex apparentPower = pfGenerator->second->getApparentPower();
+      const Complex phaseACurrentPeak =
+          -RMS_TO_PEAK *
+          std::conj(apparentPower / (std::sqrt(3.0) * busVoltage));
+      auto source = EMT::Ph3::SSN::CurrentSource::make(
+          generator.id.toStdString(), Logger::Level::off);
+      source->setParameters(phaseACurrentPeak, spec.frequency);
+      source->connect({EMT::SimNode::GND, bus});
+      components.push_back(source);
+      currentSourceReferences.push_back(
+          std::make_shared<CurrentSourceReference>(
+              generator.id.toStdString(), busVoltage, spec.frequency,
+              apparentPower.real(), apparentPower.imag(), source));
+      cimConverterEquivalentSources.emplace_back(generator.id, source);
+      continue;
+    }
     const QString emtSsnModel =
         componentModelForDomain(generator.modelKind, QStringLiteral("EMT"));
     if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFM")) {
@@ -415,32 +463,24 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
     } else if (emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFL") ||
                emtSsnModel == QStringLiteral("EMT::Ph3::SSN_GFL_Split")) {
       const QVariantMap &parameters = generator.modelParameters;
-      const auto value = [&parameters](const QString &key, Real fallback) {
-        return parameters.value(key, fallback).toDouble();
-      };
       const auto pfGenerator =
           powerFlowGenerators.find(generator.id.toStdString());
       if (pfGenerator == powerFlowGenerators.end())
         throw std::runtime_error(
             "Power-flow initialization did not create a solved model for " +
             generator.id.toStdString() + ".");
+      const GflParameters gfl = scaleGflParameters(
+          parameters, GuiNetworkCase::nominalVoltageForBus(spec, generator.bus),
+          generator.ratedPower, spec.frequency);
       const auto configure = [&](auto &component) {
         component->setParameters(
-            value(QStringLiteral("filterInductanceH"), 2e-3),
-            value(QStringLiteral("filterCapacitanceF"), 10e-6),
-            value(QStringLiteral("filterResistanceOhm"), 0.2),
-            value(QStringLiteral("couplingResistanceOhm"), 0.2),
-            2.0 * std::acos(-1.0) * spec.frequency,
-            value(QStringLiteral("pllKp"), 0.1),
-            value(QStringLiteral("pllKi"), 10.0),
-            value(QStringLiteral("powerFilterCutoffHz"), 20.0) * 2.0 *
-                std::acos(-1.0),
+            gfl.filterInductanceH, gfl.filterCapacitanceF,
+            gfl.filterResistanceOhm, gfl.couplingResistanceOhm,
+            2.0 * std::acos(-1.0) * spec.frequency, gfl.pllKp, gfl.pllKi,
+            gfl.powerFilterCutoffHz * 2.0 * std::acos(-1.0),
             generator.activePower,
-            pfGenerator->second->getApparentPower().imag(),
-            value(QStringLiteral("powerKp"), 1e-3),
-            value(QStringLiteral("powerKi"), 0.1),
-            value(QStringLiteral("currentKp"), 0.2),
-            value(QStringLiteral("currentKi"), 100.0));
+            pfGenerator->second->getApparentPower().imag(), gfl.powerKp,
+            gfl.powerKi, gfl.currentKp, gfl.currentKi);
         component->connect({EMT::SimNode::GND, bus});
         components.push_back(component);
       };
@@ -667,6 +707,11 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
       logger->logAttribute("frequency_" + gfl->name(),
                            gfl->attribute("frequency_hz"));
     }
+  }
+  if (spec.logComponentCurrents) {
+    for (const auto &[id, source] : cimConverterEquivalentSources)
+      logger->logAttribute("i_" + id.toStdString(),
+                           source->attribute("i_intf"));
   }
   for (const auto &converter : stateSpaceGridFollowingConverters) {
     if (spec.logPowerMeasurements) {

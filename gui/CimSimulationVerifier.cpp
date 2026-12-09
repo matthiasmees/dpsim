@@ -2,6 +2,7 @@
 
 #include "CimSimulationVerifier.h"
 
+#include "DpsimNetworkSignalNaming.h"
 #include "GuiController.h"
 #include "GuiPaths.h"
 #include "SimulationAdapter.h"
@@ -210,6 +211,22 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         if (controller.layouting())
           throw std::runtime_error("CIM topology layout timed out.");
       }
+      const int durationOption =
+          arguments.indexOf(QStringLiteral("--simulation-time-seconds"));
+      if (durationOption >= 0) {
+        bool durationOk = false;
+        const double duration =
+            durationOption + 1 < arguments.size()
+                ? arguments.at(durationOption + 1).toDouble(&durationOk)
+                : 0.0;
+        if (!durationOk || !std::isfinite(duration) || duration <= 0.0 ||
+            duration > 60.0)
+          throw std::runtime_error(
+              "--simulation-time-seconds must be a finite value between 0 and "
+              "60 seconds.");
+        controller.setConfigurationValue(
+            QStringLiteral("simulationTimeSeconds"), duration);
+      }
       controller.setMode(mode);
       QEventLoop simulationLoop;
       QTimer simulationTimeout;
@@ -353,6 +370,8 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             pfReference.value(QStringLiteral("voltageAngleDeg")).toList();
         const QVariantList buses =
             importedConfiguration.value(QStringLiteral("buses")).toList();
+        const GuiNetworkCase::CaseSpec caseSpec =
+            GuiNetworkCase::parse(importedConfiguration);
         const QVariantList timeline =
             result.value(QStringLiteral("time")).toList();
         const QVariantList plotSignals =
@@ -392,10 +411,8 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         constexpr double twoPi = 2.0 * 3.14159265358979323846;
         for (qsizetype busIndex = 0; busIndex < buses.size(); ++busIndex) {
           const QVariantMap bus = buses.at(busIndex).toMap();
-          const QString busName = bus.value(QStringLiteral("displayName"),
-                                            bus.value(QStringLiteral("name")))
-                                      .toString()
-                                      .trimmed();
+          const QString busName = GuiNetworkResults::busDisplayName(
+              caseSpec, bus.value(QStringLiteral("id")).toString());
           const double nominalVoltage =
               bus.value(QStringLiteral("nominalVoltageV")).toDouble();
           const double pfVoltagePu = pfVoltages.at(busIndex).toDouble();
@@ -413,15 +430,7 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
               // DP stores one complex phasor per phase. Its user-facing
               // voltage magnitude is the combined three-phase RMS signal,
               // rather than a separately selectable phase-A/B/C trace.
-              qsizetype start = busName.size();
-              while (start > 0 && busName.at(start - 1).isDigit())
-                --start;
-              bool nodeNumberOk = false;
-              const int trailingNodeNumber =
-                  busName.mid(start).toInt(&nodeNumberOk);
-              const int nodeNumber = nodeNumberOk && trailingNodeNumber > 0
-                                         ? trailingNodeNumber
-                                         : static_cast<int>(busIndex + 1);
+              const int nodeNumber = static_cast<int>(busIndex + 1);
               expectedSignalName =
                   QStringLiteral("Voltage RMS · pu · Node %1").arg(nodeNumber);
             }
@@ -449,28 +458,60 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                 trace.value(QStringLiteral("times")).toList();
             const QVariantList values =
                 trace.value(QStringLiteral("values")).toList();
-            if (traceTimes.size() != timeline.size() ||
-                values.size() != timeline.size())
+            if (traceTimes.size() != values.size() || traceTimes.isEmpty() ||
+                timeline.isEmpty())
               throw std::runtime_error(
-                  ("The dynamic voltage trace length differs from the run "
-                   "timeline for " +
+                  ("The dynamic voltage trace omits samples needed for the "
+                   "initialization check for " +
                    expectedSignalName.toStdString() + ".")
                       .c_str());
-            const qsizetype measuredSamples =
-                mode == QStringLiteral("DP") ? 1 : cycleSamples;
-            double mean = 0.0;
-            for (qsizetype sample = 0; sample < measuredSamples; ++sample) {
-              const double traceTime = traceTimes.at(sample).toDouble();
-              const double runTime = timeline.at(sample).toDouble();
-              const double value = values.at(sample).toDouble();
-              if (!std::isfinite(traceTime) || !std::isfinite(value) ||
-                  std::abs(traceTime - runTime) > 1e-12)
+            qsizetype measuredSamples = 1;
+            if (mode == QStringLiteral("EMT")) {
+              measuredSamples = 0;
+              for (const QVariant &timeValue : traceTimes) {
+                bool ok = false;
+                const double time = timeValue.toDouble(&ok);
+                if (!ok || !std::isfinite(time))
+                  throw std::runtime_error(("The dynamic voltage trace "
+                                            "contains an invalid time for " +
+                                            expectedSignalName.toStdString() +
+                                            ".")
+                                               .c_str());
+                if (time <= cycleEnd + 1e-12)
+                  ++measuredSamples;
+              }
+              if (measuredSamples < 3)
                 throw std::runtime_error(
-                    ("The dynamic voltage trace is invalid or misaligned for " +
+                    ("The plotted voltage trace has too few samples in its "
+                     "first cycle for " +
+                     expectedSignalName.toStdString() + ".")
+                        .c_str());
+            }
+            double mean = 0.0;
+            qsizetype cycleIndex = 0;
+            for (qsizetype sample = 0; sample < traceTimes.size(); ++sample) {
+              if (mode == QStringLiteral("DP") && cycleIndex >= 1)
+                break;
+              const double traceTime = traceTimes.at(sample).toDouble();
+              const double value = values.at(sample).toDouble();
+              if (traceTime > cycleEnd + 1e-12)
+                break;
+              if (!std::isfinite(traceTime) || !std::isfinite(value) ||
+                  (sample > 0 &&
+                   traceTime <= traceTimes.at(sample - 1).toDouble()))
+                throw std::runtime_error(
+                    ("The dynamic voltage trace is invalid or unordered for " +
                      expectedSignalName.toStdString() + ".")
                         .c_str());
               mean += value;
+              ++cycleIndex;
             }
+            if (cycleIndex != measuredSamples)
+              throw std::runtime_error(
+                  ("The dynamic voltage trace has inconsistent first-cycle "
+                   "samples for " +
+                   expectedSignalName.toStdString() + ".")
+                      .c_str());
             double squaredAcVoltage = 0.0;
             double measuredVoltagePu = 0.0;
             if (mode == QStringLiteral("DP")) {
@@ -505,7 +546,10 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                    " differs from its PF "
                    "operating-point voltage by " +
                    std::to_string(errorPu) + " pu (maximum allowed " +
-                   std::to_string(maximumErrorPu) + " pu).")
+                   std::to_string(maximumErrorPu) +
+                   " pu; measured=" + std::to_string(measuredVoltagePu) +
+                   " pu, PF=" + std::to_string(pfVoltagePu) +
+                   " pu, bus=" + busName.toStdString() + ").")
                       .c_str());
             maxInitialVoltagePuError =
                 std::max(maxInitialVoltagePuError, errorPu);
@@ -530,8 +574,8 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                   angleTrace.value(QStringLiteral("values")).toList();
               if (angleTrace.value(QStringLiteral("unit")).toString() !=
                       QStringLiteral("deg") ||
-                  angleTimes.size() != timeline.size() ||
-                  angleValues.size() != timeline.size() ||
+                  angleTimes.size() != angleValues.size() ||
+                  angleTimes.isEmpty() ||
                   std::abs(angleTimes.first().toDouble()) > 1e-12 ||
                   std::abs(angleTimes.first().toDouble() -
                            timeline.first().toDouble()) > 1e-12 ||
@@ -551,7 +595,7 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
               double sineCoefficient = 0.0;
               qsizetype phasorSamples = 0;
               for (qsizetype sample = 0; sample < measuredSamples; ++sample) {
-                const double time = timeline.at(sample).toDouble();
+                const double time = traceTimes.at(sample).toDouble();
                 if (time >= cycleEnd - 1e-12)
                   break;
                 const double angle = twoPi * frequency * time;
@@ -1168,16 +1212,82 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             controller.configuration()
                 .value(QStringLiteral("simulationTimeSeconds"))
                 .toDouble();
-        const auto timesMatchTimeline = [&timeline](const QVariantList &times) {
-          if (times.size() != timeline.size())
+        const auto sampleTimesValid = [&expectedDuration](
+                                          const QVariantList &times) {
+          if (times.size() < 3 || std::abs(times.first().toDouble()) > 1e-12 ||
+              times.last().toDouble() > expectedDuration + 1e-9)
             return false;
-          for (qsizetype i = 0; i < times.size(); ++i)
-            if (!std::isfinite(times.at(i).toDouble()) ||
-                std::abs(times.at(i).toDouble() - timeline.at(i).toDouble()) >
-                    1e-12)
+          for (qsizetype i = 0; i < times.size(); ++i) {
+            const double time = times.at(i).toDouble();
+            if (!std::isfinite(time) ||
+                (i > 0 && time <= times.at(i - 1).toDouble()))
               return false;
+          }
           return true;
         };
+        const auto interpolate = [](const QVariantList &times,
+                                    const QVariantList &values, double time) {
+          const auto upper =
+              std::lower_bound(times.cbegin(), times.cend(), time,
+                               [](const QVariant &entry, double requested) {
+                                 return entry.toDouble() < requested;
+                               });
+          if (upper == times.cbegin())
+            return values.first().toDouble();
+          if (upper == times.cend())
+            return values.last().toDouble();
+          const qsizetype right = std::distance(times.cbegin(), upper);
+          const qsizetype left = right - 1;
+          const double t0 = times.at(left).toDouble();
+          const double t1 = times.at(right).toDouble();
+          const double y0 = values.at(left).toDouble();
+          const double y1 = values.at(right).toDouble();
+          return y0 + (y1 - y0) * (time - t0) / (t1 - t0);
+        };
+        const auto sampleCorrelation =
+            [&interpolate](const QVariantList &leftTimes,
+                           const QVariantList &leftValues,
+                           const QVariantList &rightTimes,
+                           const QVariantList &rightValues) {
+              constexpr qsizetype sampleCount = 256;
+              const double start = std::max(leftTimes.first().toDouble(),
+                                            rightTimes.first().toDouble());
+              const double end = std::min(leftTimes.last().toDouble(),
+                                          rightTimes.last().toDouble());
+              if (!(end > start))
+                return std::numeric_limits<double>::quiet_NaN();
+              std::array<double, sampleCount> left{};
+              std::array<double, sampleCount> right{};
+              double leftMean = 0.0;
+              double rightMean = 0.0;
+              for (qsizetype i = 0; i < sampleCount; ++i) {
+                const double time =
+                    start +
+                    (end - start) * i / static_cast<double>(sampleCount - 1);
+                left[static_cast<std::size_t>(i)] =
+                    interpolate(leftTimes, leftValues, time);
+                right[static_cast<std::size_t>(i)] =
+                    interpolate(rightTimes, rightValues, time);
+                leftMean += left[static_cast<std::size_t>(i)];
+                rightMean += right[static_cast<std::size_t>(i)];
+              }
+              leftMean /= sampleCount;
+              rightMean /= sampleCount;
+              double covariance = 0.0;
+              double leftSquared = 0.0;
+              double rightSquared = 0.0;
+              for (qsizetype i = 0; i < sampleCount; ++i) {
+                const double leftDelta =
+                    left[static_cast<std::size_t>(i)] - leftMean;
+                const double rightDelta =
+                    right[static_cast<std::size_t>(i)] - rightMean;
+                covariance += leftDelta * rightDelta;
+                leftSquared += leftDelta * leftDelta;
+                rightSquared += rightDelta * rightDelta;
+              }
+              return covariance /
+                     std::sqrt(std::max(1e-30, leftSquared * rightSquared));
+            };
         waveformTimelineReady =
             timeline.size() >= 3 &&
             std::abs(timeline.first().toDouble()) < 1e-12 &&
@@ -1222,10 +1332,7 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
           const QVariantList values =
               signal.value(QStringLiteral("values")).toList();
           if (times.size() != values.size() || values.size() < 3 ||
-              !std::all_of(times.cbegin(), times.cend(),
-                           [](const QVariant &value) {
-                             return std::isfinite(value.toDouble());
-                           }) ||
+              !sampleTimesValid(times) ||
               !std::all_of(values.cbegin(), values.cend(),
                            [](const QVariant &value) {
                              return std::isfinite(value.toDouble());
@@ -1298,7 +1405,9 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             const QString phasePrefix =
                 name.left(name.size() - QStringLiteral("phase A").size());
             std::array<QVariantList, 3> phaseValues;
+            std::array<QVariantList, 3> phaseTimes;
             phaseValues[0] = values;
+            phaseTimes[0] = times;
             bool allPhasesPresent = true;
             for (int phase = 1; phase < 3; ++phase) {
               const QString expectedName =
@@ -1316,11 +1425,13 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                 break;
               }
               const QVariantMap phaseMap = phaseSignal->toMap();
-              if (!timesMatchTimeline(
-                      phaseMap.value(QStringLiteral("times")).toList())) {
+              const QVariantList phaseTimeValues =
+                  phaseMap.value(QStringLiteral("times")).toList();
+              if (!sampleTimesValid(phaseTimeValues)) {
                 allPhasesPresent = false;
                 break;
               }
+              phaseTimes[static_cast<std::size_t>(phase)] = phaseTimeValues;
               phaseValues[static_cast<std::size_t>(phase)] =
                   phaseMap.value(QStringLiteral("values")).toList();
             }
@@ -1330,7 +1441,9 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             for (int phase = 0; eachPhaseIsWaveform && phase < 3; ++phase) {
               const QVariantList &samples =
                   phaseValues[static_cast<std::size_t>(phase)];
-              if (samples.size() != times.size() || samples.size() < 3 ||
+              if (samples.size() !=
+                      phaseTimes[static_cast<std::size_t>(phase)].size() ||
+                  samples.size() < 3 ||
                   !std::all_of(samples.cbegin(), samples.cend(),
                                [](const QVariant &sample) {
                                  return std::isfinite(sample.toDouble());
@@ -1383,23 +1496,10 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
               threePhaseRmsSpread = (*maximumRms - *minimumRms) / meanRms;
               bool distinctPhaseTraces = true;
               for (int phase = 1; phase < 3; ++phase) {
-                double covariance = 0.0;
-                double phaseASquared = 0.0;
-                double phaseSquared = 0.0;
-                for (qsizetype i = 0; i < values.size(); ++i) {
-                  const double phaseA = values.at(i).toDouble() - phaseMeans[0];
-                  const double phaseOther =
-                      phaseValues[static_cast<std::size_t>(phase)]
-                          .at(i)
-                          .toDouble() -
-                      phaseMeans[static_cast<std::size_t>(phase)];
-                  covariance += phaseA * phaseOther;
-                  phaseASquared += phaseA * phaseA;
-                  phaseSquared += phaseOther * phaseOther;
-                }
-                const double correlation =
-                    covariance /
-                    std::sqrt(std::max(1e-30, phaseASquared * phaseSquared));
+                const double correlation = sampleCorrelation(
+                    phaseTimes[0], phaseValues[0],
+                    phaseTimes[static_cast<std::size_t>(phase)],
+                    phaseValues[static_cast<std::size_t>(phase)]);
                 distinctPhaseTraces = distinctPhaseTraces &&
                                       std::isfinite(correlation) &&
                                       std::abs(correlation) < 0.95;
@@ -1422,10 +1522,13 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             const QString phasePrefix =
                 name.left(name.size() - QStringLiteral("phase A").size());
             std::array<QVariantList, 3> phases;
+            std::array<QVariantList, 3> phaseTimes;
             const QVariantMap phaseAMap = entry.toMap();
-            if (!timesMatchTimeline(
-                    phaseAMap.value(QStringLiteral("times")).toList()))
+            const QVariantList phaseATimes =
+                phaseAMap.value(QStringLiteral("times")).toList();
+            if (!sampleTimesValid(phaseATimes))
               continue;
+            phaseTimes[0] = phaseATimes;
             phases[0] = phaseAMap.value(QStringLiteral("values")).toList();
             bool complete = true;
             for (int phase = 1; phase < 3; ++phase) {
@@ -1444,11 +1547,13 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
                 break;
               }
               const QVariantMap phaseMap = found->toMap();
-              if (!timesMatchTimeline(
-                      phaseMap.value(QStringLiteral("times")).toList())) {
+              const QVariantList phaseTimeValues =
+                  phaseMap.value(QStringLiteral("times")).toList();
+              if (!sampleTimesValid(phaseTimeValues)) {
                 complete = false;
                 break;
               }
+              phaseTimes[static_cast<std::size_t>(phase)] = phaseTimeValues;
               phases[static_cast<std::size_t>(phase)] =
                   phaseMap.value(QStringLiteral("values")).toList();
             }
@@ -1460,7 +1565,9 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             for (int phase = 0; phase < 3 && waveforms; ++phase) {
               const QVariantList &values =
                   phases[static_cast<std::size_t>(phase)];
-              if (values.size() != timeline.size() || values.size() < 3 ||
+              if (values.size() !=
+                      phaseTimes[static_cast<std::size_t>(phase)].size() ||
+                  values.size() < 3 ||
                   !std::all_of(values.cbegin(), values.cend(),
                                [](const QVariant &value) {
                                  return std::isfinite(value.toDouble());
@@ -1513,21 +1620,10 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
             const double spread = (*maximumRms - *minimumRms) / meanRms;
             bool distinctPhases = true;
             for (int phase = 1; phase < 3; ++phase) {
-              double covariance = 0.0;
-              double phaseASquared = 0.0;
-              double phaseSquared = 0.0;
-              for (qsizetype i = 0; i < phases[0].size(); ++i) {
-                const double phaseA = phases[0].at(i).toDouble() - means[0];
-                const double phaseOther =
-                    phases[static_cast<std::size_t>(phase)].at(i).toDouble() -
-                    means[static_cast<std::size_t>(phase)];
-                covariance += phaseA * phaseOther;
-                phaseASquared += phaseA * phaseA;
-                phaseSquared += phaseOther * phaseOther;
-              }
               const double correlation =
-                  covariance /
-                  std::sqrt(std::max(1e-30, phaseASquared * phaseSquared));
+                  sampleCorrelation(phaseTimes[0], phases[0],
+                                    phaseTimes[static_cast<std::size_t>(phase)],
+                                    phases[static_cast<std::size_t>(phase)]);
               distinctPhases = distinctPhases && std::isfinite(correlation) &&
                                std::abs(correlation) < 0.99;
             }

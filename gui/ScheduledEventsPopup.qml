@@ -49,28 +49,55 @@ import QtQuick.Layouts
 				model: eventsPopup.eventsState.networkConfiguration.events || []
 				ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 				delegate: Rectangle {
-					width: ListView.view.width; height: 64; radius: 7; color: eventsPopup.raisedColor; border.color: eventsPopup.lineColor
+					width: ListView.view.width; height: timeErrorVisible ? 80 : 64; radius: 7; color: eventsPopup.raisedColor; border.color: eventsPopup.lineColor
 					property string eventType: modelData.type
 					property int eventIndex: index
 					property var eventModel: modelData
 					property var eventState: eventsPopup.eventsState
+					property string timeEditError: ""
+					property real runDuration: Number(eventsPopup.eventsState.networkConfiguration.simulationTimeSeconds || 0)
+					property bool eventTimeOutOfRange: Number(modelData.timeSeconds) <= 0 || runDuration <= 0 || Number(modelData.timeSeconds) >= runDuration
+					property bool timeErrorVisible: timeEditError.length > 0 || eventTimeOutOfRange
 					property var eventValueView: eventsPopup.eventsState.eventValueDisplay(eventType, modelData.target,
 						modelData.parameter, Number(modelData.value), modelData.displayUnit || "")
 					RowLayout {
-						anchors.fill: parent; anchors.margins: 8; spacing: 6
+						anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+						anchors.margins: 8; height: 48; spacing: 6
 						property int eventIndex: parent.eventIndex
 						property string eventType: parent.eventType
 						property var eventModel: parent.eventModel
 						property var eventState: parent.eventState
 						property var eventValueView: parent.eventValueView
 						Label { text: eventType === "switch" ? "Switch" : (eventType === "setpoint" ? "Setpoint" : "Load step"); color: eventsPopup.textColor; Layout.preferredWidth: 66 }
-						TextField { objectName: "canvasEventTime_" + index; Layout.preferredWidth: 100; text: String(modelData.timeSeconds); placeholderText: "Time · s"; validator: DoubleValidator { bottom: 0; top: 1e9; decimals: 9 }
-							onEditingFinished: {
-								parent.eventState.applyEventValue(parent.eventIndex, "timeSeconds", Number(text))
-								var currentTime = parent.eventState.eventValue(parent.eventIndex, "timeSeconds")
-								if (currentTime !== undefined) text = String(currentTime)
+						TextField {
+							id: eventTimeField
+							objectName: "canvasEventTime_" + index
+							Layout.preferredWidth: 100
+							placeholderText: "Time · s"
+							property string committedTime: String(modelData.timeSeconds)
+							property string draftTime: committedTime
+							property bool committingTime: false
+							text: draftTime
+							onTextEdited: draftTime = text
+							function commitEventTime() {
+								if (committingTime) return
+								committingTime = true
+								var requestedTime = Number(draftTime)
+								var applied = parent.eventState.applyEventValue(parent.eventIndex, "timeSeconds", requestedTime)
+								parent.parent.timeEditError = applied ? "" : "Event time must be greater than zero and earlier than the simulation end (" + parent.parent.runDuration + " s)."
+								committedTime = applied ? String(requestedTime) : committedTime
+								draftTime = committedTime
+								Qt.callLater(function() { committingTime = false })
 							}
-							onAccepted: focus = false }
+							Keys.priority: Keys.BeforeItem
+							Keys.onEscapePressed: function(event) {
+								event.accepted = true
+								draftTime = committedTime
+								focus = false
+							}
+							onEditingFinished: commitEventTime()
+							onAccepted: { commitEventTime(); focus = false }
+						}
 						ComboBox {
 							objectName: "canvasEventTarget_" + index
 							Layout.preferredWidth: 145
@@ -106,6 +133,13 @@ import QtQuick.Layouts
 						CheckBox { objectName: "canvasEventSwitch_" + index; visible: eventType === "switch"; text: "Closed"; checked: modelData.value; onToggled: parent.eventState.applyEventValue(parent.eventIndex, "value", checked) }
 						Item { Layout.fillWidth: true }
 						Button { text: "Remove"; onClicked: eventState.removeEvent(index) }
+					}
+					Label {
+						anchors.left: parent.left; anchors.leftMargin: 14
+						anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+						visible: parent.timeErrorVisible
+						text: parent.timeEditError.length > 0 ? parent.timeEditError : "Event time must be earlier than the simulation end (" + parent.runDuration + " s)."
+						color: eventsPopup.warningColor; font.pixelSize: 10
 					}
 				}
 			}

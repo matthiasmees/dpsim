@@ -77,7 +77,6 @@ ColumnLayout {
 				genericCxxExample: workspaceRoot.stateOwner.genericCxxExample
 				compact: workspaceRoot.compact
 				awaitingPaletteComponent: workspaceRoot.stateOwner.awaitingPaletteComponent
-				showAdvancedModelVariants: workspaceRoot.stateOwner.showAdvancedModelVariants
 				diagramBusCount: workspaceRoot.stateOwner.diagramBusesSnapshot.length
 				panelColor: workspaceRoot.theme.colorPanel
 				mutedColor: workspaceRoot.theme.colorMuted
@@ -88,9 +87,6 @@ ColumnLayout {
 				lineColor: workspaceRoot.theme.colorLine
 				textColor: workspaceRoot.theme.colorText
 				onHideRequested: workspaceRoot.stateOwner.leftPanelExpanded = false
-				onAdvancedModelVariantsRequested: function(visible) {
-					workspaceRoot.stateOwner.showAdvancedModelVariants = visible
-				}
 				onPalettePlacementCancelled: workspaceRoot.stateOwner.awaitingPaletteComponent = false
 			}
 			NetworkCanvasView {

@@ -89,6 +89,24 @@ QVariantMap NetworkValidator::validate(const QString &mode,
 
   const QVariantList events =
       configuration.value(QStringLiteral("events")).toList();
+  QSet<QString> dcPqLoadTargets;
+  if (mode == QStringLiteral("EMT-DC") || mode == QStringLiteral("DP-DC")) {
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("emt3Components")).toList()) {
+      const QVariantMap component = entry.toMap();
+      if (component.value(QStringLiteral("kind")).toString() ==
+          QStringLiteral("pq-load"))
+        dcPqLoadTargets.insert(
+            component.value(QStringLiteral("id")).toString());
+    }
+    for (const QVariant &entry :
+         configuration.value(QStringLiteral("loads")).toList()) {
+      const QVariantMap load = entry.toMap();
+      if (load.value(QStringLiteral("modelKind")).toString() ==
+          QStringLiteral("pq-load"))
+        dcPqLoadTargets.insert(load.value(QStringLiteral("id")).toString());
+    }
+  }
   if (mode == QStringLiteral("PF") && !events.isEmpty())
     errors << QStringLiteral(
         "Scheduled events require DP or EMT because power flow has no time "
@@ -101,14 +119,28 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     for (const QVariant &entry : events) {
       const QVariantMap event = entry.toMap();
       const QString type = event.value(QStringLiteral("type")).toString();
+      const QString target = event.value(QStringLiteral("target")).toString();
+      const QString parameter =
+          event.value(QStringLiteral("parameter")).toString();
       const bool currentSourceSetpoint =
           type == QStringLiteral("setpoint") &&
-          event.value(QStringLiteral("parameter")).toString() ==
-              QStringLiteral("activePowerW");
-      if (type != QStringLiteral("switch") && !currentSourceSetpoint) {
+          parameter == QStringLiteral("activePowerW");
+      const bool pqLoadStep = type == QStringLiteral("load-step") &&
+                              parameter == QStringLiteral("activePowerW") &&
+                              dcPqLoadTargets.contains(target);
+      const bool sourceVoltageSetpoint =
+          type == QStringLiteral("setpoint") &&
+          parameter == QStringLiteral("voltageV") &&
+          target ==
+              configuration
+                  .value(QStringLiteral("sourceId"), QStringLiteral("Slack"))
+                  .toString();
+      if (type != QStringLiteral("switch") && !currentSourceSetpoint &&
+          !pqLoadStep && !sourceVoltageSetpoint) {
         errors << QStringLiteral(
-            "DP DC supports switch events and controlled current-source "
-            "active-power setpoints.");
+            "DP DC supports switch events, PQ-load active-power steps, "
+            "controlled current-source power setpoints, and source-voltage "
+            "steps.");
         break;
       }
     }
@@ -117,14 +149,28 @@ QVariantMap NetworkValidator::validate(const QString &mode,
     for (const QVariant &entry : events) {
       const QVariantMap event = entry.toMap();
       const QString type = event.value(QStringLiteral("type")).toString();
+      const QString target = event.value(QStringLiteral("target")).toString();
+      const QString parameter =
+          event.value(QStringLiteral("parameter")).toString();
       const bool controlledSourcePowerEvent =
           type == QStringLiteral("setpoint") &&
-          event.value(QStringLiteral("parameter")).toString() ==
-              QStringLiteral("activePowerW");
-      if (type != QStringLiteral("switch") && !controlledSourcePowerEvent) {
+          parameter == QStringLiteral("activePowerW");
+      const bool pqLoadStep = type == QStringLiteral("load-step") &&
+                              parameter == QStringLiteral("activePowerW") &&
+                              dcPqLoadTargets.contains(target);
+      const bool sourceVoltageSetpoint =
+          type == QStringLiteral("setpoint") &&
+          parameter == QStringLiteral("voltageV") &&
+          target ==
+              configuration
+                  .value(QStringLiteral("sourceId"), QStringLiteral("Slack"))
+                  .toString();
+      if (type != QStringLiteral("switch") && !controlledSourcePowerEvent &&
+          !pqLoadStep && !sourceVoltageSetpoint) {
         errors << QStringLiteral(
-            "EMT DC supports scheduled switch events and controlled current "
-            "source active-power setpoints.");
+            "EMT DC supports switch events, PQ-load active-power steps, "
+            "controlled current-source power setpoints, and source-voltage "
+            "steps.");
         break;
       }
     }
@@ -465,11 +511,38 @@ QVariantMap NetworkValidator::validate(const QString &mode,
             setpointStateSpaceInverters.contains(target);
         const bool currentSourceTarget =
             setpointCurrentSources.contains(target) &&
-            mode == QStringLiteral("EMT-DC");
+            (mode == QStringLiteral("EMT-DC") ||
+             mode == QStringLiteral("DP-DC"));
+        const bool dcSourceVoltageTarget =
+            type == QStringLiteral("setpoint") &&
+            (mode == QStringLiteral("EMT-DC") ||
+             mode == QStringLiteral("DP-DC")) &&
+            parameter == QStringLiteral("voltageV") &&
+            (target ==
+                 configuration
+                     .value(QStringLiteral("sourceId"), QStringLiteral("Slack"))
+                     .toString() ||
+             std::any_of(
+                 nativeComponents.cbegin(), nativeComponents.cend(),
+                 [&target](const QVariant &candidate) {
+                   const QVariantMap component = candidate.toMap();
+                   const QString kind =
+                       component.value(QStringLiteral("kind")).toString();
+                   return component.value(QStringLiteral("id")).toString() ==
+                              target &&
+                          (kind == QStringLiteral("voltage-source") ||
+                           kind == QStringLiteral("network-injection"));
+                 }));
         const bool supportedTarget =
-            loads.contains(target) ||
+            (loads.contains(target) &&
+             (!(mode == QStringLiteral("EMT-DC") ||
+                mode == QStringLiteral("DP-DC")) ||
+              (type == QStringLiteral("load-step") &&
+               parameter == QStringLiteral("activePowerW") &&
+               dcPqLoadTargets.contains(target)))) ||
             (type == QStringLiteral("setpoint") &&
-             ((currentSourceTarget &&
+             (dcSourceVoltageTarget ||
+              (currentSourceTarget &&
                parameter == QStringLiteral("activePowerW")) ||
               (inverterTarget && mode == QStringLiteral("EMT")) ||
               (stateSpaceTarget && (mode == QStringLiteral("DP") ||
@@ -483,13 +556,15 @@ QVariantMap NetworkValidator::validate(const QString &mode,
                       "backend.")
                       .arg(target);
         } else if (parameter != QStringLiteral("activePowerW") &&
-                   parameter != QStringLiteral("reactivePowerVar")) {
+                   parameter != QStringLiteral("reactivePowerVar") &&
+                   !dcSourceVoltageTarget) {
           issue = QStringLiteral("Power event '%1' uses an unsupported "
                                  "setpoint field.")
                       .arg(target);
         } else if (!std::isfinite(value) ||
                    (parameter == QStringLiteral("activePowerW") &&
-                    value < 0.0)) {
+                    value < 0.0) ||
+                   (dcSourceVoltageTarget && value <= 0.0)) {
           issue = QStringLiteral("Power event '%1' needs a finite value; "
                                  "active power cannot be negative.")
                       .arg(target);

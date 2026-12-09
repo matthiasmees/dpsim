@@ -8,13 +8,14 @@
 using namespace CPS;
 
 EMT::Ph3::SSN::TheveninSource::TheveninSource(String uid, String name,
-                                               Logger::Level logLevel)
+                                              Logger::Level logLevel)
     : TwoTerminalVTypeVariableSSNComp(uid, name, logLevel) {}
 
 SimPowerComp<Real>::Ptr
 EMT::Ph3::SSN::TheveninSource::clone(String copySuffix) {
   auto copy = SharedFactory<TheveninSource>::make(copySuffix, mLogLevel);
   copy->setParameters(mSourceVoltage, mFrequency, mResistance);
+  copy->setPowerFlowInitialCurrent(mPowerFlowInitialCurrent);
   return copy;
 }
 
@@ -51,6 +52,15 @@ void EMT::Ph3::SSN::TheveninSource::setParameters(Complex phaseAPeakEnvelope,
                                       Matrix::Zero(3, 1));
 }
 
+void EMT::Ph3::SSN::TheveninSource::setPowerFlowInitialCurrent(
+    Complex phaseARmsCurrent) {
+  if (!std::isfinite(phaseARmsCurrent.real()) ||
+      !std::isfinite(phaseARmsCurrent.imag()))
+    throw std::invalid_argument(
+        "SSN Thevenin source initial current must be finite.");
+  mPowerFlowInitialCurrent = phaseARmsCurrent;
+}
+
 void EMT::Ph3::SSN::TheveninSource::initializeFromNodesAndTerminals(
     Real frequency) {
   if (!mConfigured)
@@ -60,15 +70,20 @@ void EMT::Ph3::SSN::TheveninSource::initializeFromNodesAndTerminals(
 
   const MatrixComp initialBusVoltage = buildInitialInputFromNodes(frequency);
   Matrix state = Matrix::Zero(6, 1);
+  const Complex phaseAPeakCurrent = std::sqrt(2.0) * mPowerFlowInitialCurrent;
   for (Int phase = 0; phase < 3; ++phase) {
-    state(2 * phase, 0) = initialBusVoltage(phase, 0).real();
-    state(2 * phase + 1, 0) = initialBusVoltage(phase, 0).imag();
+    const Complex phaseShift = phase == 0   ? Complex(1.0, 0.0)
+                               : phase == 1 ? SHIFT_TO_PHASE_B
+                                            : SHIFT_TO_PHASE_C;
+    const Complex sourceVoltage = initialBusVoltage(phase, 0) +
+                                  mResistance * phaseAPeakCurrent * phaseShift;
+    state(2 * phase, 0) = sourceVoltage.real();
+    state(2 * phase + 1, 0) = sourceVoltage.imag();
   }
   mSourceVoltage = initialBusVoltage(0, 0);
   mX->get() = state;
   *mIntfVoltageValue = initialBusVoltage.real();
   updateComponentParameters();
-  *mIntfCurrentValue =
-      mC * state + mD * (*mIntfVoltageValue) + outputOffset();
+  *mIntfCurrentValue = mC * state + mD * (*mIntfVoltageValue) + outputOffset();
   updateLogAttributes(*mIntfVoltageValue);
 }

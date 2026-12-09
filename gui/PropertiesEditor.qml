@@ -188,14 +188,14 @@ Rectangle {
 				font.weight: Font.DemiBold
 			}
 			Label {
-				visible: controller.templateId === "emt3-canvas"
+				visible: controller.templateId === "emt3-canvas" && controller.mode !== "EMT-DC" && controller.mode !== "DP-DC"
 				text: "Frequency · Hz"
 				color: mutedColor
 				font.pixelSize: 10
 			}
 			TextField {
 				objectName: "canvasFrequencyInput"
-				visible: controller.templateId === "emt3-canvas"
+				visible: controller.templateId === "emt3-canvas" && controller.mode !== "EMT-DC" && controller.mode !== "DP-DC"
 				Layout.fillWidth: true
 				implicitHeight: 32
 				text: String(networkConfiguration.frequencyHz || 50)

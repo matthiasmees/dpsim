@@ -1,5 +1,23 @@
 # DPsim GUI development goal
 
+## Scale GFL defaults and validate the bundled CIM suite (2026-12-09)
+
+DP and EMT now share base-aware defaults for SSN GFL filter and controller
+parameters. Missing values scale from the existing 400 V / 100 kVA reference
+to each converter bus voltage, rated power, and system frequency; explicitly
+configured values are preserved. The new scaling unit test passes for the
+reference base, high-voltage grid bases, and parameter overrides. The network
+benchmark regression passes, and all 51 runnable ENTSO-E CIM archives pass
+PF/SP/DP/EMT/logging verification across 62 scanned archives. The FullGrid
+BB_BE v1 case also passes 0.1 s DP and EMT runs; EMT remains finite to the end,
+with first-cycle RMS voltage and current checks agreeing with PF. The CIM run
+verifier now compares each decimated signal on its own time samples rather
+than assuming all plotted channels share the global downsampled timeline.
+Eleven difference/support archives import and display in the canvas but lack a
+standalone simulation network, so they still require their matching base case
+before they can be simulated. The focused palette, SP/DP/EMT, and DC SSN GUI
+checks pass. No Dock bundle or CIM archive was changed.
+
 ## Make SSN components visible together in the canvas palette (2026-12-08)
 
 In DP/EMT modes, registered SSN-backed physical blocks and their explicitly

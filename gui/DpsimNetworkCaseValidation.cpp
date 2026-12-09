@@ -437,7 +437,8 @@ void validate(CaseSpec &spec) {
       const bool validTheveninVoltageEvent =
           event.type == QStringLiteral("setpoint") &&
           event.target == spec.sourceId &&
-          spec.sourceKind == QStringLiteral("network-injection") &&
+          (spec.sourceKind == QStringLiteral("network-injection") ||
+           spec.sourceKind == QStringLiteral("voltage-source")) &&
           event.parameter == QStringLiteral("voltageV") &&
           std::isfinite(event.value) && event.value > 0.0 && event.value <= 1e9;
       if ((!loadExists || !loadParameter || !std::isfinite(event.value) ||

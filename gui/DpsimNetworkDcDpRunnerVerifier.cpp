@@ -389,6 +389,58 @@ int verifyDpsimNetworkDcDpRunner() {
       return 1;
     }
 
+    QVariantMap pqLoadStepConfiguration = canvasConfiguration;
+    pqLoadStepConfiguration.insert(
+        QStringLiteral("events"),
+        QVariantList{QVariantMap{
+            {QStringLiteral("type"), QStringLiteral("load-step")},
+            {QStringLiteral("target"), QStringLiteral("pq")},
+            {QStringLiteral("parameter"), QStringLiteral("activePowerW")},
+            {QStringLiteral("timeSeconds"), 0.01},
+            {QStringLiteral("value"), 100.0}}});
+    const auto pqLoadStepPreflight = GuiSimulationPreflight::prepare(
+        QStringLiteral("DP-DC"), QStringLiteral("emt3-canvas"),
+        pqLoadStepConfiguration,
+        pqLoadStepConfiguration.value(QStringLiteral("guiLoggingOptions"))
+            .toMap());
+    if (!pqLoadStepPreflight.errors.isEmpty()) {
+      std::cerr
+          << "DP DC PQ-load step preflight failed: "
+          << pqLoadStepPreflight.errors.join(QStringLiteral("; ")).toStdString()
+          << '\n';
+      return 1;
+    }
+    const auto pqLoadStepNetwork =
+        pqLoadStepPreflight.configuration
+            .value(QStringLiteral("_canvasNetworkConfiguration"))
+            .toMap();
+    const auto pqLoadStepSpec = GuiNetworkCase::parse(pqLoadStepNetwork);
+    const QVariantMap pqLoadStepResult =
+        GuiNetworkDcDpRunner::run(pqLoadStepSpec, output.path(),
+                                  QStringLiteral("DP_DC_PQ_LOAD_STEP"), {}, {});
+    const QVariantList pqLoadStepSeries =
+        pqLoadStepResult.value(QStringLiteral("plotSeries")).toList();
+    const auto measuredPqPower = std::find_if(
+        pqLoadStepSeries.cbegin(), pqLoadStepSeries.cend(),
+        [](const QVariant &entry) {
+          const QVariantMap series = entry.toMap();
+          return series.value(QStringLiteral("name"))
+                     .toString()
+                     .startsWith(QStringLiteral("Measured active power")) &&
+                 series.value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("W");
+        });
+    const QVariantList measuredPqPowerValues =
+        measuredPqPower == pqLoadStepSeries.cend()
+            ? QVariantList{}
+            : measuredPqPower->toMap().value(QStringLiteral("values")).toList();
+    if (measuredPqPowerValues.isEmpty() ||
+        std::abs(measuredPqPowerValues.last().toDouble() - 100.0) > 0.1) {
+      std::cerr << "DP-DC PQ load-step did not update measured power to "
+                   "100 W.\n";
+      return 1;
+    }
+
     QVariantMap closedCanvasConfiguration = canvasConfiguration;
     closedCanvasConfiguration.insert(
         QStringLiteral("events"),

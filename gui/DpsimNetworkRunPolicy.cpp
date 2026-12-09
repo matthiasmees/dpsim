@@ -147,8 +147,13 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
             currentSource.id);
   for (const auto &shunt : spec.shunts)
     require(QStringLiteral("shunt"), "shunt", shunt.id);
-  if (spec.sourceKind == QStringLiteral("network-injection")) {
-    require(spec.sourceKind, "grid source", spec.sourceId);
+  const QString sourceModel = componentModelForDomain(spec.sourceKind, domain);
+  const QString theveninModel =
+      domain == QStringLiteral("EMT")
+          ? QStringLiteral("EMT::Ph3::SSN::TheveninSource")
+          : QStringLiteral("DP::Ph3::SSN::TheveninSource");
+  if (sourceModel == theveninModel) {
+    require(spec.sourceKind, "network source", spec.sourceId);
   } else {
     const auto referenceGenerator =
         std::find_if(spec.generators.cbegin(), spec.generators.cend(),

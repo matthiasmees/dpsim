@@ -20,6 +20,7 @@ SimPowerComp<Complex>::Ptr
 DP::Ph3::SSN::TheveninSource::clone(String copySuffix) {
   auto copy = SharedFactory<TheveninSource>::make(copySuffix, mLogLevel);
   copy->setParameters(mSourceVoltage, mFrequency, mResistance);
+  copy->setPowerFlowInitialCurrent(mPowerFlowInitialCurrent);
   return copy;
 }
 
@@ -50,8 +51,17 @@ void DP::Ph3::SSN::TheveninSource::setParameters(Complex phaseAPeakEnvelope,
     d(2 * phase, 2 * phase) = conductance;
     d(2 * phase + 1, 2 * phase + 1) = conductance;
   }
-  MixedVTypeVariableSSNComp::setParameters(
-      a, b, c, d, Matrix::Zero(6, 1), Matrix::Zero(6, 1));
+  MixedVTypeVariableSSNComp::setParameters(a, b, c, d, Matrix::Zero(6, 1),
+                                           Matrix::Zero(6, 1));
+}
+
+void DP::Ph3::SSN::TheveninSource::setPowerFlowInitialCurrent(
+    Complex phaseARmsCurrent) {
+  if (!std::isfinite(phaseARmsCurrent.real()) ||
+      !std::isfinite(phaseARmsCurrent.imag()))
+    throw std::invalid_argument(
+        "SSN Thevenin source initial current must be finite.");
+  mPowerFlowInitialCurrent = phaseARmsCurrent;
 }
 
 void DP::Ph3::SSN::TheveninSource::initializeFromNodesAndTerminals(
@@ -62,9 +72,14 @@ void DP::Ph3::SSN::TheveninSource::initializeFromNodesAndTerminals(
     throw std::invalid_argument("Source frequency must be positive.");
 
   const MatrixComp initialBusVoltage = buildInitialInputFromNodes(frequency);
-  // Seed the source state at the solved PF bus phasors so the finite
-  // Thevenin resistance does not inject an artificial start-up step.
-  **mX = packComplex(initialBusVoltage);
+  // Preserve the PF source injection through the finite Thevenin impedance.
+  // The component current is positive into the source, so E = V + R * Iinj.
+  const Complex phaseAPeakCurrent = std::sqrt(2.0) * mPowerFlowInitialCurrent;
+  MatrixComp sourceVoltage = initialBusVoltage;
+  sourceVoltage(0, 0) += mResistance * phaseAPeakCurrent;
+  sourceVoltage(1, 0) += mResistance * phaseAPeakCurrent * SHIFT_TO_PHASE_B;
+  sourceVoltage(2, 0) += mResistance * phaseAPeakCurrent * SHIFT_TO_PHASE_C;
+  **mX = packComplex(sourceVoltage);
   **mIntfVoltage = initialBusVoltage;
   updateComponentParameters();
   recomputeDiscreteModel();

@@ -327,8 +327,11 @@ bool CanvasEventEditor::update(QVariantMap &configuration, int index,
   } else {
     event.insert(key, value);
   }
+  // A no-op edit is still a valid edit. In particular, the event-time field
+  // uses the return value to distinguish an accepted time from a rejected
+  // one, so re-entering the current valid value must clear any stale error.
   if (previousValue == event.value(key))
-    return false;
+    return true;
   events[index] = event;
   configuration.insert(QStringLiteral("events"), events);
   return true;

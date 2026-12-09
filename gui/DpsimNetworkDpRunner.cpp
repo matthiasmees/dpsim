@@ -5,6 +5,7 @@
 #include "ComponentModelRegistry.h"
 #include "DpsimNetworkCaseSpec.h"
 #include "DpsimNetworkEventScheduling.h"
+#include "GflParameterScaling.h"
 #include "GfmParameterScaling.h"
 #include "SimulationEventSupport.h"
 
@@ -136,6 +137,15 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
             ->singleVoltage();
     const Complex sourceVoltage = RMS3PH_TO_PEAK1PH * sourceBusVoltage;
     source->setParameters(sourceVoltage, spec.frequency, spec.sourceResistance);
+    if (!powerFlowModel.networkInjection)
+      throw std::runtime_error(
+          "Power-flow initialization did not retain the network injection.");
+    const Complex sourcePower(
+        **powerFlowModel.networkInjection->mActivePowerInjection,
+        **powerFlowModel.networkInjection->mReactivePowerInjection);
+    const Complex phaseCurrentRms =
+        std::conj(sourcePower / (std::sqrt(3.0) * sourceBusVoltage));
+    source->setPowerFlowInitialCurrent(phaseCurrentRms);
     source->connect({DP::SimNode::GND,
                      nodes[GuiNetworkCase::busIndex(spec, spec.sourceBus)]});
     components.push_back(source);
@@ -405,24 +415,20 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
       const auto value = [&parameters](const QString &key, Real fallback) {
         return parameters.value(key, fallback).toDouble();
       };
+      const GflParameters gfl = scaleGflParameters(
+          parameters,
+          GuiNetworkCase::nominalVoltageForBus(spec, generatorSpec.bus),
+          generatorSpec.ratedPower, spec.frequency);
       auto converter = DP::Ph3::SSN::GridFollowingInverter::make(
           generatorSpec.id.toStdString(), Logger::Level::off);
       converter->setParameters(
-          value(QStringLiteral("filterInductanceH"), 2e-3),
-          value(QStringLiteral("filterCapacitanceF"), 10e-6),
-          value(QStringLiteral("filterResistanceOhm"), 0.2),
-          value(QStringLiteral("couplingResistanceOhm"), 0.2), spec.frequency,
-          value(QStringLiteral("pllKp"), 0.1),
-          value(QStringLiteral("pllKi"), 10.0),
-          value(QStringLiteral("powerFilterCutoffHz"), 20.0) * 2.0 *
-              std::acos(-1.0),
+          gfl.filterInductanceH, gfl.filterCapacitanceF,
+          gfl.filterResistanceOhm, gfl.couplingResistanceOhm, spec.frequency,
+          gfl.pllKp, gfl.pllKi, gfl.powerFilterCutoffHz * 2.0 * std::acos(-1.0),
           value(QStringLiteral("activePowerW"), generatorSpec.activePower),
           value(QStringLiteral("reactivePowerVar"),
                 pfGenerator->second->getApparentPower().imag()),
-          value(QStringLiteral("powerKp"), 1e-3),
-          value(QStringLiteral("powerKi"), 0.1),
-          value(QStringLiteral("currentKp"), 0.2),
-          value(QStringLiteral("currentKi"), 100.0));
+          gfl.powerKp, gfl.powerKi, gfl.currentKp, gfl.currentKi);
       converter->connect(
           {DP::SimNode::GND,
            nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)]});

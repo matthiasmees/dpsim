@@ -12,7 +12,6 @@ Rectangle {
 	required property bool genericCxxExample
 	required property bool compact
 	required property bool awaitingPaletteComponent
-	required property bool showAdvancedModelVariants
 	required property int diagramBusCount
 	required property color panelColor
 	required property color mutedColor
@@ -28,7 +27,6 @@ Rectangle {
 	property real paletteDragX: 0
 	property real paletteDragY: 0
 	signal hideRequested
-	signal advancedModelVariantsRequested(bool visible)
 	signal palettePlacementCancelled
 
 	visible: leftPanelExpanded && !cppReadonly
@@ -36,70 +34,76 @@ Rectangle {
 
 	function paletteGroupCollapsed(group) {
 		if (collapsedGroups[group] !== undefined) return !!collapsedGroups[group]
-		return group !== "SSN" && !isDcMode() && controller.mode !== "SP"
+		return false
 	}
 	function isDcMode() { return controller.mode === "EMT-DC" || controller.mode === "DP-DC" }
 	function paletteModeHint() {
 		if (controller.mode === "EMT-DC" || controller.mode === "DP-DC")
-			return "DC SSN blocks · purple badges"
+			return "DC components · purple badges"
 		if (controller.mode === "SP")
-			return "Single-phase SP SSN blocks"
-		return "Three-phase SSN blocks for DP and EMT"
+			return "Single-phase components"
+		return "Three-phase components for DP and EMT"
 	}
-	function paletteComponents(mode, showAdvanced) {
+	function isPhysicalPaletteEntry(component) {
+		return !!component.primaryPalette ||
+			component.kind === "pq-load" ||
+			component.kind === "rx-load"
+	}
+	function dcPaletteComponents(mode) {
+		var components = controller.emt3Components || []
+		return components.filter(function(component) {
+			if (!isPhysicalPaletteEntry(component))
+				return false
+			if (mode === "EMT-DC") return !!component.dcSsnModel
+			if (mode === "DP-DC") return !!component.dpDcSsnModel
+			return !!component.dcSsnModel || !!component.dpDcSsnModel
+		}).map(function(component) {
+			var dcComponent = {}
+			for (var key in component) dcComponent[key] = component[key]
+			dcComponent.group = "DC"
+			dcComponent.dcPaletteEntry = true
+			return dcComponent
+		})
+	}
+	function paletteComponents(mode) {
 		if (mode === undefined) mode = controller.mode
-		if (showAdvanced === undefined) showAdvanced = showAdvancedModelVariants
 		var components = controller.emt3Components || []
 		if (mode === "SP")
-			return domainSsnPaletteComponents(components.filter(function(component) { return !!component.spSsnModel }))
+			return components.filter(function(component) {
+				return !!component.spSsnModel && isPhysicalPaletteEntry(component)
+			})
 		if (mode === "EMT-DC")
-			return domainSsnPaletteComponents(components.filter(function(component) {
-				return !!component.dcSsnModel &&
-					(component.primaryPalette || component.kind === "pq-load")
-			}))
+			return dcPaletteComponents(mode)
 		if (mode === "DP-DC")
-			return domainSsnPaletteComponents(components.filter(function(component) {
-				return !!component.dpDcSsnModel &&
-					(component.primaryPalette || component.kind === "pq-load")
-			}))
+			return dcPaletteComponents(mode)
+		if (mode === "EMT")
+			return components.filter(function(component) {
+				return !!component.emtSsnModel && component.initiallyRunnable !== false &&
+					isPhysicalPaletteEntry(component)
+			})
+		if (mode === "DP")
+			return components.filter(function(component) {
+				return !!component.dpSsnModel && isPhysicalPaletteEntry(component)
+			})
 		components = components.filter(function(component) {
-			return !!component.dpSsnModel && !!component.emtSsnModel
+			return !!component.dpSsnModel && !!component.emtSsnModel &&
+				component.initiallyRunnable !== false &&
+				isPhysicalPaletteEntry(component)
 		})
-		if (showAdvanced) {
-			// Keep new blocks on explicitly registered SSN implementations. Some
-			// legacy generator catalog entries still map to the shared 4th-order
-			// SSN runner for project compatibility, but their names imply models
-			// that the canvas does not actually simulate. Gather all available
-			// SSN-backed physical blocks and their named variants into one expanded
-			// SSN folder so new models are discoverable without scrolling through
-			// unrelated legacy physical-type folders.
-			return domainSsnPaletteComponents(components.filter(function(component) {
-				return !!component.primaryPalette ||
-					component.kind.indexOf("ssn-") === 0 ||
-					component.kind === "vsi-state-space"
-			}))
-		}
-		return components.filter(function(component) { return !!component.primaryPalette })
-	}
-	function domainSsnPaletteComponents(components) {
-		// Group SSN-backed blocks together so the available models are obvious at
-		// the top of the palette rather than scattered through physical folders.
-		var result = components.map(function(component) {
-			var copy = {}
-			for (var key in component) copy[key] = component[key]
-			copy.group = "SSN"
-			return copy
-		})
-		result.sort(function(a, b) {
-			if (a.kind === "network-injection") return -1
-			if (b.kind === "network-injection") return 1
-			return (a.title || a.kind).localeCompare(b.title || b.kind)
-		})
-		return result
+		// Show one canonical block per supported physical implementation. Legacy
+		// aliases and alternate converter implementations stay available to file
+		// import and older projects without cluttering the component picker.
+		return components.filter(isPhysicalPaletteEntry)
 	}
 	function refreshPaletteComponents() {
-		visiblePaletteComponents = [{kind:"bus", title:"Bus", physicalType:"Bus", mark:"B", group:"Network", primaryPalette:true}]
-			.concat(paletteComponents(controller.mode, showAdvancedModelVariants))
+		var bus = {kind:"bus", title:"Bus", physicalType:"Bus", mark:"B", group:"Network", primaryPalette:true}
+		var activeComponents = paletteComponents(controller.mode)
+		if (controller.mode === "EMT-DC" || controller.mode === "DP-DC") {
+			visiblePaletteComponents = [bus].concat(activeComponents)
+		} else {
+			visiblePaletteComponents = [bus].concat(activeComponents)
+				.concat(dcPaletteComponents())
+		}
 		// A mode switch can replace a long list while the user is scrolled deep
 		// in the previous mode. Return to the top so the currently supported SSN
 		// blocks are immediately visible.
@@ -109,9 +113,9 @@ Rectangle {
 	}
 	function paletteTitleForKind(kind) {
 		if (kind === "bus") return "Bus"
-		var items = paletteComponents(controller.mode, showAdvancedModelVariants)
+		var items = paletteComponents(controller.mode)
 		for (var i = 0; i < items.length; i++)
-			if (items[i].kind === kind) return isDcMode() ? "DC " + (items[i].title || kind) : (items[i].title || kind)
+			if (items[i].kind === kind) return items[i].title || kind
 		return kind || "Component"
 	}
 	function togglePaletteGroup(group) {
@@ -121,10 +125,6 @@ Rectangle {
 		state[key] = !paletteGroupCollapsed(key)
 		collapsedGroups = state
 	}
-	function setAdvancedPaletteVisible(visible) {
-		advancedModelVariantsRequested(!!visible)
-	}
-	onShowAdvancedModelVariantsChanged: refreshPaletteComponents()
 	Component.onCompleted: refreshPaletteComponents()
 	Connections {
 		target: palettePanel.controller
@@ -155,15 +155,6 @@ Rectangle {
 		Label { objectName: "componentPaletteModeHint"; visible: !palettePanel.genericCxxExample; text: palettePanel.paletteModeHint(); color: palettePanel.accentColor; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 		Label { visible: palettePanel.awaitingPaletteComponent; text: "Choose a component to place it at the selected canvas position."; color: palettePanel.warningColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 		Label { visible: palettePanel.genericCxxExample; text: "Run the example to render its network as native, movable blocks."; color: palettePanel.mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-		Switch {
-			objectName: "advancedModelVariantsSwitch"
-			visible: !palettePanel.genericCxxExample
-			Layout.fillWidth: true
-			text: "Show SSN components"
-			font.pixelSize: 10
-			checked: palettePanel.showAdvancedModelVariants
-			onToggled: palettePanel.setAdvancedPaletteVisible(checked)
-		}
 		ListView {
 			id: paletteList
 			objectName: "componentPaletteRepeater"
@@ -188,16 +179,16 @@ Rectangle {
 				id: paletteBlock
 				objectName: "componentPaletteBlock-" + componentKind
 				property string componentKind: modelData.kind
-				width: ListView.view.width; height: palettePanel.paletteGroupCollapsed(modelData.group || "Network") ? 0 : 52; radius: 7
+				width: ListView.view.width; height: palettePanel.paletteGroupCollapsed(modelData.group || "Network") ? 0 : (componentKind === "piecewise-linear-inductor" ? 52 : 44); radius: 7
 				color: palettePanel.paletteDragKind === componentKind ? palettePanel.accentSoftColor : palettePanel.raisedColor
 				visible: height > 0
 				border.color: palettePanel.lineColor
-				RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 10
-						Rectangle { width: 28; height: 28; radius: 5; color: palettePanel.isDcMode() ? "#3b2b51" : palettePanel.accentSoftColor
-							Label { anchors.centerIn: parent; text: palettePanel.isDcMode() ? "DC" : (modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E")))); color: palettePanel.isDcMode() ? "#c69bff" : palettePanel.accentColor; font.pixelSize: 9; font.weight: Font.Bold }
+				RowLayout { anchors.fill: parent; anchors.margins: 6; spacing: 8
+						Rectangle { width: 22; height: 22; radius: 5; color: (palettePanel.isDcMode() || modelData.dcPaletteEntry) ? "#3b2b51" : palettePanel.accentSoftColor
+							Label { anchors.centerIn: parent; text: (palettePanel.isDcMode() || modelData.dcPaletteEntry) ? "DC" : (modelData.mark || (modelData.group === "Sources" ? "S" : (modelData.group === "Loads" ? "P/Q" : (modelData.group === "Lines" ? "L" : "E")))); color: (palettePanel.isDcMode() || modelData.dcPaletteEntry) ? "#c69bff" : palettePanel.accentColor; font.pixelSize: 9; font.weight: Font.Bold }
 					}
-					Label { text: palettePanel.isDcMode() ? "DC " + (modelData.title || modelData.physicalType) : (palettePanel.showAdvancedModelVariants ? modelData.title : (modelData.physicalType || modelData.title)); color: palettePanel.textColor; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight; ToolTip.text: (modelData.physicalType || modelData.title) + "\nSP SSN: " + (modelData.spSsnModel || "unsupported") + "\nDP SSN: " + (modelData.dpSsnModel || "unsupported") + "\nEMT SSN: " + (modelData.emtSsnModel || "unsupported") + "\nDP DC SSN: " + (modelData.dpDcSsnModel || "unsupported") + "\nEMT DC SSN: " + (modelData.dcSsnModel || "unsupported") }
-					Label { text: "⠿"; color: palettePanel.mutedColor; font.pixelSize: 16 }
+					Label { text: modelData.title || modelData.physicalType || componentKind; color: palettePanel.textColor; font.pixelSize: 10; Layout.fillWidth: true; Layout.minimumWidth: 0; wrapMode: Text.WordWrap; elide: componentKind === "piecewise-linear-inductor" ? Text.ElideNone : Text.ElideRight; verticalAlignment: Text.AlignVCenter }
+					Label { text: "⠿"; color: palettePanel.mutedColor; font.pixelSize: 14 }
 				}
 				MouseArea {
 					anchors.fill: parent

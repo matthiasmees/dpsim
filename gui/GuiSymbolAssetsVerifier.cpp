@@ -423,6 +423,28 @@ int run(QQmlApplicationEngine &engine, GuiController &controller,
       QString expectedSymbol;
       if (normalizedKind.contains(QStringLiteral("motor")))
         expectedSymbol = QStringLiteral("motor");
+      else if (group == QStringLiteral("Network") ||
+               group == QStringLiteral("DC"))
+        expectedSymbol =
+            normalizedKind.contains(QStringLiteral("line"))
+                ? QStringLiteral("line")
+            : normalizedKind.contains(QStringLiteral("transformer"))
+                ? QStringLiteral("transformer")
+            : normalizedKind.contains(QStringLiteral("switch"))
+                ? QStringLiteral("switch")
+            : normalizedKind.contains(QStringLiteral("load"))
+                ? QStringLiteral("load")
+            : normalizedKind.contains(QStringLiteral("resistor"))
+                ? QStringLiteral("resistor")
+            : normalizedKind.contains(QStringLiteral("capacitor"))
+                ? QStringLiteral("capacitor")
+            : normalizedKind.contains(QStringLiteral("inductor"))
+                ? QStringLiteral("inductor")
+            : normalizedKind.contains(QStringLiteral("converter")) ||
+                    normalizedKind.contains(QStringLiteral("gfm")) ||
+                    normalizedKind.contains(QStringLiteral("gfl"))
+                ? QStringLiteral("converter")
+                : QStringLiteral("source");
       else if (group == QStringLiteral("Sources"))
         expectedSymbol = QStringLiteral("source");
       else if (group == QStringLiteral("Generators"))

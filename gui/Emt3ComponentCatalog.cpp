@@ -36,43 +36,39 @@ static QVariantList buildEmt3ComponentCatalog() {
        "EMT::Ph3::ControlledVoltageSource", 1, true},
       {"current-source", "Current source", "Sources",
        "EMT::Ph3::SSN::CurrentSource", 1, true},
-      {"gfl", "Grid-following inverter", "Converters", "EMT::Ph3::GFL", 1,
-       true},
+      {"gfl", "GFL inverter", "Converters", "EMT::Ph3::GFL", 1, true},
       {"half-decoupling-line", "Half decoupling line", "Lines",
        "EMT::Ph3::HalfDecouplingLine", 2, true},
       {"inductor", "Inductor", "Passives", "EMT::Ph3::Inductor", 2, true},
       {"network-injection", "Network injection", "Sources",
-       "EMT::Ph3::NetworkInjection", 1, true},
+       "EMT::Ph3::SSN::TheveninSource", 1, true},
       {"pq-load", "PQ load", "Loads", "EMT::Ph3::PQLoad", 1, true},
       {"pi-line", "PiLine", "Lines", "EMT::Ph3::PiLine", 2, true},
-      {"piecewise-linear-inductor", "Piecewise linear inductor", "Passives",
+      {"piecewise-linear-inductor", "Piecewise linear\ninductor", "Passives",
        "EMT::Ph3::PiecewiseLinearInductor", 1, true},
       {"rx-load", "RX load", "Loads", "EMT::Ph3::RXLoad", 1, true},
       {"resistor", "Resistor", "Passives", "EMT::Ph3::Resistor", 2, true},
       {"rx-line", "RX line", "Lines", "EMT::Ph3::RxLine", 2, true},
-      {"ssn-capacitor", "SSN capacitor", "SSN", "EMT::Ph3::SSN::Capacitor", 1,
-       true},
-      {"ssn-rlc", "SSN series RLC", "SSN", "EMT::Ph3::SSN::Full_Serial_RLC", 2,
-       true},
-      {"ssn-gfl", "SSN grid-following inverter", "SSN", "EMT::Ph3::SSN_GFL", 1,
-       true},
-      {"ssn-gfl-split", "SSN split grid-following inverter", "SSN",
+      {"ssn-capacitor", "Shunt capacitor", "Passives",
+       "EMT::Ph3::SSN::Capacitor", 1, true},
+      {"ssn-rlc", "Series RLC element", "Lines",
+       "EMT::Ph3::SSN::Full_Serial_RLC", 2, true},
+      {"ssn-gfl", "GFL inverter", "Converters", "EMT::Ph3::SSN_GFL", 1, true},
+      {"ssn-gfl-split", "Split GFL inverter", "Converters",
        "EMT::Ph3::SSN_GFL_Split", 1, true},
-      {"ssn-gfm", "SSN grid-forming inverter", "SSN", "EMT::Ph3::SSN_GFM", 1,
-       true},
-      {"ssn-impedance-load", "SSN impedance load", "SSN",
-       "EMT::Ph3::SSN::ImpedanceLoad", 1, true},
-      {"ssn-induction-motor", "SSN induction motor", "SSN",
+      {"ssn-gfm", "GFM inverter", "Converters", "EMT::Ph3::SSN_GFM", 1, true},
+      {"ssn-impedance-load", "RX load", "Loads", "EMT::Ph3::SSN::ImpedanceLoad",
+       1, true},
+      {"ssn-induction-motor", "Induction motor", "Loads",
        "EMT::Ph3::SSN_InductionMotor", 1, true},
-      {"ssn-inductor", "SSN inductor", "SSN", "EMT::Ph3::SSN::Inductor", 1,
-       true},
-      {"ssn-pi-line", "SSN PiLine", "SSN", "EMT::Ph3::SSN::PiLine", 2, true},
-      {"ssn-synchronous-generator", "SSN synchronous generator", "SSN",
+      {"ssn-inductor", "Shunt inductor", "Passives", "EMT::Ph3::SSN::Inductor",
+       1, true},
+      {"ssn-pi-line", "Pi line", "Lines", "EMT::Ph3::SSN::PiLine", 2, true},
+      {"ssn-synchronous-generator", "4th-order generator", "Generators",
        "EMT::Ph3::SSN::SynchronGenerator4Order", 1, true},
-      {"ssn-synchronous-generator-full-order",
-       "SSN synchronous generator · full-order", "SSN",
-       "EMT::Ph3::SSN::SynchronGeneratorFullOrder", 1, false},
-      {"ssn-transformer", "SSN transformer", "SSN",
+      {"ssn-synchronous-generator-full-order", "Full-order generator",
+       "Generators", "EMT::Ph3::SSN::SynchronGeneratorFullOrder", 1, false},
+      {"ssn-transformer", "Transformer", "Transformers",
        "EMT::Ph3::SSN::Transformer", 2, true},
       {"series-resistor", "Series resistor", "Passives",
        "EMT::Ph3::SeriesResistor", 2, true},
@@ -108,14 +104,14 @@ static QVariantList buildEmt3ComponentCatalog() {
        "EMT::Ph3::SynchronGeneratorVBR", 1, true},
       {"transformer", "Transformer", "Transformers", "EMT::Ph3::Transformer", 2,
        true},
-      {"vsi-state-space", "VSI state-space model", "Converters",
+      {"vsi-state-space", "GFL state-space inverter", "Converters",
        "EMT::Ph3::AvVoltSourceInverterStateSpace", 1, true},
       {"vsi-average-dq", "Average-value VSI dq", "Converters",
        "EMT::Ph3::AvVoltageSourceInverterDQ", 1, true},
       {"vsi-voltage-control-vco", "VSI voltage control VCO", "Converters",
        "EMT::Ph3::VSIVoltageControlVCO", 1, true},
-      {"voltage-source", "Voltage source", "Sources", "EMT::Ph3::VoltageSource",
-       1, true},
+      {"voltage-source", "Voltage source", "Sources",
+       "EMT::Ph3::SSN::TheveninSource", 1, true},
       {"voltage-source-norton", "Norton voltage source", "Sources",
        "EMT::Ph3::VoltageSourceNorton", 1, true},
   };
@@ -126,19 +122,26 @@ static QVariantList buildEmt3ComponentCatalog() {
     const QVariantMap mapping = componentModelMapping(kind);
     const bool primaryPalette =
         mapping.value(QStringLiteral("primaryPalette")).toBool();
+    const bool visiblePhysicalPaletteEntry =
+        primaryPalette || kind == QStringLiteral("pq-load") ||
+        kind == QStringLiteral("rx-load");
+    const QString mappedEmtModel =
+        mapping.value(QStringLiteral("emtSsnModel")).toString();
+    const QString model =
+        visiblePhysicalPaletteEntry && !mappedEmtModel.isEmpty()
+            ? mappedEmtModel
+            : QString::fromLatin1(entry.model);
     QString group = QString::fromLatin1(entry.group);
     const QString mappedGroup =
         mapping.value(QStringLiteral("paletteGroup")).toString();
-    if (kind.startsWith(QStringLiteral("ssn-")))
-      group = QStringLiteral("SSN");
-    else if (!mappedGroup.isEmpty())
+    if (!mappedGroup.isEmpty())
       group = mappedGroup;
     QVariantMap item{
         {QStringLiteral("kind"), kind},
         {QStringLiteral("title"), QString::fromLatin1(entry.title)},
         {QStringLiteral("group"), group},
         {QStringLiteral("primaryPalette"), primaryPalette},
-        {QStringLiteral("model"), QString::fromLatin1(entry.model)},
+        {QStringLiteral("model"), model},
         {QStringLiteral("terminalCount"), entry.terminals},
         {QStringLiteral("initiallyRunnable"), entry.startsSupported}};
     for (auto it = mapping.cbegin(); it != mapping.cend(); ++it)
@@ -146,7 +149,7 @@ static QVariantList buildEmt3ComponentCatalog() {
     result.push_back(item);
   }
   const QStringList groupOrder{
-      QStringLiteral("SSN"),        QStringLiteral("Sources"),
+      QStringLiteral("Network"),    QStringLiteral("Sources"),
       QStringLiteral("Generators"), QStringLiteral("Passives"),
       QStringLiteral("Loads"),      QStringLiteral("Lines"),
       QStringLiteral("Switches"),   QStringLiteral("Transformers"),

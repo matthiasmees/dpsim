@@ -145,7 +145,10 @@ struct RmsSignal {
   std::size_t windowSize = 0;
   double squaredSum = 0.0;
   std::size_t outputCount = 0;
+  double lastScaledValue = 0.0;
   bool combinedPhaseMagnitude = false;
+  bool instantaneousPhaseMagnitude = false;
+  std::vector<double> timeHistory;
   bool finite = true;
   CsvDisplaySeries display;
 };
@@ -239,6 +242,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
     return headerColumns.value(name, headers.size());
   };
   const std::size_t timeIndex = columnIndex(QStringLiteral("time"));
+  const bool dcMode =
+      mode == QStringLiteral("EMT-DC") || mode == QStringLiteral("DP-DC");
   const std::size_t voltageIndex =
       (mode == QStringLiteral("EMT-DC") || mode == QStringLiteral("DP-DC"))
           ? (mode == QStringLiteral("EMT-DC")
@@ -363,10 +368,10 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
     if (phaseStem.endsWith(QStringLiteral(".re")) ||
         phaseStem.endsWith(QStringLiteral(".im")))
       phaseStem.chop(3);
-    const bool phaseValue = mode != QStringLiteral("DP-DC") &&
-                            (phaseStem.endsWith(QStringLiteral("_0")) ||
-                             phaseStem.endsWith(QStringLiteral("_1")) ||
-                             phaseStem.endsWith(QStringLiteral("_2")));
+    const bool phaseValue =
+        !dcMode && (phaseStem.endsWith(QStringLiteral("_0")) ||
+                    phaseStem.endsWith(QStringLiteral("_1")) ||
+                    phaseStem.endsWith(QStringLiteral("_2")));
     const bool voltagePhaseValue =
         phaseValue && (name.startsWith(QStringLiteral("v_")) ||
                        name.startsWith(QStringLiteral("voltage_")));
@@ -420,9 +425,25 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
                    headers.size()) {
       continue;
     }
-    unit = GuiSignalMetadata::unitForSignal(name);
-    label = signalNames.humanReadableSignalName(name, magnitude);
-    if (!magnitude && name.startsWith(QStringLiteral("i_"))) {
+    unit = GuiSignalMetadata::unitForSignal(name, mode);
+    QString displayName = name;
+    if (dcMode) {
+      // DC SSN attributes are scalar, but DPsim's CSV writer can still suffix
+      // the single scalar cell with `_0` (or `_0.re` for complex storage).
+      // Do not present that storage index as a three-phase channel.
+      if (displayName.endsWith(QStringLiteral(".re")) ||
+          displayName.endsWith(QStringLiteral(".im")))
+        displayName.chop(3);
+      for (const QString &scalarIndex :
+           {QStringLiteral("_0"), QStringLiteral("_1"), QStringLiteral("_2")}) {
+        if (displayName.endsWith(scalarIndex)) {
+          displayName.chop(scalarIndex.size());
+          break;
+        }
+      }
+    }
+    label = signalNames.humanReadableSignalName(displayName, magnitude);
+    if (!dcMode && !magnitude && name.startsWith(QStringLiteral("i_"))) {
       const auto scalarLoad =
           std::find_if(spec.loads.cbegin(), spec.loads.cend(),
                        [&name](const LoadSpec &load) {
@@ -570,16 +591,35 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       reactive.window.resize(1);
       bool available = true;
       QStringList voltageNames, currentNames;
-      for (int phase = 0; phase < 3; ++phase) {
-        const QString phaseSuffix = QStringLiteral("_%1").arg(phase);
-        if (columnIndex(QStringLiteral("measure_v_load") + suffix +
-                        phaseSuffix + QStringLiteral(".re")) < headers.size()) {
-          voltageNames << QStringLiteral("measure_v_load") + suffix +
-                              phaseSuffix;
-          currentNames << QStringLiteral("measure_i_load") + suffix +
-                              phaseSuffix;
+      const auto appendPhaseColumns = [&](bool complexColumns) {
+        QStringList candidateVoltages, candidateCurrents;
+        for (int phase = 0; phase < 3; ++phase) {
+          const QString phaseBase =
+              QStringLiteral("measure_v_load%1_%2").arg(suffix).arg(phase);
+          const QString currentBase =
+              QStringLiteral("measure_i_load%1_%2").arg(suffix).arg(phase);
+          const QString valueSuffix =
+              complexColumns ? QStringLiteral(".re") : QString{};
+          if (columnIndex(phaseBase + valueSuffix) >= headers.size() ||
+              columnIndex(currentBase + valueSuffix) >= headers.size()) {
+            candidateVoltages.clear();
+            candidateCurrents.clear();
+            return false;
+          }
+          candidateVoltages.push_back(phaseBase);
+          candidateCurrents.push_back(currentBase);
         }
-      }
+        voltageNames = candidateVoltages;
+        currentNames = candidateCurrents;
+        return true;
+      };
+      // DP logs complex phase phasors (.re/.im); EMT logs three real
+      // instantaneous phase channels. Prefer the phase-resolved representation
+      // in either domain before falling back to the scalar balanced-load form.
+      if (mode == QStringLiteral("EMT"))
+        appendPhaseColumns(false);
+      if (voltageNames.isEmpty())
+        appendPhaseColumns(true);
       if (voltageNames.isEmpty()) {
         voltageNames << QStringLiteral("measure_v_load") + suffix;
         currentNames << QStringLiteral("measure_i_load") + suffix;
@@ -617,10 +657,18 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
         const std::size_t sampleCount = static_cast<std::size_t>(rowCount);
         active.windowSize = std::min(cycle, sampleCount);
         active.outputWarmup = active.windowSize;
-        reactive.delaySamples = std::min(cycle / 4, sampleCount - 1);
-        reactive.windowSize = std::min(
-            cycle,
-            std::max<std::size_t>(1, sampleCount - reactive.delaySamples));
+        // The quarter-cycle phase shift and the averaging window both consume
+        // startup samples. Keep at least two output points even when an
+        // imported model's nominal frequency does not match the sampled
+        // waveform closely enough for a full-cycle window to fit in the run.
+        const std::size_t maximumDelay =
+            sampleCount > 3 ? (sampleCount - 2) / 2 : 0;
+        reactive.delaySamples = std::min(cycle / 4, maximumDelay);
+        const std::size_t maximumWindow =
+            sampleCount > reactive.delaySamples + 1
+                ? sampleCount - reactive.delaySamples - 1
+                : 1;
+        reactive.windowSize = std::min(cycle, maximumWindow);
         reactive.outputWarmup = reactive.delaySamples + reactive.windowSize;
         active.window.resize(active.windowSize);
         reactive.window.resize(reactive.windowSize);
@@ -655,17 +703,9 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       if (bus.nominalVoltage <= 0.0)
         continue;
       DerivedSignal signal;
-      const auto trailingNumber = [](const QString &text) {
-        qsizetype start = text.size();
-        while (start > 0 && text.at(start - 1).isDigit())
-          --start;
-        bool ok = false;
-        const int value = text.mid(start).toInt(&ok);
-        return ok ? value : 0;
-      };
-      const int nodeNumber = trailingNumber(bus.name) > 0
-                                 ? trailingNumber(bus.name)
-                                 : static_cast<int>(busIndex + 1);
+      // The per-run node index is unique even when imported CIM bus names
+      // repeat (for example, two terminals both called "BE_PCC1").
+      const int nodeNumber = static_cast<int>(busIndex + 1);
       signal.name =
           QStringLiteral("Voltage RMS · pu · Node %1").arg(nodeNumber);
       signal.unit = QStringLiteral("pu");
@@ -836,9 +876,20 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
   if (mode == QStringLiteral("EMT") && step > 0.0 && spec.frequency > 0.0 &&
       ((spec.logBusVoltages && spec.logVoltageRms) ||
        (spec.logComponentCurrents && spec.logCurrentRms))) {
-    const std::size_t windowSize = static_cast<std::size_t>(
-        std::llround(1.0 / (static_cast<double>(spec.frequency) * step)));
-    if (windowSize >= 2 && static_cast<qsizetype>(windowSize) <= rowCount) {
+    // A full-cycle window can leave exactly one RMS sample when the EMT run
+    // lasts one period (a common duration for imported CIM examples). Use a
+    // half-cycle moving window instead: it still averages away the carrier,
+    // while retaining a useful time trace across short transients. For runs
+    // shorter than half a cycle, use all available samples rather than
+    // dropping the RMS signals entirely.
+    const auto nominalHalfCycleWindow =
+        static_cast<std::size_t>(std::max<long long>(
+            2,
+            std::llround(0.5 / (static_cast<double>(spec.frequency) * step))));
+    const auto availableSamples = static_cast<std::size_t>(rowCount);
+    const std::size_t windowSize =
+        std::min(nominalHalfCycleWindow, availableSamples);
+    if (windowSize >= 2) {
       const auto appendRms = [&](const QString &base, const QString &label,
                                  const QString &unit, double scale,
                                  bool combinedPhaseMagnitude = false) {
@@ -847,10 +898,6 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
         signal.unit = unit;
         signal.scale = scale;
         signal.combinedPhaseMagnitude = combinedPhaseMagnitude;
-        signal.windowSize = windowSize;
-        signal.window.resize(windowSize);
-        signal.display =
-            CsvDisplaySeries(rowCount - static_cast<qsizetype>(windowSize) + 1);
         for (std::size_t phase = 0; phase < 3; ++phase) {
           const std::size_t index =
               columnIndex(base + QLatin1Char('_') + QString::number(phase));
@@ -858,24 +905,26 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
           if (index >= headers.size())
             return;
         }
+        auto distinctColumns = signal.columns;
+        std::sort(distinctColumns.begin(), distinctColumns.end());
+        signal.instantaneousPhaseMagnitude =
+            std::adjacent_find(distinctColumns.begin(),
+                               distinctColumns.end()) == distinctColumns.end();
+        signal.windowSize = signal.instantaneousPhaseMagnitude ? 1 : windowSize;
+        signal.window.resize(signal.windowSize);
+        signal.timeHistory.resize(signal.windowSize);
+        signal.display = CsvDisplaySeries(rowCount);
         rmsSignals.push_back(std::move(signal));
       };
       if (spec.logBusVoltages && spec.logVoltageRms) {
-        for (const auto &bus : spec.buses) {
+        for (std::size_t busIndex = 0; busIndex < spec.buses.size();
+             ++busIndex) {
+          const auto &bus = spec.buses[busIndex];
           if (bus.nominalVoltage <= 0.0)
             continue;
-          const auto trailingNumber = [](const QString &text) {
-            qsizetype start = text.size();
-            while (start > 0 && text.at(start - 1).isDigit())
-              --start;
-            bool ok = false;
-            const int value = text.mid(start).toInt(&ok);
-            return ok ? value : 0;
-          };
-          const int nodeNumber =
-              trailingNumber(bus.name) > 0
-                  ? trailingNumber(bus.name)
-                  : static_cast<int>(&bus - spec.buses.data()) + 1;
+          // Use canonical case order so duplicates cannot silently discard
+          // a bus trace during result de-duplication.
+          const int nodeNumber = static_cast<int>(busIndex + 1);
           const QString base = QStringLiteral("v_%1").arg(bus.id);
           appendRms(
               base,
@@ -906,8 +955,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
             signal.columns.fill(scalar);
             signal.windowSize = windowSize;
             signal.window.resize(windowSize);
-            signal.display = CsvDisplaySeries(
-                rowCount - static_cast<qsizetype>(windowSize) + 1);
+            signal.timeHistory.resize(windowSize);
+            signal.display = CsvDisplaySeries(rowCount);
             rmsSignals.push_back(std::move(signal));
             RmsSignal magnitude;
             magnitude.name = magnitudeLabel;
@@ -919,8 +968,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
             magnitude.columns.fill(scalar);
             magnitude.windowSize = windowSize;
             magnitude.window.resize(windowSize);
-            magnitude.display = CsvDisplaySeries(
-                rowCount - static_cast<qsizetype>(windowSize) + 1);
+            magnitude.timeHistory.resize(windowSize);
+            magnitude.display = CsvDisplaySeries(rowCount);
             rmsSignals.push_back(std::move(magnitude));
           } else {
             appendRms(base, label, QStringLiteral("pu"), nominalVoltage);
@@ -996,8 +1045,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
           signal.columns.fill(index);
           signal.windowSize = windowSize;
           signal.window.resize(windowSize);
-          signal.display = CsvDisplaySeries(
-              rowCount - static_cast<qsizetype>(windowSize) + 1);
+          signal.timeHistory.resize(windowSize);
+          signal.display = CsvDisplaySeries(rowCount);
           rmsSignals.push_back(std::move(signal));
           const double nominalVoltage = nominalVoltageForBus(spec, load.bus);
           const double baseCurrent =
@@ -1015,8 +1064,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
             perUnit.columns.fill(index);
             perUnit.windowSize = windowSize;
             perUnit.window.resize(windowSize);
-            perUnit.display = CsvDisplaySeries(
-                rowCount - static_cast<qsizetype>(windowSize) + 1);
+            perUnit.timeHistory.resize(windowSize);
+            perUnit.display = CsvDisplaySeries(rowCount);
             rmsSignals.push_back(std::move(perUnit));
           }
         }
@@ -1187,23 +1236,59 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       const std::size_t windowIndex =
           static_cast<std::size_t>(sampleIndex) % signal.windowSize;
       auto &sampleValues = signal.window[windowIndex];
-      if (sampleIndex >= static_cast<qsizetype>(signal.windowSize))
+      signal.timeHistory[windowIndex] = time;
+      if (!signal.instantaneousPhaseMagnitude &&
+          sampleIndex >= static_cast<qsizetype>(signal.windowSize))
         for (const double value : sampleValues)
           signal.squaredSum -= value * value;
       for (std::size_t phase = 0; phase < 3; ++phase)
         sampleValues[phase] = row[signal.columns[phase]];
       signal.squaredSum += sampleSquaredSum;
-      if (sampleIndex + 1 >= static_cast<qsizetype>(signal.windowSize)) {
+      if (signal.instantaneousPhaseMagnitude) {
+        const double phaseCount = signal.combinedPhaseMagnitude ? 1.0 : 3.0;
+        const double phaseRms = std::sqrt(std::max(
+            0.0, sampleSquaredSum /
+                     (phaseCount * static_cast<double>(signal.windowSize))));
+        const double scaledRms = phaseRms / signal.scale;
+        if (!std::isfinite(scaledRms))
+          signal.finite = false;
+        else {
+          signal.display.add(sampleIndex, time, scaledRms);
+          signal.lastScaledValue = scaledRms;
+        }
+        ++signal.outputCount;
+      } else if (sampleIndex + 1 >= static_cast<qsizetype>(signal.windowSize)) {
         const double phaseCount = signal.combinedPhaseMagnitude ? 1.0 : 3.0;
         const double phaseRms = std::sqrt(std::max(
             0.0, signal.squaredSum /
                      (phaseCount * static_cast<double>(signal.windowSize))));
         const double scaledRms = phaseRms / signal.scale;
-        if (!std::isfinite(scaledRms))
+        if (!std::isfinite(scaledRms)) {
           signal.finite = false;
-        else
-          signal.display.add(signal.outputCount, time, scaledRms);
-        ++signal.outputCount;
+        } else {
+          // Center the sliding window in time, then extend the first and last
+          // calculated magnitudes to the run endpoints. This keeps the RMS
+          // trace aligned to the full simulation rather than hiding the first
+          // half-cycle (or leaving a lone point at the end of short runs).
+          const qsizetype centerIndex =
+              sampleIndex - static_cast<qsizetype>(signal.windowSize / 2);
+          if (signal.outputCount == 0) {
+            for (qsizetype index = 0; index <= centerIndex; ++index) {
+              const auto historyIndex =
+                  static_cast<std::size_t>(index) % signal.windowSize;
+              signal.display.add(index, signal.timeHistory[historyIndex],
+                                 scaledRms);
+              ++signal.outputCount;
+            }
+          } else {
+            const auto historyIndex =
+                static_cast<std::size_t>(centerIndex) % signal.windowSize;
+            signal.display.add(centerIndex, signal.timeHistory[historyIndex],
+                               scaledRms);
+            ++signal.outputCount;
+          }
+          signal.lastScaledValue = scaledRms;
+        }
       }
     }
     ++sampleIndex;
@@ -1211,6 +1296,18 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
   if (sampleIndex != rowCount)
     throw std::runtime_error(
         "DPsim result CSV changed while it was being read.");
+  for (auto &signal : rmsSignals) {
+    if (signal.instantaneousPhaseMagnitude || signal.outputCount == 0)
+      continue;
+    for (qsizetype index = static_cast<qsizetype>(signal.outputCount);
+         index < rowCount; ++index) {
+      const auto historyIndex =
+          static_cast<std::size_t>(index) % signal.windowSize;
+      signal.display.add(index, signal.timeHistory[historyIndex],
+                         signal.lastScaledValue);
+      ++signal.outputCount;
+    }
+  }
   simulationStartTime = 0.0;
   simulationEndTime =
       std::max(simulationEndTime, static_cast<double>(spec.duration));

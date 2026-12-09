@@ -188,6 +188,13 @@ QtObject {
 	}
 	function componentAssetStem(kind, title, symbolKind) {
 		var artwork = componentArtworkName(kind, title, symbolKind)
+		var key = String(kind || "").toLowerCase()
+		if (controller && (controller.mode === "EMT-DC" || controller.mode === "DP-DC")) {
+			if (key === "current-source" || key === "controlled-current-source")
+				return "dc_current_source"
+			if (key === "voltage-source" || key === "network-injection")
+				return "dc_voltage_source"
+		}
 		if (artwork === "source") return "ac_source"
 		if (artwork === "line") return "pi_line"
 		if (["capacitor", "converter", "generator", "inductor", "load", "resistor", "transformer"].indexOf(artwork) >= 0)
@@ -218,9 +225,13 @@ QtObject {
 
 	function componentSymbolUrl(kind, title, symbolKind, rotationDeg, block) {
 		var artwork = componentArtworkName(kind, title, symbolKind)
-		if (!iecSymbolStyle) return artwork
-		if (artwork === "bus") return "iec_busbar_vertical"
 		var stem = componentAssetStem(kind, title, symbolKind)
+		if (!iecSymbolStyle) {
+			if (stem === "dc_voltage_source" || stem === "dc_current_source")
+				return "iec_" + stem + "_" + componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block)
+			return artwork
+		}
+		if (artwork === "bus") return "iec_busbar_vertical"
 		if (stem) return "iec_" + stem + "_" + componentSymbolOrientation(kind, title, symbolKind, rotationDeg, block)
 		return artwork
 	}

@@ -14,13 +14,7 @@ QtObject {
 		controller.removeCanvasEvent(index)
 	}
 	function applyEventValue(index, key, value) {
-		controller.updateCanvasEvent(index, key, value)
-		var events = networkConfiguration.events || []
-		if (index < 0 || index >= events.length || events[index][key] === undefined) return false
-		var current = events[index][key]
-		if (typeof current === "number" || typeof value === "number")
-			return Number(current) === Number(value)
-		return current === value
+		return controller.updateCanvasEvent(index, key, value)
 	}
 	function eventValue(index, key) {
 		var events = networkConfiguration.events || []
@@ -34,6 +28,9 @@ QtObject {
 		var targets = eventTargets(type)
 		for (var i = 0; i < targets.length; i++) {
 			if (targets[i].id !== targetId) continue
+			if ((controller.mode === "EMT-DC" || controller.mode === "DP-DC") &&
+				targets[i].kind === "load")
+				return [{key:"activePowerW",label:"Final DC active power after step"}]
 			if (targets[i].kind === "source") return [{key:"voltageV", label:"Final voltage setpoint after event"}]
 			if (targets[i].kind === "generator") return [{key:"activePowerW", label:"Final mechanical power after event"}]
 			if (targets[i].kind === "inverter") return [{key:"activePowerW", label:"Final active power after event"},{key:"reactivePowerVar", label:"Final reactive power after event"}]

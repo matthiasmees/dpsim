@@ -405,6 +405,7 @@ QVariantMap DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
         "generator/grid-forming inverter connected to a bus to "
         "provide the EMT reference.");
   else if (sourceKind != QStringLiteral("network-injection") &&
+           sourceKind != QStringLiteral("voltage-source") &&
            sourceKind != QStringLiteral("ssn-synchronous-generator") &&
            sourceKind !=
                QStringLiteral("ssn-synchronous-generator-full-order") &&

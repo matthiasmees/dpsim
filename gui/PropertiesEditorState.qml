@@ -28,7 +28,7 @@ QtObject {
 		if (controller.templateId === "cim-import" && selectedComponentId === "source") {
 			return {
 				id: "source",
-				name: config.sourceName || "Grid source",
+				name: config.sourceName || "Network injection",
 				bus: config.sourceBus || "",
 				sourceVoltageKv: config.sourceVoltageKv === undefined ? 20 : config.sourceVoltageKv,
 				sourceResistanceOhm: config.sourceResistanceOhm === undefined ? 0.001 : config.sourceResistanceOhm

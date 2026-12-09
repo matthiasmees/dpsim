@@ -73,12 +73,39 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const bool freshStartupIdle =
       controller.templateId() == QStringLiteral("emt3-canvas") &&
       controller.mode() == QStringLiteral("EMT") && !controller.running() &&
+      std::abs(controller.configuration()
+                   .value(QStringLiteral("simulationTimeSeconds"))
+                   .toDouble() -
+               1.0) < 1e-12 &&
       controller.configuration()
           .value(QStringLiteral("buses"))
           .toList()
           .isEmpty() &&
       controller.errorTitle().isEmpty() && startupErrorDialog &&
       !startupErrorDialog->property("visible").toBool();
+  const QString busForDeletion =
+      controller.createComponent(QStringLiteral("bus"), 0.3, 0.5);
+  controller.createComponent(QStringLiteral("bus"), 0.7, 0.5);
+  selectionState->setProperty("selectedBusId", busForDeletion);
+  QVariant busDeletionEnabled;
+  const bool busDeletionEnabledRead =
+      QMetaObject::invokeMethod(selectionState, "canDeleteSelectedBus",
+                                Q_RETURN_ARG(QVariant, busDeletionEnabled));
+  QVariant busDeletionResult;
+  const bool busDeletionInvoked =
+      QMetaObject::invokeMethod(selectionState, "deleteSelectedBus",
+                                Q_RETURN_ARG(QVariant, busDeletionResult));
+  QCoreApplication::processEvents();
+  const bool busDeleteReady =
+      !busForDeletion.isEmpty() && busDeletionEnabledRead &&
+      busDeletionEnabled.toBool() && busDeletionInvoked &&
+      busDeletionResult.toBool() &&
+      controller.configuration()
+              .value(QStringLiteral("buses"))
+              .toList()
+              .size() == 1 &&
+      selectionState->property("selectedBusId").toString().isEmpty();
+  controller.createNewModel();
   QObject *recoveryDialog = engine.rootObjects().first()->findChild<QObject *>(
       QStringLiteral("recoveryDialog"));
   const bool recoveryDialogReady = recoveryDialog != nullptr;
@@ -363,7 +390,17 @@ int verifyEmt3CanvasUi(GuiController &controller,
   bool starterSimulationReady = false;
   QString starterFailure;
   controller.createStarterModel();
-  const QVariantMap starterConfiguration = controller.configuration();
+  QVariantMap starterConfiguration = controller.configuration();
+  QVariantList configuredStarterComponents =
+      starterConfiguration.value(QStringLiteral("emt3Components")).toList();
+  if (!configuredStarterComponents.isEmpty()) {
+    QVariantMap source = configuredStarterComponents.first().toMap();
+    source.insert(QStringLiteral("kind"), QStringLiteral("voltage-source"));
+    source.insert(QStringLiteral("title"), QStringLiteral("Voltage source"));
+    configuredStarterComponents[0] = source;
+    starterConfiguration.insert(QStringLiteral("emt3Components"),
+                                configuredStarterComponents);
+  }
   const QVariantMap starterGenerated =
       DpsimEmt3CaseGenerator::generate(starterConfiguration);
   if (starterGenerated.value(QStringLiteral("errors"))
@@ -413,7 +450,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
           2 &&
       starterComponents.size() == 3 &&
       starterComponents[0].toMap().value(QStringLiteral("title")).toString() ==
-          QStringLiteral("Grid source");
+          QStringLiteral("Voltage source");
   const auto editTextAndEscape = [](QQuickWindow *targetWindow,
                                     QQuickItem *editor,
                                     const QString &replacement) {
@@ -482,6 +519,10 @@ int verifyEmt3CanvasUi(GuiController &controller,
       std::abs(frequencyEditor->property("text").toString().toDouble() -
                initialFrequency) < 1e-12;
 
+  // Exercise an event in the same 1 s window the toolbar presents on normal
+  // editable canvas runs, including the reported midpoint of 0.5 s.
+  controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
+                                   1.0);
   const int loadStepEventIndex =
       controller.addCanvasEvent(QStringLiteral("load-step"));
   QObject *starterEventsPopup =
@@ -517,10 +558,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const bool zeroEventTimeWasEntered =
       loadStepEventIndex == 0 &&
       editTextAndEnter(window, eventTimeEditor, QStringLiteral("0"));
+  eventTimeEditor = window ? findVisualItem(window->contentItem(),
+                                            QStringLiteral("canvasEventTime_0"))
+                           : nullptr;
   const bool endEventTimeWasEntered =
       loadStepEventIndex == 0 &&
       editTextAndEnter(window, eventTimeEditor,
                        QString::number(eventDuration, 'g', 9));
+  eventTimeEditor = window ? findVisualItem(window->contentItem(),
+                                            QStringLiteral("canvasEventTime_0"))
+                           : nullptr;
   const QVariantList eventsAfterInvalidTimes =
       controller.configuration().value(QStringLiteral("events")).toList();
   const QVariantMap loadStepAfterInvalidTimes =
@@ -534,6 +581,27 @@ int verifyEmt3CanvasUi(GuiController &controller,
                initialEventTime) < 1e-15 &&
       std::abs(eventTimeEditor->property("text").toString().toDouble() -
                initialEventTime) < 1e-15;
+  const bool midRunEventTimeWasEntered =
+      loadStepEventIndex == 0 &&
+      editTextAndEnter(window, eventTimeEditor, QStringLiteral("0.5"));
+  const QString midRunEventTimeFieldText =
+      eventTimeEditor ? eventTimeEditor->property("text").toString()
+                      : QStringLiteral("<missing>");
+  eventTimeEditor = window ? findVisualItem(window->contentItem(),
+                                            QStringLiteral("canvasEventTime_0"))
+                           : nullptr;
+  const QVariantList eventsAfterMidRunTime =
+      controller.configuration().value(QStringLiteral("events")).toList();
+  const QVariantMap midRunEvent = eventsAfterMidRunTime.isEmpty()
+                                      ? QVariantMap{}
+                                      : eventsAfterMidRunTime.first().toMap();
+  const bool midRunEventTimeAccepted =
+      midRunEventTimeWasEntered &&
+      std::abs(midRunEvent.value(QStringLiteral("timeSeconds")).toDouble() -
+               0.5) < 1e-12 &&
+      eventTimeEditor &&
+      std::abs(eventTimeEditor->property("text").toString().toDouble() - 0.5) <
+          1e-12;
   const bool eventTimeWasEdited =
       loadStepEventIndex == 0 &&
       editTextAndEscape(window, eventTimeEditor, QStringLiteral("0.012"));
@@ -549,9 +617,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       eventTimeEditor && eventTimeWasEdited &&
       std::abs(
           restoredLoadStep.value(QStringLiteral("timeSeconds")).toDouble() -
-          initialEventTime) < 1e-15 &&
-      std::abs(eventTimeEditor->property("text").toString().toDouble() -
-               initialEventTime) < 1e-15;
+          0.5) < 1e-15 &&
+      std::abs(eventTimeEditor->property("text").toString().toDouble() - 0.5) <
+          1e-15;
   const bool eventValueEscapeCancels =
       eventValueEditor && eventValueWasEdited &&
       std::abs(restoredLoadStep.value(QStringLiteral("value")).toDouble() -
@@ -756,13 +824,49 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QSet<QString> primaryPhysicalTypes;
   int primaryCount = 0;
   int primaryDynamicCount = 0;
-  int advancedSsnVariantCount = 0;
+  int supportedDynamicPaletteCount = 0;
   bool uniquePrimaryPhysicalTypes = true;
   bool registryCoverageReady = true;
   const bool spSsnRegistryReady =
       componentModelForDomain(QStringLiteral("network-injection"),
                               QStringLiteral("SP")) ==
           QStringLiteral("SP::Ph1::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("network-injection"),
+                              QStringLiteral("DP")) ==
+          QStringLiteral("DP::Ph3::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("network-injection"),
+                              QStringLiteral("EMT")) ==
+          QStringLiteral("EMT::Ph3::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("voltage-source"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("voltage-source"),
+                              QStringLiteral("DP")) ==
+          QStringLiteral("DP::Ph3::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("voltage-source"),
+                              QStringLiteral("EMT")) ==
+          QStringLiteral("EMT::Ph3::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("voltage-source"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("voltage-source"),
+                              QStringLiteral("DP-DC")) ==
+          QStringLiteral("DP::DC::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("ssn-synchronous-generator"),
+                              QStringLiteral("SP")) ==
+          QStringLiteral("SP::Ph1::SSN::SynchronGenerator") &&
+      componentModelForDomain(QStringLiteral("ssn-synchronous-generator"),
+                              QStringLiteral("DP")) ==
+          QStringLiteral("DP::Ph3::SSN::SynchronGenerator4Order") &&
+      componentModelForDomain(QStringLiteral("ssn-synchronous-generator"),
+                              QStringLiteral("EMT")) ==
+          QStringLiteral("EMT::Ph3::SSN::SynchronGenerator4Order") &&
+      componentModelForDomain(QStringLiteral("ssn-synchronous-generator"),
+                              QStringLiteral("EMT-DC"))
+          .isEmpty() &&
+      componentModelForDomain(QStringLiteral("ssn-synchronous-generator"),
+                              QStringLiteral("DP-DC"))
+          .isEmpty() &&
       componentModelForDomain(QStringLiteral("ssn-pi-line"),
                               QStringLiteral("SP")) ==
           QStringLiteral("SP::Ph1::SSN::PiLine") &&
@@ -778,6 +882,12 @@ int verifyEmt3CanvasUi(GuiController &controller,
       componentModelForDomain(QStringLiteral("ssn-impedance-load"),
                               QStringLiteral("SP")) ==
           QStringLiteral("SP::Ph1::SSN::ImpedanceLoad") &&
+      componentModelForDomain(QStringLiteral("pq-load"),
+                              QStringLiteral("DP")) ==
+          QStringLiteral("DP::Ph3::SSN::ImpedanceLoad") &&
+      componentModelForDomain(QStringLiteral("rx-load"),
+                              QStringLiteral("EMT")) ==
+          QStringLiteral("EMT::Ph3::SSN::ImpedanceLoad") &&
       componentModelForDomain(QStringLiteral("ssn-gfl"),
                               QStringLiteral("SP")) ==
           QStringLiteral("SP::Ph1::SSN::PQInjection") &&
@@ -791,11 +901,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
     const QString emtSsnModel =
         descriptor.value(QStringLiteral("emtSsnModel")).toString();
     const QString kind = descriptor.value(QStringLiteral("kind")).toString();
-    const bool registeredSsnVariant = kind.startsWith(QStringLiteral("ssn-")) ||
-                                      kind == QStringLiteral("vsi-state-space");
-    if (!descriptor.value(QStringLiteral("primaryPalette")).toBool() &&
-        registeredSsnVariant && !dpSsnModel.isEmpty() && !emtSsnModel.isEmpty())
-      ++advancedSsnVariantCount;
+    const bool primaryPalette =
+        descriptor.value(QStringLiteral("primaryPalette")).toBool();
+    const bool physicalPaletteEntry = primaryPalette ||
+                                      kind == QStringLiteral("pq-load") ||
+                                      kind == QStringLiteral("rx-load");
+    const bool dynamicPaletteEntry =
+        !dpSsnModel.isEmpty() && !emtSsnModel.isEmpty() &&
+        descriptor.value(QStringLiteral("initiallyRunnable")).toBool();
+    if (dynamicPaletteEntry && physicalPaletteEntry)
+      ++supportedDynamicPaletteCount;
     registryCoverageReady =
         registryCoverageReady &&
         (dpSsnModel.isEmpty() ||
@@ -804,11 +919,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
               QStringLiteral("vsi-state-space") &&
           dpSsnModel ==
               QStringLiteral("DP::Ph3::AvVoltSourceInverterStateSpace")));
-    if (!descriptor.value(QStringLiteral("primaryPalette")).toBool())
+    if (!primaryPalette)
       continue;
     ++primaryCount;
-    const bool dynamicPaletteEntry =
-        !dpSsnModel.isEmpty() && !emtSsnModel.isEmpty();
     if (dynamicPaletteEntry) {
       ++primaryDynamicCount;
       const QString physicalType =
@@ -821,45 +934,47 @@ int verifyEmt3CanvasUi(GuiController &controller,
         registryCoverageReady &&
         !descriptor.value(QStringLiteral("paletteGroup")).toString().isEmpty();
   }
+  const QVariantList defaultPaletteComponents =
+      palettePanel->property("visiblePaletteComponents").toList();
   const int defaultPaletteCount =
       palette ? palette->property("count").toInt() : 0;
-  QObject *advancedPaletteSwitch = window->findChild<QObject *>(
-      QStringLiteral("advancedModelVariantsSwitch"));
-  const bool defaultSsnPaletteVisible =
-      advancedPaletteSwitch &&
-      advancedPaletteSwitch->property("checked").toBool() &&
-      findVisualItem(window->contentItem(),
-                     QStringLiteral("componentPaletteFolder-SSN")) &&
-      findVisualItem(window->contentItem(),
-                     QStringLiteral("componentPaletteBlock-network-injection"));
+  const int dcPaletteCount = static_cast<int>(std::count_if(
+      defaultPaletteComponents.cbegin(), defaultPaletteComponents.cend(),
+      [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("dcPaletteEntry")).toBool();
+      }));
+  QVariant passivesGroupCollapsed;
+  const bool passivesGroupStateInvoked = QMetaObject::invokeMethod(
+      palettePanel, "paletteGroupCollapsed",
+      Q_RETURN_ARG(QVariant, passivesGroupCollapsed),
+      Q_ARG(QVariant, QVariant(QStringLiteral("Passives"))));
+  QSet<QString> defaultPaletteGroups;
+  for (const QVariant &entry : defaultPaletteComponents) {
+    const QString group =
+        entry.toMap().value(QStringLiteral("group")).toString();
+    if (!group.isEmpty())
+      defaultPaletteGroups.insert(group);
+  }
   const bool physicalPaletteReady =
       palette && canvas && primaryDynamicCount > 0 &&
       uniquePrimaryPhysicalTypes && registryCoverageReady &&
       spSsnRegistryReady &&
       defaultPaletteCount ==
-          advancedSsnVariantCount + primaryDynamicCount + 1 &&
-      defaultSsnPaletteVisible &&
+          supportedDynamicPaletteCount + dcPaletteCount + 1 &&
+      passivesGroupStateInvoked && !passivesGroupCollapsed.toBool() &&
+      !defaultPaletteGroups.contains(QStringLiteral("SSN")) &&
+      defaultPaletteGroups.contains(QStringLiteral("Passives")) &&
+      defaultPaletteGroups.contains(QStringLiteral("Generators")) &&
+      defaultPaletteGroups.contains(QStringLiteral("Network")) &&
+      defaultPaletteGroups.contains(QStringLiteral("DC")) &&
+      !defaultPaletteGroups.contains(QStringLiteral("Transformers")) &&
+      findVisualItem(window->contentItem(),
+                     QStringLiteral("componentPaletteFolder-Sources")) &&
       findVisualItem(window->contentItem(),
                      QStringLiteral("componentPaletteBlock-bus")) &&
-      window->findChild<QObject *>(
+      !window->findChild<QObject *>(
           QStringLiteral("advancedModelVariantsSwitch"));
-  const bool advancedPaletteEnabled =
-      QMetaObject::invokeMethod(palettePanel, "setAdvancedPaletteVisible",
-                                Q_ARG(QVariant, QVariant(true)));
-  QCoreApplication::processEvents();
-  QVariant advancedSsnGroupCollapsed;
-  const bool advancedSsnGroupStateInvoked = QMetaObject::invokeMethod(
-      palettePanel, "paletteGroupCollapsed",
-      Q_RETURN_ARG(QVariant, advancedSsnGroupCollapsed),
-      Q_ARG(QVariant, QVariant(QStringLiteral("SSN"))));
-  const bool advancedPaletteReady =
-      advancedPaletteEnabled && palette &&
-      palette->property("count").toInt() ==
-          advancedSsnVariantCount + primaryDynamicCount + 1 &&
-      advancedSsnGroupStateInvoked && !advancedSsnGroupCollapsed.toBool() &&
-      findVisualItem(window->contentItem(),
-                     QStringLiteral("componentPaletteFolder-SSN"));
-  const bool paletteReady = physicalPaletteReady && advancedPaletteReady;
+  const bool paletteReady = physicalPaletteReady;
   QObject *paletteModeHint =
       window->findChild<QObject *>(QStringLiteral("componentPaletteModeHint"));
   QObject *paletteModel =
@@ -871,10 +986,13 @@ int verifyEmt3CanvasUi(GuiController &controller,
           const QVariantMap component = entry.toMap();
           if (component.value(modelKey).toString().isEmpty())
             continue;
-          if (primaryOnly &&
-              !component.value(QStringLiteral("primaryPalette")).toBool() &&
-              component.value(QStringLiteral("kind")).toString() !=
-                  QStringLiteral("pq-load"))
+          const QString kind =
+              component.value(QStringLiteral("kind")).toString();
+          const bool physicalPaletteEntry =
+              component.value(QStringLiteral("primaryPalette")).toBool() ||
+              kind == QStringLiteral("pq-load") ||
+              kind == QStringLiteral("rx-load");
+          if (primaryOnly && !physicalPaletteEntry)
             continue;
           expectedKinds.push_back(
               component.value(QStringLiteral("kind")).toString());
@@ -884,7 +1002,11 @@ int verifyEmt3CanvasUi(GuiController &controller,
              palettePanel->property("visiblePaletteComponents").toList()) {
           const QString kind =
               entry.toMap().value(QStringLiteral("kind")).toString();
-          if (kind != QStringLiteral("bus"))
+          const bool dcEntry =
+              entry.toMap().value(QStringLiteral("dcPaletteEntry")).toBool();
+          const bool dcDomain = modelKey == QStringLiteral("dcSsnModel") ||
+                                modelKey == QStringLiteral("dpDcSsnModel");
+          if (kind != QStringLiteral("bus") && (!dcEntry || dcDomain))
             actualKinds.push_back(kind);
         }
         expectedKinds.sort(Qt::CaseInsensitive);
@@ -895,9 +1017,34 @@ int verifyEmt3CanvasUi(GuiController &controller,
   bool modeSpecificPaletteReady =
       paletteModeHint &&
       paletteModeHint->property("text").toString() ==
-          QStringLiteral("Three-phase SSN blocks for DP and EMT") &&
-      findVisualItem(window->contentItem(),
-                     QStringLiteral("componentPaletteBlock-ssn-gfm"));
+          QStringLiteral("Three-phase components for DP and EMT") &&
+      std::any_of(
+          defaultPaletteComponents.cbegin(), defaultPaletteComponents.cend(),
+          [](const QVariant &component) {
+            return component.toMap().value(QStringLiteral("kind")).toString() ==
+                   QStringLiteral("ssn-gfm");
+          }) &&
+      std::any_of(
+          defaultPaletteComponents.cbegin(), defaultPaletteComponents.cend(),
+          [](const QVariant &component) {
+            return component.toMap().value(QStringLiteral("kind")).toString() ==
+                   QStringLiteral("ssn-synchronous-generator");
+          }) &&
+      std::any_of(
+          defaultPaletteComponents.cbegin(), defaultPaletteComponents.cend(),
+          [](const QVariant &component) {
+            return component.toMap().value(QStringLiteral("kind")).toString() ==
+                   QStringLiteral("voltage-source");
+          }) &&
+      std::none_of(
+          defaultPaletteComponents.cbegin(), defaultPaletteComponents.cend(),
+          [](const QVariant &component) {
+            const QString kind =
+                component.toMap().value(QStringLiteral("kind")).toString();
+            return kind == QStringLiteral("ssn-gfl-split") ||
+                   kind == QStringLiteral("vsi-state-space") ||
+                   kind == QStringLiteral("ssn-impedance-load");
+          });
   for (const QString &dcMode :
        {QStringLiteral("DP-DC"), QStringLiteral("EMT-DC")}) {
     controller.setMode(dcMode);
@@ -908,7 +1055,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
         Q_RETURN_ARG(QVariant, sourceGroupCollapsed),
         Q_ARG(QVariant, QVariant(QStringLiteral("Sources"))));
     const QString expectedHint =
-        QStringLiteral("DC SSN blocks · purple badges");
+        QStringLiteral("DC components · purple badges");
     const QVariantList visibleComponents =
         palettePanel->property("visiblePaletteComponents").toList();
     const QString modelKey = dcMode == QStringLiteral("DP-DC")
@@ -921,20 +1068,30 @@ int verifyEmt3CanvasUi(GuiController &controller,
           return component.toMap().value(QStringLiteral("kind")).toString() ==
                  QStringLiteral("network-injection");
         });
+    const bool voltageSourceInPaletteModel = std::any_of(
+        visibleComponents.cbegin(), visibleComponents.cend(),
+        [](const QVariant &component) {
+          return component.toMap().value(QStringLiteral("kind")).toString() ==
+                 QStringLiteral("voltage-source");
+        });
     modeSpecificPaletteReady =
         modeSpecificPaletteReady && paletteModeHint &&
         paletteModeHint->property("text").toString() == expectedHint &&
-        sourceInPaletteModel && fullDomainCoverage && paletteModel &&
+        sourceInPaletteModel && voltageSourceInPaletteModel &&
+        fullDomainCoverage && paletteModel &&
         paletteModel->property("count").toInt() == visibleComponents.size() &&
         findVisualItem(
             window->contentItem(),
             QStringLiteral("componentPaletteBlock-network-injection")) &&
+        findVisualItem(
+            window->contentItem(),
+            QStringLiteral("componentPaletteBlock-voltage-source")) &&
         !findVisualItem(window->contentItem(),
                         QStringLiteral("componentPaletteBlock-ssn-gfm"));
     paletteModeDiagnostics
-        << QStringLiteral(
-               "%1 mode=%2 collapsed=%3/%4 rows=%5 hint=%6 "
-               "source-model=%7 coverage=%8 source-visible=%9 gfm=%10")
+        << QStringLiteral("%1 mode=%2 collapsed=%3/%4 rows=%5 hint=%6 "
+                          "source-model=%7 voltage-model=%8 coverage=%9 "
+                          "source-visible=%10 gfm=%11")
                .arg(dcMode)
                .arg(controller.mode())
                .arg(sourceGroupStateInvoked)
@@ -944,6 +1101,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
                         ? paletteModeHint->property("text").toString()
                         : QStringLiteral("<missing>"))
                .arg(sourceInPaletteModel)
+               .arg(voltageSourceInPaletteModel)
                .arg(fullDomainCoverage)
                .arg(findVisualItem(
                         window->contentItem(),
@@ -960,33 +1118,81 @@ int verifyEmt3CanvasUi(GuiController &controller,
   const QVariantList spVisibleComponents =
       palettePanel->property("visiblePaletteComponents").toList();
   const bool spFullDomainCoverage =
-      paletteCoversDomain(QStringLiteral("spSsnModel"), false);
+      paletteCoversDomain(QStringLiteral("spSsnModel"), true);
   const bool spSourceInPaletteModel = std::any_of(
       spVisibleComponents.cbegin(), spVisibleComponents.cend(),
       [](const QVariant &component) {
         return component.toMap().value(QStringLiteral("kind")).toString() ==
                QStringLiteral("network-injection");
       });
+  const bool spVoltageSourceInPaletteModel = std::any_of(
+      spVisibleComponents.cbegin(), spVisibleComponents.cend(),
+      [](const QVariant &component) {
+        return component.toMap().value(QStringLiteral("kind")).toString() ==
+               QStringLiteral("voltage-source");
+      });
+  const bool spConventionalGeneratorInPaletteModel = std::any_of(
+      spVisibleComponents.cbegin(), spVisibleComponents.cend(),
+      [](const QVariant &component) {
+        return component.toMap().value(QStringLiteral("kind")).toString() ==
+               QStringLiteral("ssn-synchronous-generator");
+      });
   modeSpecificPaletteReady =
       modeSpecificPaletteReady && paletteModeHint &&
       paletteModeHint->property("text").toString() ==
-          QStringLiteral("Single-phase SP SSN blocks") &&
-      spSourceInPaletteModel && spFullDomainCoverage && paletteModel &&
+          QStringLiteral("Single-phase components") &&
+      spSourceInPaletteModel && spVoltageSourceInPaletteModel &&
+      spConventionalGeneratorInPaletteModel && spFullDomainCoverage &&
+      paletteModel &&
       paletteModel->property("count").toInt() == spVisibleComponents.size() &&
+      findVisualItem(
+          window->contentItem(),
+          QStringLiteral("componentPaletteBlock-network-injection")) &&
       findVisualItem(window->contentItem(),
-                     QStringLiteral("componentPaletteBlock-network-injection"));
+                     QStringLiteral("componentPaletteBlock-voltage-source"));
   paletteModeDiagnostics
       << QStringLiteral(
-             "SP hint=%1 source-model=%2 coverage=%3 source-visible=%4")
+             "SP hint=%1 source-model=%2 voltage-model=%3 generator-model=%4 "
+             "coverage=%5 source-visible=%6")
              .arg(paletteModeHint ? paletteModeHint->property("text").toString()
                                   : QStringLiteral("<missing>"))
              .arg(spSourceInPaletteModel)
+             .arg(spVoltageSourceInPaletteModel)
+             .arg(spConventionalGeneratorInPaletteModel)
              .arg(spFullDomainCoverage)
              .arg(findVisualItem(
                       window->contentItem(),
                       QStringLiteral(
                           "componentPaletteBlock-network-injection")) !=
                   nullptr);
+  controller.setMode(QStringLiteral("DP"));
+  QCoreApplication::processEvents();
+  const QVariantList dpVisibleComponents =
+      palettePanel->property("visiblePaletteComponents").toList();
+  const bool dpFullDomainCoverage =
+      paletteCoversDomain(QStringLiteral("dpSsnModel"), true);
+  const auto containsPaletteKind = [](const QVariantList &components,
+                                      const QString &kind) {
+    return std::any_of(
+        components.cbegin(), components.cend(),
+        [&kind](const QVariant &component) {
+          return component.toMap().value(QStringLiteral("kind")).toString() ==
+                 kind;
+        });
+  };
+  const bool dpSourceAndGeneratorVisible =
+      containsPaletteKind(dpVisibleComponents,
+                          QStringLiteral("voltage-source")) &&
+      containsPaletteKind(dpVisibleComponents,
+                          QStringLiteral("ssn-synchronous-generator"));
+  modeSpecificPaletteReady =
+      modeSpecificPaletteReady && dpFullDomainCoverage &&
+      dpSourceAndGeneratorVisible && paletteModel &&
+      paletteModel->property("count").toInt() == dpVisibleComponents.size();
+  paletteModeDiagnostics << QStringLiteral(
+                                "DP coverage=%1 source-generator-visible=%2")
+                                .arg(dpFullDomainCoverage)
+                                .arg(dpSourceAndGeneratorVisible);
   controller.setMode(QStringLiteral("EMT"));
   QCoreApplication::processEvents();
   const QString bus1 =
@@ -1853,11 +2059,12 @@ int verifyEmt3CanvasUi(GuiController &controller,
       generatedSource.contains(
           QStringLiteral("Matrix::Identity(3, 3) * 1.0000000000000001e-05"));
   const bool passed =
-      freshStartupIdle && fileMenuReady && starterModelReady &&
-      starterSimulationReady && ieee9TimingControlsReady &&
+      freshStartupIdle && busDeleteReady && fileMenuReady &&
+      starterModelReady && starterSimulationReady && ieee9TimingControlsReady &&
       configurationEscapeCancels && propertyEscapeCancels &&
       eventTimeEscapeCancels && eventValueEscapeCancels &&
-      invalidEventTimesRejected && editableNetworkTimingControlsReady &&
+      invalidEventTimesRejected && midRunEventTimeAccepted &&
+      editableNetworkTimingControlsReady &&
       editableComponentParameterWriteback && editableNetworkCaseControlsReady &&
       blankEmtTimingControlsReady && eventsPopoverReady &&
       settingsPopoverReady && invalidEmtCaseRejected &&
@@ -1961,18 +2168,50 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << " (palette " << (paletteReady ? "passed" : "failed") << " "
       << (modeSpecificPaletteReady ? "mode filters passed"
                                    : "mode filters failed")
-      << "; " << defaultPaletteCount << "/" << (primaryDynamicCount + 1)
-      << " default, " << (palette ? palette->property("count").toInt() : -1)
-      << "/" << (advancedSsnVariantCount + primaryDynamicCount + 1)
-      << " advanced; " << catalogCount << " EMT components, " << primaryCount
+      << "; " << defaultPaletteCount << "/"
+      << (supportedDynamicPaletteCount + dcPaletteCount + 1)
+      << " supported components by default; " << catalogCount
+      << " EMT components, " << primaryCount
       << " registry-defined physical palette types; DP SSN mappings use Ph3 "
          "only; "
-      << "SSN folder state=" << advancedSsnGroupStateInvoked << "/"
-      << advancedSsnGroupCollapsed.toString() << "/"
-      << (findVisualItem(window->contentItem(),
-                         QStringLiteral("componentPaletteFolder-SSN")) !=
-          nullptr)
-      << "; " << paletteModeDiagnostics.join(QStringLiteral("; ")) << "; "
+      << "physical groups expanded=" << passivesGroupStateInvoked << "/"
+      << (!passivesGroupCollapsed.toBool()) << "/"
+      << defaultPaletteGroups.size() << " groups"
+      << "; aggregate checks core=" << passed
+      << " error-dialog=" << errorDialogReady
+      << " network-library=" << networkLibraryReady
+      << " C++-export=" << cppExportOptionsReady
+      << "; core detail ssn-blocks=" << ssnBlocksReady
+      << " topology=" << topologyReady
+      << " ratios=" << ratioFollowsWindingVoltages << "/"
+      << inconsistentRatioRejected << " case-roundtrip=" << caseRoundTripPassed
+      << " events=" << eventUiWorkflowsReady
+      << " recovery=" << recoveryDialogReady
+      << "; core prerequisites startup/menu/model/sim=" << freshStartupIdle
+      << "/bus-delete=" << busDeleteReady << "/" << fileMenuReady << "/"
+      << starterModelReady << "/" << starterSimulationReady
+      << " timing=" << ieee9TimingControlsReady << "/"
+      << editableNetworkTimingControlsReady << "/"
+      << editableNetworkCaseControlsReady << "/" << blankEmtTimingControlsReady
+      << " cancel=" << configurationEscapeCancels << "/"
+      << propertyEscapeCancels << "/" << eventTimeEscapeCancels << "/"
+      << eventValueEscapeCancels
+      << " popovers/events/validation/appearance=" << eventsPopoverReady << "/"
+      << settingsPopoverReady << "/" << invalidEventTimesRejected << "/"
+      << midRunEventTimeAccepted << "/" << invalidEmtCaseRejected << "/"
+      << canvasAppearanceApplied << "; core edits/persistence/network="
+      << editableComponentParameterWriteback << "/" << caseRoundTripPassed
+      << "/" << networkLibraryDataReady << "/" << networkLibraryPersistenceReady
+      << "; starter model detail buses="
+      << starterConfiguration.value(QStringLiteral("buses")).toList().size()
+      << " components=" << starterComponents.size() << " first-title="
+      << (starterComponents.isEmpty() ? QStringLiteral("<none>")
+                                      : starterComponents.first()
+                                            .toMap()
+                                            .value(QStringLiteral("title"))
+                                            .toString())
+      << " starter-failure=" << starterFailure << "; "
+      << paletteModeDiagnostics.join(QStringLiteral("; ")) << "; "
       << controller.configuration()
              .value(QStringLiteral("buses"))
              .toList()
@@ -1994,6 +2233,15 @@ int verifyEmt3CanvasUi(GuiController &controller,
                     .arg(propertyEscapeCancels)
                     .arg(eventTimeEscapeCancels)
                     .arg(eventValueEscapeCancels))
+      << " (time edit=" << eventTimeWasEdited << ", saved="
+      << restoredLoadStep.value(QStringLiteral("timeSeconds")).toDouble()
+      << ", field="
+      << (eventTimeEditor ? eventTimeEditor->property("text").toString()
+                          : QStringLiteral("<missing>"))
+      << ", mid-run=" << midRunEventTimeAccepted
+      << " (entered=" << midRunEventTimeWasEntered << ", saved="
+      << midRunEvent.value(QStringLiteral("timeSeconds")).toDouble()
+      << ", field=" << midRunEventTimeFieldText << "))"
       << "; event times at zero/end are rejected and reset "
       << (invalidEventTimesRejected ? "passed" : "failed")
       << "; Events and Settings popovers "

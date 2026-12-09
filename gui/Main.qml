@@ -157,7 +157,6 @@ ApplicationWindow {
 	property alias rightPanelExpanded: applicationState.rightPanelExpanded
 	property alias eventsPanelOpen: applicationState.eventsPanelOpen
 	property alias settingsPanelOpen: applicationState.settingsPanelOpen
-	property alias showAdvancedModelVariants: applicationState.showAdvancedModelVariants
 	property bool integrateCppExport: false
 	property alias parameterTableExpanded: applicationState.parameterTableExpanded
 	property var parameterTableWindow: null

@@ -4,6 +4,7 @@
 
 #include "ComponentModelRegistry.h"
 #include "DpsimCanvasCaseSupport.h"
+#include "DpsimNetworkSignalNaming.h"
 #include "GuiPaths.h"
 
 #include <dpsim-models/SP/SP_Ph1_Load.h>
@@ -63,6 +64,7 @@ Model buildModel(
     source->modifyPowerFlowBusType(PowerflowBusType::VD);
     source->connect({nodes[busIndex(spec, spec.sourceBus)]});
     components.push_back(source);
+    model.networkInjection = source;
   } else if (pfSourceModel != QStringLiteral("SP::Ph1::SynchronGenerator")) {
     requirePfModel(spec.sourceKind, QStringLiteral("SP::Ph1::NetworkInjection"),
                    spec.sourceId);
@@ -310,7 +312,7 @@ QVariantMap runPF(const CaseSpec &spec, const QString &logDir,
     active.push_back(power.real() / 1e6);
     reactive.push_back(power.imag() / 1e6);
     loadConsumption.push_back(-loadByBus[i] / 1e6);
-    labels.push_back(spec.buses[i].name);
+    labels.push_back(GuiNetworkResults::busDisplayName(spec, spec.buses[i].id));
   }
   using BranchKey = std::pair<int, int>;
   using BranchFlow = std::array<double, 4>;

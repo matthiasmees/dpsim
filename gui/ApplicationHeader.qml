@@ -219,7 +219,7 @@ Rectangle {
 						objectName: "simulationDurationInput"
 						Layout.preferredWidth: applicationHeader.compact ? 76 : 94; implicitHeight: 30
 						font.pixelSize: 13
-						text: String(applicationHeader.networkConfiguration.simulationTimeSeconds || 0.1)
+						text: String(applicationHeader.networkConfiguration.simulationTimeSeconds || 1.0)
 						validator: DoubleValidator { bottom: 0.000000001; top: 100000; decimals: 9 }
 						Accessible.name: "Simulation duration in seconds"
 						ToolTip.text: "Simulation duration in seconds"; ToolTip.visible: hovered

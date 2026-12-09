@@ -105,21 +105,33 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
             "An in-session demo edit leaked into the next fresh session.");
       controller.setConfigurationValue(QStringLiteral("simulationTimeSeconds"),
                                        originalRuntime);
-      QString rejection;
-      try {
-        DpsimSimulationAdapter{}.run(QStringLiteral("EMT"),
-                                     QStringLiteral("ieee9-pf"), {});
-      } catch (const std::exception &error) {
-        rejection = QString::fromUtf8(error.what());
+      DpsimSimulationAdapter adapter;
+      QVariantMap ieee9Configuration;
+      for (const QVariant &entry : adapter.templates()) {
+        const QVariantMap descriptor = entry.toMap();
+        if (descriptor.value(QStringLiteral("id")).toString() ==
+            QStringLiteral("ieee9-pf")) {
+          ieee9Configuration =
+              descriptor.value(QStringLiteral("initialConfiguration")).toMap();
+          break;
+        }
       }
-      if (!rejection.contains(QStringLiteral("not been migrated")) ||
-          !rejection.contains(QStringLiteral("three-phase SSN")))
+      if (ieee9Configuration.isEmpty())
         throw std::runtime_error(
-            "The unconverted IEEE 9 template did not receive its explicit "
-            "SSN-only EMT rejection.");
+            "Could not load built-in IEEE 9 configuration.");
+      ieee9Configuration.insert(QStringLiteral("timeStepSeconds"), 1e-4);
+      ieee9Configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.05);
+      const QVariantMap ieee9Emt =
+          adapter.run(QStringLiteral("EMT"), QStringLiteral("ieee9-pf"),
+                      ieee9Configuration);
+      if (ieee9Emt.value(QStringLiteral("rawSampleCount")).toLongLong() < 2 ||
+          ieee9Emt.value(QStringLiteral("plotSeries")).toList().isEmpty())
+        throw std::runtime_error(
+            "The built-in IEEE 9 template did not run through its registered "
+            "SSN EMT models.");
       QTextStream(stdout)
-          << "Fresh blank canvas stays idle in EMT; unmigrated IEEE 9 EMT "
-             "request is explicitly rejected\n";
+          << "Fresh blank canvas stays idle in EMT; built-in IEEE 9 runs "
+             "through SSN EMT models\n";
       return EXIT_SUCCESS;
     } catch (const std::exception &error) {
       QTextStream(stderr) << "IEEE 9 GUI-controller EMT failed: "

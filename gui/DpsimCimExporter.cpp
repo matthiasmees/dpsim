@@ -317,10 +317,12 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
       const double toV =
           branch.value(QStringLiteral("nominalVoltageSecondaryV"), 20000.0)
               .toDouble();
-      const double windingRatedFromV = branch.value(
-          QStringLiteral("windingRatedVoltagePrimaryV"), fromV).toDouble();
-      const double windingRatedToV = branch.value(
-          QStringLiteral("windingRatedVoltageSecondaryV"), toV).toDouble();
+      const double windingRatedFromV =
+          branch.value(QStringLiteral("windingRatedVoltagePrimaryV"), fromV)
+              .toDouble();
+      const double windingRatedToV =
+          branch.value(QStringLiteral("windingRatedVoltageSecondaryV"), toV)
+              .toDouble();
       const double windingRatio = windingRatedFromV / windingRatedToV;
       const double tapFactor =
           windingRatio > 0.0
@@ -449,7 +451,16 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
     const QString bus = generator.value(QStringLiteral("bus")).toString();
     if (id.isEmpty() || bus.isEmpty())
       continue;
-    beginObject(QStringLiteral("SynchronousMachine"), id);
+    const QVariantMap parameters =
+        generator.value(QStringLiteral("modelParameters")).toMap();
+    const QString converterType =
+        parameters.value(QStringLiteral("cgmesConverterType")).toString();
+    const bool isGridFollowingConverter =
+        converterType == QStringLiteral("VsConverter") ||
+        converterType == QStringLiteral("CsConverter");
+    beginObject(isGridFollowingConverter ? converterType
+                                         : QStringLiteral("SynchronousMachine"),
+                id);
     writeMrid(generator, id);
     writeIdentifiedName(generator, id);
     const double pMW =
@@ -470,16 +481,31 @@ DpsimCimExporter::exportNetwork(const QString &templateId,
             : generator.value(QStringLiteral("ratedPowerKVA"), 100000.0)
                       .toDouble() /
                   1000.0;
-    value(QStringLiteral("SynchronousMachine.p"), -pMW);
-    value(QStringLiteral("SynchronousMachine.q"), -qMvar);
-    value(QStringLiteral("RotatingMachine.ratedS"), ratedMVA);
-    value(QStringLiteral("RotatingMachine.ratedU"),
-          generator.value(QStringLiteral("voltageV"), 20000.0).toDouble() /
-              1000.0);
+    if (isGridFollowingConverter) {
+      value(QStringLiteral("ACDCConverter.p"), -pMW);
+      value(QStringLiteral("ACDCConverter.q"), -qMvar);
+      value(QStringLiteral("ACDCConverter.baseS"), ratedMVA);
+      value(QStringLiteral("VsConverter.targetUpcc"),
+            generator.value(QStringLiteral("voltageV"), 20000.0).toDouble() /
+                1000.0);
+      const QString pControl =
+          parameters.value(QStringLiteral("cgmesPControl")).toString();
+      const QString qControl =
+          parameters.value(QStringLiteral("cgmesQControl")).toString();
+      if (!pControl.isEmpty())
+        value(QStringLiteral("VsConverter.pPccControl"), pControl);
+      if (!qControl.isEmpty())
+        value(QStringLiteral("VsConverter.qPccControl"), qControl);
+    } else {
+      value(QStringLiteral("SynchronousMachine.p"), -pMW);
+      value(QStringLiteral("SynchronousMachine.q"), -qMvar);
+      value(QStringLiteral("RotatingMachine.ratedS"), ratedMVA);
+      value(QStringLiteral("RotatingMachine.ratedU"),
+            generator.value(QStringLiteral("voltageV"), 20000.0).toDouble() /
+                1000.0);
+    }
     xml.writeEndElement();
     terminal(id, bus, 1);
-    const QVariantMap parameters =
-        generator.value(QStringLiteral("modelParameters")).toMap();
     bool hasDynamicsData =
         parameters.contains(QStringLiteral("cgmesModelType")) ||
         parameters.contains(QStringLiteral("cgmesRotorType"));

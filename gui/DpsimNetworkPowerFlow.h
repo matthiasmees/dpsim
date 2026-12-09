@@ -5,6 +5,7 @@
 #include "DpsimNetworkCaseSpec.h"
 
 #include <DPsim.h>
+#include <dpsim-models/SP/SP_Ph1_NetworkInjection.h>
 #include <dpsim-models/SP/SP_Ph1_SynchronGenerator.h>
 
 #include <map>
@@ -21,6 +22,7 @@ struct Model {
   DPsim::SystemTopology system;
   std::vector<CPS::SP::SimNode::Ptr> nodes;
   GeneratorMap generators;
+  std::shared_ptr<CPS::SP::Ph1::NetworkInjection> networkInjection;
 };
 
 Model build(const GuiNetworkCase::CaseSpec &spec);

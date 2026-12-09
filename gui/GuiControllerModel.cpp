@@ -40,7 +40,7 @@ void GuiController::setTemplateId(const QString &templateId) {
     m_model.configuration.insert(QStringLiteral("events"), QVariantList{});
     m_model.configuration.insert(QStringLiteral("frequencyHz"), 50.0);
     m_model.configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
-    m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
+    m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"), 1.0);
     m_model.configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
     setMode(QStringLiteral("EMT"));
     emit configurationChanged();
@@ -157,7 +157,7 @@ void GuiController::createNewModel() {
   m_model.configuration.insert(QStringLiteral("events"), QVariantList{});
   m_model.configuration.insert(QStringLiteral("frequencyHz"), 50.0);
   m_model.configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
-  m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.1);
+  m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"), 1.0);
   m_model.configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
   emit configurationChanged();
   m_editHistory.stack.clear();
@@ -179,7 +179,7 @@ void GuiController::createStarterModel() {
       QVariantMap{
           {QStringLiteral("id"), QStringLiteral("voltage-source_1")},
           {QStringLiteral("kind"), QStringLiteral("network-injection")},
-          {QStringLiteral("title"), QStringLiteral("Grid source")},
+          {QStringLiteral("title"), QStringLiteral("Network injection")},
           {QStringLiteral("terminalCount"), 1},
           {QStringLiteral("connections"), QVariantList{QStringLiteral("bus1")}},
           {QStringLiteral("parameters"),

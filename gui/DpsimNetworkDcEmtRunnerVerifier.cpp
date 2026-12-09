@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 int verifyDpsimNetworkDcEmtRunner() {
   QTemporaryDir output;
@@ -33,7 +34,7 @@ int verifyDpsimNetworkDcEmtRunner() {
                       {QStringLiteral("nominalVoltageV"), 48.0}};
   QVariantMap thevenin{
       {QStringLiteral("id"), QStringLiteral("dc-thevenin")},
-      {QStringLiteral("kind"), QStringLiteral("network-injection")},
+      {QStringLiteral("kind"), QStringLiteral("voltage-source")},
       {QStringLiteral("connections"),
        QVariantList{QStringLiteral("dc-source")}},
       {QStringLiteral("parameters"),
@@ -113,6 +114,9 @@ int verifyDpsimNetworkDcEmtRunner() {
       componentModelForDomain(QStringLiteral("network-injection"),
                               QStringLiteral("EMT-DC")) ==
           QStringLiteral("EMT::DC::SSN::TheveninSource") &&
+      componentModelForDomain(QStringLiteral("voltage-source"),
+                              QStringLiteral("EMT-DC")) ==
+          QStringLiteral("EMT::DC::SSN::TheveninSource") &&
       componentModelForDomain(QStringLiteral("ssn-pi-line"),
                               QStringLiteral("EMT-DC")) ==
           QStringLiteral("EMT::DC::SSN::PiLine") &&
@@ -165,6 +169,15 @@ int verifyDpsimNetworkDcEmtRunner() {
         result.value(QStringLiteral("current")).toList();
     const QVariantList plotSeries =
         result.value(QStringLiteral("plotSeries")).toList();
+    const bool dcSignalNamesAreScalar = std::none_of(
+        plotSeries.cbegin(), plotSeries.cend(), [](const QVariant &entry) {
+          const QVariantMap series = entry.toMap();
+          const QString name = series.value(QStringLiteral("name")).toString();
+          const QString unit = series.value(QStringLiteral("unit")).toString();
+          return name.contains(QStringLiteral("phase"), Qt::CaseInsensitive) ||
+                 unit == QStringLiteral("V rms") ||
+                 unit == QStringLiteral("A rms");
+        });
     const double lineResistance = 0.5;
     const double closedSwitchResistance = 0.001;
     const double sourceResistance =
@@ -184,7 +197,7 @@ int verifyDpsimNetworkDcEmtRunner() {
         times.size() > 10 && !voltages.isEmpty() && !currents.isEmpty() &&
         std::isfinite(times.last().toDouble()) &&
         std::isfinite(voltages.last().toDouble()) &&
-        std::isfinite(currents.last().toDouble()) &&
+        std::isfinite(currents.last().toDouble()) && dcSignalNamesAreScalar &&
         std::abs(voltages.last().toDouble() - expectedVoltage) < 0.1;
     if (!samplesValid) {
       std::cerr << "DC EMT source/PiLine/load/current-source/PQ-load/setpoint "
@@ -202,6 +215,17 @@ int verifyDpsimNetworkDcEmtRunner() {
                        .toString()
                        .toStdString()
                 << ".\n";
+      if (!dcSignalNamesAreScalar) {
+        for (const QVariant &entry : plotSeries) {
+          const QVariantMap series = entry.toMap();
+          std::cerr
+              << "DC signal: "
+              << series.value(QStringLiteral("name")).toString().toStdString()
+              << " ["
+              << series.value(QStringLiteral("unit")).toString().toStdString()
+              << "]\n";
+        }
+      }
       return 1;
     }
 
@@ -263,6 +287,38 @@ int verifyDpsimNetworkDcEmtRunner() {
       return 1;
     }
 
+    auto pqLoadStepSpec = spec;
+    pqLoadStepSpec.currentSources.clear();
+    pqLoadStepSpec.switches.clear();
+    pqLoadStepSpec.events = {
+        {QStringLiteral("load-step"), QStringLiteral("dc-pq-load"),
+         QStringLiteral("activePowerW"), 0.01, 96.0, false}};
+    const QVariantMap pqLoadStepResult = GuiNetworkDcEmtRunner::run(
+        pqLoadStepSpec, output.path(),
+        QStringLiteral("EMT_DC_PQ_LOAD_STEP_VALIDATION"), {}, {});
+    const QVariantList pqLoadStepSeries =
+        pqLoadStepResult.value(QStringLiteral("plotSeries")).toList();
+    const auto measuredPqPower = std::find_if(
+        pqLoadStepSeries.cbegin(), pqLoadStepSeries.cend(),
+        [](const QVariant &entry) {
+          const QVariantMap series = entry.toMap();
+          return series.value(QStringLiteral("name"))
+                     .toString()
+                     .startsWith(QStringLiteral("Measured active power")) &&
+                 series.value(QStringLiteral("unit")).toString() ==
+                     QStringLiteral("W");
+        });
+    const QVariantList measuredPqPowerValues =
+        measuredPqPower == pqLoadStepSeries.cend()
+            ? QVariantList{}
+            : measuredPqPower->toMap().value(QStringLiteral("values")).toList();
+    if (measuredPqPowerValues.isEmpty() ||
+        std::abs(measuredPqPowerValues.last().toDouble() - 96.0) > 0.1) {
+      std::cerr << "EMT-DC PQ load-step did not update the measured load "
+                   "power to 96 W.\n";
+      return 1;
+    }
+
     // Match the DP DC check: a pure-R line must be accepted by the shared
     // case validator and assembled without an unused inductor node.
     auto resistiveSpec = spec;
@@ -293,6 +349,60 @@ int verifyDpsimNetworkDcEmtRunner() {
                         ? -1.0
                         : resistiveVoltage.last().toDouble())
                 << " V.\n";
+      return 1;
+    }
+    double resistiveMinimum = std::numeric_limits<double>::infinity();
+    double resistiveMaximum = -std::numeric_limits<double>::infinity();
+    for (qsizetype i = 1; i < resistiveVoltage.size(); ++i) {
+      const double value = resistiveVoltage[i].toDouble();
+      resistiveMinimum = std::min(resistiveMinimum, value);
+      resistiveMaximum = std::max(resistiveMaximum, value);
+    }
+    if (resistiveVoltage.size() < 2 ||
+        resistiveMaximum - resistiveMinimum > 0.05) {
+      std::cerr << "DC EMT voltage-source/resistive-grid check found a "
+                   "non-DC ripple: voltage spread was "
+                << (resistiveMaximum - resistiveMinimum) << " V.\n";
+      return 1;
+    }
+
+    auto currentSourceSpec = resistiveSpec;
+    // Make the Thevenin branch a zero-volt reference; the DC current source
+    // alone supplies the resistive network. This catches accidental AC-source
+    // excitation and verifies the current-source polarity/scale directly.
+    currentSourceSpec.voltage = 0.0;
+    currentSourceSpec.sourceResistance = 1000.0;
+    currentSourceSpec.currentSources = {
+        {QStringLiteral("dc-current-injection"), QStringLiteral("dc-load"),
+         -48.0, 0.0, false, QStringLiteral("DC current source")}};
+    const QVariantMap currentSourceResult = GuiNetworkDcEmtRunner::run(
+        currentSourceSpec, output.path(),
+        QStringLiteral("DC_EMT_CURRENT_SOURCE_GRID_VALIDATION"), {}, {});
+    const QVariantList currentSourceVoltage =
+        currentSourceResult.value(QStringLiteral("voltage")).toList();
+    const double expectedCurrentSourceVoltage =
+        1.0 / (1.0 / 20.0 + 1.0 / (currentSourceSpec.sourceResistance +
+                                   currentSourceSpec.lines.front().resistance));
+    double currentSourceMinimum = std::numeric_limits<double>::infinity();
+    double currentSourceMaximum = -std::numeric_limits<double>::infinity();
+    for (qsizetype i = 1; i < currentSourceVoltage.size(); ++i) {
+      const double value = currentSourceVoltage[i].toDouble();
+      currentSourceMinimum = std::min(currentSourceMinimum, value);
+      currentSourceMaximum = std::max(currentSourceMaximum, value);
+    }
+    if (currentSourceVoltage.size() < 2 ||
+        !std::isfinite(currentSourceVoltage.last().toDouble()) ||
+        std::abs(currentSourceVoltage.last().toDouble() -
+                 expectedCurrentSourceVoltage) > 0.1 ||
+        currentSourceMaximum - currentSourceMinimum > 0.05) {
+      std::cerr << "DC EMT current-source/resistive-grid check did not match "
+                   "its analytic DC voltage. Expected "
+                << expectedCurrentSourceVoltage << " V; got "
+                << (currentSourceVoltage.isEmpty()
+                        ? -1.0
+                        : currentSourceVoltage.last().toDouble())
+                << " V, with ripple spread "
+                << currentSourceMaximum - currentSourceMinimum << " V.\n";
       return 1;
     }
 
