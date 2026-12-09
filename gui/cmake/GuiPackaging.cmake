@@ -94,6 +94,12 @@ if(UNIX AND NOT APPLE)
 	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/dpsim-gui.desktop
 		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
 		COMPONENT DPsimGUI)
+	# Install the scalable app icon under the desktop entry's icon name so
+	# Linux docks and app menus can render it at their native scale.
+	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/dpsim_app_icon_light.svg
+		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+		RENAME dpsim.svg
+		COMPONENT DPsimGUI)
 	install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/dpsim_icon_light.png
 		DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/1024x1024/apps
 		RENAME dpsim.png

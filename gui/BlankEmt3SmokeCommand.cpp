@@ -583,6 +583,8 @@ int runBlankEmt3Smoke() {
   } catch (const std::exception &error) {
     qCritical().noquote() << "Generated EMT canvas smoke run failed:"
                           << error.what();
+    QTextStream(stderr) << "Generated EMT canvas smoke run failed: "
+                        << error.what() << '\n';
     return EXIT_FAILURE;
   }
 }

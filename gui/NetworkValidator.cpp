@@ -64,7 +64,7 @@ QVariantMap NetworkValidator::validate(const QString &mode,
       configuration.value(QStringLiteral("timeStepSeconds"), defaultStep)
           .toDouble();
   const double duration =
-      configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+      configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0)
           .toDouble();
 
   if (dynamic && (!std::isfinite(timeStep) || timeStep <= 0.0))

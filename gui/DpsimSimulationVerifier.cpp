@@ -152,7 +152,10 @@ int verifySsnRlcPowerFlow() {
     // by the injected 10 kW rather than rise by it.
     if (std::abs(slackPowerChange + 0.01) > 1e-6)
       throw std::runtime_error(
-          "PF must account for each current source exactly once.");
+          QStringLiteral("PF must account for each current source exactly once "
+                         "(slack change %1 MW; expected -0.01 MW).")
+              .arg(slackPowerChange, 0, 'g', 12)
+              .toStdString());
     QTextStream(stdout)
         << "Series RLC PF mapping: capacitive and inductive net reactance at "
            "50/60 Hz matches the equivalent series impedance; invalid "

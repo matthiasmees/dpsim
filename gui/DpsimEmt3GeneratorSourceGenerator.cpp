@@ -75,9 +75,8 @@ QString generate(const DpsimEmt3CaseModel::Network &network, double frequency) {
                     value(QStringLiteral("governorTimeConstantSeconds"), 0.2)))
                 .arg(number(
                     value(QStringLiteral("turbineTimeConstantSeconds"), 0.5)));
-    } else if (generator.kind == QStringLiteral("ssn-synchronous-generator") ||
-               generator.kind.contains(QStringLiteral("synchronous-generator"),
-                                       Qt::CaseInsensitive)) {
+    } else if (generator.kind ==
+               QStringLiteral("ssn-synchronous-generator")) {
       const double rated =
           generator.parameters
               .value(QStringLiteral("ratedApparentPowerVA"), 100000.0)

@@ -83,6 +83,8 @@ int verifyCsvResultSampling() {
   resultFile.close();
 
   GuiNetworkCase::CaseSpec spec;
+  spec.buses.push_back({QStringLiteral("bus1"), QStringLiteral("Bus 1"),
+                        0.5, 0.5, 230.0});
   GuiNetworkCase::LoadSpec load;
   load.id = QStringLiteral("load1");
   load.bus = QStringLiteral("bus1");

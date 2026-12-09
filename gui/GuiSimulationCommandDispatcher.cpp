@@ -78,7 +78,7 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
       GuiController controller;
       const QVariantMap pristineCanvas = controller.configuration();
       const double originalRuntime =
-          pristineCanvas.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+          pristineCanvas.value(QStringLiteral("simulationTimeSeconds"), 1.0)
               .toDouble();
       if (controller.templateId() != QStringLiteral("emt3-canvas") ||
           controller.mode() != QStringLiteral("EMT") || controller.modified() ||
@@ -92,7 +92,7 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
                                        0.234);
       GuiController nextSession;
       if (std::abs(nextSession.configuration()
-                       .value(QStringLiteral("simulationTimeSeconds"), 0.1)
+                       .value(QStringLiteral("simulationTimeSeconds"), 1.0)
                        .toDouble() -
                    originalRuntime) > 1e-12 ||
           nextSession.modified() ||

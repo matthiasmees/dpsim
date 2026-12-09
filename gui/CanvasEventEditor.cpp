@@ -251,7 +251,7 @@ CanvasEventEditor::createDefault(const QString &templateId, const QString &mode,
       defaultSetpoint = std::min(defaultSetpoint, ratedPower);
   }
   const double duration =
-      configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+      configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0)
           .toDouble();
   const QString defaultPowerUnit = defaultSetpoint >= 1e6 ? QStringLiteral("MW")
                                    : defaultSetpoint >= 1e3
@@ -293,7 +293,7 @@ bool CanvasEventEditor::update(QVariantMap &configuration, int index,
   if (key == QStringLiteral("timeSeconds")) {
     const double time = value.toDouble();
     const double duration =
-        configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+        configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0)
             .toDouble();
     if (!std::isfinite(time) || !std::isfinite(duration) || time <= 0.0 ||
         duration <= 0.0 || time >= duration)

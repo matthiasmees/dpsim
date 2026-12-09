@@ -449,14 +449,17 @@ dispatchGuiQmlVerifierCommands(GuiController &controller,
   if (arguments.contains(QStringLiteral("--verify-busbar-bend"))) {
     controller.setSymbolStyle(QStringLiteral("IEC"));
     QObject *root = engine.rootObjects().first();
-    const auto bendFor = [root](int rotation, QPointF busPoint,
-                                QPointF nextPoint) {
+    QObject *geometryState =
+        root->property("canvasGeometryState").value<QObject *>();
+    const auto bendFor = [geometryState](int rotation, QPointF busPoint,
+                                         QPointF nextPoint) {
       const QVariantMap fixture{
           {QStringLiteral("id"), QStringLiteral("testBus")},
           {QStringLiteral("rotationDeg"), rotation}};
       QVariant result;
       if (!QMetaObject::invokeMethod(
-              root, "busConnectionBend", Q_RETURN_ARG(QVariant, result),
+              geometryState, "busConnectionBend",
+              Q_RETURN_ARG(QVariant, result),
               Q_ARG(QVariant, QVariant::fromValue(fixture)),
               Q_ARG(QVariant, QVariant::fromValue(busPoint)),
               Q_ARG(QVariant, QVariant::fromValue(nextPoint))))

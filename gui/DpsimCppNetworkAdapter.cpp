@@ -18,7 +18,7 @@ QVariantMap canvasConfigurationForNetwork(const QVariantMap &network) {
   canvas.insert(QStringLiteral("timeStepSeconds"),
                 network.value(QStringLiteral("timeStepSeconds"), 50e-6));
   canvas.insert(QStringLiteral("simulationTimeSeconds"),
-                network.value(QStringLiteral("simulationTimeSeconds"), 0.1));
+                network.value(QStringLiteral("simulationTimeSeconds"), 1.0));
   double nominalVoltage = 400.0;
   if (!buses.isEmpty())
     nominalVoltage =

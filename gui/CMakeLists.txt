@@ -7,6 +7,14 @@ endif()
 qt_standard_project_setup()
 qt_policy(SET QTP0001 NEW)
 
+# The repository applies -Ofast to optimized GNU builds. That enables
+# -ffinite-math-only, which lets the compiler assume NaN and infinity never
+# occur and optimize away std::isfinite checks. The GUI validates user-entered
+# values and exports simulation results, so retain IEEE finite checks here.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	add_compile_options(-fno-finite-math-only)
+endif()
+
 qt_add_executable(dpsim-gui
 	main.cpp
 	GuiPreControllerCommandDispatcher.cpp

@@ -16,7 +16,7 @@ using Real = DPsim::Real;
 inline constexpr Real kFrequency = 50.0;
 inline constexpr Real kInductance = 0.1;
 inline constexpr Real kCapacitance = 0.1e-6;
-inline constexpr Real kDuration = 0.1;
+inline constexpr Real kDuration = 1.0;
 
 struct BusSpec {
   QString id, name;

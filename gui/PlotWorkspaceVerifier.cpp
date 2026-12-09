@@ -115,7 +115,8 @@ int verifyPlotWorkspace(GuiController &controller,
           Q_RETURN_ARG(QVariant, result),
           Q_ARG(QVariant, QVariant::fromValue(pickerSignals)),
           Q_ARG(QVariant, QVariant::fromValue(pickerSignalIndices)),
-          Q_ARG(QVariant, QStringLiteral("plot-workspace-verifier")));
+          Q_ARG(QVariant, QStringLiteral("plot-workspace-verifier")),
+          Q_ARG(QVariant, QStringLiteral("EMT")));
       if (!invoked)
         throw std::runtime_error("Could not build the plot signal picker.");
       return result.toList();
@@ -164,9 +165,9 @@ int verifyPlotWorkspace(GuiController &controller,
       }
     }
     if (actualVoltageIndices != expectedVoltageIndices ||
-        voltagePickerLabels != QStringList{QStringLiteral("Bus 1 · Load 1"),
-                                           QStringLiteral("Bus 2"),
-                                           QStringLiteral("Bus 10")})
+        voltagePickerLabels !=
+            QStringList{QStringLiteral("Voltage at Load 1 at Bus 1"),
+                        QStringLiteral("Bus 2"), QStringLiteral("Bus 10")})
       throw std::runtime_error(
           "Expanded voltage signals were not listed by numeric bus number.");
     QCoreApplication::processEvents();

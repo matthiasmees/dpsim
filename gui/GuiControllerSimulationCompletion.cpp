@@ -230,7 +230,7 @@ void GuiController::finishSimulation(
             .toDouble(),
         'g', 12);
     const QString duration = QString::number(
-        configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+        configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0)
             .toDouble(),
         'g', 12);
     const QString details =
@@ -290,7 +290,7 @@ void GuiController::finishSimulation(
                      'g', 12),
                  QString::number(
                      configuration
-                         .value(QStringLiteral("simulationTimeSeconds"), 0.1)
+                         .value(QStringLiteral("simulationTimeSeconds"), 1.0)
                          .toDouble(),
                      'g', 12),
                  templateId == QStringLiteral("emt3-canvas")

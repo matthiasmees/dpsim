@@ -65,6 +65,8 @@ void GuiController::setTemplateId(const QString &templateId) {
         entry.value(QStringLiteral("initialConfiguration")).toMap();
     if (!initial.isEmpty()) {
       m_model.configuration = initial;
+      m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"),
+                                   1.0);
       m_model.configuration.insert(QStringLiteral("diagramPositions"),
                                    QVariantMap{});
       const QVariantList buses =
@@ -217,7 +219,7 @@ void GuiController::createStarterModel() {
   m_model.configuration.insert(QStringLiteral("emt3Components"), components);
   m_model.configuration.insert(QStringLiteral("events"), QVariantList{});
   m_model.configuration.insert(QStringLiteral("timeStepSeconds"), 50e-6);
-  m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"), 0.02);
+  m_model.configuration.insert(QStringLiteral("simulationTimeSeconds"), 1.0);
   m_model.configuration.insert(QStringLiteral("frequencyHz"), 50.0);
   m_model.configuration.insert(QStringLiteral("nominalVoltageV"), 400.0);
   m_model.configuration.insert(QStringLiteral("plotBus"),

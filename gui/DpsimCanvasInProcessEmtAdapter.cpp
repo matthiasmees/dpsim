@@ -34,7 +34,7 @@ QVariantMap DpsimCanvasInProcessEmtAdapter::toNetworkConfiguration(
                  configuration.value(QStringLiteral("timeStepSeconds"), 50e-6));
   network.insert(
       QStringLiteral("simulationTimeSeconds"),
-      configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1));
+      configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0));
 
   QVariantList lines;
   QVariantList transformers;

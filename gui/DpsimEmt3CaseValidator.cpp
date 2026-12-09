@@ -36,7 +36,7 @@ DpsimEmt3CaseValidator::prepare(const QVariantMap &configuration) {
   const double timeStep =
       configuration.value(QStringLiteral("timeStepSeconds"), 50e-6).toDouble();
   const double duration =
-      configuration.value(QStringLiteral("simulationTimeSeconds"), 0.1)
+      configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0)
           .toDouble();
   const double nominalVoltage =
       configuration.value(QStringLiteral("nominalVoltageV"), 400.0).toDouble();

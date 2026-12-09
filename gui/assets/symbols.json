@@ -253,6 +253,40 @@
       },
       "visual_note": "AC waveform remains upright for both connection variants."
     },
+    "dc_voltage_source": {
+      "horizontal": {
+        "file": "dc_voltage_source_horizontal.svg",
+        "ports": [
+          { "id": "terminal_1", "x": 0, "y": 50 },
+          { "id": "terminal_2", "x": 100, "y": 50 }
+        ]
+      },
+      "vertical": {
+        "file": "dc_voltage_source_vertical.svg",
+        "ports": [
+          { "id": "terminal_1", "x": 50, "y": 0 },
+          { "id": "terminal_2", "x": 50, "y": 100 }
+        ]
+      },
+      "visual_note": "Polarity marks remain upright in both connection variants."
+    },
+    "dc_current_source": {
+      "horizontal": {
+        "file": "dc_current_source_horizontal.svg",
+        "ports": [
+          { "id": "terminal_1", "x": 0, "y": 50 },
+          { "id": "terminal_2", "x": 100, "y": 50 }
+        ]
+      },
+      "vertical": {
+        "file": "dc_current_source_vertical.svg",
+        "ports": [
+          { "id": "terminal_1", "x": 50, "y": 0 },
+          { "id": "terminal_2", "x": 50, "y": 100 }
+        ]
+      },
+      "visual_note": "The current arrow follows the terminal direction."
+    },
     "converter": {
       "horizontal": {
         "file": "converter_horizontal.svg",
