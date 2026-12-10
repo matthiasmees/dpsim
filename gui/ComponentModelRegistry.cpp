@@ -246,6 +246,11 @@ Mapping mappingFor(const QString &kind) {
             true,
             "GFM inverter",
             "SP::Ph1::SSN::PQInjection"};
+  if (kind == QStringLiteral("ssn-mmc"))
+    return {"MMC station",       "SP::Ph1::SynchronGenerator",
+            "DP::Ph3::SSN::MMC", "EMT::Ph3::SSN_MMC",
+            "Converters",        false,
+            "MMC station",       "SP::Ph1::SSN::PQInjection"};
   if (kind.startsWith(QStringLiteral("ssn-gfl")))
     return {"GFL inverter",
             "SP::Ph1::SynchronGenerator",

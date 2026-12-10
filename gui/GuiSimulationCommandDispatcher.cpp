@@ -23,6 +23,7 @@
 #endif
 
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTextStream>
 
 #include <cmath>
@@ -61,6 +62,74 @@ dispatchSimulationVerificationCommands(const QStringList &arguments) {
   }
   if (arguments.contains(QStringLiteral("--verify-cim-import")))
     return verifyCimImport(arguments);
+  if (arguments.contains(QStringLiteral("--verify-hvdc-mmc-example"))) {
+    try {
+      const QString exampleId =
+          QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart");
+      QVariantMap example;
+      for (const QVariant &value : DpsimSimulationAdapter{}.templates()) {
+        const QVariantMap entry = value.toMap();
+        if (entry.value(QStringLiteral("id")).toString() == exampleId) {
+          example = entry;
+          break;
+        }
+      }
+      if (example.isEmpty() ||
+          example.value(QStringLiteral("name")).toString() !=
+              QStringLiteral("HVDC transmission line · C++ reference") ||
+          example.value(QStringLiteral("modes")).toStringList() !=
+              QStringList{QStringLiteral("EMT")})
+        throw std::runtime_error(
+            "The HVDC MMC example is missing or advertises an unsupported "
+            "simulation domain.");
+
+      const QVariantList bindings =
+          example.value(QStringLiteral("argumentBindings")).toList();
+      if (bindings.size() != 2 ||
+          bindings[0]
+                  .toMap()
+                  .value(QStringLiteral("configurationKey"))
+                  .toString() != QStringLiteral("timeStepSeconds") ||
+          bindings[1]
+                  .toMap()
+                  .value(QStringLiteral("configurationKey"))
+                  .toString() != QStringLiteral("simulationTimeSeconds"))
+        throw std::runtime_error(
+            "The HVDC MMC example does not bind the GUI timestep and "
+            "duration to the C++ runner.");
+
+      QTemporaryDir runDirectory;
+      if (!runDirectory.isValid())
+        throw std::runtime_error(
+            "Could not create a temporary HVDC example run directory.");
+      const QVariantMap configuration{
+          {QStringLiteral("timeStepSeconds"), 20e-6},
+          {QStringLiteral("simulationTimeSeconds"), 0.01},
+          {QStringLiteral("_runDirectory"), runDirectory.path()}};
+      const QVariantMap result = DpsimSimulationAdapter{}.run(
+          QStringLiteral("EMT"), exampleId, configuration);
+      const QVariantList times = result.value(QStringLiteral("time")).toList();
+      const QVariantList series =
+          result.value(QStringLiteral("plotSeries")).toList();
+      const double lastTime = times.isEmpty() ? 0.0 : times.back().toDouble();
+      if (result.value(QStringLiteral("cancelled")).toBool() ||
+          result.value(QStringLiteral("rawSampleCount")).toLongLong() < 2 ||
+          series.size() < 2 || !std::isfinite(lastTime) ||
+          std::abs(lastTime - 0.01) > 40e-6 ||
+          result.value(QStringLiteral("externalLog")).toString().isEmpty())
+        throw std::runtime_error(
+            "The HVDC MMC example did not return finite plot data through "
+            "the GUI runner for the requested 0.01 s duration.");
+      QTextStream(stdout) << "HVDC MMC GUI runner passed: " << times.size()
+                          << " time samples, " << series.size()
+                          << " plotted signals, final time " << lastTime
+                          << " s.\n";
+      return EXIT_SUCCESS;
+    } catch (const std::exception &error) {
+      std::cerr << "HVDC MMC GUI verification failed: " << error.what() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
   if (arguments.contains(QStringLiteral("--verify-cim-test-suite")))
     return verifyCimTestArchiveSuite();
   if (arguments.contains(QStringLiteral("--verify-ssn-rlc-pf")))

@@ -197,6 +197,104 @@ bool cimTestArchivesAppearInTheLibrary() {
                "all supplied ENTSO-E case ZIPs are in the library");
 }
 
+bool hvdcMmcP2pExampleAppearsAsAFirstClassCase() {
+  const QVariantMap hvdc{
+      {QStringLiteral("id"),
+       QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart")},
+      {QStringLiteral("name"), QStringLiteral("HVDC transmission line")},
+      {QStringLiteral("description"),
+       QStringLiteral("Two controlled SSN MMC stations joined by a bipolar "
+                      "DC cable")},
+      {QStringLiteral("modes"), QStringList{QStringLiteral("EMT")}},
+      {QStringLiteral("previewBuses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("AC left")},
+                       {QStringLiteral("x"), 0.1},
+                       {QStringLiteral("y"), 0.2}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("DC right")},
+                       {QStringLiteral("x"), 0.9},
+                       {QStringLiteral("y"), 0.8}}}},
+      {QStringLiteral("previewLines"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("from"), QStringLiteral("AC left")},
+                       {QStringLiteral("to"), QStringLiteral("DC right")}}}},
+      {QStringLiteral("busCount"), 16},
+      {QStringLiteral("componentCount"), 22}};
+  const QVariantList entries = NetworkLibraryStore::buildEntries(
+      {hvdc}, {}, QStringLiteral("emt3-canvas"), {}, {}, false, {});
+  for (const QVariant &value : entries) {
+    const QVariantMap entry = value.toMap();
+    if (entry.value(QStringLiteral("templateId")).toString() !=
+        QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart"))
+      continue;
+    return check(entry.value(QStringLiteral("name")).toString() ==
+                     QStringLiteral("HVDC transmission line"),
+                 "HVDC case uses its readable name") &&
+           check(entry.value(QStringLiteral("availableModes")).toStringList() ==
+                     QStringList{QStringLiteral("EMT")},
+                 "HVDC case advertises only the authored supported domain") &&
+           check(entry.value(QStringLiteral("busCount")).toInt() == 16 &&
+                     entry.value(QStringLiteral("componentCount")).toInt() ==
+                         22,
+                 "mixed AC/DC topology counts are retained") &&
+           check(entry.value(QStringLiteral("description"))
+                     .toString()
+                     .contains(QStringLiteral("bipolar DC cable")),
+                 "case explains its mixed AC/DC topology");
+  }
+  return check(false, "HVDC MMC case is listed in the examples library");
+}
+
+bool builtInHvdcNetworkAppearsAsASelectableMixedDomainCase() {
+  const QVariantMap configuration{
+      {QStringLiteral("buses"),
+       QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("ac")}}}},
+      {QStringLiteral("dcBuses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("dc+")}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("dc-")}}}},
+      {QStringLiteral("lines"),
+       QVariantList{QVariantMap{{QStringLiteral("from"), QStringLiteral("ac")},
+                                {QStringLiteral("to"), QStringLiteral("ac")}}}},
+      {QStringLiteral("dcLines"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("from"), QStringLiteral("dc+")},
+                       {QStringLiteral("to"), QStringLiteral("dc-")}}}},
+      {QStringLiteral("generators"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("mmc")}}}}};
+  const QVariantMap hvdc{
+      {QStringLiteral("id"), QStringLiteral("hvdc-transmission")},
+      {QStringLiteral("name"), QStringLiteral("HVDC transmission line")},
+      {QStringLiteral("source"), QStringLiteral("built-in")},
+      {QStringLiteral("modes"),
+       QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                   QStringLiteral("DP"), QStringLiteral("EMT")}},
+      {QStringLiteral("initialConfiguration"), configuration}};
+  const QVariantList entries = NetworkLibraryStore::buildEntries(
+      {hvdc}, {}, QStringLiteral("emt3-canvas"), {}, {}, false, {});
+  for (const QVariant &value : entries) {
+    const QVariantMap entry = value.toMap();
+    if (entry.value(QStringLiteral("templateId")).toString() !=
+        QStringLiteral("hvdc-transmission"))
+      continue;
+    return check(entry.value(QStringLiteral("name")).toString() ==
+                     QStringLiteral("HVDC transmission line"),
+                 "built-in HVDC uses its readable case name") &&
+           check(entry.value(QStringLiteral("availableModes")).toStringList() ==
+                     QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                                 QStringLiteral("DP"), QStringLiteral("EMT")},
+                 "built-in HVDC exposes the standard simulation modes") &&
+           check(entry.value(QStringLiteral("previewBuses")).toList().size() ==
+                     3,
+                 "built-in HVDC library preview includes AC and DC buses") &&
+           check(entry.value(QStringLiteral("previewLines")).toList().size() ==
+                     2,
+                 "built-in HVDC library preview includes AC and DC branches");
+  }
+  return check(false, "built-in HVDC case is listed in the examples library");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -205,7 +303,9 @@ int main(int argc, char **argv) {
       rememberProjectPersistsSummaryAndMovesToFront() &&
       validationHistoryAndProjectEntriesStayConsistent() &&
       projectEntriesFilterMissingFilesAndKeepLegacyModeFallback() &&
-      cimTestArchivesAppearInTheLibrary();
+      cimTestArchivesAppearInTheLibrary() &&
+      hvdcMmcP2pExampleAppearsAsAFirstClassCase() &&
+      builtInHvdcNetworkAppearsAsASelectableMixedDomainCase();
   if (passed)
     std::cout << "Network Library store tests passed\n";
   return passed ? 0 : 1;

@@ -1213,14 +1213,15 @@ canonicalizeCycle(const Model &model,
   if (cycle.size() < 3)
     return cycle;
 
-  const auto stableName = [&model](const TopologicalNode *bus) -> const String & {
+  const auto stableName =
+      [&model](const TopologicalNode *bus) -> const String & {
     return model.busNodeNames.at(bus);
   };
-  const auto start = std::min_element(
-      cycle.begin(), cycle.end(), [&stableName](const auto *first,
-                                               const auto *second) {
-        return stableName(first) < stableName(second);
-      });
+  const auto start =
+      std::min_element(cycle.begin(), cycle.end(),
+                       [&stableName](const auto *first, const auto *second) {
+                         return stableName(first) < stableName(second);
+                       });
   const std::size_t startIndex =
       static_cast<std::size_t>(std::distance(cycle.begin(), start));
 
@@ -1385,16 +1386,16 @@ void applySpaciousBusClearance(String &svg, const Model &model,
           continue;
 
         if (overlapX / clearanceX <= overlapY / clearanceY) {
-          const double direction =
-              std::abs(dx) < 1.0e-8 ? (first < second ? -1.0 : 1.0)
-                                    : std::copysign(1.0, dx);
+          const double direction = std::abs(dx) < 1.0e-8
+                                       ? (first < second ? -1.0 : 1.0)
+                                       : std::copysign(1.0, dx);
           const double push = 0.51 * overlapX;
           positions[firstBus].x -= direction * push;
           positions[secondBus].x += direction * push;
         } else {
-          const double direction =
-              std::abs(dy) < 1.0e-8 ? (first < second ? 1.0 : -1.0)
-                                    : std::copysign(1.0, dy);
+          const double direction = std::abs(dy) < 1.0e-8
+                                       ? (first < second ? 1.0 : -1.0)
+                                       : std::copysign(1.0, dy);
           const double push = 0.51 * overlapY;
           positions[firstBus].y -= direction * push;
           positions[secondBus].y += direction * push;
@@ -1420,11 +1421,11 @@ void applySpaciousBusClearance(String &svg, const Model &model,
   for (const auto &entry : model.terminalComponents) {
     const auto direction =
         layout.leafDirections.find(model.busNodeNames.at(entry.first));
-    placeTerminalComponents(
-        svg, model, entry.first,
-        direction == layout.leafDirections.end() ? Direction{0.0, 1.0}
-                                                  : direction->second,
-        76.0, 104.0);
+    placeTerminalComponents(svg, model, entry.first,
+                            direction == layout.leafDirections.end()
+                                ? Direction{0.0, 1.0}
+                                : direction->second,
+                            76.0, 104.0);
   }
 
   struct ComponentPosition {
@@ -1436,7 +1437,8 @@ void applySpaciousBusClearance(String &svg, const Model &model,
   for (const auto &edge : model.seriesEdges) {
     SvgBounds bounds;
     if (extractNodeBounds(svg, edge.componentNodeName, bounds))
-      components.push_back({edge.componentNodeName, {edge.first, edge.second},
+      components.push_back({edge.componentNodeName,
+                            {edge.first, edge.second},
                             {centerX(bounds), centerY(bounds)}});
   }
   for (const auto &entry : model.terminalComponents) {
@@ -1460,8 +1462,8 @@ void applySpaciousBusClearance(String &svg, const Model &model,
     for (auto &component : components) {
       for (const auto *bus : model.buses) {
         if (std::find(component.connectedBuses.begin(),
-                      component.connectedBuses.end(), bus) !=
-            component.connectedBuses.end())
+                      component.connectedBuses.end(),
+                      bus) != component.connectedBuses.end())
           continue;
         const auto busPosition = positions.find(bus);
         if (busPosition == positions.end())
@@ -1525,8 +1527,7 @@ void applySpaciousBusClearance(String &svg, const Model &model,
       break;
   }
   for (const auto &component : components)
-    moveNodeCenter(svg, component.name, component.center.x,
-                   component.center.y);
+    moveNodeCenter(svg, component.name, component.center.x, component.center.y);
 }
 
 void applySpaciousComponentBusClearance(String &svg, const Model &model) {
@@ -1629,8 +1630,7 @@ void applySpaciousComponentBusClearance(String &svg, const Model &model) {
       break;
   }
   for (const auto &component : components)
-    moveNodeCenter(svg, component.name, component.center.x,
-                   component.center.y);
+    moveNodeCenter(svg, component.name, component.center.x, component.center.y);
 }
 
 void placeTerminalComponents(String &svg, const Model &model,
@@ -1751,8 +1751,8 @@ LayoutResult placeCircular(String &svg, const Model &model,
   // Keep enough room for IEC symbols and their orthogonal connection stubs.
   // Scaling with the ring size preserves a useful gap on larger simple cycles
   // without prescribing a benchmark-specific bus arrangement.
-  const double cycleSpacing = std::max(
-      150.0, 92.0 * std::sqrt(static_cast<double>(cycle.size())));
+  const double cycleSpacing =
+      std::max(150.0, 92.0 * std::sqrt(static_cast<double>(cycle.size())));
   double radiusX = cycleSpacing;
   double radiusY = cycleSpacing;
 
@@ -3094,6 +3094,9 @@ String symbolStem(TopologicalPowerComp &component) {
   if (contains(type, "GFL"))
     return "GFL";
 
+  if (contains(type, "MMC"))
+    return "converter";
+
   if (contains(type, "SynchronGenerator"))
     return "generator";
 
@@ -3179,6 +3182,13 @@ std::filesystem::path componentSymbol(const std::filesystem::path &directory,
     }
   }
 
+  // The MMC symbol is a square converter glyph with terminals placed by the
+  // topology renderer, so it remains valid for either branch orientation.
+  if (stem == "converter") {
+    candidates.push_back(directory / "converter.svg");
+    candidates.push_back(directory / "Converter.svg");
+  }
+
   return firstExisting(candidates);
 }
 
@@ -3211,6 +3221,9 @@ SymbolDimensions baseDimensions(const String &type) {
 
   if (contains(type, "GFM") || contains(type, "GFL"))
     return {0.8, 0.8};
+
+  if (contains(type, "MMC"))
+    return {0.58, 0.58};
 
   if (contains(type, "SynchronGenerator"))
     return {0.40, 0.40};
@@ -3645,8 +3658,8 @@ simplifyRoutePoints(const std::vector<RoutePoint> &input) {
   return points;
 }
 
-std::vector<RoutePoint> simplifyRoutePointsPreservingBusExit(
-    const std::vector<RoutePoint> &input) {
+std::vector<RoutePoint>
+simplifyRoutePointsPreservingBusExit(const std::vector<RoutePoint> &input) {
   // The first segment after a bus endpoint is constrained to leave the
   // busbar's long side. A general collinear simplifier can erase that escape
   // point when the following segment reverses direction, causing the
@@ -3690,9 +3703,9 @@ Bool segmentLeavesBusLongSide(const Connection &connection,
   const double outwardSign =
       connection.side == BroadSide::Negative ? -1.0 : 1.0;
   if (connection.busOrientation == BusbarOrientation::Vertical) {
-    const double sideX =
-        connection.side == BroadSide::Negative ? connection.busBounds.minX
-                                               : connection.busBounds.maxX;
+    const double sideX = connection.side == BroadSide::Negative
+                             ? connection.busBounds.minX
+                             : connection.busBounds.maxX;
     return std::abs(segment.first.x - sideX) <= tolerance &&
            std::abs(segment.first.y - segment.second.y) <= tolerance &&
            outwardSign * (segment.second.x - segment.first.x) > tolerance &&
@@ -4448,8 +4461,8 @@ buildRoutingWorkspace(const std::vector<RouteObstacle> &obstacles,
             {workspace.xCoordinates[x], workspace.yCoordinates[y + 1]}};
         if (routeSegmentIntersectsBounds(segment, obstacle.bounds,
                                          objectClearance))
-          workspace.verticalBlocked[verticalWorkspaceEdgeIndex(workspace, x,
-                                                               y)] = 1;
+          workspace
+              .verticalBlocked[verticalWorkspaceEdgeIndex(workspace, x, y)] = 1;
       }
     }
   }
@@ -4670,18 +4683,18 @@ RoutePath quickOuterLaneRoute(const Connection &connection, double port,
         std::min(endpoints.escape.x, endpoints.approach.x) - offset;
     const double rightX =
         std::max(endpoints.escape.x, endpoints.approach.x) + offset;
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{endpoints.escape.x, upperY},
-                       {endpoints.approach.x, upperY}});
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{endpoints.escape.x, lowerY},
-                       {endpoints.approach.x, lowerY}});
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{leftX, endpoints.escape.y},
-                       {leftX, endpoints.approach.y}});
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{rightX, endpoints.escape.y},
-                       {rightX, endpoints.approach.y}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{endpoints.escape.x, upperY}, {endpoints.approach.x, upperY}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{endpoints.escape.x, lowerY}, {endpoints.approach.x, lowerY}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{leftX, endpoints.escape.y}, {leftX, endpoints.approach.y}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{rightX, endpoints.escape.y}, {rightX, endpoints.approach.y}});
   }
   for (auto &candidate : candidates)
     candidate.score = routeLength(candidate.points) +
@@ -4720,17 +4733,16 @@ RoutePath globalPerimeterRoute(const Connection &connection, double port,
     const double left = minimumX - margin;
     const double right = maximumX + margin;
     addRouteCandidate(candidates, connection, endpoints,
-                      {{endpoints.escape.x, top},
-                       {endpoints.approach.x, top}});
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{endpoints.escape.x, bottom},
-                       {endpoints.approach.x, bottom}});
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{left, endpoints.escape.y},
-                       {left, endpoints.approach.y}});
-    addRouteCandidate(candidates, connection, endpoints,
-                      {{right, endpoints.escape.y},
-                       {right, endpoints.approach.y}});
+                      {{endpoints.escape.x, top}, {endpoints.approach.x, top}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{endpoints.escape.x, bottom}, {endpoints.approach.x, bottom}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{left, endpoints.escape.y}, {left, endpoints.approach.y}});
+    addRouteCandidate(
+        candidates, connection, endpoints,
+        {{right, endpoints.escape.y}, {right, endpoints.approach.y}});
   }
 
   for (auto &candidate : candidates)
@@ -4837,10 +4849,10 @@ cheapOrthogonalRoute(const Connection &connection, const double port,
   }
 
   for (auto &candidate : candidates)
-    candidate.score = routeLength(candidate.points) +
-                      3.0 * static_cast<double>(candidate.points.size()) +
-                      2.0 * collinearWireOverlapLength(candidate,
-                                                       occupiedSegments);
+    candidate.score =
+        routeLength(candidate.points) +
+        3.0 * static_cast<double>(candidate.points.size()) +
+        2.0 * collinearWireOverlapLength(candidate, occupiedSegments);
   std::stable_sort(candidates.begin(), candidates.end(),
                    [](const RoutePath &first, const RoutePath &second) {
                      return first.score < second.score;
@@ -4880,47 +4892,51 @@ RoutePath orthogonalGridRoute(const Connection &connection, const double port,
   const std::size_t highX = std::max(globalStartX, globalGoalX);
   const std::size_t lowY = std::min(globalStartY, globalGoalY);
   const std::size_t highY = std::max(globalStartY, globalGoalY);
-  const double minEndpointX = std::min(endpoints.escape.x, endpoints.approach.x);
-  const double maxEndpointX = std::max(endpoints.escape.x, endpoints.approach.x);
-  const double minEndpointY = std::min(endpoints.escape.y, endpoints.approach.y);
-  const double maxEndpointY = std::max(endpoints.escape.y, endpoints.approach.y);
+  const double minEndpointX =
+      std::min(endpoints.escape.x, endpoints.approach.x);
+  const double maxEndpointX =
+      std::max(endpoints.escape.x, endpoints.approach.x);
+  const double minEndpointY =
+      std::min(endpoints.escape.y, endpoints.approach.y);
+  const double maxEndpointY =
+      std::max(endpoints.escape.y, endpoints.approach.y);
 
   // Search a progressively larger window around the connection first. Local
   // windows keep the common case small; difficult routes receive a larger
   // budget only after nearby legal tracks have been exhausted.
-  for (const double margin : {180.0, 360.0, 720.0, 1440.0,
-                              std::numeric_limits<double>::infinity()}) {
+  for (const double margin :
+       {180.0, 360.0, 720.0, 1440.0, std::numeric_limits<double>::infinity()}) {
     const auto beginIndex = [](const std::vector<double> &coordinates,
                                double value, std::size_t minimum) {
-      const auto it = std::lower_bound(coordinates.begin(), coordinates.end(),
-                                       value);
+      const auto it =
+          std::lower_bound(coordinates.begin(), coordinates.end(), value);
       return std::min(minimum, static_cast<std::size_t>(
                                    std::distance(coordinates.begin(), it)));
     };
     const auto endIndex = [](const std::vector<double> &coordinates,
                              double value, std::size_t maximum) {
-      const auto it = std::upper_bound(coordinates.begin(), coordinates.end(),
-                                       value);
-      const std::size_t end = static_cast<std::size_t>(
-          std::distance(coordinates.begin(), it));
+      const auto it =
+          std::upper_bound(coordinates.begin(), coordinates.end(), value);
+      const std::size_t end =
+          static_cast<std::size_t>(std::distance(coordinates.begin(), it));
       return std::max(maximum + 1, end);
     };
-    const std::size_t xBegin = std::isfinite(margin)
-                                   ? beginIndex(workspace.xCoordinates,
-                                                minEndpointX - margin, lowX)
-                                   : 0;
-    const std::size_t xEnd = std::isfinite(margin)
-                                 ? endIndex(workspace.xCoordinates,
-                                            maxEndpointX + margin, highX)
-                                 : workspace.xCount;
-    const std::size_t yBegin = std::isfinite(margin)
-                                   ? beginIndex(workspace.yCoordinates,
-                                                minEndpointY - margin, lowY)
-                                   : 0;
-    const std::size_t yEnd = std::isfinite(margin)
-                                 ? endIndex(workspace.yCoordinates,
-                                            maxEndpointY + margin, highY)
-                                 : workspace.yCount;
+    const std::size_t xBegin =
+        std::isfinite(margin)
+            ? beginIndex(workspace.xCoordinates, minEndpointX - margin, lowX)
+            : 0;
+    const std::size_t xEnd =
+        std::isfinite(margin)
+            ? endIndex(workspace.xCoordinates, maxEndpointX + margin, highX)
+            : workspace.xCount;
+    const std::size_t yBegin =
+        std::isfinite(margin)
+            ? beginIndex(workspace.yCoordinates, minEndpointY - margin, lowY)
+            : 0;
+    const std::size_t yEnd =
+        std::isfinite(margin)
+            ? endIndex(workspace.yCoordinates, maxEndpointY + margin, highY)
+            : workspace.yCount;
     const std::size_t xCount = xEnd - xBegin;
     const std::size_t yCount = yEnd - yBegin;
     if (xCount < 2 || yCount < 2)
@@ -4930,8 +4946,8 @@ RoutePath orthogonalGridRoute(const Connection &connection, const double port,
                             std::size_t direction) {
       return (x * yCount + y) * directionCount + direction;
     };
-    const auto decode = [&](std::size_t state, std::size_t &x,
-                            std::size_t &y, std::size_t &direction) {
+    const auto decode = [&](std::size_t state, std::size_t &x, std::size_t &y,
+                            std::size_t &direction) {
       direction = state % directionCount;
       const std::size_t pointState = state / directionCount;
       y = pointState % yCount;
@@ -4946,9 +4962,9 @@ RoutePath orthogonalGridRoute(const Connection &connection, const double port,
     std::vector<double> distance(stateCount, infinity);
     std::vector<std::size_t> predecessor(
         stateCount, std::numeric_limits<std::size_t>::max());
-    std::priority_queue<OrthogonalQueueItem,
-                        std::vector<OrthogonalQueueItem>,
-                        std::greater<OrthogonalQueueItem>> queue;
+    std::priority_queue<OrthogonalQueueItem, std::vector<OrthogonalQueueItem>,
+                        std::greater<OrthogonalQueueItem>>
+        queue;
     const auto heuristic = [&](std::size_t x, std::size_t y) {
       return std::abs(workspace.xCoordinates[xBegin + x] -
                       workspace.xCoordinates[globalGoalX]) +
@@ -5023,8 +5039,7 @@ RoutePath orthogonalGridRoute(const Connection &connection, const double port,
         distance[nextState] = candidateDistance;
         predecessor[nextState] = item.state;
         queue.push(
-            {candidateDistance + heuristic(neighbor.x, neighbor.y),
-             nextState});
+            {candidateDistance + heuristic(neighbor.x, neighbor.y), nextState});
       }
     }
     if (goalState == std::numeric_limits<std::size_t>::max())
@@ -5223,32 +5238,32 @@ void routeBusConnections(String &svg, std::vector<Connection> &connections) {
 
   // Shorter connections are routed first. Long/difficult connections can then
   // choose outer lanes around the already occupied local geometry.
-  std::sort(pendingRoutes.begin(), pendingRoutes.end(),
-            [&](const PendingRoute &first, const PendingRoute &second) {
-              const auto firstEndpoints = routeEndpoints(
-                  connections[first.connectionIndex], first.port);
+  std::sort(
+      pendingRoutes.begin(), pendingRoutes.end(),
+      [&](const PendingRoute &first, const PendingRoute &second) {
+        const auto firstEndpoints =
+            routeEndpoints(connections[first.connectionIndex], first.port);
 
-              const auto secondEndpoints = routeEndpoints(
-                  connections[second.connectionIndex], second.port);
+        const auto secondEndpoints =
+            routeEndpoints(connections[second.connectionIndex], second.port);
 
-              const double firstDistance =
-                  std::abs(firstEndpoints.terminal.x - firstEndpoints.bus.x) +
-                  std::abs(firstEndpoints.terminal.y - firstEndpoints.bus.y);
+        const double firstDistance =
+            std::abs(firstEndpoints.terminal.x - firstEndpoints.bus.x) +
+            std::abs(firstEndpoints.terminal.y - firstEndpoints.bus.y);
 
-              const double secondDistance =
-                  std::abs(secondEndpoints.terminal.x - secondEndpoints.bus.x) +
-                  std::abs(secondEndpoints.terminal.y - secondEndpoints.bus.y);
-              if (std::abs(firstDistance - secondDistance) > 1.0e-7)
-                return firstDistance < secondDistance;
-              const Connection &firstConnection =
-                  connections[first.connectionIndex];
-              const Connection &secondConnection =
-                  connections[second.connectionIndex];
-              return std::tie(firstConnection.bus, firstConnection.component,
-                              first.port) <
-                     std::tie(secondConnection.bus,
-                              secondConnection.component, second.port);
-            });
+        const double secondDistance =
+            std::abs(secondEndpoints.terminal.x - secondEndpoints.bus.x) +
+            std::abs(secondEndpoints.terminal.y - secondEndpoints.bus.y);
+        if (std::abs(firstDistance - secondDistance) > 1.0e-7)
+          return firstDistance < secondDistance;
+        const Connection &firstConnection = connections[first.connectionIndex];
+        const Connection &secondConnection =
+            connections[second.connectionIndex];
+        return std::tie(firstConnection.bus, firstConnection.component,
+                        first.port) < std::tie(secondConnection.bus,
+                                               secondConnection.component,
+                                               second.port);
+      });
 
   for (const auto &pending : pendingRoutes) {
 
@@ -5320,24 +5335,21 @@ void routeBusConnections(String &svg, std::vector<Connection> &connections) {
       if (invalidBusExitExamples.size() < 8) {
         const RoutePoint actualStart =
             route.points.empty() ? RoutePoint{} : route.points.front();
-        const RoutePoint actualNext = route.points.size() < 2
-                                          ? RoutePoint{}
-                                          : route.points[1];
+        const RoutePoint actualNext =
+            route.points.size() < 2 ? RoutePoint{} : route.points[1];
         invalidBusExitExamples.push_back(
-            "" + connection.bus + "/" + connection.component +
-            " orientation=" +
+            "" + connection.bus + "/" + connection.component + " orientation=" +
             (connection.busOrientation == BusbarOrientation::Vertical ? "V"
-                                                                       : "H") +
+                                                                      : "H") +
             " expected=" + std::to_string(endpoints.bus.x) + "," +
             std::to_string(endpoints.bus.y) + "->" +
             std::to_string(endpoints.escape.x) + "," +
-            std::to_string(endpoints.escape.y) + " actual=" +
-            std::to_string(actualStart.x) + "," +
+            std::to_string(endpoints.escape.y) +
+            " actual=" + std::to_string(actualStart.x) + "," +
             std::to_string(actualStart.y) + "->" +
-            std::to_string(actualNext.x) + "," +
-            std::to_string(actualNext.y) + " port=" +
-            std::to_string(pending.port) + " busbounds=" +
-            std::to_string(connection.busBounds.minX) + "," +
+            std::to_string(actualNext.x) + "," + std::to_string(actualNext.y) +
+            " port=" + std::to_string(pending.port) +
+            " busbounds=" + std::to_string(connection.busBounds.minX) + "," +
             std::to_string(connection.busBounds.minY) + "," +
             std::to_string(connection.busBounds.maxX) + "," +
             std::to_string(connection.busBounds.maxY));
@@ -5358,8 +5370,7 @@ void routeBusConnections(String &svg, std::vector<Connection> &connections) {
       }
       appendRoutePoint(safeRoute.points, endpoints.approach);
       appendRoutePoint(safeRoute.points, endpoints.terminal);
-      safeRoute.points =
-          simplifyRoutePointsPreservingBusExit(safeRoute.points);
+      safeRoute.points = simplifyRoutePointsPreservingBusExit(safeRoute.points);
       route = std::move(safeRoute);
       routeKind = 6;
     }
@@ -5391,19 +5402,19 @@ void routeBusConnections(String &svg, std::vector<Connection> &connections) {
     routes.push_back(std::move(route));
   }
 
-  SPDLOG_INFO(
-      "Topology router: connections={}, cheap={}, grid={}, outer={}, fallback={}, "
-      "perimeter={}, "
-      "object-clearance-violations={}, object-overlaps={}, "
-      "violation-kinds={}/{}/{}/{}/{}/{}/{}, workspace={}x{}.",
-      pendingRoutes.size(), cheapRouteCount, gridRouteCount, outerLaneRouteCount,
-      fallbackRouteCount, perimeterRouteCount, objectClearanceViolationCount,
-      objectOverlapCount,
-      objectViolationByRouteKind[0], objectViolationByRouteKind[1],
-      objectViolationByRouteKind[2], objectViolationByRouteKind[3],
-      objectViolationByRouteKind[4], objectViolationByRouteKind[5],
-      objectViolationByRouteKind[6], routingWorkspace.xCount,
-      routingWorkspace.yCount);
+  SPDLOG_INFO("Topology router: connections={}, cheap={}, grid={}, outer={}, "
+              "fallback={}, "
+              "perimeter={}, "
+              "object-clearance-violations={}, object-overlaps={}, "
+              "violation-kinds={}/{}/{}/{}/{}/{}/{}, workspace={}x{}.",
+              pendingRoutes.size(), cheapRouteCount, gridRouteCount,
+              outerLaneRouteCount, fallbackRouteCount, perimeterRouteCount,
+              objectClearanceViolationCount, objectOverlapCount,
+              objectViolationByRouteKind[0], objectViolationByRouteKind[1],
+              objectViolationByRouteKind[2], objectViolationByRouteKind[3],
+              objectViolationByRouteKind[4], objectViolationByRouteKind[5],
+              objectViolationByRouteKind[6], routingWorkspace.xCount,
+              routingWorkspace.yCount);
   for (const auto &example : objectViolationExamples)
     SPDLOG_INFO("Topology route box diagnostic: {}.", example);
   for (const auto &example : invalidBusExitExamples)
@@ -5417,7 +5428,6 @@ void routeBusConnections(String &svg, std::vector<Connection> &connections) {
     replaceEdgePath(svg, routes[index].bus, routes[index].component,
                     routePathWithBridges(routes[index], bridges[index]));
   }
-
 }
 
 // -----------------------------------------------------------------------------
@@ -7237,8 +7247,8 @@ String componentTooltip(TopologicalPowerComp &component) {
       continue;
     }
 
-    String value = compactTooltipValue(attribute.first,
-                                       attribute.second->toString());
+    String value =
+        compactTooltipValue(attribute.first, attribute.second->toString());
     // Three-phase load P/Q attributes are diagonal matrices whose entries
     // are per-phase setpoints. Show the total configured load power.
     if (loadPowerSetpoint) {
@@ -7249,9 +7259,7 @@ String componentTooltip(TopologicalPowerComp &component) {
       }
     }
 
-    TooltipEntry entry{
-        attribute.first,
-        std::move(value)};
+    TooltipEntry entry{attribute.first, std::move(value)};
 
     if (entry.value.empty()) {
       continue;

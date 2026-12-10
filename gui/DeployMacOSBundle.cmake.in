@@ -221,6 +221,14 @@ if(@WITH_GRAPHVIZ@)
 	endforeach()
 endif()
 
+# Qt's generated qt.conf carries build-tree and Homebrew QML import paths.
+# Keeping it in a relocatable app makes QML load plugins from the host Qt
+# installation (which can conflict with the bundled Qt frameworks). The
+# bundle already has its QML imports under Contents/Resources/qml and
+# macdeployqt configures the app plugin paths, so let Qt use those bundled
+# defaults instead.
+file(REMOVE "${deploy_app}/Contents/Resources/qt.conf")
+
 # macdeployqt signs before optional plugins are fully deployed. Re-sign the
 # finished app so all bundle contents are consistent.
 execute_process(

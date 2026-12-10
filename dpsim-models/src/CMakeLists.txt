@@ -109,6 +109,8 @@ list(APPEND MODELS_SOURCES
 	DP/DP_Ph3_TwoTerminalVTypeSSNComp.cpp
 	DP/DP_Ph3_MultiPortVTypeSSNComp.cpp
 	DP/DP_Ph3_MixedVTypeVariableSSNComp.cpp
+	DP/DP_MixedPhaseVTypeVariableSSNComp.cpp
+	DP/DP_Ph3_SSN_MMC.cpp
 	DP/DP_Ph3_SSN_SynchronGenerator4Order.cpp
 	DP/DP_Ph3_SSN_SynchronGeneratorFullOrder.cpp
 	DP/DP_Ph3_AvVoltSourceInverterStateSpace.cpp
@@ -202,6 +204,7 @@ list(APPEND MODELS_SOURCES
 	EMT/EMT_Ph3_SSN_Full_Serial_RLC.cpp
 	EMT/EMT_Ph3_SSN_GFM.cpp
 	EMT/EMT_Ph3_SSN_GFL.cpp
+	EMT/EMT_Ph3_SSN_MMC.cpp
 	EMT/EMT_Ph3_GFL.cpp
 	EMT/EMT_Ph3_SSN_GFL_Split.cpp
 	EMT/EMT_Ph3_GenericTwoTerminalVTypeSSN.cpp

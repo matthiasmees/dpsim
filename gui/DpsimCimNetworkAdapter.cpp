@@ -39,6 +39,16 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     }
     return fallback;
   };
+  const auto enumValue = [](const QVariant &value) {
+    QString text = value.toString().trimmed();
+    const qsizetype hash = text.lastIndexOf(QLatin1Char('#'));
+    if (hash >= 0)
+      text = text.mid(hash + 1);
+    const qsizetype separator = text.lastIndexOf(QLatin1Char('.'));
+    if (separator >= 0)
+      text = text.mid(separator + 1);
+    return text;
+  };
   QVariantList buses, lines, transformers, loads, generators, shunts;
   QMap<QString, QString> names;
   QMap<QString, QString> mrids;
@@ -274,6 +284,9 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
   }
   QMap<QString, QStringList> equipmentBuses;
   QMap<QString, QString> terminalBuses;
+  QMap<QString, QVariantList> dcEquipmentTerminalRecords;
+  QMap<QString, QString> dcNodeTopology;
+  QMap<QString, QString> dcNodeDisplayNames;
   QMap<QString, QVariantList> transformerEnds;
   // CIM commonly writes the terminal-to-node relation only from the
   // TopologicalNode side (TopologicalNode.Terminal). Preserve and resolve
@@ -283,6 +296,52 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     const QVariantList values = value.toList();
     return values.isEmpty() && value.isValid() ? QVariantList{value} : values;
   };
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type == QStringLiteral("DCTopologicalNode")) {
+      for (const QVariant &node :
+           referenceList(it->fields.value(QStringLiteral("DCNode"))))
+        dcNodeTopology.insert(node.toString(), it.key());
+    }
+  }
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("DCNode"))
+      continue;
+    const QString topologyNode =
+        it->fields.value(QStringLiteral("DCTopologicalNode")).toString();
+    const QString node = topologyNode.isEmpty()
+                             ? dcNodeTopology.value(it.key(), it.key())
+                             : topologyNode;
+    const QString name = displayNameFor(it.key());
+    dcNodeDisplayNames.insert(
+        node,
+        name.isEmpty()
+            ? QStringLiteral("DC node %1").arg(dcNodeDisplayNames.size() + 1)
+            : name);
+  }
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type == QStringLiteral("DCTerminal") ||
+        it->type == QStringLiteral("ACDCConverterDCTerminal")) {
+      QString dcNode =
+          it->fields.value(QStringLiteral("DCTopologicalNode")).toString();
+      if (dcNode.isEmpty())
+        dcNode = it->fields.value(QStringLiteral("DCBaseTerminal.DCNode"))
+                     .toString();
+      const QString equipment =
+          it->fields.value(QStringLiteral("DCConductingEquipment")).toString();
+      const QString node =
+          dcNode.isEmpty()
+              ? it->fields.value(QStringLiteral("DCNode")).toString()
+              : dcNode;
+      if (!equipment.isEmpty() && !node.isEmpty()) {
+        dcEquipmentTerminalRecords[equipment].push_back(QVariantMap{
+            {QStringLiteral("terminalId"), it.key()},
+            {QStringLiteral("node"), node},
+            {QStringLiteral("sequenceNumber"),
+             numeric(it->fields, {QStringLiteral("sequenceNumber")})},
+            {QStringLiteral("name"), displayNameFor(it.key())}});
+      }
+    }
+  }
   for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
     if (it->type != QStringLiteral("TopologicalNode") &&
         it->type != QStringLiteral("ConnectivityNode"))
@@ -603,21 +662,26 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
       machine.gridFollowingConverter = gridFollowingConverter;
       if (gridFollowingConverter) {
         // The current CIM runner models a converter's AC terminal with the
-        // SSN grid-following converter. Keep the CGMES type and control
-        // metadata for inspection; this AC equivalent uses fixed P/Q
-        // references and does not model the converter's DC-side control loop.
+        // SSN grid-following converter. Preserve its CGMES control metadata.
+        // A voltagePcc Q controller is represented as a PV node during the
+        // generic AC power-flow initialization; other controls remain PQ.
+        // Dynamic runs still use the SSN GFL AC equivalent and do not model
+        // the converter's DC-side control loop.
         machine.modelParameters.insert(QStringLiteral("cgmesConverterType"),
                                        type);
         const QString pControl =
-            f.value(QStringLiteral("pPccControl")).toString();
+            enumValue(f.value(QStringLiteral("pPccControl")));
         const QString qControl =
-            f.value(QStringLiteral("qPccControl")).toString();
+            enumValue(f.value(QStringLiteral("qPccControl")));
         if (!pControl.isEmpty())
           machine.modelParameters.insert(QStringLiteral("cgmesPControl"),
                                          pControl);
         if (!qControl.isEmpty())
           machine.modelParameters.insert(QStringLiteral("cgmesQControl"),
                                          qControl);
+        if (qControl == QStringLiteral("voltagePcc"))
+          machine.modelParameters.insert(QStringLiteral("powerFlowRole"),
+                                         QStringLiteral("PV"));
         machine.modelParameters.insert(QStringLiteral("activePowerW"),
                                        machine.active);
         machine.modelParameters.insert(QStringLiteral("reactivePowerVar"),
@@ -890,6 +954,278 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
     transformerValue = transformer;
   }
 
+  // Keep the DC part of a CGMES HVDC station with the imported case even
+  // though the current GUI simulation runners still assemble an AC
+  // equivalent for the converter's AC terminal.  The explicit records avoid
+  // silently throwing away the DC topology and converter control settings at
+  // import time, and provide the data needed by the hybrid AC/DC runner.
+  auto canonicalDcNode = [&objects, &dcNodeTopology](QString nodeId) {
+    const QVariantMap fields = objects.value(nodeId).fields;
+    QString directTopology =
+        fields.value(QStringLiteral("DCTopologicalNode")).toString();
+    if (directTopology.isEmpty())
+      directTopology =
+          fields.value(QStringLiteral("DCBaseTerminal.DCNode")).toString();
+    if (!directTopology.isEmpty())
+      return directTopology;
+    return dcNodeTopology.value(nodeId, nodeId);
+  };
+  const auto orderedDcTerminalRecords =
+      [&dcEquipmentTerminalRecords](const QString &equipmentId) {
+        QVariantList records = dcEquipmentTerminalRecords.value(equipmentId);
+        std::stable_sort(records.begin(), records.end(),
+                         [](const QVariant &left, const QVariant &right) {
+                           return left.toMap()
+                                      .value(QStringLiteral("sequenceNumber"))
+                                      .toDouble() <
+                                  right.toMap()
+                                      .value(QStringLiteral("sequenceNumber"))
+                                      .toDouble();
+                         });
+        return records;
+      };
+  QMap<QString, QString> idealDcConnectionParent;
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type == QStringLiteral("DCNode")) {
+      const QString node = canonicalDcNode(it.key());
+      idealDcConnectionParent.insert(node, node);
+    }
+  }
+  const auto findIdealDcRoot = [&idealDcConnectionParent](QString node) {
+    QString root = node;
+    while (idealDcConnectionParent.contains(root) &&
+           idealDcConnectionParent.value(root) != root)
+      root = idealDcConnectionParent.value(root);
+    while (idealDcConnectionParent.contains(node) &&
+           idealDcConnectionParent.value(node) != node) {
+      const QString parent = idealDcConnectionParent.value(node);
+      idealDcConnectionParent.insert(node, root);
+      node = parent;
+    }
+    return root;
+  };
+  const auto connectIdealDcNodes = [&idealDcConnectionParent,
+                                    &findIdealDcRoot](const QString &left,
+                                                      const QString &right) {
+    if (left.isEmpty() || right.isEmpty())
+      return;
+    const QString leftRoot = findIdealDcRoot(left);
+    const QString rightRoot = findIdealDcRoot(right);
+    if (leftRoot != rightRoot)
+      idealDcConnectionParent.insert(rightRoot, leftRoot);
+  };
+  // DC busbars and closed DC switches are ideal connections in the CGMES
+  // topological model. Contract them before building the resistive DC graph;
+  // inserting an arbitrary tiny resistance here makes the PF ill-conditioned.
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    const bool busbar = it->type == QStringLiteral("DCBusbar");
+    const bool dcSwitch = it->type == QStringLiteral("DCSwitch") ||
+                          it->type == QStringLiteral("DCBreaker") ||
+                          it->type == QStringLiteral("DCDisconnector");
+    if (!busbar && !dcSwitch)
+      continue;
+    if (dcSwitch) {
+      const QString open = it->fields.value(QStringLiteral("open")).toString();
+      const QString normallyOpen =
+          it->fields.value(QStringLiteral("normalOpen")).toString();
+      const bool isOpen =
+          (open.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0) ||
+          (open.isEmpty() && normallyOpen.compare(QStringLiteral("true"),
+                                                  Qt::CaseInsensitive) == 0);
+      if (isOpen)
+        continue;
+    }
+    const QVariantList terminals = orderedDcTerminalRecords(it.key());
+    if (terminals.size() < 2)
+      continue;
+    const QString first = canonicalDcNode(
+        terminals.front().toMap().value(QStringLiteral("node")).toString());
+    for (qsizetype i = 1; i < terminals.size(); ++i) {
+      const QString next = canonicalDcNode(
+          terminals[i].toMap().value(QStringLiteral("node")).toString());
+      connectIdealDcNodes(first, next);
+    }
+  }
+  const auto electricalDcNode = [&canonicalDcNode,
+                                 &findIdealDcRoot](const QString &node) {
+    return findIdealDcRoot(canonicalDcNode(node));
+  };
+  QVariantList dcBuses, dcLines, hvdcConverters;
+  QSet<QString> listedDcBuses;
+  QSet<QString> groundedDcBuses;
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("DCGround"))
+      continue;
+    for (const QVariant &terminal :
+         dcEquipmentTerminalRecords.value(it.key())) {
+      const QString rawNode =
+          terminal.toMap().value(QStringLiteral("node")).toString();
+      if (!rawNode.isEmpty())
+        groundedDcBuses.insert(electricalDcNode(rawNode));
+    }
+  }
+  auto includeDcBus = [&](const QString &rawNodeId) {
+    if (rawNodeId.isEmpty())
+      return;
+    const QString nodeId = electricalDcNode(rawNodeId);
+    if (listedDcBuses.contains(nodeId))
+      return;
+    listedDcBuses.insert(nodeId);
+    const QString name = dcNodeDisplayNames.value(
+        nodeId, displayNameFor(rawNodeId).isEmpty()
+                    ? QStringLiteral("DC node %1").arg(dcBuses.size() + 1)
+                    : displayNameFor(rawNodeId));
+    dcBuses.push_back(QVariantMap{
+        {QStringLiteral("id"), nodeId},
+        {QStringLiteral("name"), name},
+        {QStringLiteral("cgmesMRID"), mrids.value(rawNodeId, rawNodeId)},
+        {QStringLiteral("grounded"), groundedDcBuses.contains(nodeId)}});
+  };
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type == QStringLiteral("DCNode"))
+      includeDcBus(it.key());
+  }
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("DCLineSegment") &&
+        it->type != QStringLiteral("DCSeriesDevice"))
+      continue;
+    const QVariantList terminalRecords = orderedDcTerminalRecords(it.key());
+    if (terminalRecords.size() < 2)
+      continue;
+    const QString from = electricalDcNode(
+        terminalRecords[0].toMap().value(QStringLiteral("node")).toString());
+    const QString to = electricalDcNode(
+        terminalRecords[1].toMap().value(QStringLiteral("node")).toString());
+    if (from == to)
+      continue;
+    includeDcBus(from);
+    includeDcBus(to);
+    QString name = displayNameFor(it.key());
+    if (name.isEmpty())
+      name = it->type == QStringLiteral("DCSeriesDevice")
+                 ? QStringLiteral("DC series device %1").arg(dcLines.size() + 1)
+                 : QStringLiteral("DC line %1").arg(dcLines.size() + 1);
+    dcLines.push_back(
+        QVariantMap{{QStringLiteral("id"), it.key()},
+                    {QStringLiteral("name"), name},
+                    {QStringLiteral("from"), from},
+                    {QStringLiteral("to"), to},
+                    {QStringLiteral("resistanceOhm"),
+                     numeric(it->fields, {QStringLiteral("resistance"),
+                                          QStringLiteral("r")})},
+                    {QStringLiteral("modelKind"), it->type},
+                    {QStringLiteral("cgmesMRID"), mrids.value(it.key())}});
+  }
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("DCShunt"))
+      continue;
+    const QVariantList terminals = orderedDcTerminalRecords(it.key());
+    if (terminals.isEmpty())
+      continue;
+    const double resistance = numeric(
+        it->fields, {QStringLiteral("resistance"), QStringLiteral("r")});
+    if (!(std::isfinite(resistance) && resistance > 0.0))
+      continue;
+    const QString node = electricalDcNode(
+        terminals.front().toMap().value(QStringLiteral("node")).toString());
+    includeDcBus(node);
+    if (terminals.size() >= 2) {
+      const QString other = electricalDcNode(
+          terminals[1].toMap().value(QStringLiteral("node")).toString());
+      if (node != other) {
+        dcLines.push_back(
+            QVariantMap{{QStringLiteral("id"), it.key()},
+                        {QStringLiteral("name"), displayNameFor(it.key())},
+                        {QStringLiteral("from"), node},
+                        {QStringLiteral("to"), other},
+                        {QStringLiteral("resistanceOhm"), resistance},
+                        {QStringLiteral("modelKind"), it->type},
+                        {QStringLiteral("cgmesMRID"), mrids.value(it.key())}});
+        includeDcBus(other);
+      }
+    } else {
+      for (qsizetype i = 0; i < dcBuses.size(); ++i) {
+        QVariantMap bus = dcBuses[i].toMap();
+        if (bus.value(QStringLiteral("id")).toString() != node)
+          continue;
+        const double existing =
+            bus.value(QStringLiteral("shuntConductanceS")).toDouble();
+        bus.insert(QStringLiteral("shuntConductanceS"),
+                   existing + 1.0 / resistance);
+        dcBuses[i] = bus;
+        break;
+      }
+    }
+  }
+  for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+    if (it->type != QStringLiteral("VsConverter") &&
+        it->type != QStringLiteral("CsConverter"))
+      continue;
+    const QStringList acNodes = equipmentBuses.value(it.key());
+    const QVariantList dcTerminalRecords = orderedDcTerminalRecords(it.key());
+    if (acNodes.isEmpty() || dcTerminalRecords.isEmpty())
+      continue;
+    QVariantList converterDcTerminals;
+    for (const QVariant &terminalValue : dcTerminalRecords) {
+      const QVariantMap terminal = terminalValue.toMap();
+      const QString topologyNode =
+          electricalDcNode(terminal.value(QStringLiteral("node")).toString());
+      includeDcBus(topologyNode);
+      converterDcTerminals.push_back(QVariantMap{
+          {QStringLiteral("bus"), topologyNode},
+          {QStringLiteral("sequenceNumber"),
+           terminal.value(QStringLiteral("sequenceNumber"))},
+          {QStringLiteral("name"), terminal.value(QStringLiteral("name"))}});
+    }
+    const QVariantMap &fields = it->fields;
+    const double targetUdcV =
+        cimVoltageV(numeric(fields, {QStringLiteral("targetUdc")}));
+    const QVariantMap controls{
+        {QStringLiteral("pPccControl"),
+         enumValue(fields.value(QStringLiteral("pPccControl")))},
+        {QStringLiteral("qPccControl"),
+         enumValue(fields.value(QStringLiteral("qPccControl")))},
+        {QStringLiteral("pPcc"), fields.value(QStringLiteral("pPcc"))},
+        {QStringLiteral("qPcc"), fields.value(QStringLiteral("qPcc"))},
+        {QStringLiteral("targetPpcc"),
+         fields.value(QStringLiteral("targetPpcc"))},
+        {QStringLiteral("targetUdc"),
+         fields.value(QStringLiteral("targetUdc"))},
+        {QStringLiteral("targetUdcV"), targetUdcV},
+        {QStringLiteral("targetUpcc"),
+         fields.value(QStringLiteral("targetUpcc"))},
+        {QStringLiteral("targetIdc"),
+         fields.value(QStringLiteral("targetIdc"))},
+        {QStringLiteral("targetIdcA"),
+         numeric(fields, {QStringLiteral("targetIdc")})},
+        {QStringLiteral("operatingMode"),
+         enumValue(fields.value(QStringLiteral("operatingMode")))}};
+    hvdcConverters.push_back(QVariantMap{
+        {QStringLiteral("id"), it.key()},
+        {QStringLiteral("name"), displayNameFor(it.key())},
+        {QStringLiteral("converterType"), it->type},
+        {QStringLiteral("acBus"), acNodes.first()},
+        {QStringLiteral("dcTerminals"), converterDcTerminals},
+        {QStringLiteral("ratedPowerVA"),
+         cimApparentPowerVA(numeric(fields, {QStringLiteral("baseS")}))},
+        {QStringLiteral("ratedDcVoltageV"),
+         cimVoltageV(numeric(fields, {QStringLiteral("ratedUdc")}))},
+        {QStringLiteral("activePowerW"),
+         cimPowerW(numeric(fields, {QStringLiteral("p")}))},
+        // CIM ACDCConverter.p is positive from the AC terminal
+        // into the converter. The DC power-flow injection uses
+        // this convention too; AC-side generation is the
+        // opposite sign used by the GUI's machine equivalent.
+        {QStringLiteral("dcActivePowerInjectionW"),
+         cimPowerW(numeric(fields, {QStringLiteral("p")}))},
+        {QStringLiteral("activePowerInjectionW"),
+         -cimPowerW(numeric(fields, {QStringLiteral("p")}))},
+        {QStringLiteral("reactivePowerVar"),
+         cimPowerW(numeric(fields, {QStringLiteral("q")}))},
+        {QStringLiteral("controls"), controls},
+        {QStringLiteral("cgmesMRID"), mrids.value(it.key())}});
+  }
+
   if (!machines.empty()) {
     QMap<QString, qsizetype> branchDegree;
     const auto countBranchTerminals =
@@ -1097,6 +1433,9 @@ Result convert(const QMap<QString, DpsimCimRdfReader::Object> &objects,
   }
   QVariantMap config{
       {QStringLiteral("buses"), buses},
+      {QStringLiteral("dcBuses"), dcBuses},
+      {QStringLiteral("dcLines"), dcLines},
+      {QStringLiteral("hvdcConverters"), hvdcConverters},
       {QStringLiteral("lines"), lines},
       {QStringLiteral("transformers"), transformers},
       {QStringLiteral("loads"), loads},

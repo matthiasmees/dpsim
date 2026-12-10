@@ -102,6 +102,27 @@ struct EventSpec {
   Real time = 0.0, value = 0.0;
   bool state = false;
 };
+struct DcBusSpec {
+  QString id, name;
+  Real initialVoltage = 0.0;
+  Real shuntConductance = 0.0;
+  bool grounded = false;
+};
+struct DcLineSpec {
+  QString id, from, to, name;
+  Real resistance = 0.0, inductance = 0.0, capacitance = 0.0, conductance = 0.0,
+       initialCurrent = 0.0;
+  QString modelKind;
+};
+struct HvdcConverterSpec {
+  QString id, name, converterType, acBus;
+  QString positiveDcBus, negativeDcBus;
+  Real ratedPower = 0.0, ratedDcVoltage = 0.0;
+  Real activePower = 0.0, reactivePower = 0.0;
+  Real dcVoltageSetpoint = 0.0;
+  bool regulatesDcVoltage = false;
+  QVariantMap controls;
+};
 struct CaseSpec {
   std::vector<BusSpec> buses;
   std::vector<LineSpec> lines;
@@ -114,6 +135,9 @@ struct CaseSpec {
   std::vector<CurrentSourceSpec> currentSources;
   std::vector<GeneratorSpec> generators;
   std::vector<EventSpec> events;
+  std::vector<DcBusSpec> dcBuses;
+  std::vector<DcLineSpec> dcLines;
+  std::vector<HvdcConverterSpec> hvdcConverters;
   QString sourceBus;
   QString sourceId = QStringLiteral("Slack");
   QString sourceName;

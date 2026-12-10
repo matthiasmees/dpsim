@@ -228,6 +228,38 @@ private slots:
              buildSymbols);
   }
 
+  void findsSymbolsInMacApplicationBundle() {
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QDir root(temporaryDirectory.path());
+    const QString applicationDirectory =
+        root.filePath(QStringLiteral("DPsim.app/Contents/MacOS"));
+    const QString bundledSymbols = root.filePath(
+        QStringLiteral("DPsim.app/Contents/Resources/gui-data/symbols"));
+    QVERIFY(QDir().mkpath(applicationDirectory));
+    QVERIFY(QDir().mkpath(bundledSymbols));
+
+    QCOMPARE(GuiPaths::symbolDirectory(
+                 QStringLiteral("missing-build-symbols"), applicationDirectory,
+                 QStringLiteral("../../../share/dpsim"), true),
+             bundledSymbols);
+  }
+
+  void fallsBackToGuiDataSymbolsInDevelopmentTree() {
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QDir root(temporaryDirectory.path());
+    const QString sourceData = root.filePath(QStringLiteral("gui/data"));
+    const QString sourceSymbols =
+        root.filePath(QStringLiteral("gui/data/symbols"));
+    QVERIFY(QDir().mkpath(sourceSymbols));
+
+    QCOMPARE(GuiPaths::symbolDirectory(QStringLiteral("missing-build-symbols"),
+                                       root.path(), QStringLiteral("missing"),
+                                       false, sourceData),
+             sourceSymbols);
+  }
+
   void selectsBuildDirectoryForRequestedPlatform() {
     QTemporaryDir temporaryDirectory;
     QVERIFY(temporaryDirectory.isValid());

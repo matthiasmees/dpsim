@@ -166,12 +166,16 @@ Components/DP_Ph1_MixedVariableSSN_vs_FixedSSN.cpp
 Components/DP_Ph1_AvVoltSourceInverterStateSpace.cpp
 Components/DP_Ph3_AvVoltSourceInverterStateSpace.cpp
 Components/DP_Ph3_SSN_SynchronGenerator4Order_JacobianCheck.cpp
+Components/DP_MixedPhaseVariableSSNCheck.cpp
+Components/DP_Ph3_SSN_MMC_Check.cpp
 Components/EMT_Ph3_SSN_SynchronGenerator4Order_GovernorCheck.cpp
 Components/DP_Ph3_SSN_SynchronGeneratorFullOrder_JacobianCheck.cpp
 Components/EMT_Ph3_SSN_SynchronGeneratorFullOrder_JacobianCheck.cpp
 Components/DP_DC_SSN_Validation.cpp
 Components/SP_Ph1_SSN_Primitives_Validation.cpp
 Components/EMT_SSN_GFM_Test.cpp
+Components/EMT_SSN_MMC_Matlab_P2P_HotStart.cpp
+Components/EMT_SSN_MMC_Matlab_P2P_Results.cpp
 Components/EMT_Ph3_SSN_GFM_JacobianCheck.cpp
 Components/EMT_Ph3_GFL_Comparison.cpp
 Components/EMT_Ph3_SSN_InductionMotor_LoadSwitch.cpp
@@ -219,6 +223,8 @@ list(APPEND TEST_SOURCES
 	Circuits/EMT_Ph1_General2TerminalSSN.cpp
 	Circuits/SP_Ph1_General2TerminalSSN.cpp
 	Components/EMT_Ph3_SSN_InductionMotor_LoadSwitch.cpp
+	# Short, numerically checked EMT AC/DC MMC point-to-point run.
+	Components/EMT_SSN_MMC_Matlab_P2P_HotStart.cpp
 )
 
 if(WITH_SUNDIALS)
@@ -421,6 +427,19 @@ foreach(TEST_SOURCE ${TEST_SOURCES})
 	get_filename_component(TARGET ${TEST_SOURCE} NAME_WE)
 	add_dependencies(tests ${TARGET})
 endforeach()
+
+# A focused mixed AC/DC SSN regression: the example checks its initialized
+# cable-current/KCL/power balance and enforces bounded DC-link drift during a
+# short EMT run. Keep this explicit target light instead of building/running the
+# entire examples suite for MMC validation.
+if(TARGET EMT_SSN_MMC_Matlab_P2P_HotStart)
+	add_custom_target(validate_ssn_mmc_hvdc
+		COMMAND $<TARGET_FILE:EMT_SSN_MMC_Matlab_P2P_HotStart> 20e-6 0.1 0.5 500
+		DEPENDS EMT_SSN_MMC_Matlab_P2P_HotStart
+		USES_TERMINAL
+		COMMENT "Validating the SSN MMC AC/DC EMT point-to-point example"
+	)
+endif()
 
 add_subdirectory(cim_graphviz)
 add_subdirectory(signals)

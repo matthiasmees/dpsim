@@ -44,3 +44,10 @@ void DP::DC::SSN::Inductor::initializeFromNodesAndTerminals(Real) {
   (**mIntfVoltage)(0, 0) = voltage;
   (**mIntfCurrent)(0, 0) = current;
 }
+
+void DP::DC::SSN::Inductor::mnaCompInitialize(
+    Real, Real timeStep, Attribute<Matrix>::Ptr leftVector) {
+  // DC current is stationary; the AC carrier shift would rotate the stored
+  // current and create a false oscillatory voltage across this inductor.
+  DP::SSNComp::mnaCompInitialize(0.0, timeStep, std::move(leftVector));
+}

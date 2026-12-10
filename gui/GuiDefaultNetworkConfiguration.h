@@ -7,5 +7,6 @@ namespace GuiDefaultNetworkConfiguration {
 
 QVariantMap editableTwoBusNetwork();
 QVariantMap ieee9Network();
+QVariantMap hvdcTransmissionNetwork();
 
 } // namespace GuiDefaultNetworkConfiguration

@@ -249,6 +249,46 @@ void validate(CaseSpec &spec) {
       graph[to].push_back(from);
     }
   }
+  std::set<QString> dcBusIds;
+  for (const auto &bus : spec.dcBuses) {
+    if (bus.id.isEmpty() || !dcBusIds.insert(bus.id).second ||
+        !std::isfinite(bus.initialVoltage) || bus.initialVoltage < 0.0)
+      throw std::invalid_argument(
+          "Every imported DC bus needs a unique ID and a finite nonnegative "
+          "initial voltage.");
+  }
+  std::set<QString> dcEquipmentIds;
+  for (const auto &line : spec.dcLines) {
+    if (line.id.isEmpty() || !dcEquipmentIds.insert(line.id).second ||
+        !dcBusIds.count(line.from) || !dcBusIds.count(line.to) ||
+        line.from == line.to || !std::isfinite(line.resistance) ||
+        line.resistance <= 0.0 || !std::isfinite(line.inductance) ||
+        line.inductance < 0.0 || !std::isfinite(line.capacitance) ||
+        line.capacitance < 0.0 || !std::isfinite(line.conductance) ||
+        line.conductance < 0.0 || !std::isfinite(line.initialCurrent))
+      throw std::invalid_argument(
+          "Every imported DC line needs unique identity, two distinct DC bus "
+          "terminals, positive finite resistance, and finite nonnegative "
+          "cable L/C/G values.");
+  }
+  for (const auto &converter : spec.hvdcConverters) {
+    if (converter.id.isEmpty() || !dcEquipmentIds.insert(converter.id).second ||
+        converter.acBus.isEmpty() || !dcBusIds.count(converter.positiveDcBus) ||
+        !dcBusIds.count(converter.negativeDcBus) ||
+        converter.positiveDcBus == converter.negativeDcBus ||
+        !std::isfinite(converter.ratedPower) || converter.ratedPower < 0.0 ||
+        !std::isfinite(converter.ratedDcVoltage) ||
+        converter.ratedDcVoltage < 0.0 ||
+        !std::isfinite(converter.activePower) ||
+        !std::isfinite(converter.reactivePower))
+      throw std::invalid_argument(
+          QStringLiteral("Imported HVDC converter '%1' has invalid terminal "
+                         "mapping (AC bus '%2', positive DC bus '%3', "
+                         "negative DC bus '%4').")
+              .arg(converter.id, converter.acBus, converter.positiveDcBus,
+                   converter.negativeDcBus)
+              .toStdString());
+  }
   const Real slackBaseVoltage =
       spec.buses[busIndex.at(spec.sourceBus)].nominalVoltage;
   if (slackBaseVoltage > 0 && (spec.voltage / slackBaseVoltage < 0.5 ||
@@ -332,20 +372,35 @@ void validate(CaseSpec &spec) {
     componentIds.insert(currentSource.id);
   }
   for (const auto &generator : spec.generators) {
+    const QString defaultRole =
+        (generator.modelKind == QStringLiteral("ssn-mmc") ||
+         generator.modelKind.startsWith(QStringLiteral("ssn-gfl")) ||
+         generator.modelKind == QStringLiteral("gfl") ||
+         generator.modelKind == QStringLiteral("gfl-inverter"))
+            ? QStringLiteral("PQ")
+            : QStringLiteral("PV");
+    const bool pqGenerator =
+        generator.modelParameters
+            .value(QStringLiteral("powerFlowRole"), defaultRole)
+            .toString() == QStringLiteral("PQ");
+    const bool activePowerValid =
+        pqGenerator ? std::abs(generator.activePower) <= generator.ratedPower
+                    : generator.activePower >= 0.0 &&
+                          generator.activePower <= generator.ratedPower;
     if (generator.id.isEmpty() || componentIds.count(generator.id) ||
         !busIndex.count(generator.bus) ||
         !std::isfinite(generator.ratedPower) || generator.ratedPower <= 0 ||
-        !std::isfinite(generator.activePower) || generator.activePower < 0 ||
-        generator.activePower > generator.ratedPower ||
+        !std::isfinite(generator.activePower) || !activePowerValid ||
         !std::isfinite(generator.reactivePower) ||
         std::abs(generator.reactivePower) > 1e9 ||
         !std::isfinite(generator.voltage) || generator.voltage <= 0)
       throw std::invalid_argument(
-          QStringLiteral("PV generator '%1' is invalid (bus='%2', bus exists="
-                         "%3, duplicate ID=%4, rating=%5 VA, active=%6 W, "
-                         "reactive=%7 var, voltage=%8 V). Check its CIM "
+          QStringLiteral("%1 generator '%2' is invalid (bus='%3', bus exists="
+                         "%4, duplicate ID=%5, rating=%6 VA, active=%7 W, "
+                         "reactive=%8 var, voltage=%9 V). Check its CIM "
                          "machine rating, setpoints, and terminal mapping.")
-              .arg(generator.id, generator.bus)
+              .arg(pqGenerator ? QStringLiteral("PQ") : QStringLiteral("PV"),
+                   generator.id, generator.bus)
               .arg(busIndex.count(generator.bus) > 0)
               .arg(componentIds.count(generator.id) > 0)
               .arg(generator.ratedPower)

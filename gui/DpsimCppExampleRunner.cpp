@@ -16,6 +16,7 @@
 #include <QProcessEnvironment>
 #include <QUuid>
 
+#include <cmath>
 #include <stdexcept>
 
 namespace DpsimCppExampleRunner {
@@ -62,6 +63,26 @@ QVariantMap run(const QVariantList &availableTemplates,
           "C++ example is not present in the generated build catalog.");
     const bool previewOnly =
         configuration.value(QStringLiteral("_previewOnly")).toBool();
+    QStringList runArguments;
+    for (const QVariant &bindingValue :
+         entry.value(QStringLiteral("argumentBindings")).toList()) {
+      const QVariantMap binding = bindingValue.toMap();
+      const QString key =
+          binding.value(QStringLiteral("configurationKey")).toString();
+      bool valid = false;
+      const double configuredValue = configuration.value(key).toDouble(&valid);
+      const double value =
+          valid
+              ? configuredValue
+              : binding.value(QStringLiteral("defaultValue")).toDouble(&valid);
+      if (!valid || !std::isfinite(value) || value <= 0.0)
+        throw std::invalid_argument(
+            QStringLiteral("C++ example argument '%1' must be positive and "
+                           "finite.")
+                .arg(key)
+                .toStdString());
+      runArguments.push_back(QString::number(value, 'g', 17));
+    }
     if (previewOnly &&
         !entry.value(QStringLiteral("hasSystemTopology")).toBool())
       return {{QStringLiteral("caseName"), entry.value(QStringLiteral("name"))},
@@ -170,13 +191,15 @@ QVariantMap run(const QVariantList &availableTemplates,
           entry, target, executable, symbolDir, buildDirectory,
           useBuildExecutable, stopRequested);
 
-    const QString runRoot = QStringLiteral("cxx-runs");
+    const QString requestedRunDirectory =
+        configuration.value(QStringLiteral("_runDirectory")).toString();
     const QString runDirectory =
-        QDir(GuiPaths::appDataDirectory())
-            .filePath(
-                QStringLiteral("%1/%2-%3")
-                    .arg(runRoot, target,
-                         QUuid::createUuid().toString(QUuid::WithoutBraces)));
+        requestedRunDirectory.isEmpty()
+            ? QDir(GuiPaths::appDataDirectory())
+                  .filePath(QStringLiteral("cxx-runs/%1-%2")
+                                .arg(target, QUuid::createUuid().toString(
+                                                 QUuid::WithoutBraces)))
+            : QFileInfo(requestedRunDirectory).absoluteFilePath();
     if (!QDir().mkpath(runDirectory))
       throw std::runtime_error(
           "Could not create an isolated run directory for the C++ example.");
@@ -184,6 +207,7 @@ QVariantMap run(const QVariantList &availableTemplates,
     QProcess child;
     child.setProcessEnvironment(environment);
     child.setProgram(executable);
+    child.setArguments(runArguments);
     child.setWorkingDirectory(runDirectory);
     child.setProcessChannelMode(QProcess::MergedChannels);
     GuiProcessControl::prepareForLaunch(child);

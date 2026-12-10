@@ -238,7 +238,10 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
   for (const QVariant &templateValue : availableTemplates) {
     const QVariantMap item = templateValue.toMap();
     const QString id = item.value(QStringLiteral("id")).toString();
-    if (id.startsWith(QStringLiteral("cpp-")) ||
+    const bool hvdcMmcExample =
+        id == QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart");
+    const bool hvdcBuiltin = id == QStringLiteral("hvdc-transmission");
+    if ((id.startsWith(QStringLiteral("cpp-")) && !hvdcMmcExample) ||
         id == QStringLiteral("slack-piline-load") ||
         id == QStringLiteral("cim-import"))
       continue;
@@ -253,7 +256,26 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
         configuration.value(QStringLiteral("lines")).toList();
     QVariantList previewTransformers =
         configuration.value(QStringLiteral("transformers")).toList();
-    QString description = item.value(QStringLiteral("source")).toString();
+    QString description =
+        hvdcMmcExample ? item.value(QStringLiteral("description")).toString()
+                       : item.value(QStringLiteral("source")).toString();
+    if (hvdcMmcExample) {
+      previewBuses = item.value(QStringLiteral("previewBuses")).toList();
+      previewLines = item.value(QStringLiteral("previewLines")).toList();
+      buses = previewBuses;
+    }
+    if (hvdcBuiltin) {
+      previewBuses = configuration.value(QStringLiteral("buses")).toList();
+      previewBuses.append(
+          configuration.value(QStringLiteral("dcBuses")).toList());
+      previewLines.append(
+          configuration.value(QStringLiteral("dcLines")).toList());
+      buses = previewBuses;
+      components +=
+          configuration.value(QStringLiteral("dcLines")).toList().size() + 1;
+      description = QStringLiteral(
+          "Built-in mixed AC/DC SSN network · PF, SP, DP and EMT");
+    }
     if (id == QStringLiteral("ieee9-pf")) {
       previewBuses =
           configuration.value(QStringLiteral("layoutBuses")).toList();
@@ -295,8 +317,12 @@ QVariantList buildEntries(const QVariantList &availableTemplates,
         {QStringLiteral("description"), description},
         {QStringLiteral("path"), QString{}},
         {QStringLiteral("current"), current},
-        {QStringLiteral("busCount"), buses.size()},
-        {QStringLiteral("componentCount"), components},
+        {QStringLiteral("busCount"),
+         item.value(QStringLiteral("busCount"), buses.size())},
+        {QStringLiteral("componentCount"),
+         hvdcBuiltin
+             ? QVariant(components)
+             : item.value(QStringLiteral("componentCount"), components)},
         {QStringLiteral("availableModes"), item.value(QStringLiteral("modes"))},
         {QStringLiteral("validatedModes"),
          validation.value(QStringLiteral("validatedModes"))},

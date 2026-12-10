@@ -27,8 +27,10 @@ component and DP/EMT GUI runner tests check analytical step-up operation; the
 DP component suite now performs the same legacy-equivalent comparison. The EMT
 DC component suite also compares the SSN Thevenin source's voltage and current
 against the legacy ideal source with an explicit series resistor. DC generators
-are still unsupported, and CIM DC converter and transformer dynamics have not
-been comprehensively validated.
+are still unsupported. The ENTSO-E SmallGrid HVDC archive now passes import,
+PF, SP, DP, EMT, and logging checks. Its DC operating point is solved
+separately from the AC network; the transient CIM converter is still an SSN
+GFL equivalent, so this does not validate coupled converter/DC dynamics.
 
 Three-phase synchronous-generator parity evidence was extended on 2026-12-08:
 DP fourth-order, DP full-order, EMT fourth-order, and EMT full-order SSN
@@ -58,7 +60,7 @@ palette and are rejected by dynamic-run validation.
 | Capacitor | PF reactive shunt equivalent | `DP::Ph3::SSN::Capacitor` | `EMT::Ph3::SSN::Capacitor` | Matching three-phase SSN primitive in DP and EMT | Ph3 model passed 50 Hz and 60 Hz PF-to-DP/EMT parity; current error ≤ 4.1e-4 at 10 μs and 7.1e-8 at 5 μs. Balanced and asymmetric mutual-coupling matrices pass all-phase DP/EMT current checks and first-cycle EMT waveform checks. DP initialization now derives current from the full capacitance matrix and initial phase voltages rather than a balanced bus-power estimate |
 | Series RLC | `SP::Ph1::PiLine` equivalent at the configured nominal frequency | `DP::Ph3::SSN::Full_Serial_RLC` | `EMT::Ph3::SSN::Full_Serial_RLC` | PF maps the series RLC reactance to an equivalent inductance and omits shunt capacitance; the equivalent is specific to the PF frequency | Focused regression confirms capacitive and inductive net reactance at 50/60 Hz against a second RLC parameterization with identical complex series impedance; zero series capacitance is rejected |
 | Switch | Closed/open PF branch equivalent | `DP::Ph3::SSN::Switch` | `EMT::Ph3::SSN::Switch` | Precomputed open/closed resistance ports using the MNA switch-state interface | Registered in the physical matrix and used by both dynamic assemblers. Core MNA variable-matrix recomputation now stamps switches and tracks status changes. The 80 ms DP/EMT induction-motor trip regression passes with 0.0172 rad/s end-speed difference |
-| Synchronous generator (legacy orders plus SSN entry) | `SP::Ph1::SynchronGenerator` and selected PF models | `DP::Ph3::SSN::SynchronGenerator4Order` and `DP::Ph3::SSN::SynchronGeneratorFullOrder` | `EMT::Ph3::SSN::SynchronGenerator4Order` and `EMT::Ph3::SSN::SynchronGeneratorFullOrder` | SP uses `SP::Ph1::SSN::SynchronGenerator` as a positive-sequence algebraic P/Q port; DP/EMT use the fourth-order dynamic SSN machine by default and the full flux-winding model when complete subtransient data is available. The fourth-order transient d/q EMF states behind `x′d/x′q` implement VBR equations through nonlinear SSN current ports. Both SSN variants support optional first-order droop governor and turbine lag states, disabled by default. Legacy DP/EMT `SynchronGeneratorDQODE` components retain the multi-winding flux ODE outside SSN; legacy reduced-order VBR components are separate MNA implementations. | Canvas translation preserves SSN generator kind/parameters; PF/DP/EMT smoke checks frequency in Hz and rotor speed in pu. DP and EMT Jacobian checks cover the full-order flux-winding model and its optional governor/turbine states; fourth-order SSN generator Jacobian and governor checks also pass. Scheduled mechanical-power reference steps pass through the SSN models; the CIM regression verifies frequency traces for IEEE9/39/118, and the full CIM suite passes all 51 runnable cases across PF/SP/DP/EMT. CIM importer maps linked `SynchronousMachineTimeConstantReactance` DY inertia, damping, stator resistance, synchronous/transient/subtransient reactances, and time constants into SSN parameters. Synthetic known-value EMT roundtrip passed. Real profiles without DY log missing fields and use built-in defaults. Direct transient parity against the legacy DQ ODE and broader CGMES dynamics-model/version coverage remain open |
+| Synchronous generator (legacy orders plus SSN entry) | `SP::Ph1::SynchronGenerator` and selected PF models | `DP::Ph3::SSN::SynchronGenerator4Order` and `DP::Ph3::SSN::SynchronGeneratorFullOrder` | `EMT::Ph3::SSN::SynchronGenerator4Order` and `EMT::Ph3::SSN::SynchronGeneratorFullOrder` | SP uses `SP::Ph1::SSN::SynchronGenerator` as a positive-sequence algebraic P/Q port; DP/EMT use the fourth-order dynamic SSN machine by default and the full flux-winding model when complete subtransient data is available. The fourth-order transient d/q EMF states behind `x′d/x′q` implement VBR equations through nonlinear SSN current ports. Both SSN variants support optional first-order droop governor and turbine lag states, disabled by default. Legacy DP/EMT `SynchronGeneratorDQODE` components retain the multi-winding flux ODE outside SSN; legacy reduced-order VBR components are separate MNA implementations. | Canvas translation preserves SSN generator kind/parameters; PF/DP/EMT smoke checks frequency in Hz and rotor speed in pu. DP and EMT Jacobian checks cover the full-order flux-winding model and its optional governor/turbine states; fourth-order SSN generator Jacobian and governor checks also pass. Scheduled mechanical-power reference steps pass through the SSN models; the CIM regression verifies frequency traces for IEEE9/39/118. The latest full archive run passes 44 of 51 runnable cases; seven HVDC profiles remain unvalidated because their DC islands lack a positive DC-voltage setpoint. CIM importer maps linked `SynchronousMachineTimeConstantReactance` DY inertia, damping, stator resistance, synchronous/transient/subtransient reactances, and time constants into SSN parameters. Synthetic known-value EMT roundtrip passed. Real profiles without DY log missing fields and use built-in defaults. Direct transient parity against the legacy DQ ODE and broader CGMES dynamics-model/version coverage remain open |
 | Grid-forming converter (SSN GFM and voltage-controlled VSI variants) | PF PV-generator equivalent | `DP::Ph3::SSN::GridFormingInverter` | `EMT::Ph3::SSN_GFM` | Ph3 SSN pair; DP initializes its voltage droop target from the PF operating point; DP and EMT log measured controller frequency in Hz, and the GUI Frequency result selects that SSN GFM trace instead of displaying configured nominal frequency | Focused 0.2 s DP/EMT P/Q-event parity passes (DP 5 μs, EMT 50 μs): baseline means are 4.984/0.796 kW/kvar (DP) and 5.002/0.784 kW/kvar (EMT); post-event P/Q and frequency agree within 24 W, 12 var and 0.00001 Hz. The IEEE39/118 network-benchmark verifier now also passes for added GFM components: the 0.1 s EMT traces contain 1,998 combined-RMS current samples (peaks 699/522 A) and a 15 MW active-power setpoint produces about 9.8/10.1 MW lower late-window mean power. DP RMS bus-voltage traces change by 0.0456/0.0371 V. These are short-window integration checks. A separate 2 s P-only trace still shows tracking/stability concerns: P falls below zero before returning to 1.81/4.43 kW near the end in DP/EMT, Q grows to about 89 kvar and frequency peaks near 51.77 Hz. A damping value of 100 still loses the operating point (late-window Q about −16 kvar); 500 keeps the 2 s response bounded (late-window P 5.14/5.20 kW, Q −2.45/−3.07 kvar, frequency near 50.001 Hz) but does not track the 10 kW reference. Disabling proportional Q-V droop (`reactiveDroopCutoffHz=0`) caused numerical runaway in both domains in the same 2 s test (power/frequency magnitudes reached 1e14 W / 6e4 Hz in DP and non-finite / 1e100 Hz in EMT). Latest feedback alignment filters terminal P/Q instead of internal capacitor P/Q and initializes from the same terminal measurement; the EMT Jacobian check, EMT load-step model test and focused 0.2 s DP/EMT event verifier pass. The 2 s P-only test still fails (tail P 4.06/4.23 kW, Q 68.98/68.97 kvar, frequency about 50.27 Hz in DP/EMT). Long-run GFM validation remains open |
 | Grid-following converter (controller-based GFL and averaged state-space VSI variants) | PF P/Q injection equivalent | `DP::Ph3::SSN::GridFollowingInverter` for GFL; `DP::Ph3::AvVoltSourceInverterStateSpace` for state-space VSI | `EMT::Ph3::SSN_GFL` / `EMT::Ph3::SSN_GFL_Split` for GFL; `EMT::Ph3::AvVoltSourceInverterStateSpace` for state-space VSI | Both state-space classes inherit three-phase variable-matrix SSN bases and are selected through the central registry; both appear only as registered SSN variants under one physical palette type. State-space canvas components translate to PQ generators for PF initialization, then run in their registered DP/EMT models; scheduled active/reactive setpoint events update each model's references. | Installed DP/EMT GFL regression runs 1 s / 100,001 samples with active/reactive-power steps and a switch opening in the final 5 ms. Power remains below 20 kW and measured frequency stays within 45–55 Hz throughout. The 200–300 ms P means are 5.917/6.000 kW (DP/EMT); 400–440 ms Q means are 1.431/1.431 kvar. Late 800–900 ms P/Q means are 5.953/6.000 kW and 1.500/1.500 kvar. The GUI state-space variant passes a 50 ms PF-initialized DP/EMT smoke with finite P/Q traces and cross-domain means within 30%, plus the canvas event check verifies scheduled P and Q references change their respective output traces in both DP and EMT. Wider state-space parameter and long-run stability sweeps remain open |
 | Induction motor | PF P/Q load equivalent | `DP::Ph3::SSN::InductionMotor` | `EMT::Ph3::SSN_InductionMotor` | Balanced positive-sequence DP model with stator/rotor flux envelopes, slip, and mechanical-speed state; zero and negative sequence are not modeled | The 80 ms DP/EMT switch-trip regression passes with 0.0172 rad/s end-speed difference. Wider parameter and operating-point sweeps remain open |
@@ -386,6 +388,47 @@ when it exists instead of always selecting the slack bus. DC generators remain
 unsupported; the network Thevenin source is the supported DC voltage boundary.
 Broader standalone C++ example migration remains open.
 
+## Mixed AC/DC MMC scope
+
+The MATLAB point-to-point HVDC case is currently a three-phase EMT SSN model:
+`EMT::Ph3::SSN_MMC` couples one ABC AC port with two real DC-pole ports. The
+The upstream `feature/ssn-dc-hvdc` reference branch supplies the detailed EMT
+MMC model. The GUI also registers an SSN DP MMC equivalent on a mixed-phase
+AC/DC system; SP remains a single-phase AC phasor equivalent rather than an MMC
+transient model. The Network Library
+exposes a built-in `HVDC transmission line` case on the normal PF, SP, DP, and
+EMT mode selector. It displays the AC and DC buses, MMC stations, and DC cables
+on the canvas. PF/SP use the AC phasor equivalent with the solved DC operating
+point; DP/EMT use the mixed AC/DC SSN MMC models. The original executable
+remains separately listed as `HVDC transmission line · C++ reference` and
+supports EMT only.
+
+The case's hot-start initializer solves the balanced AC operating points with
+the generic SP Newton power-flow solver, compares them with an independent
+circuit Newton solution, then solves a resistive DC network with per-unit
+nonlinear bus equations and couples current-dependent MMC losses until the AC
+rectifier and DC network powers converge. A three-bus/two-branch DC regression
+checks the multi-branch nodal solver against its analytical operating point.
+The focused `validate_ssn_mmc_hvdc` run checks converter initial port balance,
+cable KCL and DC power balance, and bounded 0.1 s EMT drift. The GUI runner
+verifier also passes with 501 samples and 115 logged signals at 0.01 s. This
+validates the reference EMT use case and its generic resistive DC initialization
+primitive, not a reusable joint AC/DC power-flow service for arbitrary GUI
+networks or mixed-domain DP/SP MMC dynamics.
+
+For imported CIM converters, the AC power-flow role now follows the declared
+VSC `qPccControl`: `voltagePcc` becomes PV, while other modes remain PQ. The
+DC power flow also follows the active control enum: VSC `udc` and CSC
+`dcVoltage` regulate the DC voltage; VSC/CSC `pPcc` use active-power controls,
+and CSC `dcCurrent` uses `targetIdc` with rectifier/inverter direction. Explicit
+P/current-control modes remain controlled modes even if a stale `targetUdc` is
+present. Inputs without a control
+enum retain the earlier setpoint inference for compatibility. The converter's
+AC transient model remains the SSN GFL equivalent. The focused HVDC archive
+verification exercises both control classes, solves four DC converter
+stations with a maximum KCL residual of `4.3e-10 A`, and passes both runnable
+profiles with complete voltage/current RMS and measured-power logging.
+
 The DC canvas event editor now offers a network-source voltage setpoint in both
 DP-DC and EMT-DC. The runner verifiers schedule a 48 V to 50 V step and check
 the final resistive-load bus voltage against the corresponding circuit
@@ -416,7 +459,7 @@ updates and signals the MNA variable-component interface to refresh the SSN
 output. In the 20 ms smoke, a 500 W/100 var source responds to a 1.5 kW active
 power step and a later 1 kvar reactive-power step in both DP and EMT.
 
-## Current cross-domain verification (2026-12-08)
+## Current cross-domain verification (2026-12-10)
 
 After normalizing SP transformer winding orientation, the focused SP benchmark
 verifier passes IEEE9, IEEE39, and IEEE118 with all bus voltage magnitudes in
@@ -430,9 +473,16 @@ profile supplies none of those values, the connected zone base provides a
 valid 1 pu fallback. This corrected IEEE39 bus 36 and IEEE118 bus 76 from 1.0 pu
 to their reference targets, and all three IEEE9/39/118 MATPOWER PF reference
 checks now pass. CIM import and PF-initialized DP/EMT checks also pass for all
-three cases after this change. The full ENTSO-E archive sweep passes all 51
-runnable profiles across PF, SP, DP, EMT, and logging, with 11 support-only
-profiles imported and laid out (62 archives scanned).
+three cases after this change. The latest full ENTSO-E archive sweep scanned 62
+archives. Of the 51 profiles classified as runnable, 44 passed import, layout,
+PF, DP, EMT, and logging checks; 11 support-only profiles imported and laid
+out. Seven FullGrid and MicroGrid T2 HVDC profiles remain explicitly
+unvalidated because their DC islands lack a positive DC-voltage-controller
+setpoint. All five MicroGrid T3 profiles now pass with CSC `dcCurrent`
+setpoints interpreted in rectifier or inverter direction. The complete
+SmallGrid HVDC archive passes its two runnable profiles and exercises both
+voltage- and power-controlled modes. These results do not validate the MMC EMT
+example as a general DP/SP or CIM transient converter implementation.
 The blank-canvas EMT smoke exposed duplicate registrations of shared task
 objects in the scheduler input. `Scheduler::resolveDeps` now keeps one entry
 per task pointer before constructing dependency edges, preventing false cycle
@@ -455,10 +505,13 @@ The SP primitive validation also constructs the legacy power-flow synchronous
 generator, reads its configured complex-power setpoint, and checks that the SP
 SSN generator port injects the same P/Q at its nominal phasor voltage.
 The canvas UI verifier passes its SSN palette, generated model, event, and
-Network Library checks. The full ENTSO-E CIM archive verifier passes 51
-runnable profiles across PF, SP, DP, EMT, and logging checks; 11
+Network Library checks. The latest full ENTSO-E CIM archive verifier passes 44
+of 51 runnable profiles across PF, SP, DP, EMT, and logging checks; 11
 boundary/difference support profiles import and layout but correctly have no
-standalone model to simulate. This suite scans 62 archives in total. IEEE9
+standalone model to simulate. Seven FullGrid/MicroGrid T2 HVDC profiles remain
+unvalidated because their DC islands provide no voltage-regulating converter
+setpoint. The five T3 profiles with CSC current control now pass. This suite
+scans 62 archives in total. IEEE9
 also passes PF plus 501-sample DP and EMT runs, while the IEEE39/118 benchmark
 verifier passes PF/DP/EMT checks for load/generator edits, GFM integration,
 measured logging, and scheduled load/switch/setpoint events. Full-order VBR now has DP/EMT SSN models and focused GUI integration checks.

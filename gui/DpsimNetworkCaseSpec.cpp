@@ -283,6 +283,93 @@ CaseSpec parse(const QVariantMap &config) {
            map.value(QStringLiteral("closed"), true).toBool(),
            configuredDisplayName(map)});
     }
+    for (const QVariant &value :
+         config.value(QStringLiteral("dcBuses")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.dcBuses.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("name")).toString(),
+           map.value(QStringLiteral("initialVoltageV"), 0.0).toDouble(),
+           map.value(QStringLiteral("shuntConductanceS"), 0.0).toDouble(),
+           map.value(QStringLiteral("grounded"), false).toBool()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("dcLines")).toList()) {
+      const QVariantMap map = value.toMap();
+      spec.dcLines.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("from")).toString(),
+           map.value(QStringLiteral("to")).toString(),
+           configuredDisplayName(map),
+           map.value(QStringLiteral("resistanceOhm"), 0.0).toDouble(),
+           map.value(QStringLiteral("inductanceH"), 0.0).toDouble(),
+           map.value(QStringLiteral("capacitanceF"), 0.0).toDouble(),
+           map.value(QStringLiteral("conductanceS"), 0.0).toDouble(),
+           map.value(QStringLiteral("initialCurrentA"), 0.0).toDouble(),
+           map.value(QStringLiteral("modelKind")).toString()});
+    }
+    for (const QVariant &value :
+         config.value(QStringLiteral("hvdcConverters")).toList()) {
+      const QVariantMap map = value.toMap();
+      QString positiveDcBus;
+      QString negativeDcBus;
+      QVariantList terminals =
+          map.value(QStringLiteral("dcTerminals")).toList();
+      std::stable_sort(terminals.begin(), terminals.end(),
+                       [](const QVariant &left, const QVariant &right) {
+                         return left.toMap()
+                                    .value(QStringLiteral("sequenceNumber"))
+                                    .toInt() <
+                                right.toMap()
+                                    .value(QStringLiteral("sequenceNumber"))
+                                    .toInt();
+                       });
+      for (const QVariant &terminalValue : terminals) {
+        const QVariantMap terminal = terminalValue.toMap();
+        const QString bus = terminal.value(QStringLiteral("bus")).toString();
+        const int sequence =
+            terminal.value(QStringLiteral("sequenceNumber")).toInt();
+        if (sequence == 2)
+          positiveDcBus = bus;
+        else if (sequence == 3)
+          negativeDcBus = bus;
+      }
+      const QVariantMap controls =
+          map.value(QStringLiteral("controls")).toMap();
+      const Real dcVoltageSetpoint =
+          controls.value(QStringLiteral("targetUdcV"), 0.0).toDouble();
+      const QString converterType =
+          map.value(QStringLiteral("converterType")).toString();
+      const QString activeControl =
+          controls.value(QStringLiteral("pPccControl")).toString();
+      const bool dcVoltageControl =
+          (converterType == QStringLiteral("VsConverter") &&
+           activeControl == QStringLiteral("udc")) ||
+          (converterType == QStringLiteral("CsConverter") &&
+           activeControl == QStringLiteral("dcVoltage"));
+      // Older and synthetic CIM inputs may omit the enum; retain the legacy
+      // setpoint inference only in that case. An explicit P-control mode must
+      // take precedence over a stale/nonzero targetUdc value.
+      const bool regulatesDcVoltage =
+          dcVoltageControl ||
+          (activeControl.isEmpty() && dcVoltageSetpoint > 0.0);
+      spec.hvdcConverters.push_back(
+          {map.value(QStringLiteral("id")).toString(),
+           map.value(QStringLiteral("name")).toString(),
+           map.value(QStringLiteral("converterType")).toString(),
+           map.value(QStringLiteral("acBus")).toString(), positiveDcBus,
+           negativeDcBus,
+           map.value(QStringLiteral("ratedPowerVA"), 0.0).toDouble(),
+           map.value(QStringLiteral("ratedDcVoltageV"), 0.0).toDouble(),
+           map.value(
+                  QStringLiteral("dcActivePowerInjectionW"),
+                  map.value(
+                      QStringLiteral("activePowerW"),
+                      map.value(QStringLiteral("activePowerInjectionW"), 0.0)))
+               .toDouble(),
+           map.value(QStringLiteral("reactivePowerVar"), 0.0).toDouble(),
+           dcVoltageSetpoint, regulatesDcVoltage, controls});
+    }
   }
   for (const QVariant &value :
        config.value(QStringLiteral("events")).toList()) {

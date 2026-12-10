@@ -4,6 +4,7 @@
 #include "DpsimNetworkCaseSpec.h"
 #include "DpsimNetworkDcDpRunner.h"
 #include "DpsimNetworkDcEmtRunner.h"
+#include "DpsimNetworkDcPowerFlow.h"
 #include "DpsimNetworkDpRunner.h"
 #include "DpsimNetworkEmtRunner.h"
 #include "DpsimNetworkPowerFlow.h"
@@ -142,13 +143,63 @@ QVariantMap runDynamic(const QString &mode, const CaseSpec &spec,
           {"plotLineName", spec.plotLine},
           {"cancelled", stopRequested && stopRequested->load()}};
 }
+
+void initializeAcConverterSetpointsFromDcPowerFlow(CaseSpec &spec) {
+  if (spec.hvdcConverters.empty())
+    return;
+  const GuiNetworkDcPowerFlow::Result dcPowerFlow =
+      GuiNetworkDcPowerFlow::solve(spec);
+  if (!dcPowerFlow.converged)
+    throw std::runtime_error("HVDC power-flow initialization failed: " +
+                             dcPowerFlow.error.toStdString());
+
+  for (std::size_t converterIndex = 0;
+       converterIndex < spec.hvdcConverters.size(); ++converterIndex) {
+    const HvdcConverterSpec &converter = spec.hvdcConverters[converterIndex];
+    auto generator =
+        std::find_if(spec.generators.begin(), spec.generators.end(),
+                     [&converter](const GeneratorSpec &candidate) {
+                       return candidate.id == converter.id;
+                     });
+    const bool acBusImported = std::any_of(
+        spec.buses.cbegin(), spec.buses.cend(),
+        [&converter](const BusSpec &bus) { return bus.id == converter.acBus; });
+    if (generator == spec.generators.end() && !acBusImported)
+      continue; // this converter's AC island was excluded as de-energized
+    if (generator == spec.generators.end() && converter.acBus == spec.sourceBus)
+      continue; // the AC slack on this bus supplies the solved P imbalance
+    if (generator == spec.generators.end())
+      throw std::runtime_error(
+          "HVDC converter '" + converter.name.toStdString() + "' (id '" +
+          converter.id.toStdString() + "', AC bus '" +
+          converter.acBus.toStdString() +
+          "') has no registered AC-side "
+          "converter model for PF initialization; selected slack is '" +
+          spec.sourceId.toStdString() + "' on bus '" +
+          spec.sourceBus.toStdString() + "'.");
+
+    // CIM converter active power is positive into the converter at its AC
+    // terminal. The solved DC value is positive into the DC network, so the
+    // AC and DC side references have opposite signs. This also supplies the
+    // previously unknown AC dispatch of a DC-voltage-controlling converter.
+    generator->activePower = -dcPowerFlow.converterPowersW[converterIndex];
+    generator->modelParameters.insert(QStringLiteral("activePowerW"),
+                                      generator->activePower);
+    generator->ratedPower =
+        std::max(generator->ratedPower,
+                 std::hypot(generator->activePower, generator->reactivePower));
+  }
+}
 } // namespace
 
 QVariantMap
 DpsimNetworkRunner::run(const QString &mode, const QVariantMap &configuration,
                         const std::shared_ptr<std::atomic_bool> &stopRequested,
                         const std::function<void(double)> &progress) const {
-  const GuiNetworkCase::CaseSpec spec = GuiNetworkCase::parse(configuration);
+  GuiNetworkCase::CaseSpec spec = GuiNetworkCase::parse(configuration);
+  if (mode == QStringLiteral("PF") || mode == QStringLiteral("SP") ||
+      mode == QStringLiteral("DP") || mode == QStringLiteral("EMT"))
+    initializeAcConverterSetpointsFromDcPowerFlow(spec);
   GuiNetworkRunPolicy::validateRunEvents(spec, mode);
   const QString logDir = GuiPaths::resultsDirectory();
   if (!QDir().mkpath(logDir))

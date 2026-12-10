@@ -29,7 +29,9 @@ QString installedCppExecutablePath(const QString &relativePath,
 QString installedCppExecutablePath(const QString &relativePath);
 QString symbolDirectory(const QString &buildDirectory,
                         const QString &applicationDirectory,
-                        const QString &installDataDirectoryFromBindir);
+                        const QString &installDataDirectoryFromBindir,
+                        bool bundledApplication = false,
+                        const QString &sourceDataDirectory = {});
 QString symbolDirectory();
 QString appDataDirectoryFromLocations(const QString &appDataLocation,
                                       const QString &appLocalDataLocation,

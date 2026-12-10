@@ -2,12 +2,14 @@
 
 #include "DpsimNetworkEmtRunner.h"
 #include "ComponentModelRegistry.h"
+#include "DpsimNetworkDcPowerFlow.h"
 #include "DpsimNetworkEventScheduling.h"
 #include "GflParameterScaling.h"
 #include "GfmParameterScaling.h"
 #include "GuiPaths.h"
 
 #include <DPsim.h>
+#include <dpsim-models/EMT/EMT_DC_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_AvVoltSourceInverterStateSpace.h>
 #include <dpsim-models/EMT/EMT_Ph3_Capacitor.h>
 #include <dpsim-models/EMT/EMT_Ph3_ControlledCurrentSource.h>
@@ -26,6 +28,7 @@
 #include <dpsim-models/EMT/EMT_Ph3_SSN_ImpedanceLoad.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_MMC.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Switch.h>
@@ -50,6 +53,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -70,11 +74,32 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   const auto &pfNodes = powerFlowModel.nodes;
   const auto &powerFlowGenerators = powerFlowModel.generators;
   SystemTopology &pfSystem = powerFlowModel.system;
+  const GuiNetworkDcPowerFlow::Result dcPowerFlow =
+      GuiNetworkDcPowerFlow::solve(spec);
+  if (!dcPowerFlow.converged)
+    throw std::runtime_error("HVDC power-flow initialization failed: " +
+                             dcPowerFlow.error.toStdString());
   QString resultPath;
 
   std::vector<EMT::SimNode::Ptr> nodes;
+  nodes.reserve(spec.buses.size() + spec.dcBuses.size());
   for (const auto &bus : spec.buses)
     nodes.push_back(EMT::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
+  std::map<QString, EMT::SimNode::Ptr> dcNodes;
+  std::map<QString, std::size_t> dcBusIndices;
+  for (std::size_t i = 0; i < spec.dcBuses.size(); ++i) {
+    const Real initialVoltage =
+        i < dcPowerFlow.busVoltagesV.size() &&
+                std::isfinite(dcPowerFlow.busVoltagesV[i])
+            ? dcPowerFlow.busVoltagesV[i]
+            : spec.dcBuses[i].initialVoltage;
+    auto node =
+        EMT::SimNode::make(spec.dcBuses[i].id.toStdString(), PhaseType::DC);
+    node->setInitialVoltage(Complex(initialVoltage, 0.0));
+    dcNodes.emplace(spec.dcBuses[i].id, node);
+    dcBusIndices.emplace(spec.dcBuses[i].id, i);
+    nodes.push_back(std::move(node));
+  }
   const bool usesNetworkInjection =
       componentModelForDomain(spec.sourceKind, QStringLiteral("EMT")) ==
       QStringLiteral("EMT::Ph3::SSN::TheveninSource");
@@ -168,6 +193,7 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   std::vector<std::shared_ptr<EMT::Ph3::SSN::ImpedanceLoad>> ssnLoads;
   std::vector<std::shared_ptr<EMT::Ph3::SSN_InductionMotor>> inductionMotors;
   std::vector<std::shared_ptr<EMT::Ph3::SSN::Switch>> switchComponents;
+  std::vector<std::shared_ptr<EMT::Ph3::SSN_MMC>> mmcConverters;
   for (const auto &ls : spec.lines) {
     const QString emtSsnModel =
         componentModelForDomain(ls.modelKind, QStringLiteral("EMT"));
@@ -198,6 +224,42 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                    nodes[GuiNetworkCase::busIndex(spec, ls.to)]});
     components.push_back(line);
     lines.push_back(line);
+  }
+  std::vector<std::shared_ptr<EMT::DC::SSN::Resistor>> dcBranches;
+  std::vector<std::shared_ptr<EMT::DC::SSN::PiLine>> dcPiLines;
+  for (const auto &line : spec.dcLines) {
+    if (line.inductance > 0.0 || line.capacitance > 0.0 ||
+        line.conductance > 0.0 ||
+        line.modelKind == QStringLiteral("ssn-pi-line")) {
+      auto branch =
+          EMT::DC::SSN::PiLine::make(line.id.toStdString(), Logger::Level::off);
+      branch->setParameters(line.resistance, line.inductance, line.capacitance,
+                            line.conductance, line.initialCurrent);
+      branch->connect({dcNodes.at(line.from), dcNodes.at(line.to)});
+      components.push_back(branch);
+      dcPiLines.push_back(branch);
+      continue;
+    }
+    auto branch =
+        EMT::DC::SSN::Resistor::make(line.id.toStdString(), Logger::Level::off);
+    branch->setParameters(line.resistance);
+    branch->connect({dcNodes.at(line.from), dcNodes.at(line.to)});
+    components.push_back(branch);
+    dcBranches.push_back(branch);
+  }
+  for (const auto &bus : spec.dcBuses) {
+    // The DC power-flow solver honors grounded/shunt buses. Stamp the same
+    // reference into the EMT MNA model so an otherwise floating bipolar DC
+    // cable has a defined common-mode potential.
+    const Real conductance = bus.shuntConductance + (bus.grounded ? 1e6 : 0.0);
+    if (conductance <= 0.0)
+      continue;
+    auto ground = EMT::DC::SSN::Resistor::make(
+        (QStringLiteral("dc-ground-") + bus.id).toStdString(),
+        Logger::Level::off);
+    ground->setParameters(1.0 / conductance);
+    ground->connect({dcNodes.at(bus.id), EMT::SimNode::GND});
+    components.push_back(ground);
   }
   for (const auto &ts : spec.transformers) {
     const QString model =
@@ -374,6 +436,87 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   for (const auto &generator : spec.generators) {
     const auto bus = nodes[GuiNetworkCase::busIndex(spec, generator.bus)];
     const QVariantMap &parameters = generator.modelParameters;
+    const auto hvdc =
+        std::find_if(spec.hvdcConverters.cbegin(), spec.hvdcConverters.cend(),
+                     [&generator](const HvdcConverterSpec &converter) {
+                       return converter.id == generator.id;
+                     });
+    if (hvdc != spec.hvdcConverters.cend()) {
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      const Complex operatingPower = pfGenerator->second->getApparentPower();
+      const Real dcVoltage =
+          dcPowerFlow.busVoltagesV.at(dcBusIndices.at(hvdc->positiveDcBus)) -
+          dcPowerFlow.busVoltagesV.at(dcBusIndices.at(hvdc->negativeDcBus));
+      const Real nominalDcVoltage =
+          hvdc->ratedDcVoltage > 1.0 ? hvdc->ratedDcVoltage : dcVoltage;
+      const Real ratedPower = std::max<Real>(
+          generator.ratedPower,
+          std::hypot(operatingPower.real(), operatingPower.imag()));
+      const Real omega = 2.0 * std::acos(-1.0) * spec.frequency;
+      const Real vBaseAc = std::sqrt(2.0 / 3.0) * generator.voltage;
+      const Real iBaseAc = (2.0 / 3.0) * ratedPower / vBaseAc;
+      const Real zBaseAc = vBaseAc / iBaseAc;
+      const Real armInductance = 0.15 * zBaseAc / omega;
+      const Real armResistance = 0.0015 * zBaseAc;
+      const Real dcBaseVoltage = nominalDcVoltage > 1.0
+                                     ? nominalDcVoltage
+                                     : std::max<Real>(dcVoltage, 1.0);
+      const Real submoduleCapacitance =
+          parameters
+              .value(QStringLiteral("submoduleCapacitanceF"),
+                     1.758e-3 * ratedPower / 1e9 * 640e3 / dcBaseVoltage)
+              .toDouble();
+      const UInt submodules = static_cast<UInt>(std::max(
+          1, parameters.value(QStringLiteral("submodulesPerArm"), 36).toInt()));
+
+      auto converter = EMT::Ph3::SSN_MMC::make(generator.id.toStdString(),
+                                               Logger::Level::off);
+      converter->setNumericalLinearizationParameters(1e-6, 1e-8);
+      converter->setParameters(spec.frequency, generator.voltage, dcBaseVoltage,
+                               armInductance, armResistance,
+                               submoduleCapacitance, submodules, 0.0, 0.0);
+      converter->setPLL(180.0 / vBaseAc, 3200.0 / vBaseAc, true);
+      converter->setOutputCurrentController(0.6 * zBaseAc, 6.0 * zBaseAc);
+      converter->setCirculatingCurrentController(zBaseAc, 5.0 * zBaseAc);
+      converter->setEnergyController(0.0, 0.0, false);
+      converter->setZeroSequenceCurrentController(0.0, 0.0);
+      if (hvdc->regulatesDcVoltage) {
+        const Real reference =
+            hvdc->dcVoltageSetpoint > 1.0 ? hvdc->dcVoltageSetpoint : dcVoltage;
+        converter->setDcVoltageControl(reference, 4.0 * iBaseAc / dcBaseVoltage,
+                                       100.0 * iBaseAc / dcBaseVoltage);
+      } else {
+        // The active-power controller output is an AC d-axis current
+        // reference, so zero gains silently turn this mode into zero current
+        // even when a nonzero power setpoint is supplied. Scale its PI gains
+        // from the converter's own current and power bases, matching the
+        // dimensional convention used by the reactive-power controller.
+        converter->setActivePowerControl(
+            operatingPower.real(),
+            parameters
+                .value(QStringLiteral("activePowerKp"),
+                       (0.5 / 3.0) * iBaseAc / ratedPower)
+                .toDouble(),
+            parameters
+                .value(QStringLiteral("activePowerKi"), iBaseAc / ratedPower)
+                .toDouble());
+      }
+      converter->setReactivePowerControl(operatingPower.imag(),
+                                         (0.5 / 3.0) * iBaseAc / ratedPower,
+                                         iBaseAc / ratedPower);
+      converter->setInitialOperatingPoint(operatingPower.real(),
+                                          operatingPower.imag());
+      converter->connect({bus, dcNodes.at(hvdc->positiveDcBus),
+                          dcNodes.at(hvdc->negativeDcBus)});
+      components.push_back(converter);
+      mmcConverters.push_back(converter);
+      continue;
+    }
     if (parameters.contains(QStringLiteral("cgmesConverterType"))) {
       // These imported converters have no CGMES DY controller profile. A
       // generic GFL controller invents control dynamics that are absent from
@@ -630,9 +773,13 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   if (spec.logBusVoltages)
     logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
   if (spec.logBusVoltages)
-    for (std::size_t i = 0; i < nodes.size(); ++i)
+    for (std::size_t i = 0; i < spec.buses.size(); ++i)
       logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
                            nodes[i]->attribute("v"));
+  if (spec.logBusVoltages)
+    for (const auto &bus : spec.dcBuses)
+      logger->logAttribute("v_dc_" + bus.id.toStdString(),
+                           dcNodes.at(bus.id)->attribute("v"));
   if (spec.logComponentCurrents)
     for (const auto &component : components)
       logger->logAttribute("i_" + component->name(),
@@ -687,6 +834,21 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                            gfl->attribute("frequency_hz"));
     }
   }
+  for (const auto &converter : mmcConverters) {
+    if (spec.logPowerMeasurements) {
+      logger->logAttribute("p_" + converter->name() + "_inst",
+                           converter->activePowerAttribute());
+      logger->logAttribute("q_" + converter->name() + "_inst",
+                           converter->reactivePowerAttribute());
+      logger->logAttribute("dc_voltage_" + converter->name(),
+                           converter->dcVoltageAttribute());
+      logger->logAttribute("dc_current_" + converter->name(),
+                           converter->dcCurrentAttribute());
+    }
+  }
+  if (spec.logComponentCurrents)
+    for (const auto &branch : dcBranches)
+      logger->logAttribute("i_" + branch->name(), branch->attribute("i_intf"));
   for (const auto &gfl : splitGridFollowingConverters) {
     if (spec.logControllerStates) {
       for (const std::string state :
@@ -828,7 +990,9 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                 setPowerReference) ||
             GuiNetworkSimulation::addNamedSetpointEvent(
                 simulation, event, stateSpaceGridFollowingConverters,
-                setPowerReference))
+                setPowerReference) ||
+            GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, mmcConverters, setPowerReference))
           continue;
         const auto setCurrentSourceReference =
             [activePower](const auto &reference, Real value) {

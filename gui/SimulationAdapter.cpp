@@ -81,6 +81,16 @@ QVariantList DpsimSimulationAdapter::templates() const {
             {"initialConfiguration",
              GuiDefaultNetworkConfiguration::ieee9Network()}},
         QVariantMap{
+            {"id", "hvdc-transmission"},
+            {"name", "HVDC transmission line"},
+            {"source", "SSN MMC point-to-point · AC/DC network"},
+            {"description",
+             "Two controlled SSN MMC stations connected by bipolar DC cables, "
+             "with a coupled AC/DC operating point."},
+            {"modes", QStringList{"PF", "SP", "DP", "EMT"}},
+            {"initialConfiguration",
+             GuiDefaultNetworkConfiguration::hvdcTransmissionNetwork()}},
+        QVariantMap{
             {"id", "slack-piline-load"},
             {"name", "Editable slack + PiLine + PQ network"},
             {"source", "dpsim/examples/cxx/Circuits/"
@@ -123,6 +133,78 @@ QVariantList DpsimSimulationAdapter::templates() const {
         return modes;
       }();
       QVariantMap entry = item.toVariantMap();
+      // The adapted MATLAB MMC point-to-point example is a first-class
+      // reference case in the UI. Keep its C++ target behind the normal
+      // standalone-example runner so it can be built on demand in a checkout,
+      // while giving it a stable, user-facing name in the library.
+      if (entry.value(QStringLiteral("id")).toString() ==
+          QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart")) {
+        entry.insert(QStringLiteral("name"),
+                     QStringLiteral("HVDC transmission line · C++ reference"));
+        entry.insert(
+            QStringLiteral("source"),
+            QStringLiteral("Runnable SSN MMC point-to-point · AC/DC EMT"));
+        entry.insert(QStringLiteral("description"),
+                     QStringLiteral("Two controlled SSN MMC stations joined "
+                                    "by a bipolar DC cable and connected to "
+                                    "three-phase AC grids."));
+        entry.insert(QStringLiteral("busCount"), 16);
+        entry.insert(QStringLiteral("componentCount"), 22);
+        entry.insert(
+            QStringLiteral("argumentBindings"),
+            QVariantList{QVariantMap{{QStringLiteral("configurationKey"),
+                                      QStringLiteral("timeStepSeconds")},
+                                     {QStringLiteral("defaultValue"), 20e-6}},
+                         QVariantMap{{QStringLiteral("configurationKey"),
+                                      QStringLiteral("simulationTimeSeconds")},
+                                     {QStringLiteral("defaultValue"), 1.0}}});
+        const auto bus = [](const QString &id, double x, double y) {
+          return QVariantMap{{QStringLiteral("id"), id},
+                             {QStringLiteral("x"), x},
+                             {QStringLiteral("y"), y}};
+        };
+        entry.insert(
+            QStringLiteral("previewBuses"),
+            QVariantList{bus(QStringLiteral("AC source L"), 0.04, 0.24),
+                         bus(QStringLiteral("AC bus L"), 0.16, 0.24),
+                         bus(QStringLiteral("TR L HV"), 0.27, 0.24),
+                         bus(QStringLiteral("MMC L AC"), 0.39, 0.24),
+                         bus(QStringLiteral("MMC R AC"), 0.61, 0.24),
+                         bus(QStringLiteral("TR R HV"), 0.73, 0.24),
+                         bus(QStringLiteral("AC bus R"), 0.84, 0.24),
+                         bus(QStringLiteral("AC source R"), 0.96, 0.24),
+                         bus(QStringLiteral("DC rectifier +"), 0.39, 0.60),
+                         bus(QStringLiteral("DC midpoint +"), 0.50, 0.60),
+                         bus(QStringLiteral("DC inverter +"), 0.61, 0.60),
+                         bus(QStringLiteral("DC rectifier -"), 0.39, 0.80),
+                         bus(QStringLiteral("DC midpoint -"), 0.50, 0.80),
+                         bus(QStringLiteral("DC inverter -"), 0.61, 0.80),
+                         bus(QStringLiteral("DC ground RC +"), 0.26, 0.66),
+                         bus(QStringLiteral("DC ground RC -"), 0.26, 0.88)});
+        const auto branch = [](const QString &from, const QString &to) {
+          return QVariantMap{{QStringLiteral("from"), from},
+                             {QStringLiteral("to"), to}};
+        };
+        entry.insert(
+            QStringLiteral("previewLines"),
+            QVariantList{
+                branch(QStringLiteral("AC source L"),
+                       QStringLiteral("AC bus L")),
+                branch(QStringLiteral("AC bus L"), QStringLiteral("TR L HV")),
+                branch(QStringLiteral("TR L HV"), QStringLiteral("MMC L AC")),
+                branch(QStringLiteral("MMC R AC"), QStringLiteral("TR R HV")),
+                branch(QStringLiteral("TR R HV"), QStringLiteral("AC bus R")),
+                branch(QStringLiteral("AC bus R"),
+                       QStringLiteral("AC source R")),
+                branch(QStringLiteral("DC rectifier +"),
+                       QStringLiteral("DC midpoint +")),
+                branch(QStringLiteral("DC midpoint +"),
+                       QStringLiteral("DC inverter +")),
+                branch(QStringLiteral("DC inverter -"),
+                       QStringLiteral("DC midpoint -")),
+                branch(QStringLiteral("DC midpoint -"),
+                       QStringLiteral("DC rectifier -"))});
+      }
       const bool multiDomain = modeSet.contains(QStringLiteral("PF")) &&
                                modeSet.contains(QStringLiteral("DP")) &&
                                modeSet.contains(QStringLiteral("EMT"));
@@ -135,6 +217,10 @@ QVariantList DpsimSimulationAdapter::templates() const {
                      : QStringList{QStringLiteral("PF"), QStringLiteral("DP"),
                                    QStringLiteral("EMT")})
               : QStringList{QStringLiteral("As authored")});
+      if (entry.value(QStringLiteral("id")).toString() ==
+          QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart"))
+        entry.insert(QStringLiteral("modes"),
+                     QStringList{QStringLiteral("EMT")});
       entry.insert(QStringLiteral("pickerVisible"), multiDomain);
       entry.insert(QStringLiteral("executionKind"),
                    QStringLiteral("standalone-cxx"));
@@ -270,6 +356,9 @@ QVariantMap DpsimSimulationAdapter::run(
                                     progress);
   }
   if (templateId == QStringLiteral("slack-piline-load"))
+    return DpsimNetworkRunner{}.run(mode, configuration, stopRequested,
+                                    progress);
+  if (templateId == QStringLiteral("hvdc-transmission"))
     return DpsimNetworkRunner{}.run(mode, configuration, stopRequested,
                                     progress);
   throw std::invalid_argument("Choose a supported C++ simulation template.");

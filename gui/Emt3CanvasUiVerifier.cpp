@@ -386,6 +386,38 @@ int verifyEmt3CanvasUi(GuiController &controller,
   }
   controller.setTemplateId(QStringLiteral("emt3-canvas"));
   QTest::qWait(180);
+  controller.setTemplateId(QStringLiteral("hvdc-transmission"));
+  QCoreApplication::processEvents();
+  QObject *networkDocumentState =
+      root->property("networkDocumentStateOwner").value<QObject *>();
+  const QVariantList projectedHvdcBuses =
+      networkDocumentState
+          ? networkDocumentState->property("diagramBusesSnapshot").toList()
+          : QVariantList{};
+  const QVariantList projectedHvdcComponents =
+      networkDocumentState
+          ? networkDocumentState->property("componentBlocksSnapshot").toList()
+          : QVariantList{};
+  int projectedDcBuses = 0, projectedConverters = 0, projectedDcLines = 0;
+  for (const QVariant &value : projectedHvdcBuses)
+    projectedDcBuses +=
+        value.toMap().value(QStringLiteral("domain")) == QStringLiteral("DC");
+  for (const QVariant &value : projectedHvdcComponents) {
+    const QVariantMap component = value.toMap();
+    if (component.value(QStringLiteral("kind")) ==
+            QStringLiteral("converter") &&
+        component.value(QStringLiteral("terminalCount")).toInt() == 3 &&
+        component.value(QStringLiteral("connections")).toList().size() == 3)
+      ++projectedConverters;
+    if (component.value(QStringLiteral("domain")) == QStringLiteral("DC") &&
+        component.value(QStringLiteral("kind")) == QStringLiteral("dc-line"))
+      ++projectedDcLines;
+  }
+  const bool hvdcCanvasProjectionReady =
+      projectedHvdcBuses.size() == 7 && projectedDcBuses == 4 &&
+      projectedConverters == 2 && projectedDcLines == 2;
+  controller.setTemplateId(QStringLiteral("emt3-canvas"));
+  QCoreApplication::processEvents();
   const bool blankEmtTimingControlsReady = timingControlsVisible();
   bool starterSimulationReady = false;
   QString starterFailure;
@@ -620,6 +652,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
           0.5) < 1e-15 &&
       std::abs(eventTimeEditor->property("text").toString().toDouble() - 0.5) <
           1e-15;
+  const QString eventTimeFieldAfterEscape =
+      eventTimeEditor ? eventTimeEditor->property("text").toString()
+                      : QStringLiteral("<missing>");
   const bool eventValueEscapeCancels =
       eventValueEditor && eventValueWasEdited &&
       std::abs(restoredLoadStep.value(QStringLiteral("value")).toDouble() -
@@ -656,6 +691,19 @@ int verifyEmt3CanvasUi(GuiController &controller,
   QVariantList libraryEntries = controller.networkLibraryEntries();
   bool libraryHasIeee39 = false;
   bool libraryHasIeee118 = false;
+  bool libraryHasHvdcMmc = false;
+  bool libraryHasHvdcBuiltin = false;
+  bool templatesHaveHvdcMmc = false;
+  bool templatesHaveHvdcBuiltin = false;
+  for (const QVariant &value : controller.templates()) {
+    templatesHaveHvdcMmc =
+        templatesHaveHvdcMmc ||
+        value.toMap().value(QStringLiteral("id")) ==
+            QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart");
+    templatesHaveHvdcBuiltin =
+        templatesHaveHvdcBuiltin || value.toMap().value(QStringLiteral("id")) ==
+                                        QStringLiteral("hvdc-transmission");
+  }
   for (const QVariant &value : std::as_const(libraryEntries)) {
     const QVariantMap entry = value.toMap();
     const QStringList ieee39Modes =
@@ -671,6 +719,32 @@ int verifyEmt3CanvasUi(GuiController &controller,
         (entry.value(QStringLiteral("templateId")).toString() ==
              QStringLiteral("ieee118") &&
          entry.value(QStringLiteral("busCount")).toInt() == 118);
+    if (entry.value(QStringLiteral("templateId")).toString() ==
+        QStringLiteral("cpp-EMT_SSN_MMC_Matlab_P2P_HotStart")) {
+      const QStringList modes =
+          entry.value(QStringLiteral("availableModes")).toStringList();
+      libraryHasHvdcMmc =
+          entry.value(QStringLiteral("name")).toString() ==
+              QStringLiteral("HVDC transmission line · C++ reference") &&
+          entry.value(QStringLiteral("busCount")).toInt() == 16 &&
+          entry.value(QStringLiteral("componentCount")).toInt() == 22 &&
+          modes == QStringList{QStringLiteral("EMT")} &&
+          !entry.value(QStringLiteral("previewBuses")).toList().isEmpty() &&
+          !entry.value(QStringLiteral("previewLines")).toList().isEmpty();
+    }
+    if (entry.value(QStringLiteral("templateId")).toString() ==
+        QStringLiteral("hvdc-transmission")) {
+      const QStringList modes =
+          entry.value(QStringLiteral("availableModes")).toStringList();
+      libraryHasHvdcBuiltin =
+          entry.value(QStringLiteral("name")).toString() ==
+              QStringLiteral("HVDC transmission line") &&
+          modes == QStringList{QStringLiteral("PF"), QStringLiteral("SP"),
+                               QStringLiteral("DP"), QStringLiteral("EMT")} &&
+          entry.value(QStringLiteral("busCount")).toInt() == 7 &&
+          entry.value(QStringLiteral("previewBuses")).toList().size() == 7 &&
+          entry.value(QStringLiteral("previewLines")).toList().size() == 4;
+    }
   }
   QObject *networkLibrary =
       window
@@ -731,7 +805,9 @@ int verifyEmt3CanvasUi(GuiController &controller,
       networkLibrary && networkLibraryList &&
       networkLibraryList->property("count").toInt() >= 4 && libraryHasIeee39 &&
       libraryHasIeee118 && networkLibrarySearchWorks &&
-      networkLibraryModeFilterWorks;
+      networkLibraryModeFilterWorks && hvdcCanvasProjectionReady &&
+      (!templatesHaveHvdcMmc || libraryHasHvdcMmc) &&
+      (!templatesHaveHvdcBuiltin || libraryHasHvdcBuiltin);
   QTemporaryDir libraryProjectsDirectory;
   bool myNetworkIndexed = false;
   bool importedNetworkIndexed = false;
@@ -2235,9 +2311,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
                     .arg(eventValueEscapeCancels))
       << " (time edit=" << eventTimeWasEdited << ", saved="
       << restoredLoadStep.value(QStringLiteral("timeSeconds")).toDouble()
-      << ", field="
-      << (eventTimeEditor ? eventTimeEditor->property("text").toString()
-                          : QStringLiteral("<missing>"))
+      << ", field=" << eventTimeFieldAfterEscape
       << ", mid-run=" << midRunEventTimeAccepted
       << " (entered=" << midRunEventTimeWasEntered << ", saved="
       << midRunEvent.value(QStringLiteral("timeSeconds")).toDouble()
@@ -2269,12 +2343,16 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                                                   : "failed")
       << "; Network Library window and IEEE39/IEEE118 entries "
       << (networkLibraryReady ? "passed" : "failed")
-      << QStringLiteral(" (rows=%1, ieee39=%2, ieee118=%3, search=%4, mode=%5)")
+      << QStringLiteral(" (rows=%1, ieee39=%2, ieee118=%3, hvdc=%4/%5, "
+                        "canvas=%6, search=%7, mode=%8)")
              .arg(networkLibraryList
                       ? networkLibraryList->property("count").toInt()
                       : -1)
              .arg(libraryHasIeee39)
              .arg(libraryHasIeee118)
+             .arg(libraryHasHvdcMmc)
+             .arg(libraryHasHvdcBuiltin)
+             .arg(hvdcCanvasProjectionReady)
              .arg(networkLibrarySearchWorks)
              .arg(networkLibraryModeFilterWorks)
       << QStringLiteral("[%1]").arg(dynamicExampleIds.join(QLatin1Char(',')))

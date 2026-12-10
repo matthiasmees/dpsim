@@ -74,6 +74,10 @@ protected:
   /// Hook for variable/time-varying SSN components.
   virtual void updateStateSpaceModel();
 
+  /// Add component-specific held attributes read during each pre-step.
+  virtual void
+  addPreStepDependencies(AttributeBase::List &prevStepDependencies) const {}
+
   virtual Attribute<Matrix>::Ptr inputAttribute() const = 0;
   virtual Attribute<Matrix>::Ptr outputAttribute() const = 0;
 

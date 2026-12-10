@@ -40,3 +40,10 @@ void DP::DC::SSN::Capacitor::initializeFromNodesAndTerminals(Real) {
   (**mIntfVoltage)(0, 0) = voltage;
   (**mIntfCurrent)(0, 0) = Complex(0.0, 0.0);
 }
+
+void DP::DC::SSN::Capacitor::mnaCompInitialize(
+    Real, Real timeStep, Attribute<Matrix>::Ptr leftVector) {
+  // A DC capacitor's state is a stationary real voltage. Do not apply the
+  // AC dynamic-phasor carrier rotation used by the shared SSN base.
+  DP::SSNComp::mnaCompInitialize(0.0, timeStep, std::move(leftVector));
+}

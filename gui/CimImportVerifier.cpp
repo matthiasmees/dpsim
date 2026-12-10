@@ -2,6 +2,7 @@
 
 #include "DpsimCimNetworkAdapter.h"
 #include "DpsimNetworkCaseSpec.h"
+#include "DpsimNetworkDcPowerFlow.h"
 #include "DpsimNetworkSignalNaming.h"
 #include "DpsimTopologyLayout.h"
 #include "GuiCimDemoCatalog.h"
@@ -70,16 +71,19 @@ void verifyVsConverterSsnMapping() {
        {{QStringLiteral("ConductingEquipment"), QStringLiteral("line")},
         {QStringLiteral("TopologicalNode"), QStringLiteral("bus2")},
         {QStringLiteral("connected"), QStringLiteral("true")}}});
-  objects.insert(
-      QStringLiteral("vsc"),
-      {QStringLiteral("VsConverter"),
-       {{QStringLiteral("name"), QStringLiteral("VSC test")},
-        {QStringLiteral("p"), -40.0},
-        {QStringLiteral("q"), 12.0},
-        {QStringLiteral("baseS"), 100e6},
-        {QStringLiteral("targetUpcc"), 400.0},
-        {QStringLiteral("pPccControl"), QStringLiteral("pPcc")},
-        {QStringLiteral("qPccControl"), QStringLiteral("voltagePcc")}}});
+  objects.insert(QStringLiteral("vsc"),
+                 {QStringLiteral("VsConverter"),
+                  {{QStringLiteral("name"), QStringLiteral("VSC test")},
+                   {QStringLiteral("p"), -40.0},
+                   {QStringLiteral("q"), 12.0},
+                   {QStringLiteral("baseS"), 100e6},
+                   {QStringLiteral("targetUpcc"), 400.0},
+                   {QStringLiteral("pPccControl"),
+                    QStringLiteral("http://iec.ch/TC57/2013/CIM-schema-cim16#"
+                                   "VsPpccControlKind.pPcc")},
+                   {QStringLiteral("qPccControl"),
+                    QStringLiteral("http://iec.ch/TC57/2013/CIM-schema-cim16#"
+                                   "VsQpccControlKind.voltagePcc")}}});
   objects.insert(
       QStringLiteral("vsc-terminal"),
       {QStringLiteral("Terminal"),
@@ -141,11 +145,160 @@ void verifyVsConverterSsnMapping() {
           QStringLiteral("pPcc") ||
       parameters.value(QStringLiteral("cgmesQControl")).toString() !=
           QStringLiteral("voltagePcc") ||
+      parameters.value(QStringLiteral("powerFlowRole")).toString() !=
+          QStringLiteral("PV") ||
       parameters.value(QStringLiteral("cgmesConverterType")).toString() !=
           QStringLiteral("VsConverter"))
     throw std::runtime_error(
         "CIM VsConverter did not preserve its SSN GFL model, AC terminal, "
         "PQ setpoints, and control metadata.");
+
+  QVariantMap staleDcTargetCase = converted.configuration;
+  staleDcTargetCase.insert(
+      QStringLiteral("dcBuses"),
+      QVariantList{
+          QVariantMap{{QStringLiteral("id"), QStringLiteral("dc+")},
+                      {QStringLiteral("name"), QStringLiteral("DC+")}},
+          QVariantMap{{QStringLiteral("id"), QStringLiteral("dc-")},
+                      {QStringLiteral("name"), QStringLiteral("DC-")}}});
+  QVariantMap voltageControlledConverter{
+      {QStringLiteral("id"), QStringLiteral("vsc")},
+      {QStringLiteral("name"), QStringLiteral("VSC test")},
+      {QStringLiteral("converterType"), QStringLiteral("VsConverter")},
+      {QStringLiteral("acBus"), QStringLiteral("bus2")},
+      {QStringLiteral("ratedPowerVA"), 100e6},
+      {QStringLiteral("ratedDcVoltageV"), 360e3},
+      {QStringLiteral("dcActivePowerInjectionW"), 40e6},
+      {QStringLiteral("dcTerminals"),
+       QVariantList{QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc+")},
+                                {QStringLiteral("sequenceNumber"), 2}},
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc-")},
+                                {QStringLiteral("sequenceNumber"), 3}}}},
+      {QStringLiteral("controls"),
+       QVariantMap{{QStringLiteral("pPccControl"), QStringLiteral("pPcc")},
+                   {QStringLiteral("targetUdcV"), 360e3}}}};
+  staleDcTargetCase.insert(QStringLiteral("hvdcConverters"),
+                           QVariantList{voltageControlledConverter});
+  const auto staleTargetParsed = GuiNetworkCase::parse(staleDcTargetCase);
+  if (staleTargetParsed.hvdcConverters.size() != 1 ||
+      staleTargetParsed.hvdcConverters.front().regulatesDcVoltage)
+    throw std::runtime_error(
+        "A stale targetUdc overrode the explicit VsConverter pPcc mode.");
+  QVariantMap udcControls =
+      voltageControlledConverter.value(QStringLiteral("controls")).toMap();
+  udcControls.insert(QStringLiteral("pPccControl"), QStringLiteral("udc"));
+  voltageControlledConverter.insert(QStringLiteral("controls"), udcControls);
+  staleDcTargetCase.insert(QStringLiteral("hvdcConverters"),
+                           QVariantList{voltageControlledConverter});
+  const auto udcTargetParsed = GuiNetworkCase::parse(staleDcTargetCase);
+  if (udcTargetParsed.hvdcConverters.size() != 1 ||
+      !udcTargetParsed.hvdcConverters.front().regulatesDcVoltage)
+    throw std::runtime_error(
+        "VsConverter udc mode did not enable DC-voltage control.");
+
+  const QVariantMap dcCurrentControlCase{
+      {QStringLiteral("sourceBus"), QStringLiteral("ac1")},
+      {QStringLiteral("buses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("ac1")},
+                       {QStringLiteral("name"), QStringLiteral("AC1")}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("ac2")},
+                       {QStringLiteral("name"), QStringLiteral("AC2")}}}},
+      {QStringLiteral("lines"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("ac-line")},
+                       {QStringLiteral("from"), QStringLiteral("ac1")},
+                       {QStringLiteral("to"), QStringLiteral("ac2")}}}},
+      {QStringLiteral("dcBuses"),
+       QVariantList{
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("dc+")},
+                       {QStringLiteral("name"), QStringLiteral("DC+")}},
+           QVariantMap{{QStringLiteral("id"), QStringLiteral("dc-")},
+                       {QStringLiteral("name"), QStringLiteral("DC-")},
+                       {QStringLiteral("grounded"), true}}}},
+      {QStringLiteral("hvdcConverters"),
+       QVariantList{
+           QVariantMap{
+               {QStringLiteral("id"), QStringLiteral("vdc-slack")},
+               {QStringLiteral("name"), QStringLiteral("Vdc slack")},
+               {QStringLiteral("converterType"), QStringLiteral("VsConverter")},
+               {QStringLiteral("acBus"), QStringLiteral("ac1")},
+               {QStringLiteral("ratedDcVoltageV"), 1000.0},
+               {QStringLiteral("dcTerminals"),
+                QVariantList{
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc+")},
+                                {QStringLiteral("sequenceNumber"), 2}},
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc-")},
+                                {QStringLiteral("sequenceNumber"), 3}}}},
+               {QStringLiteral("controls"),
+                QVariantMap{
+                    {QStringLiteral("pPccControl"), QStringLiteral("udc")},
+                    {QStringLiteral("targetUdcV"), 1000.0}}}},
+           QVariantMap{
+               {QStringLiteral("id"), QStringLiteral("csc-rectifier")},
+               {QStringLiteral("name"), QStringLiteral("CSC rectifier")},
+               {QStringLiteral("converterType"), QStringLiteral("CsConverter")},
+               {QStringLiteral("acBus"), QStringLiteral("ac2")},
+               {QStringLiteral("ratedDcVoltageV"), 1000.0},
+               {QStringLiteral("dcTerminals"),
+                QVariantList{
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc+")},
+                                {QStringLiteral("sequenceNumber"), 2}},
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc-")},
+                                {QStringLiteral("sequenceNumber"), 3}}}},
+               {QStringLiteral("controls"),
+                QVariantMap{{QStringLiteral("pPccControl"),
+                             QStringLiteral("dcCurrent")},
+                            {QStringLiteral("targetIdcA"), 2.0},
+                            {QStringLiteral("operatingMode"),
+                             QStringLiteral("rectifier")}}}},
+           QVariantMap{
+               {QStringLiteral("id"), QStringLiteral("csc-inverter")},
+               {QStringLiteral("name"), QStringLiteral("CSC inverter")},
+               {QStringLiteral("converterType"), QStringLiteral("CsConverter")},
+               {QStringLiteral("acBus"), QStringLiteral("ac2")},
+               {QStringLiteral("ratedDcVoltageV"), 1000.0},
+               {QStringLiteral("dcTerminals"),
+                QVariantList{
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc+")},
+                                {QStringLiteral("sequenceNumber"), 2}},
+                    QVariantMap{{QStringLiteral("bus"), QStringLiteral("dc-")},
+                                {QStringLiteral("sequenceNumber"), 3}}}},
+               {QStringLiteral("controls"),
+                QVariantMap{{QStringLiteral("pPccControl"),
+                             QStringLiteral("dcCurrent")},
+                            {QStringLiteral("targetIdcA"), 0.5},
+                            {QStringLiteral("operatingMode"),
+                             QStringLiteral("inverter")}}}}}}};
+  const GuiNetworkCase::CaseSpec dcCurrentSpec =
+      GuiNetworkCase::parse(dcCurrentControlCase);
+  const auto dcCurrentFlow = GuiNetworkDcPowerFlow::solve(dcCurrentSpec);
+  if (!dcCurrentFlow.converged || dcCurrentFlow.busVoltagesV.size() != 2 ||
+      std::abs(dcCurrentFlow.busVoltagesV.front() - 1000.0) > 1e-6 ||
+      dcCurrentFlow.maxKclResidualA > 1e-9 ||
+      std::abs(dcCurrentFlow.converterPowersW.at(1) - 2000.0) > 1e-6 ||
+      std::abs(dcCurrentFlow.converterPowersW.at(2) + 500.0) > 1e-6 ||
+      std::abs(dcCurrentFlow.converterPowersW.at(0) + 1500.0) > 1e-6)
+    throw std::runtime_error(
+        QStringLiteral("CIM DC-current-controlled rectifier/inverter test "
+                       "failed (converged=%1, U=[%2], P=[%3], KCL=%4 A): %5")
+            .arg(dcCurrentFlow.converged)
+            .arg([&]() {
+              QStringList values;
+              for (double voltage : dcCurrentFlow.busVoltagesV)
+                values.push_back(QString::number(voltage, 'g', 8));
+              return values.join(QLatin1Char(','));
+            }())
+            .arg([&]() {
+              QStringList values;
+              for (double power : dcCurrentFlow.converterPowersW)
+                values.push_back(QString::number(power, 'g', 8));
+              return values.join(QLatin1Char(','));
+            }())
+            .arg(dcCurrentFlow.maxKclResidualA, 0, 'g', 8)
+            .arg(dcCurrentFlow.error)
+            .toStdString());
+
   const auto csc = std::find_if(
       generators.cbegin(), generators.cend(), [](const QVariant &value) {
         return value.toMap().value(QStringLiteral("id")).toString() ==
@@ -260,6 +413,12 @@ int verifyCimImport(const QStringList &arguments) {
         configuration.value(QStringLiteral("generators")).toList();
     const QVariantList shunts =
         configuration.value(QStringLiteral("shunts")).toList();
+    const QVariantList dcBuses =
+        configuration.value(QStringLiteral("dcBuses")).toList();
+    const QVariantList dcLines =
+        configuration.value(QStringLiteral("dcLines")).toList();
+    const QVariantList hvdcConverters =
+        configuration.value(QStringLiteral("hvdcConverters")).toList();
     const QString cgmesAssessment =
         configuration.value(QStringLiteral("cgmesProfileAssessment"))
             .toString();
@@ -271,6 +430,65 @@ int verifyCimImport(const QStringList &arguments) {
     if (cgmesAssessment.isEmpty())
       throw std::runtime_error("CIM import did not report a CGMES profile "
                                "compatibility assessment.");
+    if (!hvdcConverters.isEmpty()) {
+      QSet<QString> importedDcBusIds;
+      for (const QVariant &bus : dcBuses)
+        importedDcBusIds.insert(
+            bus.toMap().value(QStringLiteral("id")).toString());
+      for (const QVariant &line : dcLines) {
+        const QVariantMap branch = line.toMap();
+        if (!importedDcBusIds.contains(
+                branch.value(QStringLiteral("from")).toString()) ||
+            !importedDcBusIds.contains(
+                branch.value(QStringLiteral("to")).toString()))
+          throw std::runtime_error(
+              "Imported CIM DC line references a missing DC bus.");
+      }
+      for (const QVariant &converterValue : hvdcConverters) {
+        const QVariantMap converter = converterValue.toMap();
+        const QString converterId =
+            converter.value(QStringLiteral("id")).toString();
+        const QVariantMap controls =
+            converter.value(QStringLiteral("controls")).toMap();
+        if (controls.value(QStringLiteral("qPccControl")).toString() ==
+                QStringLiteral("voltagePcc") &&
+            converterId != configuration.value(QStringLiteral("slackMachineId"))
+                               .toString()) {
+          const QVariantList importedGenerators =
+              configuration.value(QStringLiteral("generators")).toList();
+          const auto generator = std::find_if(
+              importedGenerators.cbegin(), importedGenerators.cend(),
+              [&converterId](const QVariant &candidate) {
+                return candidate.toMap().value(QStringLiteral("id")) ==
+                       converterId;
+              });
+          if (generator == importedGenerators.cend() ||
+              generator->toMap()
+                      .value(QStringLiteral("modelParameters"))
+                      .toMap()
+                      .value(QStringLiteral("powerFlowRole"))
+                      .toString() != QStringLiteral("PV"))
+            throw std::runtime_error(
+                "CIM VSC voltagePcc control was not imported as a PV node.");
+        }
+        const QVariantList terminals =
+            converter.value(QStringLiteral("dcTerminals")).toList();
+        if (converter.value(QStringLiteral("acBus")).toString().isEmpty() ||
+            terminals.isEmpty())
+          throw std::runtime_error(
+              (QStringLiteral("Imported CIM converter %1 lost its AC/DC "
+                              "terminal mapping (AC bus %2, DC terminals %3).")
+                   .arg(converter.value(QStringLiteral("id")).toString(),
+                        converter.value(QStringLiteral("acBus")).toString())
+                   .arg(terminals.size()))
+                  .toStdString());
+        for (const QVariant &terminal : terminals)
+          if (!importedDcBusIds.contains(
+                  terminal.toMap().value(QStringLiteral("bus")).toString()))
+            throw std::runtime_error(
+                "Imported CIM converter terminal references a missing DC bus.");
+      }
+    }
     if (!realProfiles &&
         (cgmesAssessment != QStringLiteral("declared-profiles-reviewed") ||
          !declaredReleases.contains(QStringLiteral("3.0")) ||
@@ -1161,6 +1379,207 @@ int verifyCimTestArchiveSuite() {
       if (layout.value(QStringLiteral("positions")).toMap().size() <
           buses.size())
         throw std::runtime_error("the canvas layout omitted imported buses");
+      const QVariantList importedHvdcConverters =
+          configuration.value(QStringLiteral("hvdcConverters")).toList();
+      if (!importedHvdcConverters.isEmpty()) {
+        const GuiNetworkCase::CaseSpec hybridCase =
+            GuiNetworkCase::parse(configuration);
+        int dcVoltageControlledConverters = 0;
+        int powerControlledConverters = 0;
+        for (const QVariant &converterValue : importedHvdcConverters) {
+          const QVariantMap converterMap = converterValue.toMap();
+          const QString converterId =
+              converterMap.value(QStringLiteral("id")).toString();
+          const QString converterType =
+              converterMap.value(QStringLiteral("converterType")).toString();
+          const QString activeControl =
+              converterMap.value(QStringLiteral("controls"))
+                  .toMap()
+                  .value(QStringLiteral("pPccControl"))
+                  .toString();
+          const bool expectsDcVoltageControl =
+              (converterType == QStringLiteral("VsConverter") &&
+               activeControl == QStringLiteral("udc")) ||
+              (converterType == QStringLiteral("CsConverter") &&
+               activeControl == QStringLiteral("dcVoltage"));
+          const auto parsedConverter = std::find_if(
+              hybridCase.hvdcConverters.cbegin(),
+              hybridCase.hvdcConverters.cend(),
+              [&converterId](const GuiNetworkCase::HvdcConverterSpec &item) {
+                return item.id == converterId;
+              });
+          if (parsedConverter == hybridCase.hvdcConverters.cend() ||
+              parsedConverter->regulatesDcVoltage != expectsDcVoltageControl ||
+              (expectsDcVoltageControl &&
+               parsedConverter->dcVoltageSetpoint <= 0.0))
+            throw std::runtime_error(
+                "CIM converter active-power control mode was not honored by "
+                "the DC power-flow model.");
+          if (expectsDcVoltageControl)
+            ++dcVoltageControlledConverters;
+          else if (activeControl == QStringLiteral("pPcc") ||
+                   activeControl == QStringLiteral("activePower") ||
+                   (converterType == QStringLiteral("CsConverter") &&
+                    activeControl == QStringLiteral("dcCurrent")))
+            ++powerControlledConverters;
+        }
+        if (dcVoltageControlledConverters == 0 ||
+            powerControlledConverters == 0)
+          throw std::runtime_error(
+              "HVDC test profile did not exercise a DC-voltage controller and "
+              "a power/current-controlled converter.");
+        const GuiNetworkDcPowerFlow::Result dcPowerFlow =
+            GuiNetworkDcPowerFlow::solve(hybridCase);
+        if (!dcPowerFlow.converged || dcPowerFlow.maxKclResidualA > 1e-3)
+          throw std::runtime_error(
+              (QStringLiteral("Imported CIM DC operating point did not "
+                              "converge: %1 (KCL residual %2 A).")
+                   .arg(dcPowerFlow.error)
+                   .arg(dcPowerFlow.maxKclResidualA, 0, 'g', 8))
+                  .toStdString());
+        if (hybridCase.dcBuses.size() !=
+                static_cast<std::size_t>(
+                    configuration.value(QStringLiteral("dcBuses"))
+                        .toList()
+                        .size()) ||
+            hybridCase.dcLines.size() !=
+                static_cast<std::size_t>(
+                    configuration.value(QStringLiteral("dcLines"))
+                        .toList()
+                        .size()) ||
+            hybridCase.hvdcConverters.size() !=
+                static_cast<std::size_t>(importedHvdcConverters.size()))
+          throw std::runtime_error(
+              "Imported HVDC topology was not retained by the shared case "
+              "specification.");
+        bool hasResistiveDcSeriesDevice = false;
+        bool hasDcShunt = false;
+        for (const auto &line : hybridCase.dcLines) {
+          if (!(std::isfinite(line.resistance) && line.resistance > 0.0))
+            throw std::runtime_error(
+                "Imported DC line or series device has invalid resistance.");
+          hasResistiveDcSeriesDevice =
+              hasResistiveDcSeriesDevice ||
+              line.modelKind == QStringLiteral("DCSeriesDevice");
+        }
+        for (const auto &bus : hybridCase.dcBuses)
+          hasDcShunt = hasDcShunt || bus.shuntConductance > 0.0;
+        if (name.contains(QStringLiteral("FullGridTestConfiguration_BB_BE_v1"),
+                          Qt::CaseInsensitive) &&
+            (!hasResistiveDcSeriesDevice || !hasDcShunt))
+          throw std::runtime_error(
+              "FullGrid DC breaker, series device, or shunt equipment was not "
+              "retained in the imported DC network.");
+        bool hasGroundReference = false;
+        for (std::size_t i = 0; i < hybridCase.dcBuses.size(); ++i) {
+          const auto &bus = hybridCase.dcBuses[i];
+          hasGroundReference = hasGroundReference || bus.grounded;
+          if (!std::isfinite(dcPowerFlow.busVoltagesV[i]) ||
+              (bus.grounded && std::abs(dcPowerFlow.busVoltagesV[i]) > 1e-6))
+            throw std::runtime_error(
+                "Imported CIM DC ground or solved voltage was not preserved.");
+        }
+        if (!hasGroundReference)
+          throw std::runtime_error(
+              "Imported HVDC converter network has no DC ground reference.");
+        const auto dcBusIndex = [&hybridCase](const QString &id) {
+          const auto it = std::find_if(
+              hybridCase.dcBuses.cbegin(), hybridCase.dcBuses.cend(),
+              [&id](const GuiNetworkCase::DcBusSpec &bus) {
+                return bus.id == id;
+              });
+          if (it == hybridCase.dcBuses.cend())
+            throw std::runtime_error(
+                "Solved HVDC converter references an unknown DC bus.");
+          return static_cast<std::size_t>(
+              std::distance(hybridCase.dcBuses.cbegin(), it));
+        };
+        for (const auto &converter : hybridCase.hvdcConverters)
+          if (converter.acBus.isEmpty() || converter.positiveDcBus.isEmpty() ||
+              converter.negativeDcBus.isEmpty() ||
+              converter.positiveDcBus == converter.negativeDcBus)
+            throw std::runtime_error(
+                "Imported HVDC converter lost its AC/DC pole mapping in the "
+                "shared case specification.");
+        for (std::size_t i = 0; i < hybridCase.hvdcConverters.size(); ++i) {
+          const auto &converter = hybridCase.hvdcConverters[i];
+          const double terminalVoltage =
+              dcPowerFlow.busVoltagesV[dcBusIndex(converter.positiveDcBus)] -
+              dcPowerFlow.busVoltagesV[dcBusIndex(converter.negativeDcBus)];
+          if (!(terminalVoltage > 0.0) || !std::isfinite(terminalVoltage))
+            throw std::runtime_error(
+                "Imported HVDC converter has a nonpositive solved DC voltage.");
+          if (converter.regulatesDcVoltage &&
+              std::abs(terminalVoltage - converter.dcVoltageSetpoint) >
+                  std::max(1e-3, converter.dcVoltageSetpoint * 1e-8))
+            throw std::runtime_error(
+                "Imported HVDC DC-voltage controller missed its setpoint.");
+          if (!std::isfinite(dcPowerFlow.converterPowersW[i]))
+            throw std::runtime_error(
+                "Imported HVDC converter operating power is non-finite.");
+          if (!converter.regulatesDcVoltage) {
+            const bool dcCurrentControlled =
+                converter.converterType == QStringLiteral("CsConverter") &&
+                converter.controls.value(QStringLiteral("pPccControl"))
+                        .toString() == QStringLiteral("dcCurrent");
+            double expectedPowerW = converter.activePower;
+            if (dcCurrentControlled) {
+              bool ok = false;
+              double targetIdcA =
+                  converter.controls.value(QStringLiteral("targetIdcA"))
+                      .toDouble(&ok);
+              if (!ok)
+                targetIdcA =
+                    converter.controls.value(QStringLiteral("targetIdc"))
+                        .toDouble(&ok);
+              if (ok && std::isfinite(targetIdcA)) {
+                const QString operatingMode =
+                    converter.controls.value(QStringLiteral("operatingMode"))
+                        .toString();
+                if (operatingMode == QStringLiteral("rectifier"))
+                  targetIdcA = std::abs(targetIdcA);
+                else if (operatingMode == QStringLiteral("inverter"))
+                  targetIdcA = -std::abs(targetIdcA);
+                expectedPowerW = targetIdcA * terminalVoltage;
+              }
+            }
+            if (std::abs(dcPowerFlow.converterPowersW[i] - expectedPowerW) >
+                std::max(1.0, std::abs(expectedPowerW) * 1e-9))
+              throw std::runtime_error(
+                  dcCurrentControlled
+                      ? "Imported HVDC DC-current setpoint was not retained."
+                      : "Imported HVDC active-power setpoint was not "
+                        "retained.");
+          }
+        }
+        double scheduledDcPowerW = 0.0;
+        for (double power : dcPowerFlow.converterPowersW)
+          scheduledDcPowerW += power;
+        double dcLineLossW = 0.0;
+        for (const auto &line : hybridCase.dcLines) {
+          const double voltageDifference =
+              dcPowerFlow.busVoltagesV[dcBusIndex(line.from)] -
+              dcPowerFlow.busVoltagesV[dcBusIndex(line.to)];
+          dcLineLossW +=
+              voltageDifference * voltageDifference / line.resistance;
+        }
+        if (std::abs(scheduledDcPowerW - dcLineLossW) >
+            std::max(1.0, dcLineLossW * 1e-6))
+          throw std::runtime_error(
+              "Imported HVDC converter dispatch does not balance DC line "
+              "losses (DC injections " +
+              std::to_string(scheduledDcPowerW) + " W; line losses " +
+              std::to_string(dcLineLossW) + " W).");
+        output << "Solved DC operating point: "
+               << hybridCase.hvdcConverters.size() << " converters, "
+               << std::count_if(hybridCase.dcBuses.cbegin(),
+                                hybridCase.dcBuses.cend(),
+                                [](const GuiNetworkCase::DcBusSpec &bus) {
+                                  return bus.grounded;
+                                })
+               << " grounded return nodes, max KCL residual "
+               << dcPowerFlow.maxKclResidualA << " A\n";
+      }
       if (configuration.value(QStringLiteral("cgmesSupportOnly")).toBool()) {
         ++supportArchiveCount;
         output << "Imported support archive (canvas only): " << name << " ("

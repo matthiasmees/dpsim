@@ -170,6 +170,7 @@ void EMT::SSNComp::mnaCompAddPreStepDependencies(
   modifiedAttributes.push_back(mRightVector);
   prevStepDependencies.push_back(mX);
   prevStepDependencies.push_back(inputAttribute());
+  addPreStepDependencies(prevStepDependencies);
 }
 
 void EMT::SSNComp::mnaCompPreStep(Real time, Int timeStepCount) {

@@ -5,9 +5,19 @@ function diagramBuses(templateId, configuration, genericCxxExample) {
 		var topology = configuration.genericTopology || {}
 		return topology.buses || []
 	}
-	return templateId === "ieee9-pf"
+	var buses = templateId === "ieee9-pf"
 		? (configuration.layoutBuses || [])
 		: (configuration.buses || [])
+	if (templateId !== "hvdc-transmission") return buses
+	var dcBuses = configuration.dcBuses || []
+	var projected = buses.slice()
+	for (var i = 0; i < dcBuses.length; i++) {
+		var dcBus = dcBuses[i]
+		projected.push({id:dcBus.id, name:dcBus.name || dcBus.id,
+			x:dcBus.x, y:dcBus.y, kind:"dc-bus", domain:"DC",
+			locked:true, nominalVoltageV:dcBus.nominalVoltageV || 0})
+	}
+	return projected
 }
 
 function componentBlocks(templateId, configuration, genericCxxExample, busesById) {
@@ -59,6 +69,7 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 	var config = configuration
 	var blocks = []
 	var isIeee9 = templateId === "ieee9-pf"
+	var isHvdc = templateId === "hvdc-transmission"
 	function busById(id) {
 		return busesById[id] || null
 	}
@@ -104,8 +115,39 @@ function componentBlocks(templateId, configuration, genericCxxExample, busesById
 		if (sourceBus) blocks.push({kind:"source", symbolKind:"source", id:"source", x:Math.max(0.06,sourceBus.x-0.17), y:sourceBus.y-0.08, bus:config.sourceBus, title:"Slack source", locked:true, removable:false, rotationSupported:true})
 		append(config.lines || [], "line")
 		append(config.transformers || [], "transformer")
-		append(config.generators || [], "source", "generator")
+		if (!isHvdc) append(config.generators || [], "source", "generator")
 		append(config.shunts || [], "shunt")
+	}
+	if (isHvdc) {
+		var converters = config.hvdcConverters || []
+		for (var hi = 0; hi < converters.length; hi++) {
+			var hvdc = converters[hi]
+			var positive = "", negative = ""
+			var terminals = hvdc.dcTerminals || []
+			for (var ti = 0; ti < terminals.length; ti++) {
+				var terminal = terminals[ti]
+				if (Number(terminal.sequenceNumber) === 2) positive = terminal.bus
+				else if (Number(terminal.sequenceNumber) === 3) negative = terminal.bus
+			}
+			var acBus = hvdc.acBus || ""
+			var stationBus = busById(acBus)
+			blocks.push({kind:"converter", symbolKind:"converter", id:hvdc.id,
+				x:stationBus ? stationBus.x : 0.5, y:0.51,
+				from:acBus, to:positive, connections:[acBus, positive, negative],
+				terminalCount:3, emt3:true, title:"MMC station",
+				locked:true, removable:false, rotationSupported:false})
+		}
+		var dcLines = config.dcLines || []
+		for (var di = 0; di < dcLines.length; di++) {
+			var dcLine = dcLines[di]
+			var dcFrom = busById(dcLine.from), dcTo = busById(dcLine.to)
+			blocks.push({kind:"dc-line", symbolKind:"line", id:dcLine.id,
+				x:(dcFrom && dcTo) ? (dcFrom.x + dcTo.x) / 2 : 0.5,
+				y:(dcFrom && dcTo) ? (dcFrom.y + dcTo.y) / 2 : 0.78,
+				from:dcLine.from, to:dcLine.to, terminalCount:2,
+				domain:"DC", title:dcLine.name || "DC cable", locked:true,
+				removable:false, rotationSupported:false})
+		}
 	}
 	append(isIeee9 ? (config.extraLoads || []) : (config.loads || []), "load")
 	append(config.resistors || [], "resistor", "resistor", true)

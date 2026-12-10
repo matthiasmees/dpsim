@@ -266,6 +266,7 @@ QtObject {
 	function componentSymbolTint(kind, title, symbolKind) {
 		if (controller && (controller.mode === "EMT-DC" || controller.mode === "DP-DC")) return "#c69bff"
 		var key = String(kind || "").toLowerCase()
+		if (key === "dc-bus" || key === "dc-line") return "#c69bff"
 		var label = String(title || "").toLowerCase()
 		var artwork = componentArtworkName(kind, title, symbolKind)
 		if (key === "bus" || artwork === "generator" || key.indexOf("source") >= 0 || key.indexOf("injection") >= 0 || key.indexOf("motor") >= 0 || label.indexOf("generator") >= 0 || key.indexOf("transformer") >= 0)

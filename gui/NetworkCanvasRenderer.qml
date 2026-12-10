@@ -445,8 +445,10 @@ Canvas {
 					  networkCanvasRenderer.geometryState.routeForPaint(block, block.bus, routesForPaint),
 					  busForPaint(block.bus), block, 0);
 			} else {
-				var color = block.kind === "transformer" ? (networkCanvasRenderer.darkTheme ? "#7eb8ff" : "#286bb4") : (
-															   networkCanvasRenderer.darkTheme ? "#54c8b0" : "#087e70");
+				var color = block.kind === "transformer"
+						? (networkCanvasRenderer.darkTheme ? "#7eb8ff" : "#286bb4")
+						: (networkCanvasRenderer.darkTheme ? "#54c8b0" : "#087e70");
+				if (block.domain === "DC") color = "#c69bff";
 				cable(busPort(block.from, block.x, block.y, block.fromBusPort), componentPort(block, 0), color,
 					  networkCanvasRenderer.geometryState.routeForPaint(block, block.from, routesForPaint),
 					  busForPaint(block.from), block, 0);

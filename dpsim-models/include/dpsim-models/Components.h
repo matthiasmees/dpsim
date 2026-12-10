@@ -119,6 +119,7 @@
 #include <dpsim-models/DP/DP_Ph3_SSN_GridFormingInverter.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_Ph3_SSN_MMC.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_PiecewiseLinearInductor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Switch.h>
@@ -197,6 +198,7 @@
 #include <dpsim-models/EMT/EMT_Ph3_SSN_ImpedanceLoad.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Inductor.h>
+#include <dpsim-models/EMT/EMT_Ph3_SSN_MMC.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_PiLine.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Resistor.h>
 #include <dpsim-models/EMT/EMT_Ph3_SSN_Switch.h>

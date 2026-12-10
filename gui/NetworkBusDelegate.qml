@@ -120,7 +120,7 @@ Item {
             pressDelegateY = nodeDelegate.y
         }
         cursorShape: Qt.OpenHandCursor
-        drag.target: nodeDelegate
+        drag.target: bus.locked ? null : nodeDelegate
         drag.smoothed: false
         function updateWirePreview() {
             if (pressed && !editingState.dragCommitInProgress) {
@@ -144,6 +144,11 @@ Item {
         }
         onCanceled: editingState.finishDraggedBlock()
         onClicked: function(mouse) {
+            if (bus.locked) {
+                if (mouse.button === Qt.LeftButton)
+                    selectionState.selectNode(bus.id, bus.name)
+                return
+            }
             if (mouse.button === Qt.RightButton) {
                 contextMenus.openBusContextMenu(bus.id, bus.name, busMouseArea, mouse.x, mouse.y)
                 return

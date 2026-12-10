@@ -266,6 +266,37 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 			TIMEOUT 240)
 	endforeach()
+	if(DPSIM_BUILD_EXAMPLES)
+		# Exercise the mixed AC/DC MMC example through the same metadata catalog,
+		# argument binding, executable resolution, result import, and plotting
+		# path used by the Network Library UI.
+		add_test(NAME dpsim-gui-hvdc-mmc-example
+			COMMAND $<TARGET_FILE:dpsim-gui> "--verify-hvdc-mmc-example")
+		set_tests_properties(dpsim-gui-hvdc-mmc-example PROPERTIES
+			ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+			TIMEOUT 240)
+		if(TARGET EMT_SSN_MMC_Matlab_P2P_HotStart)
+			# The hot-start executable contains the analytic DC network, coupled
+			# AC/DC initialization, cable KCL, power-balance, and bounded-drift
+			# assertions. Keep this 5,000-step validation in the regular test path.
+			add_test(NAME dpsim-ssn-mmc-hvdc-hotstart
+				COMMAND $<TARGET_FILE:EMT_SSN_MMC_Matlab_P2P_HotStart>
+					20e-6 0.1 0.5 500)
+			set_tests_properties(dpsim-ssn-mmc-hvdc-hotstart PROPERTIES
+				TIMEOUT 120)
+		endif()
+		if(TARGET EMT_SSN_MMC_Matlab_P2P_Results)
+			# Keep the supplied MATLAB-results MMC realization executable in the
+			# regular validation path too. A short run checks its independently
+			# initialized operating point and three-terminal EMT stamps without
+			# running the long default 10 s demonstration.
+			add_test(NAME dpsim-ssn-mmc-reference-results
+				COMMAND $<TARGET_FILE:EMT_SSN_MMC_Matlab_P2P_Results>
+					20e-6 0.01 0.5 500)
+			set_tests_properties(dpsim-ssn-mmc-reference-results PROPERTIES
+				TIMEOUT 120)
+		endif()
+	endif()
 
 	# Keep the SSN model-level numerical checks visible in the same CTest suite
 	# as the GUI runner checks. These are small standalone executables built with
@@ -273,6 +304,8 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	# initialization and result mapping.
 	set(DPSIM_SSN_MODEL_VALIDATORS
 		DP_Ph3_SSN_SynchronGenerator4Order_JacobianCheck
+		DP_MixedPhaseVariableSSNCheck
+		DP_Ph3_SSN_MMC_Check
 		EMT_Ph3_SSN_SynchronGenerator4Order_GovernorCheck
 		DP_Ph3_SSN_SynchronGeneratorFullOrder_JacobianCheck
 		EMT_Ph3_SSN_SynchronGeneratorFullOrder_JacobianCheck

@@ -4,12 +4,15 @@
 
 #include "ComponentModelRegistry.h"
 #include "DpsimNetworkCaseSpec.h"
+#include "DpsimNetworkDcPowerFlow.h"
 #include "DpsimNetworkEventScheduling.h"
 #include "GflParameterScaling.h"
 #include "GfmParameterScaling.h"
 #include "SimulationEventSupport.h"
 
 #include <DPsim.h>
+#include <dpsim-models/DP/DP_DC_SSN_Capacitor.h>
+#include <dpsim-models/DP/DP_DC_SSN_Resistor.h>
 #include <dpsim-models/DP/DP_Ph3_AvVoltSourceInverterStateSpace.h>
 #include <dpsim-models/DP/DP_Ph3_Capacitor.h>
 #include <dpsim-models/DP/DP_Ph3_Inductor.h>
@@ -23,6 +26,7 @@
 #include <dpsim-models/DP/DP_Ph3_SSN_ImpedanceLoad.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_InductionMotor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Inductor.h>
+#include <dpsim-models/DP/DP_Ph3_SSN_MMC.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_PiLine.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_PiecewiseLinearInductor.h>
 #include <dpsim-models/DP/DP_Ph3_SSN_Resistor.h>
@@ -39,6 +43,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace GuiNetworkDpRunner {
@@ -54,6 +59,11 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
   const auto &pfSystem = powerFlowModel.system;
   const auto &pfNodes = powerFlowModel.nodes;
   const auto &powerFlowGenerators = powerFlowModel.generators;
+  const GuiNetworkDcPowerFlow::Result dcPowerFlow =
+      GuiNetworkDcPowerFlow::solve(spec);
+  if (!dcPowerFlow.converged)
+    throw std::runtime_error("HVDC power-flow initialization failed: " +
+                             dcPowerFlow.error.toStdString());
   const bool usesNetworkInjection =
       componentModelForDomain(spec.sourceKind, QStringLiteral("DP")) ==
       QStringLiteral("DP::Ph3::SSN::TheveninSource");
@@ -121,8 +131,24 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
   }
 
   std::vector<DP::SimNode::Ptr> nodes;
+  nodes.reserve(spec.buses.size() + spec.dcBuses.size());
   for (const auto &bus : spec.buses)
     nodes.push_back(DP::SimNode::make(bus.id.toStdString(), PhaseType::ABC));
+  std::map<QString, DP::SimNode::Ptr> dcNodes;
+  std::map<QString, std::size_t> dcBusIndices;
+  for (std::size_t i = 0; i < spec.dcBuses.size(); ++i) {
+    const Real initialVoltage =
+        i < dcPowerFlow.busVoltagesV.size() &&
+                std::isfinite(dcPowerFlow.busVoltagesV[i])
+            ? dcPowerFlow.busVoltagesV[i]
+            : spec.dcBuses[i].initialVoltage;
+    auto node =
+        DP::SimNode::make(spec.dcBuses[i].id.toStdString(), PhaseType::DC,
+                          std::vector<Complex>{Complex(initialVoltage, 0.0)});
+    dcNodes.emplace(spec.dcBuses[i].id, node);
+    dcBusIndices.emplace(spec.dcBuses[i].id, i);
+    nodes.push_back(std::move(node));
+  }
 
   SystemComponentList components;
   using CurrentSourceReference =
@@ -199,6 +225,7 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
       generators;
   std::vector<std::shared_ptr<DP::Ph3::SSN::SynchronGeneratorFullOrder>>
       fullOrderGenerators;
+  std::vector<std::shared_ptr<DP::Ph3::SSN::MMC>> mmcConverters;
   std::vector<std::shared_ptr<DP::Ph3::SSN::Switch>> switches;
   std::vector<SimPowerComp<Complex>::Ptr> transformers;
 
@@ -229,6 +256,47 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
                    nodes[GuiNetworkCase::busIndex(spec, lineSpec.to)]});
     components.push_back(line);
     lines.push_back(line);
+  }
+
+  // Keep the imported DC network in the same DP MNA system as the AC buses.
+  // Use native scalar DC SSN PiLines when the case supplies cable dynamics;
+  // resistance-only branches stay on the simpler SSN resistor.
+  std::vector<std::shared_ptr<DP::DC::SSN::Resistor>> dcBranches;
+  std::vector<std::shared_ptr<DP::DC::SSN::PiLine>> dcPiLines;
+  for (const auto &lineSpec : spec.dcLines) {
+    if (lineSpec.inductance > 0.0 || lineSpec.capacitance > 0.0 ||
+        lineSpec.conductance > 0.0 ||
+        lineSpec.modelKind == QStringLiteral("ssn-pi-line")) {
+      auto branch = DP::DC::SSN::PiLine::make(lineSpec.id.toStdString(),
+                                              Logger::Level::off);
+      branch->setParameters(lineSpec.resistance, lineSpec.inductance,
+                            lineSpec.capacitance, lineSpec.conductance,
+                            lineSpec.initialCurrent);
+      branch->connect({dcNodes.at(lineSpec.from), dcNodes.at(lineSpec.to)});
+      components.push_back(branch);
+      dcPiLines.push_back(branch);
+      continue;
+    }
+    auto branch = DP::DC::SSN::Resistor::make(lineSpec.id.toStdString(),
+                                              Logger::Level::off);
+    branch->setParameters(lineSpec.resistance);
+    branch->connect({dcNodes.at(lineSpec.from), dcNodes.at(lineSpec.to)});
+    components.push_back(branch);
+    dcBranches.push_back(branch);
+  }
+  for (const auto &bus : spec.dcBuses) {
+    // Keep an explicit DC reference in the transient MNA system too. The
+    // grounded flag already anchors this node in DC power flow; without the
+    // equivalent shunt the dynamic DC network has a floating common mode.
+    const Real conductance = bus.shuntConductance + (bus.grounded ? 1e6 : 0.0);
+    if (conductance <= 0.0)
+      continue;
+    auto ground = DP::DC::SSN::Resistor::make(
+        (QStringLiteral("dc-ground-") + bus.id).toStdString(),
+        Logger::Level::off);
+    ground->setParameters(1.0 / conductance);
+    ground->connect({dcNodes.at(bus.id), DP::SimNode::GND});
+    components.push_back(ground);
   }
 
   for (const auto &transformerSpec : spec.transformers) {
@@ -370,6 +438,65 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
     const QVariantMap &parameters = generatorSpec.modelParameters;
     const QString dpSsnModel =
         componentModelForDomain(generatorSpec.modelKind, QStringLiteral("DP"));
+    const auto hvdc =
+        std::find_if(spec.hvdcConverters.cbegin(), spec.hvdcConverters.cend(),
+                     [&generatorSpec](const HvdcConverterSpec &converter) {
+                       return converter.id == generatorSpec.id;
+                     });
+    if (hvdc != spec.hvdcConverters.cend()) {
+      const Real dcVoltage =
+          dcPowerFlow.busVoltagesV.at(dcBusIndices.at(hvdc->positiveDcBus)) -
+          dcPowerFlow.busVoltagesV.at(dcBusIndices.at(hvdc->negativeDcBus));
+      const Real activePower = pfGenerator->second->getApparentPower().real();
+      const Real reactivePower = pfGenerator->second->getApparentPower().imag();
+      const Real powerBase = std::max<Real>(
+          hvdc->ratedPower, std::hypot(activePower, reactivePower));
+      auto converter = DP::Ph3::SSN::MMC::make(generatorSpec.id.toStdString(),
+                                               Logger::Level::off);
+      converter->setParameters(
+          activePower, reactivePower,
+          parameters
+              .value(QStringLiteral("activePowerTimeConstantSeconds"), 0.02)
+              .toDouble(),
+          parameters
+              .value(QStringLiteral("reactivePowerTimeConstantSeconds"), 0.02)
+              .toDouble(),
+          parameters.value(QStringLiteral("converterLossPowerW"), 0.0)
+              .toDouble());
+      if (hvdc->regulatesDcVoltage) {
+        const Real referenceVoltage =
+            hvdc->dcVoltageSetpoint > 1.0 ? hvdc->dcVoltageSetpoint : dcVoltage;
+        converter->setDcVoltageControl(
+            referenceVoltage, activePower,
+            parameters
+                .value(QStringLiteral("dcVoltageKpWPerV"),
+                       0.01 * powerBase / std::max<Real>(dcVoltage, 1.0))
+                .toDouble(),
+            parameters
+                .value(QStringLiteral("dcVoltageKiWPerVs"),
+                       0.1 * powerBase / std::max<Real>(dcVoltage, 1.0))
+                .toDouble());
+      }
+      converter->setInitialOperatingPoint(activePower, reactivePower);
+      converter->connect(
+          {nodes[GuiNetworkCase::busIndex(spec, generatorSpec.bus)],
+           dcNodes.at(hvdc->positiveDcBus), dcNodes.at(hvdc->negativeDcBus)});
+      components.push_back(converter);
+      const Real dcLinkCapacitance =
+          parameters.value(QStringLiteral("dcLinkCapacitanceF"), 1e-3)
+              .toDouble();
+      if (dcLinkCapacitance > 0.0) {
+        auto dcLink = DP::DC::SSN::Capacitor::make(
+            generatorSpec.id.toStdString() + "_dc_link_capacitor",
+            Logger::Level::off);
+        dcLink->setParameters(dcLinkCapacitance);
+        dcLink->connect(
+            {dcNodes.at(hvdc->positiveDcBus), dcNodes.at(hvdc->negativeDcBus)});
+        components.push_back(dcLink);
+      }
+      mmcConverters.push_back(converter);
+      continue;
+    }
     if (dpSsnModel == QStringLiteral("DP::Ph3::SSN::GridFormingInverter")) {
       const Real nominalPeakPhaseVoltage =
           std::sqrt(2.0 / 3.0) * generatorSpec.voltage;
@@ -620,9 +747,13 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
   if (spec.logBusVoltages)
     logger->logAttribute("voltage", nodes[plotIndex]->attribute("v"));
   if (spec.logBusVoltages)
-    for (std::size_t i = 0; i < nodes.size(); ++i)
+    for (std::size_t i = 0; i < spec.buses.size(); ++i)
       logger->logAttribute("v_" + spec.buses[i].id.toStdString(),
                            nodes[i]->attribute("v"));
+  if (spec.logBusVoltages)
+    for (const auto &bus : spec.dcBuses)
+      logger->logAttribute("v_dc_" + bus.id.toStdString(),
+                           dcNodes.at(bus.id)->attribute("v"));
   if (spec.logComponentCurrents)
     for (const auto &component : components)
       logger->logAttribute("i_" + component->name(),
@@ -734,6 +865,21 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
       logger->logAttribute("frequency_" + converter->name(),
                            converter->attribute("grid_frequency"));
   }
+  for (const auto &converter : mmcConverters) {
+    if (spec.logPowerMeasurements) {
+      logger->logAttribute("p_" + converter->name(),
+                           converter->activePowerAttribute());
+      logger->logAttribute("q_" + converter->name(),
+                           converter->reactivePowerAttribute());
+      logger->logAttribute("dc_voltage_" + converter->name(),
+                           converter->dcVoltageAttribute());
+      logger->logAttribute("dc_current_" + converter->name(),
+                           converter->dcCurrentAttribute());
+    }
+  }
+  if (spec.logComponentCurrents)
+    for (const auto &branch : dcBranches)
+      logger->logAttribute("i_" + branch->name(), branch->attribute("i_intf"));
   for (const auto &converter : stateSpaceGridFollowingConverters) {
     if (spec.logPowerMeasurements) {
       logger->logAttribute("p_" + converter->name() + "_inst",
@@ -789,7 +935,9 @@ QString run(const CaseSpec &spec, const QString &logDir, const QString &name,
                                                         setPowerReference) ||
             GuiNetworkSimulation::addNamedSetpointEvent(
                 simulation, event, stateSpaceGridFollowingConverters,
-                setPowerReference))
+                setPowerReference) ||
+            GuiNetworkSimulation::addNamedSetpointEvent(
+                simulation, event, mmcConverters, setPowerReference))
           continue;
         const auto setCurrentSourceReference =
             [activePower](const auto &reference, Real value) {

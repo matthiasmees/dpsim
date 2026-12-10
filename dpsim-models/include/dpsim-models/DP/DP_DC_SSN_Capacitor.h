@@ -21,6 +21,8 @@ public:
   SimPowerComp<Complex>::Ptr clone(String name) override;
   void setParameters(Real capacitanceFarad);
   void initializeFromNodesAndTerminals(Real frequency) override;
+  void mnaCompInitialize(Real omega, Real timeStep,
+                         Attribute<Matrix>::Ptr leftVector) override;
 };
 
 } // namespace CPS::DP::DC::SSN
