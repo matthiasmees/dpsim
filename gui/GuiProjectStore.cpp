@@ -24,15 +24,21 @@ void setError(Error *error, const QString &title, const QString &message,
 
 bool save(const QString &path, const QString &templateId, const QString &mode,
           const QVariantMap &configuration, const QVariantMap &workspace,
-          const QString &symbolStyle, Error *error) {
+          const QString &symbolStyle, Error *error, bool includeRunResults) {
   QVariantMap portableWorkspace = workspace;
-  QString attachmentError;
-  QString attachmentGuidance;
-  if (!GuiProjectAttachments::prepareWorkspaceForSave(
-          &portableWorkspace, &attachmentError, &attachmentGuidance)) {
-    setError(error, QStringLiteral("Could not package project results"),
-             attachmentError, attachmentGuidance);
-    return false;
+  if (!includeRunResults) {
+    // Keep the editable workspace, but leave simulation history and its large
+    // result files out of a model-only project copy.
+    portableWorkspace.insert(QStringLiteral("plotRuns"), QVariantList{});
+  } else {
+    QString attachmentError;
+    QString attachmentGuidance;
+    if (!GuiProjectAttachments::prepareWorkspaceForSave(
+            &portableWorkspace, &attachmentError, &attachmentGuidance)) {
+      setError(error, QStringLiteral("Could not package project results"),
+               attachmentError, attachmentGuidance);
+      return false;
+    }
   }
 
   const QJsonObject document = GuiProjectDocument::create(
@@ -127,6 +133,8 @@ bool load(const QString &path, const QStringList &availableTemplateIds,
       root.value(QStringLiteral("appearance")).toObject();
   loaded.workspace =
       root.value(QStringLiteral("workspace")).toObject().toVariantMap();
+  loaded.hasRunResults =
+      !loaded.workspace.value(QStringLiteral("plotRuns")).toList().isEmpty();
   if (root.value(QStringLiteral("formatId")).toString() !=
           GuiProjectDocument::formatId() ||
       root.value(QStringLiteral("schemaVersion")).toInt() !=

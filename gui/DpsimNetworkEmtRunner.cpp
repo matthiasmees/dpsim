@@ -436,6 +436,40 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
   for (const auto &generator : spec.generators) {
     const auto bus = nodes[GuiNetworkCase::busIndex(spec, generator.bus)];
     const QVariantMap &parameters = generator.modelParameters;
+    if (parameters.contains(QStringLiteral("cgmesConverterType"))) {
+      // CGMES equipment profiles identify converter terminals and steady-state
+      // controls, but do not describe the internal converter dynamics needed
+      // to parameterize the GUI's MMC model. Preserve the solved AC-terminal
+      // injection until a supported dynamic converter model is selected.
+      const auto pfGenerator =
+          powerFlowGenerators.find(generator.id.toStdString());
+      if (pfGenerator == powerFlowGenerators.end())
+        throw std::runtime_error(
+            "Power-flow initialization did not create a solved model for " +
+            generator.id.toStdString() + ".");
+      const Complex busVoltage =
+          pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]
+              ->singleVoltage();
+      if (std::abs(busVoltage) <= std::numeric_limits<Real>::epsilon())
+        throw std::invalid_argument(
+            "Cannot initialize imported converter on a zero-voltage bus: " +
+            generator.id.toStdString() + ".");
+      const Complex apparentPower = pfGenerator->second->getApparentPower();
+      const Complex phaseACurrentPeak =
+          -RMS_TO_PEAK *
+          std::conj(apparentPower / (std::sqrt(3.0) * busVoltage));
+      auto source = EMT::Ph3::SSN::CurrentSource::make(
+          generator.id.toStdString(), Logger::Level::off);
+      source->setParameters(phaseACurrentPeak, spec.frequency);
+      source->connect({EMT::SimNode::GND, bus});
+      components.push_back(source);
+      currentSourceReferences.push_back(
+          std::make_shared<CurrentSourceReference>(
+              generator.id.toStdString(), busVoltage, spec.frequency,
+              apparentPower.real(), apparentPower.imag(), source));
+      cimConverterEquivalentSources.emplace_back(generator.id, source);
+      continue;
+    }
     const auto hvdc =
         std::find_if(spec.hvdcConverters.cbegin(), spec.hvdcConverters.cend(),
                      [&generator](const HvdcConverterSpec &converter) {
@@ -515,41 +549,6 @@ QString run(const GuiNetworkCase::CaseSpec &spec, const QString &logDir,
                           dcNodes.at(hvdc->negativeDcBus)});
       components.push_back(converter);
       mmcConverters.push_back(converter);
-      continue;
-    }
-    if (parameters.contains(QStringLiteral("cgmesConverterType"))) {
-      // These imported converters have no CGMES DY controller profile. A
-      // generic GFL controller invents control dynamics that are absent from
-      // the archive and can become unstable on the full-grid HVDC case. Keep
-      // the solved AC-terminal P/Q injection as a balanced SSN current-source
-      // equivalent until the corresponding converter/DC controls are modeled.
-      const auto pfGenerator =
-          powerFlowGenerators.find(generator.id.toStdString());
-      if (pfGenerator == powerFlowGenerators.end())
-        throw std::runtime_error(
-            "Power-flow initialization did not create a solved model for " +
-            generator.id.toStdString() + ".");
-      const Complex busVoltage =
-          pfNodes[GuiNetworkCase::busIndex(spec, generator.bus)]
-              ->singleVoltage();
-      if (std::abs(busVoltage) <= std::numeric_limits<Real>::epsilon())
-        throw std::invalid_argument(
-            "Cannot initialize imported converter on a zero-voltage bus: " +
-            generator.id.toStdString() + ".");
-      const Complex apparentPower = pfGenerator->second->getApparentPower();
-      const Complex phaseACurrentPeak =
-          -RMS_TO_PEAK *
-          std::conj(apparentPower / (std::sqrt(3.0) * busVoltage));
-      auto source = EMT::Ph3::SSN::CurrentSource::make(
-          generator.id.toStdString(), Logger::Level::off);
-      source->setParameters(phaseACurrentPeak, spec.frequency);
-      source->connect({EMT::SimNode::GND, bus});
-      components.push_back(source);
-      currentSourceReferences.push_back(
-          std::make_shared<CurrentSourceReference>(
-              generator.id.toStdString(), busVoltage, spec.frequency,
-              apparentPower.real(), apparentPower.imag(), source));
-      cimConverterEquivalentSources.emplace_back(generator.id, source);
       continue;
     }
     const QString emtSsnModel =

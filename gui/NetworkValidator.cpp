@@ -107,10 +107,6 @@ QVariantMap NetworkValidator::validate(const QString &mode,
         dcPqLoadTargets.insert(load.value(QStringLiteral("id")).toString());
     }
   }
-  if (mode == QStringLiteral("PF") && !events.isEmpty())
-    errors << QStringLiteral(
-        "Scheduled events require DP or EMT because power flow has no time "
-        "axis.");
   if (mode == QStringLiteral("SP") && !events.isEmpty())
     errors << QStringLiteral(
         "Scheduled events are not supported in the single-phase steady-state "

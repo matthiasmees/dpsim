@@ -40,7 +40,7 @@ import QtQuick.Layouts
 				ComboBox { id: newEventType; Layout.preferredWidth: 190; model: ["load-step", "setpoint", "switch"]; currentIndex: 0 }
 				Button { text: "+ Add event"; enabled: eventsPopup.eventsState.eventSupportAvailable(); onClicked: eventsPopup.eventsState.addEvent(newEventType.currentText) }
 				Label { visible: !eventsPopup.eventsState.eventSupportAvailable(); text: "Load steps and switch actions are supported on editable networks. EMT supports P/Q setpoint steps on VSI average dq inverters and mechanical-power steps on dynamic synchronous generators in canvas cases. Standalone C++ examples keep their authored setup."; color: eventsPopup.warningColor; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-				Label { visible: eventsPopup.eventsState.eventSupportAvailable() && eventsPopup.controller.mode === "PF"; text: "Scheduled events run in DP or EMT mode."; color: eventsPopup.warningColor }
+				Label { visible: eventsPopup.eventsState.eventSupportAvailable() && (eventsPopup.controller.mode === "PF" || eventsPopup.controller.mode === "SP"); text: eventsPopup.controller.mode === "PF" ? "PF calculates the pre-event operating point; timed actions are ignored." : "Scheduled events run in DP or EMT mode."; color: eventsPopup.warningColor }
 			}
 			Label { visible: eventsPopup.eventsState.eventSupportAvailable() && (eventsPopup.eventsState.networkConfiguration.events || []).length === 0; text: "No events yet. Choose an event type and add one."; color: eventsPopup.mutedColor }
 			ListView {

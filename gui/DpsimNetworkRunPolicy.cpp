@@ -237,11 +237,14 @@ void validateDynamicModelSupport(const CaseSpec &spec, const QString &domain) {
 }
 
 void validateRunEvents(const CaseSpec &spec, const QString &mode) {
-  if ((mode == QStringLiteral("PF") || mode == QStringLiteral("SP")) &&
-      !spec.events.empty())
+  // PF solves the pre-event steady-state operating point. Events have no time
+  // axis here, so leave them stored for DP/EMT without blocking a PF run.
+  if (mode == QStringLiteral("PF"))
+    return;
+  if (mode == QStringLiteral("SP") && !spec.events.empty())
     throw std::invalid_argument(
-        "Scheduled events require DP or EMT because PF and SP are "
-        "steady-state modes without a time axis.");
+        "Scheduled events are not supported in the single-phase steady-state "
+        "SP domain.");
   for (const auto &event : spec.events) {
     if (event.type != QStringLiteral("setpoint"))
       continue;

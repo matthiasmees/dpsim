@@ -26,12 +26,14 @@ struct LoadedProject {
   QJsonObject configuration;
   QVariantMap workspace;
   QString symbolStyle;
+  bool hasRunResults = false;
   int upgradedFrom = 0;
 };
 
 bool save(const QString &path, const QString &templateId, const QString &mode,
           const QVariantMap &configuration, const QVariantMap &workspace,
-          const QString &symbolStyle, Error *error);
+          const QString &symbolStyle, Error *error,
+          bool includeRunResults = true);
 bool load(const QString &path, const QStringList &availableTemplateIds,
           const QString &dataDirectory, const ArchiveSnapshot &archiveSnapshot,
           LoadedProject *project, Error *error);

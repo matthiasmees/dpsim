@@ -396,12 +396,8 @@ int verifyNetworkValidator() {
   const bool invalidRejected =
       invalidErrors.size() >= 2 &&
       invalidComponentIds.contains(QStringLiteral("ghost"));
-  const bool pfEventRejected =
-      powerFlowEvents.value(QStringLiteral("errors"))
-          .toStringList()
-          .contains(
-              QStringLiteral("Scheduled events require DP or EMT because power "
-                             "flow has no time axis."));
+  const bool pfEventAccepted =
+      powerFlowEvents.value(QStringLiteral("errors")).toStringList().isEmpty();
   const bool excessiveStepsRejected =
       excessiveSteps.value(QStringLiteral("errors"))
           .toStringList()
@@ -624,7 +620,7 @@ int verifyNetworkValidator() {
               .toMap()
               .value(QStringLiteral("phaseShiftRad"))
               .toDouble() == -0.25;
-  if (!validAccepted || !invalidRejected || !pfEventRejected ||
+  if (!validAccepted || !invalidRejected || !pfEventAccepted ||
       !excessiveStepsRejected || !rejectedBeforeLaunch ||
       !inverterEventAccepted || !inverterEventRejectedInDp ||
       !gfmEventAccepted || !benchmarkGfmEventAccepted ||
@@ -643,7 +639,7 @@ int verifyNetworkValidator() {
       !invalidComponentEditReported || !runEligibilityPolicyCasesPass) {
     std::cerr
         << "Network validator failed: valid=" << validAccepted
-        << ", invalid=" << invalidRejected << ", PF events=" << pfEventRejected
+        << ", invalid=" << invalidRejected << ", PF events=" << pfEventAccepted
         << ", step limit=" << excessiveStepsRejected
         << ", preflight launch guard=" << rejectedBeforeLaunch
         << ", EMT inverter event=" << inverterEventAccepted

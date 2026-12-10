@@ -388,6 +388,19 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
     addPhases(QStringLiteral("i_") + bus.id,
               QStringLiteral("Current at %1 · phase %2").arg(display));
   }
+  for (const auto &bus : spec.dcBuses) {
+    const QString display = bus.name.isEmpty()
+                                ? QStringLiteral("DC bus")
+                                : bus.name;
+    addSignal(QStringLiteral("v_dc_") + bus.id,
+              QStringLiteral("DC voltage at %1").arg(display));
+    const QString groundId = QStringLiteral("dc-ground-") + bus.id;
+    const QString groundName =
+        QStringLiteral("DC ground reference at %1").arg(display);
+    addComponent(groundId, groundName);
+    addSignal(QStringLiteral("i_") + groundId,
+              QStringLiteral("Current through %1").arg(groundName));
+  }
   addSignal(QStringLiteral("voltage"),
             QStringLiteral("Voltage at %1").arg(busName(spec.plotBus)));
   addSignal(QStringLiteral("current"),
@@ -412,6 +425,28 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
               QStringLiteral("Current in %1").arg(terminal));
     addPhases(QStringLiteral("i_") + line.id,
               QStringLiteral("Current in %1 · phase %2").arg(terminal));
+  }
+  for (const auto &line : spec.dcLines) {
+    QString display = line.name;
+    if (display.isEmpty())
+      display = QStringLiteral("DC line %1–%2")
+                    .arg(busName(line.from), busName(line.to));
+    addComponent(line.id, display);
+    addSignal(QStringLiteral("i_") + line.id,
+              QStringLiteral("Current in %1").arg(display));
+  }
+  for (const auto &converter : spec.hvdcConverters) {
+    const QString display =
+        converter.name.isEmpty() ? QStringLiteral("HVDC converter")
+                                 : converter.name;
+    addComponent(converter.id, display);
+    addSignal(QStringLiteral("dc_voltage_") + converter.id,
+              QStringLiteral("DC voltage · %1").arg(display));
+    addSignal(QStringLiteral("dc_current_") + converter.id,
+              QStringLiteral("DC current · %1").arg(display));
+    addSignal(QStringLiteral("i_") + converter.id +
+                  QStringLiteral("_dc_link_capacitor"),
+              QStringLiteral("DC link capacitor current · %1").arg(display));
   }
   for (std::size_t i = 0; i < spec.transformers.size(); ++i) {
     const auto &item = spec.transformers[i];

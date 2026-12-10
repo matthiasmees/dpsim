@@ -77,7 +77,7 @@ Item {
 		nameFilters: ["DPsim project (*.sim)", "Legacy DPsim case (*.dpsim.json)"]
 		onAccepted: {
 			workspaceState.persist()
-			controller.saveCaseAsync(selectedFile)
+			controller.saveModelCopyAsync(selectedFile)
 		}
 		onRejected: {
 			documentActions.cancelPendingDocumentAction()
@@ -98,7 +98,7 @@ Item {
 			BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: controller.projectSaving }
 			Label {
 				Layout.fillWidth: true
-				text: "Packaging results and saving the project…"
+				text: "Saving the project…"
 				color: root.textColor
 				wrapMode: Text.WordWrap
 				horizontalAlignment: Text.AlignHCenter

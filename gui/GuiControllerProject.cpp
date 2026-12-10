@@ -21,6 +21,7 @@ struct GuiProjectSaveResult {
   QString templateId;
   QVariantMap configuration;
   QByteArray fingerprint;
+  bool includeRunResults = true;
   bool success = false;
 };
 
@@ -35,6 +36,10 @@ struct GuiProjectLoadResult {
 } // namespace
 
 bool GuiController::saveCase(const QUrl &fileUrl) {
+  return saveCaseImpl(fileUrl, true);
+}
+
+bool GuiController::saveCaseImpl(const QUrl &fileUrl, bool includeRunResults) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
@@ -43,7 +48,8 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
   GuiProjectStore::Error error;
   if (!GuiProjectStore::save(path, m_model.templateId, m_model.mode,
                              m_model.configuration, m_plotWorkspace.value,
-                             m_uiPreferences.symbolStyle, &error)) {
+                             m_uiPreferences.symbolStyle, &error,
+                             includeRunResults)) {
     reportError(error.title, error.message, error.guidance);
     return false;
   }
@@ -55,6 +61,7 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
     appendLog(QStringLiteral("Autosaved an unsaved recovery copy."));
   } else {
     setProjectSaved(path);
+    m_documentSession.includeRunResults = includeRunResults;
     NetworkLibraryStore::rememberProject(path, m_model.templateId,
                                          m_model.configuration);
     discardRecoverySnapshot();
@@ -66,10 +73,20 @@ bool GuiController::saveCase(const QUrl &fileUrl) {
 bool GuiController::saveCurrentProject() {
   if (m_documentSession.path.isEmpty())
     return false;
-  return saveCase(QUrl::fromLocalFile(m_documentSession.path));
+  return saveCaseImpl(QUrl::fromLocalFile(m_documentSession.path),
+                      m_documentSession.includeRunResults);
 }
 
 bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
+  return saveCaseAsyncImpl(fileUrl, true);
+}
+
+bool GuiController::saveModelCopyAsync(const QUrl &fileUrl) {
+  return saveCaseAsyncImpl(fileUrl, false);
+}
+
+bool GuiController::saveCaseAsyncImpl(const QUrl &fileUrl,
+                                      bool includeRunResults) {
   const QString path = fileUrl.toLocalFile();
   if (path.isEmpty()) {
     appendLog(QStringLiteral("Save cancelled: choose a local case file."));
@@ -85,6 +102,7 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
   snapshot.templateId = m_model.templateId;
   snapshot.configuration = m_model.configuration;
   snapshot.fingerprint = projectFingerprint();
+  snapshot.includeRunResults = includeRunResults;
   const QString mode = m_model.mode;
   const QVariantMap workspace = m_plotWorkspace.value;
   const QString symbolStyle = m_uiPreferences.symbolStyle;
@@ -108,6 +126,7 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
                             result.error.guidance);
               } else {
                 setProjectSaved(result.path, result.fingerprint);
+                m_documentSession.includeRunResults = result.includeRunResults;
                 NetworkLibraryStore::rememberProject(
                     result.path, result.templateId, result.configuration);
                 discardRecoverySnapshot();
@@ -129,7 +148,8 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
       QtConcurrent::run([snapshot, mode, workspace, symbolStyle]() mutable {
         snapshot.success = GuiProjectStore::save(
             snapshot.path, snapshot.templateId, mode, snapshot.configuration,
-            workspace, symbolStyle, &snapshot.error);
+            workspace, symbolStyle, &snapshot.error,
+            snapshot.includeRunResults);
         return snapshot;
       }));
   return true;
@@ -138,7 +158,8 @@ bool GuiController::saveCaseAsync(const QUrl &fileUrl) {
 bool GuiController::saveCurrentProjectAsync() {
   if (m_documentSession.path.isEmpty())
     return false;
-  return saveCaseAsync(QUrl::fromLocalFile(m_documentSession.path));
+  return saveCaseAsyncImpl(QUrl::fromLocalFile(m_documentSession.path),
+                           m_documentSession.includeRunResults);
 }
 
 bool GuiController::autosaveRecoverySnapshot() {
@@ -160,7 +181,8 @@ bool GuiController::autosaveRecoverySnapshot() {
   }
   m_documentSession.writingRecoverySnapshot = true;
   const bool saved =
-      saveCase(QUrl::fromLocalFile(m_documentSession.recoverySnapshotPath));
+      saveCaseImpl(QUrl::fromLocalFile(m_documentSession.recoverySnapshotPath),
+                   false);
   m_documentSession.writingRecoverySnapshot = false;
   if (saved)
     m_documentSession.recoveryDecisionMade = true;
@@ -283,6 +305,7 @@ bool GuiController::applyLoadedProject(
   }
   emit configurationChanged();
   setProjectSaved(path);
+  m_documentSession.includeRunResults = project.hasRunResults;
   NetworkLibraryStore::rememberProject(path, templateId, m_model.configuration);
   if (!m_documentSession.restoringRecoverySnapshot)
     discardRecoverySnapshot();

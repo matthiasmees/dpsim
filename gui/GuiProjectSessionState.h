@@ -19,6 +19,7 @@ struct GuiProjectSessionState {
   bool recoveryDecisionMade = true;
   bool writingRecoverySnapshot = false;
   bool restoringRecoverySnapshot = false;
+  bool includeRunResults = true;
   bool saving = false;
   bool loading = false;
 };

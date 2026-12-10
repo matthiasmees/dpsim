@@ -667,7 +667,7 @@ int verifyDpsimNetworkDcDpRunner() {
         QStringLiteral("SP"), QStringLiteral("hvdc-transmission"), builtInHvdc);
     if (!spResult.value(QStringLiteral("converged")).toBool() ||
         spResult.value(QStringLiteral("voltageV")).toList().size() !=
-            builtInSpec.buses.size()) {
+            static_cast<qsizetype>(builtInSpec.buses.size())) {
       std::cerr << "Built-in AC/DC HVDC case did not produce an SP result.\n";
       return 1;
     }

@@ -249,6 +249,7 @@ public:
   Q_INVOKABLE bool saveCase(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProject();
   Q_INVOKABLE bool saveCaseAsync(const QUrl &fileUrl);
+  Q_INVOKABLE bool saveModelCopyAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool saveCurrentProjectAsync();
   Q_INVOKABLE bool loadCaseAsync(const QUrl &fileUrl);
   Q_INVOKABLE bool autosaveRecoverySnapshot();
@@ -359,6 +360,8 @@ private:
                                const QString &demoId = {});
   bool applyLoadedProject(const QString &path,
                           const GuiProjectStore::LoadedProject &project);
+  bool saveCaseImpl(const QUrl &fileUrl, bool includeRunResults);
+  bool saveCaseAsyncImpl(const QUrl &fileUrl, bool includeRunResults);
   QByteArray projectFingerprint() const;
   void updateProjectModified();
   void setProjectSaved(const QString &path);
