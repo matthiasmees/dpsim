@@ -1,9 +1,10 @@
 # GUI focused/unit tests and behavior verifiers.
+include_directories(${DPSIM_GUI_INCLUDE_DIRS})
 
 if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_executable(dpsim-gui-gfl-parameter-scaling-tests
-		GflParameterScalingTests.cpp
-		GflParameterScaling.h)
+		src/tests/GflParameterScalingTests.cpp
+		include/dpsim-gui/parameters/GflParameterScaling.h)
 	target_link_libraries(dpsim-gui-gfl-parameter-scaling-tests PRIVATE
 			Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-gfl-parameter-scaling-tests PRIVATE
@@ -13,11 +14,11 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set_tests_properties(dpsim-gui-gfl-parameter-scaling PROPERTIES TIMEOUT 30)
 
 	add_executable(dpsim-gui-gfm-parameter-scaling-tests
-		GfmParameterScalingTests.cpp
-		GfmParameterScaling.h
-		DpsimEmt3GfmSourceGenerator.cpp
-		DpsimEmt3GfmSourceGenerator.h
-		DpsimEmt3SourceFormatting.h)
+		src/tests/GfmParameterScalingTests.cpp
+		include/dpsim-gui/parameters/GfmParameterScaling.h
+		src/canvas/DpsimEmt3GfmSourceGenerator.cpp
+		include/dpsim-gui/canvas/DpsimEmt3GfmSourceGenerator.h
+		include/dpsim-gui/canvas/DpsimEmt3SourceFormatting.h)
 	target_link_libraries(dpsim-gui-gfm-parameter-scaling-tests PRIVATE
 			Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-gfm-parameter-scaling-tests PRIVATE
@@ -27,9 +28,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set_tests_properties(dpsim-gui-gfm-parameter-scaling PROPERTIES TIMEOUT 30)
 
 	add_executable(dpsim-gui-cpp-example-catalog-tests
-		GuiCppExampleCatalogTests.cpp
-		GuiCppExampleCatalog.cpp
-		GuiCppExampleCatalog.h)
+		src/tests/GuiCppExampleCatalogTests.cpp
+		src/cpp-import/GuiCppExampleCatalog.cpp
+		include/dpsim-gui/cpp-import/GuiCppExampleCatalog.h)
 	target_link_libraries(dpsim-gui-cpp-example-catalog-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-cpp-example-catalog-tests PRIVATE
@@ -39,11 +40,11 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set_tests_properties(dpsim-gui-cpp-example-catalog PROPERTIES TIMEOUT 30)
 
 	add_executable(dpsim-gui-cpp-example-import-tests
-		GuiCppExampleImportTests.cpp
-		GuiCppExampleImport.cpp
-		DpsimCppExampleIntegration.cpp
-		GuiPaths.cpp
-		GuiPaths.h)
+		src/tests/GuiCppExampleImportTests.cpp
+		src/cpp-import/GuiCppExampleImport.cpp
+		src/cpp-import/DpsimCppExampleIntegration.cpp
+		src/app/GuiPaths.cpp
+		include/dpsim-gui/app/GuiPaths.h)
 	target_link_libraries(dpsim-gui-cpp-example-import-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-cpp-example-import-tests PRIVATE
@@ -59,13 +60,13 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	set_tests_properties(dpsim-gui-cpp-example-import PROPERTIES TIMEOUT 30)
 
 	add_executable(dpsim-gui-network-library-store-tests
-		NetworkLibraryStoreTests.cpp
-		NetworkLibraryStore.cpp
-		NetworkLibraryStore.h
-		GuiCimDemoCatalog.cpp
-		GuiCimDemoCatalog.h
-		GuiPaths.cpp
-		GuiPaths.h)
+		src/tests/NetworkLibraryStoreTests.cpp
+		src/projects/NetworkLibraryStore.cpp
+		include/dpsim-gui/projects/NetworkLibraryStore.h
+		src/cim/GuiCimDemoCatalog.cpp
+		include/dpsim-gui/cim/GuiCimDemoCatalog.h
+		src/app/GuiPaths.cpp
+		include/dpsim-gui/app/GuiPaths.h)
 	target_link_libraries(dpsim-gui-network-library-store-tests PRIVATE
 		Qt6::Core)
 	target_compile_features(dpsim-gui-network-library-store-tests
@@ -80,9 +81,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-network-library-store-tests>)
 	set_tests_properties(dpsim-gui-network-library-store PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-zip-archive-tests
-		GuiZipArchiveTests.cpp
-		GuiZipArchive.cpp
-		GuiZipArchive.h)
+		src/tests/GuiZipArchiveTests.cpp
+		src/app/GuiZipArchive.cpp
+		include/dpsim-gui/app/GuiZipArchive.h)
 	target_link_libraries(dpsim-gui-zip-archive-tests PRIVATE
 		Qt6::Core Qt6::Test ZLIB::ZLIB)
 	target_compile_features(dpsim-gui-zip-archive-tests PRIVATE cxx_std_17)
@@ -90,15 +91,15 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-zip-archive-tests>)
 	set_tests_properties(dpsim-gui-zip-archive PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-project-document-tests
-		GuiProjectDocumentTests.cpp
-		GuiProjectDocument.cpp
-		GuiProjectDocument.h)
+		src/tests/GuiProjectDocumentTests.cpp
+		src/projects/GuiProjectDocument.cpp
+		include/dpsim-gui/projects/GuiProjectDocument.h)
 	target_link_libraries(dpsim-gui-project-document-tests PRIVATE Qt6::Core)
 	target_compile_features(dpsim-gui-project-document-tests PRIVATE cxx_std_17)
 	add_test(NAME dpsim-gui-project-document
 		COMMAND $<TARGET_FILE:dpsim-gui-project-document-tests>)
 	set_tests_properties(dpsim-gui-project-document PROPERTIES TIMEOUT 30)
-	add_executable(dpsim-gui-paths-tests GuiPathsTests.cpp GuiPaths.cpp GuiPaths.h)
+	add_executable(dpsim-gui-paths-tests src/tests/GuiPathsTests.cpp src/app/GuiPaths.cpp include/dpsim-gui/app/GuiPaths.h)
 	target_link_libraries(dpsim-gui-paths-tests PRIVATE Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-paths-tests PRIVATE cxx_std_17)
 	target_compile_definitions(dpsim-gui-paths-tests PRIVATE
@@ -110,11 +111,11 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 	add_test(NAME dpsim-gui-paths COMMAND $<TARGET_FILE:dpsim-gui-paths-tests>)
 	set_tests_properties(dpsim-gui-paths PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-layout-result-applier-tests
-		GuiLayoutResultApplierTests.cpp
-		GuiLayoutResultApplier.cpp
-		GuiLayoutResultApplier.h
-		GuiLayoutOrientation.cpp
-		GuiLayoutOrientation.h)
+		src/tests/GuiLayoutResultApplierTests.cpp
+		src/app/GuiLayoutResultApplier.cpp
+		include/dpsim-gui/app/GuiLayoutResultApplier.h
+		src/app/GuiLayoutOrientation.cpp
+		include/dpsim-gui/app/GuiLayoutOrientation.h)
 	target_link_libraries(dpsim-gui-layout-result-applier-tests PRIVATE
 		Qt6::Core Qt6::Gui Qt6::Test)
 	target_compile_features(dpsim-gui-layout-result-applier-tests PRIVATE
@@ -123,22 +124,22 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-layout-result-applier-tests>)
 	set_tests_properties(dpsim-gui-layout-result-applier PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-csv-export-tests
-		GuiCsvExportTests.cpp
-		GuiCsvExport.cpp
-		GuiCsvExport.h
-		GuiSignalMetadata.cpp
-		GuiSignalMetadata.h
-		GuiResultCsvExport.cpp
-		GuiResultCsvExport.h)
+		src/tests/GuiCsvExportTests.cpp
+		src/results/GuiCsvExport.cpp
+		include/dpsim-gui/results/GuiCsvExport.h
+		src/results/GuiSignalMetadata.cpp
+		include/dpsim-gui/results/GuiSignalMetadata.h
+		src/results/GuiResultCsvExport.cpp
+		include/dpsim-gui/results/GuiResultCsvExport.h)
 	target_link_libraries(dpsim-gui-csv-export-tests PRIVATE Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-csv-export-tests PRIVATE cxx_std_17)
 	add_test(NAME dpsim-gui-csv-export
 		COMMAND $<TARGET_FILE:dpsim-gui-csv-export-tests>)
 	set_tests_properties(dpsim-gui-csv-export PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-process-output-capture-tests
-		GuiProcessOutputCaptureTests.cpp
-		GuiProcessOutputCapture.cpp
-		GuiProcessOutputCapture.h)
+		src/tests/GuiProcessOutputCaptureTests.cpp
+		src/app/GuiProcessOutputCapture.cpp
+		include/dpsim-gui/app/GuiProcessOutputCapture.h)
 	target_link_libraries(dpsim-gui-process-output-capture-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-process-output-capture-tests PRIVATE
@@ -147,9 +148,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-process-output-capture-tests>)
 	set_tests_properties(dpsim-gui-process-output-capture PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-process-control-tests
-		GuiProcessControlTests.cpp
-		GuiProcessControl.cpp
-		GuiProcessControl.h)
+		src/tests/GuiProcessControlTests.cpp
+		src/app/GuiProcessControl.cpp
+		include/dpsim-gui/app/GuiProcessControl.h)
 	target_link_libraries(dpsim-gui-process-control-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-process-control-tests PRIVATE cxx_std_17)
@@ -157,9 +158,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-process-control-tests>)
 	set_tests_properties(dpsim-gui-process-control PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-process-environment-tests
-		GuiProcessEnvironmentTests.cpp
-		GuiProcessEnvironment.cpp
-		GuiProcessEnvironment.h)
+		src/tests/GuiProcessEnvironmentTests.cpp
+		src/app/GuiProcessEnvironment.cpp
+		include/dpsim-gui/app/GuiProcessEnvironment.h)
 	target_link_libraries(dpsim-gui-process-environment-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-process-environment-tests PRIVATE cxx_std_17)
@@ -167,11 +168,11 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-process-environment-tests>)
 	set_tests_properties(dpsim-gui-process-environment PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-time-series-csv-reader-tests
-		GuiTimeSeriesCsvReaderTests.cpp
-		GuiTimeSeriesCsvReader.cpp
-		GuiTimeSeriesCsvReader.h
-		GuiSignalMetadata.cpp
-		GuiSignalMetadata.h)
+		src/tests/GuiTimeSeriesCsvReaderTests.cpp
+		src/results/GuiTimeSeriesCsvReader.cpp
+		include/dpsim-gui/results/GuiTimeSeriesCsvReader.h
+		src/results/GuiSignalMetadata.cpp
+		include/dpsim-gui/results/GuiSignalMetadata.h)
 	target_link_libraries(dpsim-gui-time-series-csv-reader-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-time-series-csv-reader-tests PRIVATE
@@ -180,9 +181,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-time-series-csv-reader-tests>)
 	set_tests_properties(dpsim-gui-time-series-csv-reader PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-settings-store-tests
-		GuiSettingsStoreTests.cpp
-		GuiSettingsStore.cpp
-		GuiSettingsStore.h)
+		src/tests/GuiSettingsStoreTests.cpp
+		src/app/GuiSettingsStore.cpp
+		include/dpsim-gui/app/GuiSettingsStore.h)
 	target_link_libraries(dpsim-gui-settings-store-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-settings-store-tests PRIVATE cxx_std_17)
@@ -190,9 +191,9 @@ if(DPSIM_GUI_ENABLE_QML_TESTS)
 		COMMAND $<TARGET_FILE:dpsim-gui-settings-store-tests>)
 	set_tests_properties(dpsim-gui-settings-store PROPERTIES TIMEOUT 30)
 	add_executable(dpsim-gui-network-source-adapter-tests
-		DpsimIeee9NetworkAdapterTests.cpp
-		DpsimIeee9NetworkAdapter.cpp
-		DpsimIeee9NetworkAdapter.h)
+		src/tests/DpsimIeee9NetworkAdapterTests.cpp
+		src/simulation/DpsimIeee9NetworkAdapter.cpp
+		include/dpsim-gui/simulation/DpsimIeee9NetworkAdapter.h)
 	target_link_libraries(dpsim-gui-network-source-adapter-tests PRIVATE
 		Qt6::Core Qt6::Test)
 	target_compile_features(dpsim-gui-network-source-adapter-tests PRIVATE

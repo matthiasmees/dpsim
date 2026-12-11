@@ -32,10 +32,13 @@ DP::Ph3::SSN::SynchronGenerator4Order::SynchronGenerator4Order(
     String uid, String name, Logger::Level level)
     : MixedVTypeVariableSSNComp(uid, name, 6, 0, level),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
-      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
+      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")),
+      mMechanicalPowerReferenceW(
+          mAttributes->create<Real>("mechanical_power_reference_w")) {
   **mX = Matrix::Zero(6, 1);
   **mRotorSpeedPu = 1.0;
   **mRotorFrequencyHz = 0.0;
+  **mMechanicalPowerReferenceW = 0.0;
   setParameters(Matrix::Zero(6, 6), Matrix::Zero(6, 6), Matrix::Zero(6, 6),
                 Matrix::Zero(6, 6));
 }
@@ -71,6 +74,7 @@ void DP::Ph3::SSN::SynchronGenerator4Order::setPowerflowInitialValues(
     Real activePowerPu, Real reactivePowerPu, Real voltageMagnitudePu,
     Real voltageAngleRad) {
   mPm = activePowerPu;
+  **mMechanicalPowerReferenceW = activePowerPu * mNominalPower;
   mQm = reactivePowerPu;
   mVpu = voltageMagnitudePu;
   mVangle = voltageAngleRad;
@@ -84,6 +88,7 @@ void DP::Ph3::SSN::SynchronGenerator4Order::setMechanicalPowerReferenceW(
         "The SSN synchronous-generator mechanical-power reference must be "
         "finite and the model must be configured.");
   mPm = activePowerW / mNominalPower;
+  **mMechanicalPowerReferenceW = activePowerW;
 }
 
 void DP::Ph3::SSN::SynchronGenerator4Order::setGovernorTurbineParameters(

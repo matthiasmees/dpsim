@@ -87,6 +87,8 @@ private:
 
   const Attribute<Real>::Ptr mActivePower;
   const Attribute<Real>::Ptr mReactivePower;
+  const Attribute<Real>::Ptr mActivePowerReferenceW;
+  const Attribute<Real>::Ptr mReactivePowerReferenceVar;
   const Attribute<Real>::Ptr mGridFrequency;
   std::vector<Attribute<Real>::Ptr> mControllerStateAttributes;
 };

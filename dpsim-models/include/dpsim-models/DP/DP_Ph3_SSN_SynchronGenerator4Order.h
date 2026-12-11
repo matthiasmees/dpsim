@@ -63,6 +63,7 @@ private:
   bool mConfigured = false, mInitialValuesConfigured = false;
   const Attribute<Real>::Ptr mRotorSpeedPu;
   const Attribute<Real>::Ptr mRotorFrequencyHz;
+  const Attribute<Real>::Ptr mMechanicalPowerReferenceW;
   Matrix mPackedVoltage = Matrix::Zero(6, 1);
   Matrix mEvaluationDerivative = Matrix::Zero(6, 1);
   Matrix mEvaluationOutput = Matrix::Zero(6, 1);

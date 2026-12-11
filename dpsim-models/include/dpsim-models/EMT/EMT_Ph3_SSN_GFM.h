@@ -119,6 +119,8 @@ private:
   // Logging attributes
   const Attribute<Real>::Ptr mPInst;
   const Attribute<Real>::Ptr mQInst;
+  const Attribute<Real>::Ptr mPReferenceW;
+  const Attribute<Real>::Ptr mQReferenceVar;
   const Attribute<Real>::Ptr mOmegaGFM;
   const Attribute<Real>::Ptr mFrequencyGFM;
   const Attribute<Real>::Ptr mThetaGFM;

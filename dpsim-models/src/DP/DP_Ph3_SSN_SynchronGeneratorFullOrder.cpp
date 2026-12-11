@@ -31,10 +31,13 @@ DP::Ph3::SSN::SynchronGeneratorFullOrder::SynchronGeneratorFullOrder(
     : MixedVTypeVariableSSNComp(uid, name, kStateCount, 0, level),
       Base::SynchronGenerator(mAttributes),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
-      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
+      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")),
+      mMechanicalPowerReferenceW(
+          mAttributes->create<Real>("mechanical_power_reference_w")) {
   **mX = Matrix::Zero(kStateCount, 1);
   **mRotorSpeedPu = 1.;
   **mRotorFrequencyHz = 0.;
+  **mMechanicalPowerReferenceW = 0.;
   setParameters(Matrix::Zero(kStateCount, kStateCount),
                 Matrix::Zero(kStateCount, 6), Matrix::Zero(6, kStateCount),
                 Matrix::Zero(6, 6));
@@ -228,6 +231,7 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::initializeFromNodesAndTerminals(
       terminalPower.real(), terminalPower.imag(), terminalPeak,
       std::arg(terminalVoltage), terminalPower.real());
   mMechanicalPowerReferencePu = terminalPower.real() / mNominalPower;
+  **mMechanicalPowerReferenceW = terminalPower.real();
   initializeState();
   MatrixComp voltage = MatrixComp::Zero(3, 1);
   voltage(0, 0) = terminalPeak * std::polar(1., std::arg(terminalVoltage));
@@ -252,6 +256,7 @@ void DP::Ph3::SSN::SynchronGeneratorFullOrder::setMechanicalPowerReferenceW(
         "The full-order SSN generator power reference must be finite and the "
         "model must be configured.");
   mMechanicalPowerReferencePu = activePowerW / mNominalPower;
+  **mMechanicalPowerReferenceW = activePowerW;
   **mMechTorque = mMechanicalPowerReferencePu;
 }
 

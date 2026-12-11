@@ -35,6 +35,8 @@ EMT::Ph3::SSN_GFM::SSN_GFM(String uid, String name, Logger::Level logLevel)
       mJacobianRelativeStep(1e-6), mJacobianAbsoluteStep(1e-8),
       mPInst(mAttributes->create<Real>("p_inst")),
       mQInst(mAttributes->create<Real>("q_inst")),
+      mPReferenceW(mAttributes->create<Real>("active_power_reference_w")),
+      mQReferenceVar(mAttributes->create<Real>("reactive_power_reference_var")),
       mOmegaGFM(mAttributes->create<Real>("omega_gfm")),
       mFrequencyGFM(mAttributes->create<Real>("frequency_gfm")),
       mThetaGFM(mAttributes->create<Real>("theta_gfm")),
@@ -248,6 +250,8 @@ void EMT::Ph3::SSN_GFM::setParameters(
 
   mPRef = pRef;
   mQRef = qRef;
+  **mPReferenceW = mPRef;
+  **mQReferenceVar = mQRef;
 
   **mConfigLf = lf;
   **mConfigCf = cf;
@@ -350,6 +354,7 @@ void EMT::Ph3::SSN_GFM::setActivePowerReference(Real reference) {
   if (!finiteParameter(reference))
     throw std::invalid_argument("Invalid EMT SSN GFM active-power reference.");
   mPRef = reference;
+  **mPReferenceW = reference;
   **mConfigPRef = reference;
 }
 
@@ -358,6 +363,7 @@ void EMT::Ph3::SSN_GFM::setReactivePowerReference(Real reference) {
     throw std::invalid_argument(
         "Invalid EMT SSN GFM reactive-power reference.");
   mQRef = reference;
+  **mQReferenceVar = reference;
   **mConfigQRef = reference;
 }
 

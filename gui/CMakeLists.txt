@@ -15,441 +15,61 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	add_compile_options(-fno-finite-math-only)
 endif()
 
-qt_add_executable(dpsim-gui
-	main.cpp
-	GuiPreControllerCommandDispatcher.cpp
-	GuiPreControllerCommandDispatcher.h
-	GuiControllerStartupDispatcher.cpp
-	GuiControllerStartupDispatcher.h
-	GuiBenchmarkLayoutCommand.cpp
-	GuiBenchmarkLayoutCommand.h
-	CanvasSettingsVerifier.cpp
-	CanvasSettingsVerifier.h
-	GuiPlatformIntegration.cpp
-	GuiPlatformIntegration.h
-	GuiCanvasZoomShortcutFilter.cpp
-	GuiCanvasZoomShortcutFilter.h
-	GuiTextInputEscapeFilter.cpp
-	GuiTextInputEscapeFilter.h
-	GuiController.cpp
-	GuiDefaultNetworkConfiguration.cpp
-	GuiDefaultNetworkConfiguration.h
-	GuiCaseFileRoundTripVerifier.cpp
-	GuiCaseFileRoundTripVerifier.h
-	GuiSimRerunVerifier.cpp
-	GuiSimRerunVerifier.h
-	CimCanvasVerifier.cpp
-	CimSimulationVerifier.cpp
-	GuiCimLayoutCacheCommand.cpp
-	GuiSymbolAssetsVerifier.cpp
-	InProcessEmtCanvasVerifier.cpp
-	PowerFlowRolesVerifier.cpp
-	CimCanvasVerifier.h
-	CimSimulationVerifier.h
-	GuiCimLayoutCacheCommand.h
-	GuiSymbolAssetsVerifier.h
-	InProcessEmtCanvasVerifier.h
-	PowerFlowRolesVerifier.h
-	CimImportVerifier.cpp
-	CimImportVerifier.h
-	GuiControllerExamples.cpp
-	GuiControllerUiSettings.cpp
-	GuiControllerResults.cpp
-	GuiControllerProject.cpp
-	GuiControllerCppInterchange.cpp
-	GuiControllerCimInterchange.cpp
-	GuiControllerSimulation.cpp
-	GuiControllerSimulationCompletion.cpp
-	GuiSimulationCommandDispatcher.cpp
-	GuiQmlVerificationDispatcher.cpp
-	GuiQmlVerificationDispatcher.h
-	GuiRunCaseCommand.cpp
-	GuiCppExampleCommandDispatcher.cpp
-	GuiCppResultPersistenceVerifier.cpp
-	GuiCppResultPersistenceVerifier.h
-	GuiControllerLayout.cpp
-	GuiLayoutOrientation.cpp
-	GuiLayoutResultApplier.cpp
-	GuiLayoutOrientation.h
-	GuiControllerTopologyPreview.cpp
-	GuiControllerCanvas.cpp
-	GuiControllerComponentConstruction.cpp
-	GuiControllerComponentActions.cpp
-	GuiControllerComponentLayout.cpp
-	GuiControllerComponentOrientation.cpp
-	GuiControllerCppTopology.cpp
-	GuiControllerParameters.cpp
-	GuiControllerEvents.cpp
-	GuiControllerDocument.cpp
-	GuiControllerModel.cpp
-	GuiLayoutConfiguration.h
-	GuiModelIdentifiers.h
-	GuiModelSessionState.h
-	GuiEditHistoryState.h
-	GuiControllerLongOperationState.h
-	GuiControllerFeedbackState.h
-	GuiPlotWorkspaceState.h
-	GuiController.h
-	GuiSourceCatalogState.h
-	GuiSourceCatalogState.cpp
-	GuiCppExampleCatalog.h
-	GuiCppExampleCatalog.cpp
-	GuiProjectSessionState.h
-	GuiSimulationRunState.h
-	GuiSimulationResultState.h
-	GuiTopologyLayoutState.h
-	GuiUiPreferencesState.h
-	GuiCimDemoCatalog.cpp
-	GuiCimDemoCatalog.h
-	ComponentParameterEditor.cpp
-	ComponentParameterEditor.h
-	CanvasComponentParameterEditor.cpp
-	CanvasComponentParameterEditor.h
-	CimTransformerParameterEditor.cpp
-	CimTransformerParameterEditor.h
-	Ieee9BaseComponentParameterEditor.cpp
-	Ieee9BaseComponentParameterEditor.h
-	EditableNetworkParameterEditor.cpp
-	EditableNetworkParameterEditor.h
-	CanvasEventEditor.cpp
-	CanvasEventEditor.h
-	SimulationEventSupport.cpp
-	SimulationEventSupport.h
-	GuiCppExamplePreviewWorkspace.cpp
-	GuiCppExamplePreviewWorkspace.h
-	GuiCsvLineReader.cpp
-	GuiCsvLineReader.h
-	GuiPlatformMetrics.cpp
-	GuiPlatformMetrics.h
-	GuiProcessControl.cpp
-	GuiProcessControl.h
-	GuiProcessEnvironment.cpp
-	GuiProcessEnvironment.h
-	GuiProcessOutputCapture.cpp
-	GuiProcessOutputCapture.h
-	GuiOutputRetention.cpp
-	GuiOutputRetention.h
-	GuiOutputRetentionVerifier.cpp
-	GuiOutputRetentionVerifier.h
-	SimulationErrorDetails.h
-	SingleInstanceGuard.cpp
-	SingleInstanceGuard.h
-	SingleInstanceVerifier.cpp
-	SingleInstanceVerifier.h
-	GuiPaths.cpp
-	GuiPaths.h
-	GuiQmlTestSupport.h
-	GuiCsvExport.cpp
-	GuiCsvExport.h
-	GuiSignalMetadata.cpp
-	GuiSignalMetadata.h
-	GuiResultCsvExport.cpp
-	GuiResultCsvExport.h
-	GuiPlotImageExport.cpp
-	GuiPlotImageExport.h
-	GuiSettingsStore.cpp
-	GuiSettingsStore.h
-	GuiZipArchive.cpp
-	GuiZipArchive.h
-	GuiProjectDocument.cpp
-	GuiProjectDocument.h
-	GuiProjectAttachments.cpp
-	GuiProjectAttachments.h
-	GuiProjectStore.cpp
-	GuiProjectStore.h
-	GuiPlotRunSnapshots.cpp
-	GuiPlotRunSnapshots.h
-	LoggingSettingsVerifier.cpp
-	LoggingSettingsVerifier.h
-	LoggingBehaviorVerifier.cpp
-	LoggingBehaviorVerifier.h
-	NetworkLibraryStore.cpp
-	NetworkLibraryStore.h
-	NetworkValidator.cpp
-	NetworkValidator.h
-	NetworkValidatorVerifier.cpp
-	NetworkValidatorVerifier.h
-	SimulationAdapter.cpp
-	GuiSimulationPreflight.cpp
-	GuiSimulationPreflight.h
-	GuiTimeSeriesCsvReader.cpp
-	GuiTimeSeriesCsvReader.h
-	DpsimPowerFlow.cpp
-	DpsimPowerFlow.h
-	DpsimIeee9Runner.cpp
-	DpsimIeee9Runner.h
-	DpsimNetworkCaseSpec.cpp
-	DpsimNetworkCaseSpec.h
-	DpsimNetworkCaseValidation.cpp
-	DpsimNetworkCaseValidation.h
-	DpsimNetworkPowerFlow.cpp
-	DpsimNetworkSpRunner.cpp
-	DpsimNetworkSpRunnerVerifier.cpp
-	DpsimNetworkDcEmtRunner.cpp
-	DpsimNetworkDcDpRunner.cpp
-	DpsimNetworkDcPowerFlow.cpp
-	DpsimNetworkDcDpRunnerVerifier.cpp
-	DpsimNetworkDcEmtRunnerVerifier.cpp
-	DpsimNetworkPowerFlow.h
-	DpsimNetworkCallbackEvent.h
-	DpsimNetworkDpRunner.cpp
-	DpsimNetworkDpRunner.h
-	DpsimNetworkEmtRunner.cpp
-	DpsimNetworkEmtRunner.h
-	DpsimNetworkResultReader.cpp
-	DpsimNetworkResultReader.h
-	DpsimNetworkSignalNaming.cpp
-	DpsimNetworkSignalNaming.h
-	DpsimNetworkRunPolicy.cpp
-	DpsimNetworkRunPolicy.h
-	DpsimNetworkEventScheduling.h
-	DpsimExternalSimulationRunner.cpp
-	DpsimCppExampleRunner.cpp
-	DpsimCppExamplePreviewRunner.cpp
-	DpsimCppExamplePreviewRunner.h
-	DpsimExternalSimulationRunner.h
-	DpsimCppExampleRunner.h
-	DpsimNetworkRunner.cpp
-	CanvasMultiDomainSmokeCommand.cpp
-	CanvasMultiDomainSmokeCommand.h
-	CanvasPvGeneratorSmokeCommand.cpp
-	CanvasPvGeneratorSmokeCommand.h
-	InductionMotorTripRegression.cpp
-	InductionMotorTripRegression.h
-	Emt3GroundSmokeCommand.cpp
-	Emt3GroundSmokeCommand.h
-	BlankEmt3SmokeCommand.cpp
-	BlankEmt3SmokeCommand.h
-	BlankEmt3TransformerSmokeCommand.cpp
-	BlankEmt3TransformerSmokeCommand.h
-	DpsimPh3SsnSmokeCommand.cpp
-	DpsimPh3SsnSmokeCommand.h
-	DpsimNetworkRunner.h
-	Emt3CanvasUiVerifier.cpp
-	Emt3CanvasUiVerifier.h
-	EmtSimulationMatrixVerifier.cpp
-	EmtSimulationMatrixVerifier.h
-	DpsimSimulationVerifier.cpp
-	DpsimSimulationVerifier.h
-	DpsimGfmStabilityVerifier.cpp
-	DpsimGfmStabilityVerifier.h
-	DpsimNetworkBenchmarkVerifier.cpp
-	DpsimNetworkBenchmarkVerifier.h
-	Ieee118OpenVerifier.cpp
-	Ieee118OpenVerifier.h
-	Ieee9EditsVerifier.cpp
-	Ieee9EditsVerifier.h
-	InverterSetpointEventsVerifier.cpp
-	InverterSetpointEventsVerifier.h
-	EngineeringUnitsVerifier.cpp
-	EngineeringUnitsVerifier.h
-	ProjectPersistenceVerifier.cpp
-	ProjectPersistenceVerifier.h
-	LayoutPersistenceVerifier.cpp
-	LayoutPersistenceVerifier.h
-	RecoverySnapshotVerifier.cpp
-	RecoverySnapshotVerifier.h
-	DpsimIeee9NetworkAdapter.cpp
-	DpsimIeee9NetworkAdapter.h
-	DpsimCppExampleIntegration.cpp
-	DpsimCppExampleIntegration.h
-	GuiCppExampleExport.cpp
-	GuiCppExampleExport.h
-	GuiCimArchiveImport.cpp
-	GuiCimArchiveImport.h
-	GuiCimImportJob.cpp
-	GuiCimImportJob.h
-	GuiCppExampleImport.cpp
-	GuiCppExampleImport.h
-	DpsimCppNetworkAdapter.cpp
-	DpsimCppNetworkAdapter.h
-	DpsimCimExporter.cpp
-	DpsimCimExporter.h
-	DpsimCimRdfReader.cpp
-	DpsimCimRdfReader.h
-	DpsimCimProfileAssessment.cpp
-	DpsimCimProfileAssessment.h
-	DpsimCimNetworkAdapter.cpp
-	DpsimCimNetworkAdapter.h
-	DpsimEmt3CaseGenerator.cpp
-	DpsimEmt3CaseGenerator.h
-	DpsimEmt3CaseValidator.cpp
-	DpsimEmt3CaseValidator.h
-	DpsimEmt3BranchValidator.cpp
-	DpsimEmt3BranchValidator.h
-	DpsimEmt3GeneratorValidator.cpp
-	DpsimEmt3GeneratorValidator.h
-	DpsimEmt3InverterValidator.cpp
-	DpsimEmt3InverterValidator.h
-	DpsimEmt3PassiveLoadValidator.cpp
-	DpsimEmt3PassiveLoadValidator.h
-	DpsimEmt3TopologyValidator.cpp
-	DpsimEmt3TopologyValidator.h
-	DpsimEmt3BranchSourceGenerator.cpp
-	DpsimEmt3BranchSourceGenerator.h
-	DpsimEmt3CaseModel.h
-	DpsimEmt3EventSourceGenerator.cpp
-	DpsimEmt3EventSourceGenerator.h
-	DpsimEmt3GfmSourceGenerator.cpp
-	DpsimEmt3GfmSourceGenerator.h
-	DpsimEmt3GeneratorSourceGenerator.cpp
-	DpsimEmt3GeneratorSourceGenerator.h
-	DpsimEmt3LoadSourceGenerator.cpp
-	DpsimEmt3LoadSourceGenerator.h
-	DpsimEmt3InverterSourceGenerator.cpp
-	DpsimEmt3InverterSourceGenerator.h
-	DpsimEmt3PowerFlowSourceGenerator.cpp
-	DpsimEmt3PowerFlowSourceGenerator.h
-	DpsimEmt3RuntimeSourceGenerator.cpp
-	DpsimEmt3RuntimeSourceGenerator.h
-	DpsimEmt3SourceNameNormalizer.cpp
-	DpsimEmt3SourceNameNormalizer.h
-	DpsimEmt3SourceFormatting.h
-	DpsimCanvasNetworkAdapter.cpp
-	DpsimCanvasNetworkAdapter.h
-	DpsimCanvasInProcessEmtAdapter.cpp
-	DpsimCanvasInProcessEmtAdapter.h
-	DpsimCanvasCaseSupport.h
-	DpsimTopologyLayout.cpp
-	DpsimTopologyLayout.h
-	DpsimTopologyBackboneLayout.cpp
-	DpsimTopologyBackboneLayout.h
-	DpsimTopologyBusLayout.cpp
-	DpsimTopologyBusLayout.h
-	DpsimTopologySymbolGeometry.cpp
-	DpsimTopologySymbolGeometry.h
-	DpsimTopologyComponentPlacement.cpp
-	DpsimTopologyComponentPlacement.h
-	DpsimTopologyLayoutFinalizer.cpp
-	DpsimTopologyLayoutFinalizer.h
-	DpsimTopologyConnectionRouting.cpp
-	DpsimTopologyConnectionRouting.h
-	DpsimTopologyGridLayout.cpp
-	DpsimTopologyGridLayout.h
-	DpsimTopologyInputBuilder.cpp
-	DpsimTopologyInputBuilder.h
-	DpsimTopologyLayoutModel.h
-	DpsimTopologyGraphvizLayout.cpp
-	DpsimTopologyGraphvizLayout.h
-	DpsimTopologyMeshedCoreLayout.cpp
-	DpsimTopologyMeshedCoreLayout.h
-	DpsimTopologyRouter.cpp
-	DpsimTopologyRouter.h
-	DpsimTopologySvgParser.cpp
-	DpsimTopologySvgParser.h
-	ComponentGeometry.h
-	SvgSymbolImageProvider.cpp
-	SvgSymbolImageProvider.h
-	Emt3ComponentCatalog.cpp
-	Emt3ComponentCatalog.h
-	ComponentModelRegistry.cpp
-	ComponentModelRegistry.h
-	SimulationAdapter.h
-)
-if(DPSIM_GUI_ENABLE_QML_PROFILING)
-	set_property(TARGET dpsim-gui PROPERTY QT_ENABLE_QML_DEBUG ON)
-	target_compile_definitions(dpsim-gui PRIVATE DPSIM_GUI_ENABLE_QML_PROFILING)
+# GUI implementation is organized by feature under src/ and matching
+# interfaces under include/dpsim-gui/. Keep this as the only source discovery
+# boundary: adding a source/header in those directories automatically joins
+# the application target on the next CMake configure.
+file(GLOB_RECURSE DPSIM_GUI_SOURCES CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+file(GLOB_RECURSE DPSIM_GUI_HEADERS CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/include/dpsim-gui/*.h")
+
+# Unit-test translation units define their own Qt test entry point. They are
+# built by GuiTests.cmake, never linked into the desktop application.
+foreach(source IN LISTS DPSIM_GUI_SOURCES)
+	get_filename_component(source_name "${source}" NAME_WE)
+	if(source_name MATCHES "Tests$")
+		list(REMOVE_ITEM DPSIM_GUI_SOURCES "${source}")
+	endif()
+endforeach()
+
+# Keep optional UI verification helpers behind the existing Qt Test option.
+set(DPSIM_GUI_OPTIONAL_TEST_STEMS
+	BenchmarkSwitchingVerifier ComponentDropVerifier
+	ComponentPortConnectionVerifier CppImportPathVerifier
+	CppImportExportVerifier LayoutZoomStressVerifier
+	LargeNetworkInteractionsVerifier UndoRedoVerifier
+	ThemeConsistencyVerifier PlotRenderCacheVerifier
+	CsvResultSamplingVerifier PlotWorkspaceVerifier SequentialRunsVerifier)
+if(NOT DPSIM_GUI_ENABLE_QML_TESTS)
+	foreach(optional_stem IN LISTS DPSIM_GUI_OPTIONAL_TEST_STEMS)
+		foreach(source_list IN ITEMS DPSIM_GUI_SOURCES DPSIM_GUI_HEADERS)
+			foreach(source IN LISTS ${source_list})
+				get_filename_component(source_name "${source}" NAME_WE)
+				if(source_name STREQUAL optional_stem)
+					list(REMOVE_ITEM ${source_list} "${source}")
+				endif()
+			endforeach()
+		endforeach()
+	endforeach()
 endif()
-if(DPSIM_GUI_ENABLE_QML_TESTS)
-	target_sources(dpsim-gui PRIVATE
-		BenchmarkSwitchingVerifier.cpp
-		BenchmarkSwitchingVerifier.h
-		ComponentDropVerifier.cpp
-		ComponentDropVerifier.h
-		ComponentPortConnectionVerifier.cpp
-		ComponentPortConnectionVerifier.h
-		CppImportPathVerifier.cpp
-		CppImportPathVerifier.h
-		CppImportExportVerifier.cpp
-		CppImportExportVerifier.h
-		LayoutZoomStressVerifier.cpp
-		LayoutZoomStressVerifier.h
-		LargeNetworkInteractionsVerifier.cpp
-		LargeNetworkInteractionsVerifier.h
-		UndoRedoVerifier.cpp
-		UndoRedoVerifier.h
-		ThemeConsistencyVerifier.cpp
-		ThemeConsistencyVerifier.h
-		PlotRenderCacheVerifier.cpp
-		PlotRenderCacheVerifier.h
-		CsvResultSamplingVerifier.cpp
-		CsvResultSamplingVerifier.h
-		PlotWorkspaceVerifier.cpp
-		PlotWorkspaceVerifier.h
-		SequentialRunsVerifier.cpp
-		SequentialRunsVerifier.h)
-endif()
+
+qt_add_executable(dpsim-gui ${DPSIM_GUI_SOURCES} ${DPSIM_GUI_HEADERS})
+# Preserve the original flat Qt resource names while the files live in topic
+# folders. This keeps local QML imports and the visual application unchanged.
+file(GLOB_RECURSE DPSIM_GUI_QML_FILES CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml"
+	"${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js")
+foreach(qml_file IN LISTS DPSIM_GUI_QML_FILES)
+	get_filename_component(qml_alias "${qml_file}" NAME)
+	set_source_files_properties("${qml_file}" PROPERTIES
+		QT_RESOURCE_ALIAS "${qml_alias}")
+endforeach()
+
 qt_add_qml_module(dpsim-gui
 	URI DPsim.Gui
 	VERSION 1.0
-	QML_FILES
-		Main.qml
-		ApplicationWorkspace.qml
-		ApplicationState.qml
-		NetworkDocumentState.qml
-		ApplicationControllerBindings.qml
-		CaseLoadingOverlay.qml
-		SimulationErrorDialog.qml
-		ParameterBulkEditDialog.qml
-		CppExportOptionsDialog.qml
-		ApplicationTheme.qml
-		ApplicationActions.qml
-		ShortcutMenuItem.qml
-		ProjectDialogs.qml
-		ProjectDocumentActionState.qml
-		ApplicationHeader.qml
-		CanvasContextMenus.qml
-		ComponentPalettePanel.qml
-		NetworkCanvasView.qml
-		NetworkCanvasRenderer.qml
-		CanvasGrid.qml
-		CanvasPanHandler.qml
-		CanvasLargeNetworkInteraction.qml
-		CanvasSourceOverlays.qml
-		NetworkComponentDelegate.qml
-		NetworkBusDelegate.qml
-		LargeNetworkBusSymbolDelegate.qml
-		LargeNetworkComponentSymbolDelegate.qml
-		CanvasToolbar.qml
-		CanvasEditingState.qml
-		CanvasViewportState.qml
-		CanvasGeometryState.qml
-		CanvasSelectionState.qml
-		NetworkRunEligibility.qml
-		CanvasConnectionState.qml
-		PropertiesEditor.qml
-		EditableComponentProperties.qml
-		EditableComponentParameter.qml
-		EditableCaseProperties.qml
-		EmtCanvasProperties.qml
-		EmtCanvasSourceProperties.qml
-		EmtSynchronousGeneratorProperties.qml
-		EmtTransformerProperties.qml
-		EmtBranchAndLoadProperties.qml
-		EmtConverterProperties.qml
-		EmtPassiveComponentProperties.qml
-		PropertiesEditorState.qml
-		NetworkLibraryWindow.qml
-		ParameterTableWindow.qml
-		ParameterTableRow.qml
-		ParameterTableState.qml
-		ParameterTableModel.js
-		CanvasModel.js
-		PlotWorkspaceWindow.qml
-		PlotWorkspaceTile.qml
-		PlotSignalPicker.qml
-		PlotWorkspaceState.qml
-		ProjectWorkspaceState.qml
-		PlotResultState.qml
-		LoggingSettingsPopup.qml
-		SimulationSettingsPopup.qml
-		ScheduledEventsPopup.qml
-		ScheduledEventsState.qml
-		ResultsDock.qml
-		EngineeringUnits.js
-		PlotRenderData.js
-		SymbolImage.qml
-		ResultPlot.qml
+	QML_FILES ${DPSIM_GUI_QML_FILES}
 	RESOURCES
 		assets/README.md
 		assets/dpsim_icon_dark.png
@@ -494,7 +114,26 @@ qt_add_qml_module(dpsim-gui
 		data/symbols/README.md
 )
 
-target_include_directories(dpsim-gui PRIVATE ${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
+# One declarative catalog is the source of GUI component names, palette
+# placement, terminal counts, and per-domain DPsim model registrations. Extend
+# gui/catalog/components.json to expose another supported model in the UI.
+set(DPSIM_GUI_COMPONENT_CATALOG
+	"${CMAKE_CURRENT_SOURCE_DIR}/catalog/components.json")
+set_source_files_properties("${DPSIM_GUI_COMPONENT_CATALOG}" PROPERTIES
+	QT_RESOURCE_ALIAS "component-catalog.json")
+qt_add_resources(dpsim-gui dpsim_gui_component_catalog
+	PREFIX "/dpsim/gui"
+	FILES "${DPSIM_GUI_COMPONENT_CATALOG}")
+
+set(DPSIM_GUI_INCLUDE_DIRS)
+foreach(header IN LISTS DPSIM_GUI_HEADERS)
+	get_filename_component(header_dir "${header}" DIRECTORY)
+	list(APPEND DPSIM_GUI_INCLUDE_DIRS "${header_dir}")
+endforeach()
+list(REMOVE_DUPLICATES DPSIM_GUI_INCLUDE_DIRS)
+target_include_directories(dpsim-gui PRIVATE
+	${DPSIM_GUI_INCLUDE_DIRS}
+	${PROJECT_SOURCE_DIR}/dpsim/examples/cxx)
 foreach(dpsim_gui_build_field IN ITEMS
 	DPSIM_VERSION DPSIM_GIT_REV DPSIM_GIT_BRANCH DPSIM_VARIANT DPSIM_BUILD_DATE)
 	if("${${dpsim_gui_build_field}}" STREQUAL "")
@@ -567,7 +206,7 @@ elseif(APPLE)
 	# Give macOS a conventional application bundle instead of a bare binary.
 	enable_language(OBJCXX)
 	find_library(DPSIM_GUI_APPKIT_FRAMEWORK AppKit REQUIRED)
-	target_sources(dpsim-gui PRIVATE MacDockIcon.mm)
+	target_sources(dpsim-gui PRIVATE src/app/MacDockIcon.mm)
 	target_link_libraries(dpsim-gui PRIVATE ${DPSIM_GUI_APPKIT_FRAMEWORK})
 	set_target_properties(dpsim-gui PROPERTIES
 		MACOSX_BUNDLE TRUE
@@ -575,9 +214,9 @@ elseif(APPLE)
 		MACOSX_BUNDLE_GUI_IDENTIFIER "org.dpsim.PowerSystemStudio"
 		MACOSX_BUNDLE_ICON_FILE "dpsim-dock-v2.icns"
 	)
-	set_source_files_properties(dpsim-dock-v2.icns PROPERTIES
+	set_source_files_properties(assets/dpsim-dock-v2.icns PROPERTIES
 		MACOSX_PACKAGE_LOCATION Resources)
-	target_sources(dpsim-gui PRIVATE dpsim-dock-v2.icns)
+	target_sources(dpsim-gui PRIVATE assets/dpsim-dock-v2.icns)
 endif()
 target_compile_features(dpsim-gui PRIVATE cxx_std_17)
 
@@ -586,7 +225,7 @@ target_compile_features(dpsim-gui PRIVATE cxx_std_17)
 # DPsim link dependencies for the generated model.
 set(DPSIM_GUI_GENERATED_CASE_SOURCE
 	"${CMAKE_CURRENT_BINARY_DIR}/GeneratedCanvasCase.cpp")
-configure_file(GeneratedCanvasCase.cpp.in
+configure_file(src/canvas/GeneratedCanvasCase.cpp.in
 	"${DPSIM_GUI_GENERATED_CASE_SOURCE}" COPYONLY)
 add_executable(dpsim-gui-generated-case "${DPSIM_GUI_GENERATED_CASE_SOURCE}")
 target_link_libraries(dpsim-gui-generated-case PRIVATE dpsim)

@@ -37,6 +37,10 @@ DP::Ph3::SSN::GridFormingInverter::GridFormingInverter(String uid, String name,
     : MixedVTypeVariableSSNComp(uid, name, RealStateCount, 2, level),
       mActivePower(mAttributes->create<Real>("active_power")),
       mReactivePower(mAttributes->create<Real>("reactive_power")),
+      mActivePowerReferenceW(
+          mAttributes->create<Real>("active_power_reference_w")),
+      mReactivePowerReferenceVar(
+          mAttributes->create<Real>("reactive_power_reference_var")),
       mGridFrequency(mAttributes->create<Real>("grid_frequency")),
       mActivePowerFiltered(mAttributes->create<Real>("active_power_filtered")),
       mReactivePowerFiltered(
@@ -54,6 +58,7 @@ DP::Ph3::SSN::GridFormingInverter::GridFormingInverter(String uid, String name,
         mAttributes->create<Real>("state_" + stateName));
   **mX = Matrix::Zero(StateCount, 1);
   **mActivePower = **mReactivePower = **mGridFrequency = 0.0;
+  **mActivePowerReferenceW = **mReactivePowerReferenceVar = 0.0;
   **mActivePowerFiltered = **mReactivePowerFiltered = **mAngleDeviation =
       **mVoltageMagnitude = 0.0;
   MixedVTypeVariableSSNComp::setParameters(
@@ -105,6 +110,8 @@ void DP::Ph3::SSN::GridFormingInverter::setParameters(
   mOmegaNominal = 2.0 * PI * nominalFrequencyHz;
   mPReference = activePowerReference;
   mQReference = reactivePowerReference;
+  **mActivePowerReferenceW = mPReference;
+  **mReactivePowerReferenceVar = mQReference;
   mVirtualInertia = virtualInertia;
   mDamping = dampingCoefficient;
   mVoltageDroop = voltageDroopGain;
@@ -148,6 +155,7 @@ void DP::Ph3::SSN::GridFormingInverter::setActivePowerReference(
   if (!finiteParameter(reference))
     throw std::invalid_argument("Invalid DP SSN GFM active-power reference.");
   mPReference = reference;
+  **mActivePowerReferenceW = reference;
 }
 
 void DP::Ph3::SSN::GridFormingInverter::setReactivePowerReference(
@@ -155,6 +163,7 @@ void DP::Ph3::SSN::GridFormingInverter::setReactivePowerReference(
   if (!finiteParameter(reference))
     throw std::invalid_argument("Invalid DP SSN GFM reactive-power reference.");
   mQReference = reference;
+  **mReactivePowerReferenceVar = reference;
 }
 
 MatrixComp

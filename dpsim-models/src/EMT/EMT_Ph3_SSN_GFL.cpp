@@ -20,6 +20,8 @@ EMT::Ph3::SSN_GFL::SSN_GFL(String uid, String name, Logger::Level logLevel)
       mIrcQ(mAttributes->create<Real>("irc_q")),
       mPInst(mAttributes->create<Real>("p_inst")),
       mQInst(mAttributes->create<Real>("q_inst")),
+      mPReferenceW(mAttributes->create<Real>("active_power_reference_w")),
+      mQReferenceVar(mAttributes->create<Real>("reactive_power_reference_var")),
       mOmegaPLL(mAttributes->create<Real>("omega_pll")),
       mFrequencyHz(mAttributes->create<Real>("frequency_hz")) {
   for (const String &stateName :
@@ -37,6 +39,8 @@ EMT::Ph3::SSN_GFL::SSN_GFL(String uid, String name, Logger::Level logLevel)
   **mIrcQ = 0.0;
   **mPInst = 0.0;
   **mQInst = 0.0;
+  **mPReferenceW = mPRef;
+  **mQReferenceVar = mQRef;
   **mOmegaPLL = 0.0;
   **mFrequencyHz = 0.0;
 }
@@ -116,6 +120,8 @@ void EMT::Ph3::SSN_GFL::setParameters(Real lf, Real cf, Real rf, Real rc,
   mOmegaCutoff = omegaCutoff;
   mPRef = pRef;
   mQRef = qRef;
+  **mPReferenceW = mPRef;
+  **mQReferenceVar = mQRef;
   mKpPowerCtrl = kpPowerCtrl;
   mKiPowerCtrl = kiPowerCtrl;
   mKpCurrCtrl = kpCurrCtrl;
@@ -143,6 +149,7 @@ void EMT::Ph3::SSN_GFL::setActivePowerReference(Real reference) {
     throw std::invalid_argument(
         "SSN GFL active-power reference must be finite.");
   mPRef = reference;
+  **mPReferenceW = reference;
 }
 
 void EMT::Ph3::SSN_GFL::setReactivePowerReference(Real reference) {
@@ -150,6 +157,7 @@ void EMT::Ph3::SSN_GFL::setReactivePowerReference(Real reference) {
     throw std::invalid_argument(
         "SSN GFL reactive-power reference must be finite.");
   mQRef = reference;
+  **mQReferenceVar = reference;
 }
 
 MatrixFixedSize<2, 3>

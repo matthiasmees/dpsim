@@ -22,10 +22,13 @@ EMT::Ph3::SSN::SynchronGeneratorFullOrder::SynchronGeneratorFullOrder(
     : TwoTerminalVTypeVariableSSNComp(uid, name, level),
       Base::SynchronGenerator(mAttributes),
       mRotorSpeedPu(mAttributes->create<Real>("rotor_speed_pu")),
-      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")) {
+      mRotorFrequencyHz(mAttributes->create<Real>("rotor_frequency_hz")),
+      mMechanicalPowerReferenceW(
+          mAttributes->create<Real>("mechanical_power_reference_w")) {
   **mX = Matrix::Zero(kStateCount, 1);
   **mRotorSpeedPu = 1.;
   **mRotorFrequencyHz = 0.;
+  **mMechanicalPowerReferenceW = 0.;
   setParameters(Matrix::Zero(kStateCount, kStateCount),
                 Matrix::Zero(kStateCount, 3), Matrix::Zero(3, kStateCount),
                 Matrix::Zero(3, 3));
@@ -206,6 +209,7 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::initializeFromNodesAndTerminals(
   evaluate(**mX, mPackedVoltage, mEvaluationDerivative, mEvaluationOutput);
   **mIntfCurrent = mEvaluationOutput;
   updateLogAttributes(mPackedVoltage);
+  **mMechanicalPowerReferenceW = mMechanicalPowerReferencePu * mNominalPower;
 }
 
 void EMT::Ph3::SSN::SynchronGeneratorFullOrder::setMechanicalPowerReferenceW(
@@ -215,6 +219,7 @@ void EMT::Ph3::SSN::SynchronGeneratorFullOrder::setMechanicalPowerReferenceW(
         "The full-order SSN generator power reference must be finite and the "
         "model must be configured.");
   mMechanicalPowerReferencePu = activePowerW / mNominalPower;
+  **mMechanicalPowerReferenceW = activePowerW;
   **mMechTorque = mMechanicalPowerReferencePu;
 }
 

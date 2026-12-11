@@ -27,6 +27,10 @@ DP::Ph3::SSN::GridFollowingInverter::GridFollowingInverter(
                                 logLevel),
       mActivePower(mAttributes->create<Real>("active_power")),
       mReactivePower(mAttributes->create<Real>("reactive_power")),
+      mActivePowerReferenceW(
+          mAttributes->create<Real>("active_power_reference_w")),
+      mReactivePowerReferenceVar(
+          mAttributes->create<Real>("reactive_power_reference_var")),
       mGridFrequency(mAttributes->create<Real>("grid_frequency")) {
   for (const String &stateName :
        {"theta_pll_rad", "pll_integrator", "p_filtered_W", "q_filtered_var",
@@ -36,6 +40,7 @@ DP::Ph3::SSN::GridFollowingInverter::GridFollowingInverter(
         mAttributes->create<Real>("state_" + stateName));
   **mX = Matrix::Zero(StateCount, 1);
   **mActivePower = **mReactivePower = **mGridFrequency = 0.0;
+  **mActivePowerReferenceW = **mReactivePowerReferenceVar = 0.0;
   MixedVTypeVariableSSNComp::setParameters(
       Matrix::Zero(StateCount, StateCount), Matrix::Zero(StateCount, 6),
       Matrix::Zero(6, StateCount), Matrix::Zero(6, 6));
@@ -77,6 +82,8 @@ void DP::Ph3::SSN::GridFollowingInverter::setParameters(
   mOmegaCutoff = omegaCutoff;
   mPReference = activePowerReference;
   mQReference = reactivePowerReference;
+  **mActivePowerReferenceW = mPReference;
+  **mReactivePowerReferenceVar = mQReference;
   mKpPower = kpPower;
   mKiPower = kiPower;
   mKpCurrent = kpCurrent;
@@ -90,6 +97,7 @@ void DP::Ph3::SSN::GridFollowingInverter::setActivePowerReference(
     throw std::invalid_argument(
         "DP SSN GFL active-power reference must be finite.");
   mPReference = reference;
+  **mActivePowerReferenceW = reference;
 }
 
 void DP::Ph3::SSN::GridFollowingInverter::setReactivePowerReference(
@@ -98,6 +106,7 @@ void DP::Ph3::SSN::GridFollowingInverter::setReactivePowerReference(
     throw std::invalid_argument(
         "DP SSN GFL reactive-power reference must be finite.");
   mQReference = reference;
+  **mReactivePowerReferenceVar = reference;
 }
 
 MatrixComp

@@ -1,0 +1,1492 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "kind": "capacitor",
+      "title": "Capacitor",
+      "group": "Passives",
+      "model": "EMT::Ph3::SSN::Capacitor",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Capacitor",
+      "dpDcSsnModel": "DP::DC::SSN::Capacitor",
+      "dpSsnModel": "DP::Ph3::SSN::Capacitor",
+      "emtSsnModel": "EMT::Ph3::SSN::Capacitor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Capacitor",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::Capacitor"
+    },
+    {
+      "kind": "controlled-current-source",
+      "title": "Controlled current source",
+      "group": "Sources",
+      "model": "EMT::Ph3::SSN::CurrentSource",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::CurrentSource",
+      "dpDcSsnModel": "DP::DC::SSN::CurrentSource",
+      "dpSsnModel": "DP::Ph3::SSN::CurrentSource",
+      "emtSsnModel": "EMT::Ph3::SSN::CurrentSource",
+      "mappedDomains": [
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Sources",
+      "parameterLabel": "",
+      "pfModel": "",
+      "physicalType": "Current source",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::CurrentSource",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "controlled-voltage-source",
+      "title": "Controlled voltage source",
+      "group": "Sources",
+      "model": "EMT::Ph3::ControlledVoltageSource",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "",
+      "emtSsnModel": "",
+      "mappedDomains": [
+        "PF",
+        "SP"
+      ],
+      "paletteGroup": "Sources",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::NetworkInjection",
+      "physicalType": "Voltage source",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::TheveninSource"
+    },
+    {
+      "kind": "current-source",
+      "title": "Current source",
+      "group": "Sources",
+      "model": "EMT::Ph3::SSN::CurrentSource",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::CurrentSource",
+      "dpDcSsnModel": "DP::DC::SSN::CurrentSource",
+      "dpSsnModel": "DP::Ph3::SSN::CurrentSource",
+      "emtSsnModel": "EMT::Ph3::SSN::CurrentSource",
+      "mappedDomains": [
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Sources",
+      "parameterLabel": "",
+      "pfModel": "",
+      "physicalType": "Current source",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::CurrentSource",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "gfl",
+      "title": "GFL inverter",
+      "group": "Converters",
+      "model": "EMT::Ph3::GFL",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "",
+      "emtSsnModel": "",
+      "mappedDomains": [],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "",
+      "physicalType": "",
+      "primaryPalette": false,
+      "spSsnModel": ""
+    },
+    {
+      "kind": "half-decoupling-line",
+      "title": "Half decoupling line",
+      "group": "Lines",
+      "model": "EMT::Ph3::HalfDecouplingLine",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::PiLine",
+      "emtSsnModel": "EMT::Ph3::SSN::PiLine",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "AC line",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::PiLine"
+    },
+    {
+      "kind": "inductor",
+      "title": "Inductor",
+      "group": "Passives",
+      "model": "EMT::Ph3::SSN::Inductor",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Inductor",
+      "dpDcSsnModel": "DP::DC::SSN::Inductor",
+      "dpSsnModel": "DP::Ph3::SSN::Inductor",
+      "emtSsnModel": "EMT::Ph3::SSN::Inductor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Inductor",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::Inductor"
+    },
+    {
+      "kind": "network-injection",
+      "title": "Network injection",
+      "group": "Network",
+      "model": "EMT::Ph3::SSN::TheveninSource",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::TheveninSource",
+      "dpDcSsnModel": "DP::DC::SSN::TheveninSource",
+      "dpSsnModel": "DP::Ph3::SSN::TheveninSource",
+      "emtSsnModel": "EMT::Ph3::SSN::TheveninSource",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Network",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::NetworkInjection",
+      "physicalType": "Network injection",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::TheveninSource"
+    },
+    {
+      "kind": "pq-load",
+      "title": "PQ load",
+      "group": "Loads",
+      "model": "EMT::Ph3::SSN::ImpedanceLoad",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::ConstantPowerLoad",
+      "dpDcSsnModel": "DP::DC::SSN::ConstantPowerLoad",
+      "dpSsnModel": "DP::Ph3::SSN::ImpedanceLoad",
+      "emtSsnModel": "EMT::Ph3::SSN::ImpedanceLoad",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Loads",
+      "parameterLabel": "PQ load",
+      "pfModel": "SP::Ph1::Load",
+      "physicalType": "PQ load",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::ImpedanceLoad",
+      "eventCapabilities": {
+        "loadStep": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "pi-line",
+      "title": "PiLine",
+      "group": "Lines",
+      "model": "EMT::Ph3::PiLine",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::PiLine",
+      "emtSsnModel": "EMT::Ph3::SSN::PiLine",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "AC line",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::PiLine"
+    },
+    {
+      "kind": "piecewise-linear-inductor",
+      "title": "Piecewise linear\ninductor",
+      "group": "Passives",
+      "model": "EMT::Ph3::PiecewiseLinearInductor",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::PiecewiseLinearInductor",
+      "emtSsnModel": "EMT::Ph3::PiecewiseLinearInductor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "Saturable inductor \u00b7 SSN",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Saturable inductor",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::PiecewiseLinearInductor"
+    },
+    {
+      "kind": "rx-load",
+      "title": "RX load",
+      "group": "Loads",
+      "model": "EMT::Ph3::SSN::ImpedanceLoad",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::ImpedanceLoad",
+      "emtSsnModel": "EMT::Ph3::SSN::ImpedanceLoad",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Loads",
+      "parameterLabel": "RX load",
+      "pfModel": "SP::Ph1::Load",
+      "physicalType": "RX load",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::ImpedanceLoad",
+      "eventCapabilities": {
+        "loadStep": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "resistor",
+      "title": "Resistor",
+      "group": "Passives",
+      "model": "EMT::Ph3::SSN::Resistor",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Resistor",
+      "dpDcSsnModel": "DP::DC::SSN::Resistor",
+      "dpSsnModel": "DP::Ph3::SSN::Resistor",
+      "emtSsnModel": "EMT::Ph3::SSN::Resistor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Resistor",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::Resistor"
+    },
+    {
+      "kind": "rx-line",
+      "title": "RX line",
+      "group": "Lines",
+      "model": "EMT::Ph3::RxLine",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::PiLine",
+      "emtSsnModel": "EMT::Ph3::SSN::PiLine",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "AC line",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::PiLine"
+    },
+    {
+      "kind": "ssn-capacitor",
+      "title": "Shunt capacitor",
+      "group": "Passives",
+      "model": "EMT::Ph3::SSN::Capacitor",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Capacitor",
+      "dpDcSsnModel": "DP::DC::SSN::Capacitor",
+      "dpSsnModel": "DP::Ph3::SSN::Capacitor",
+      "emtSsnModel": "EMT::Ph3::SSN::Capacitor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Capacitor",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Capacitor"
+    },
+    {
+      "kind": "ssn-rlc",
+      "title": "Series RLC element",
+      "group": "Passives",
+      "model": "EMT::Ph3::SSN::Full_Serial_RLC",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::Full_Serial_RLC",
+      "emtSsnModel": "EMT::Ph3::SSN::Full_Serial_RLC",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "Series RLC element",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "Series RLC element",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::SeriesRLC"
+    },
+    {
+      "kind": "ssn-gfl",
+      "title": "GFL inverter",
+      "group": "Converters",
+      "model": "EMT::Ph3::SSN_GFL",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::GridFollowingInverter",
+      "emtSsnModel": "EMT::Ph3::SSN_GFL",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Converters",
+      "parameterLabel": "GFL inverter",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "GFL inverter",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::PQInjection",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "ssn-gfl-split",
+      "title": "Split GFL inverter",
+      "group": "Converters",
+      "model": "EMT::Ph3::SSN_GFL_Split",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::GridFollowingInverter",
+      "emtSsnModel": "EMT::Ph3::SSN_GFL_Split",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Converters",
+      "parameterLabel": "GFL inverter",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "GFL inverter",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::PQInjection",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "ssn-gfm",
+      "title": "GFM inverter",
+      "group": "Converters",
+      "model": "EMT::Ph3::SSN_GFM",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::GridFormingInverter",
+      "emtSsnModel": "EMT::Ph3::SSN_GFM",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Converters",
+      "parameterLabel": "GFM inverter",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "GFM inverter",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::PQInjection",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "ssn-impedance-load",
+      "title": "RX load",
+      "group": "Loads",
+      "model": "EMT::Ph3::SSN::ImpedanceLoad",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::ImpedanceLoad",
+      "emtSsnModel": "EMT::Ph3::SSN::ImpedanceLoad",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Loads",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Load",
+      "physicalType": "Load",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::ImpedanceLoad",
+      "eventCapabilities": {
+        "loadStep": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "ssn-induction-motor",
+      "title": "Induction motor",
+      "group": "Loads",
+      "model": "EMT::Ph3::SSN_InductionMotor",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::InductionMotor",
+      "emtSsnModel": "EMT::Ph3::SSN_InductionMotor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Loads",
+      "parameterLabel": "Induction motor",
+      "pfModel": "SP::Ph1::Load",
+      "physicalType": "Induction motor",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::ImpedanceLoad"
+    },
+    {
+      "kind": "ssn-inductor",
+      "title": "Shunt inductor",
+      "group": "Passives",
+      "model": "EMT::Ph3::SSN::Inductor",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Inductor",
+      "dpDcSsnModel": "DP::DC::SSN::Inductor",
+      "dpSsnModel": "DP::Ph3::SSN::Inductor",
+      "emtSsnModel": "EMT::Ph3::SSN::Inductor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Passives",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Inductor",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Inductor"
+    },
+    {
+      "kind": "ssn-pi-line",
+      "title": "Pi line",
+      "group": "Network",
+      "model": "EMT::Ph3::SSN::PiLine",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::PiLine",
+      "dpDcSsnModel": "DP::DC::SSN::PiLine",
+      "dpSsnModel": "DP::Ph3::SSN::PiLine",
+      "emtSsnModel": "EMT::Ph3::SSN::PiLine",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Network",
+      "parameterLabel": "AC line \u00b7 SSN",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "AC line",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::PiLine"
+    },
+    {
+      "kind": "ssn-synchronous-generator",
+      "title": "4th-order generator",
+      "group": "Generators",
+      "model": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "4th-order generator",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "ssn-synchronous-generator-full-order",
+      "title": "Full-order generator",
+      "group": "Generators",
+      "model": "EMT::Ph3::SSN::SynchronGeneratorFullOrder",
+      "terminalCount": 1,
+      "initiallyRunnable": false,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "4th-order generator",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "ssn-transformer",
+      "title": "Transformer",
+      "group": "Network",
+      "model": "EMT::Ph3::SSN::Transformer",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Transformer",
+      "dpDcSsnModel": "DP::DC::SSN::Transformer",
+      "dpSsnModel": "DP::Ph3::SSN::Transformer",
+      "emtSsnModel": "EMT::Ph3::SSN::Transformer",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Network",
+      "parameterLabel": "Transformer",
+      "pfModel": "SP::Ph1::Transformer",
+      "physicalType": "Transformer",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::Transformer"
+    },
+    {
+      "kind": "series-resistor",
+      "title": "Series resistor",
+      "group": "Passives",
+      "model": "EMT::Ph3::SeriesResistor",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Resistor",
+      "dpDcSsnModel": "DP::DC::SSN::Resistor",
+      "dpSsnModel": "DP::Ph3::SSN::Resistor",
+      "emtSsnModel": "EMT::Ph3::SSN::Resistor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Resistor",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Resistor"
+    },
+    {
+      "kind": "series-switch",
+      "title": "Series switch",
+      "group": "Switches",
+      "model": "EMT::Ph3::SeriesSwitch",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Switch",
+      "dpDcSsnModel": "DP::DC::SSN::Switch",
+      "dpSsnModel": "DP::Ph3::SSN::Switch",
+      "emtSsnModel": "EMT::Ph3::SSN::Switch",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "Switch",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Switch"
+    },
+    {
+      "kind": "shunt",
+      "title": "Shunt",
+      "group": "Passives",
+      "model": "EMT::Ph3::Shunt",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Resistor",
+      "dpDcSsnModel": "DP::DC::SSN::Resistor",
+      "dpSsnModel": "DP::Ph3::SSN::Resistor",
+      "emtSsnModel": "EMT::Ph3::SSN::Resistor",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Shunt",
+      "physicalType": "Resistor",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Resistor"
+    },
+    {
+      "kind": "switch",
+      "title": "Three-phase switch",
+      "group": "Switches",
+      "model": "EMT::Ph3::SSN::Switch",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Switch",
+      "dpDcSsnModel": "DP::DC::SSN::Switch",
+      "dpSsnModel": "DP::Ph3::SSN::Switch",
+      "emtSsnModel": "EMT::Ph3::SSN::Switch",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Switches",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "Switch",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::Switch"
+    },
+    {
+      "kind": "synchronous-generator-3vbr",
+      "title": "Synchronous generator 3rd-order VBR",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGenerator3OrderVBR",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-4pcm",
+      "title": "Synchronous generator 4th-order PCM",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGenerator4OrderPCM",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-4vbr",
+      "title": "Synchronous generator 4th-order VBR",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGenerator4OrderVBR",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-5vbr",
+      "title": "Synchronous generator 5th-order VBR",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGenerator5OrderVBR",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-6avbr",
+      "title": "Synchronous generator 6a-order VBR",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGenerator6aOrderVBR",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-6bvbr",
+      "title": "Synchronous generator 6b-order VBR",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGenerator6bOrderVBR",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-dq",
+      "title": "Synchronous generator dq",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGeneratorDQ",
+      "terminalCount": 1,
+      "initiallyRunnable": false,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-dq-ode",
+      "title": "Synchronous generator dq ODE",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGeneratorDQODE",
+      "terminalCount": 1,
+      "initiallyRunnable": false,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "requiresSundials": true,
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-dq-trapezoidal",
+      "title": "Synchronous generator dq trapezoidal",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGeneratorDQTrapez",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-ideal",
+      "title": "Ideal synchronous generator",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGeneratorIdeal",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-transient-stability",
+      "title": "Transient-stability generator",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGeneratorTrStab",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "synchronous-generator-vbr",
+      "title": "Synchronous generator VBR",
+      "group": "Generators",
+      "model": "EMT::Ph3::SynchronGeneratorVBR",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Generators",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "Synchronous generator",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "transformer",
+      "title": "Transformer",
+      "group": "Transformers",
+      "model": "EMT::Ph3::Transformer",
+      "terminalCount": 2,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::Transformer",
+      "dpDcSsnModel": "DP::DC::SSN::Transformer",
+      "dpSsnModel": "DP::Ph3::SSN::Transformer",
+      "emtSsnModel": "EMT::Ph3::SSN::Transformer",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::Transformer",
+      "physicalType": "Transformer",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Transformer"
+    },
+    {
+      "kind": "vsi-state-space",
+      "title": "GFL state-space inverter",
+      "group": "Converters",
+      "model": "EMT::Ph3::AvVoltSourceInverterStateSpace",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::AvVoltSourceInverterStateSpace",
+      "emtSsnModel": "EMT::Ph3::AvVoltSourceInverterStateSpace",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Converters",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "GFL state-space inverter",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::PQInjection",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "vsi-average-dq",
+      "title": "Average-value VSI dq",
+      "group": "Converters",
+      "model": "EMT::Ph3::AvVoltageSourceInverterDQ",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "",
+      "emtSsnModel": "",
+      "mappedDomains": [],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "",
+      "physicalType": "",
+      "primaryPalette": false,
+      "spSsnModel": "",
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "vsi-voltage-control-vco",
+      "title": "VSI voltage control VCO",
+      "group": "Converters",
+      "model": "EMT::Ph3::VSIVoltageControlVCO",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "",
+      "emtSsnModel": "",
+      "mappedDomains": [],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "",
+      "physicalType": "",
+      "primaryPalette": false,
+      "spSsnModel": ""
+    },
+    {
+      "kind": "voltage-source",
+      "title": "Voltage source",
+      "group": "Sources",
+      "model": "EMT::Ph3::SSN::TheveninSource",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "EMT::DC::SSN::TheveninSource",
+      "dpDcSsnModel": "DP::DC::SSN::TheveninSource",
+      "dpSsnModel": "DP::Ph3::SSN::TheveninSource",
+      "emtSsnModel": "EMT::Ph3::SSN::TheveninSource",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "EMT-DC",
+        "DP-DC"
+      ],
+      "paletteGroup": "Sources",
+      "parameterLabel": "Voltage source",
+      "pfModel": "SP::Ph1::NetworkInjection",
+      "physicalType": "Voltage source",
+      "primaryPalette": true,
+      "spSsnModel": "SP::Ph1::SSN::TheveninSource"
+    },
+    {
+      "kind": "voltage-source-norton",
+      "title": "Norton voltage source",
+      "group": "Sources",
+      "model": "EMT::Ph3::VoltageSourceNorton",
+      "terminalCount": 1,
+      "initiallyRunnable": true,
+      "paletteEntry": true,
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "",
+      "emtSsnModel": "",
+      "mappedDomains": [
+        "PF",
+        "SP"
+      ],
+      "paletteGroup": "Sources",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::NetworkInjection",
+      "physicalType": "Voltage source",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::TheveninSource"
+    },
+    {
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::TheveninSource",
+      "emtSsnModel": "EMT::Ph3::SSN::TheveninSource",
+      "kind": "ssn-grid-equivalent",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "External grid",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "paletteEntry": false
+    },
+    {
+      "dcSsnModel": "",
+      "dpDcSsnModel": "DP::DC::SSN::Resistor",
+      "dpSsnModel": "DP::Ph3::SSN::Resistor",
+      "emtSsnModel": "EMT::Ph3::SSN::Resistor",
+      "kind": "resistive-branch",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP",
+        "DP-DC"
+      ],
+      "paletteGroup": "",
+      "parameterLabel": "",
+      "pfModel": "SP::Ph1::PiLine",
+      "physicalType": "Resistor",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::Resistor",
+      "paletteEntry": false
+    },
+    {
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "dpSsnModel": "DP::Ph3::SSN::MMC",
+      "emtSsnModel": "EMT::Ph3::SSN_MMC",
+      "kind": "ssn-mmc",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteGroup": "Converters",
+      "parameterLabel": "MMC station",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "physicalType": "MMC station",
+      "primaryPalette": false,
+      "spSsnModel": "SP::Ph1::SSN::PQInjection",
+      "paletteEntry": false,
+      "eventCapabilities": {
+        "powerReferenceSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    },
+    {
+      "kind": "line",
+      "physicalType": "AC line",
+      "pfModel": "SP::Ph1::PiLine",
+      "dpSsnModel": "",
+      "emtSsnModel": "EMT::Ph3::SSN::PiLine",
+      "spSsnModel": "SP::Ph1::SSN::PiLine",
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "paletteGroup": "",
+      "primaryPalette": false,
+      "parameterLabel": "",
+      "mappedDomains": [
+        "PF",
+        "EMT",
+        "SP"
+      ],
+      "paletteEntry": false
+    },
+    {
+      "kind": "load",
+      "physicalType": "Load",
+      "pfModel": "SP::Ph1::Load",
+      "dpSsnModel": "",
+      "emtSsnModel": "",
+      "spSsnModel": "SP::Ph1::SSN::ImpedanceLoad",
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "paletteGroup": "",
+      "primaryPalette": false,
+      "parameterLabel": "",
+      "mappedDomains": [
+        "PF",
+        "SP"
+      ],
+      "paletteEntry": false
+    },
+    {
+      "kind": "synchronous-generator",
+      "physicalType": "Synchronous generator",
+      "pfModel": "SP::Ph1::SynchronGenerator",
+      "dpSsnModel": "DP::Ph3::SSN::SynchronGenerator4Order",
+      "emtSsnModel": "EMT::Ph3::SSN::SynchronGenerator4Order",
+      "spSsnModel": "SP::Ph1::SSN::SynchronGenerator",
+      "dcSsnModel": "",
+      "dpDcSsnModel": "",
+      "paletteGroup": "Generators",
+      "primaryPalette": false,
+      "parameterLabel": "",
+      "mappedDomains": [
+        "PF",
+        "DP",
+        "EMT",
+        "SP"
+      ],
+      "paletteEntry": false,
+      "eventCapabilities": {
+        "mechanicalPowerSetpoint": [
+          "DP",
+          "EMT"
+        ]
+      }
+    }
+  ]
+}
