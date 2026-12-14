@@ -27,6 +27,7 @@ EMT::Ph3::SSN::ImpedanceLoad::ImpedanceLoad(String uid, String name,
       mInductorAdmittance(Matrix::Zero(3, 3)),
       mCapacitorAdmittance(Matrix::Zero(3, 3)),
       mHistoryLoad(Matrix::Zero(3, 1)), mHistoryShunt(Matrix::Zero(3, 1)) {
+  mPhaseType = PhaseType::ABC;
   setTerminalNumber(1);
   *mStateValue = Matrix::Zero(12, 1);
 }

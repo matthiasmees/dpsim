@@ -504,6 +504,8 @@ int verifyEmt3CanvasUi(GuiController &controller,
         QTest::keyClick(targetWindow, Qt::Key_Space);
       } else if (character == QLatin1Char('.')) {
         QTest::keyClick(targetWindow, Qt::Key_Period);
+      } else if (character == QLatin1Char(',')) {
+        QTest::keyClick(targetWindow, Qt::Key_Comma);
       }
     }
     QCoreApplication::processEvents();
@@ -526,12 +528,34 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                           Qt::Key_0 + character.digitValue()));
       else if (character == QLatin1Char('.'))
         QTest::keyClick(targetWindow, Qt::Key_Period);
+      else if (character == QLatin1Char(','))
+        QTest::keyClick(targetWindow, Qt::Key_Comma);
     }
     QCoreApplication::processEvents();
     const bool edited = editor->property("text").toString() == replacement;
     QTest::keyClick(targetWindow, Qt::Key_Return);
     QCoreApplication::processEvents();
     return edited;
+  };
+  const auto editTextWithoutFinishing = [](QQuickWindow *targetWindow,
+                                           QQuickItem *editor,
+                                           const QString &replacement) {
+    if (!editor || !targetWindow)
+      return false;
+    editor->forceActiveFocus();
+    QCoreApplication::processEvents();
+    QTest::keyClick(targetWindow, Qt::Key_A, Qt::ControlModifier);
+    for (const QChar character : replacement) {
+      if (character.isDigit())
+        QTest::keyClick(targetWindow, static_cast<Qt::Key>(
+                                          Qt::Key_0 + character.digitValue()));
+      else if (character == QLatin1Char('.'))
+        QTest::keyClick(targetWindow, Qt::Key_Period);
+      else if (character == QLatin1Char(','))
+        QTest::keyClick(targetWindow, Qt::Key_Comma);
+    }
+    QCoreApplication::processEvents();
+    return editor->property("text").toString() == replacement;
   };
   QQuickItem *frequencyEditor =
       window ? findVisualItem(window->contentItem(),
@@ -634,9 +658,89 @@ int verifyEmt3CanvasUi(GuiController &controller,
       eventTimeEditor &&
       std::abs(eventTimeEditor->property("text").toString().toDouble() - 0.5) <
           1e-12;
+  const bool commaEventTimeWasEntered =
+      loadStepEventIndex == 0 &&
+      editTextAndEnter(window, eventTimeEditor, QStringLiteral("0,5"));
+  const QVariantList eventsAfterCommaTime =
+      controller.configuration().value(QStringLiteral("events")).toList();
+  const QVariantMap commaTimeEvent = eventsAfterCommaTime.isEmpty()
+                                         ? QVariantMap{}
+                                         : eventsAfterCommaTime.first().toMap();
+  const bool commaEventTimeAccepted =
+      commaEventTimeWasEntered &&
+      std::abs(commaTimeEvent.value(QStringLiteral("timeSeconds")).toDouble() -
+               0.5) < 1e-12;
+  eventTimeEditor = window ? findVisualItem(window->contentItem(),
+                                            QStringLiteral("canvasEventTime_0"))
+                           : nullptr;
+  const bool pendingTimeWasEntered =
+      editTextWithoutFinishing(window, eventTimeEditor, QStringLiteral("0.6"));
+  const QVariantMap pendingTimeDrafts =
+      scheduledEventsState
+          ? scheduledEventsState->property("pendingEventTimes").toMap()
+          : QVariantMap{};
+  const bool pendingTimeDraftWasStored =
+      pendingTimeDrafts.value(QStringLiteral("0")).toString() ==
+      QStringLiteral("0.6");
+  const bool dotSetpointWasEntered =
+      loadStepEventIndex == 0 &&
+      editTextAndEnter(window, eventValueEditor, QStringLiteral("1234.5"));
+  const QVariantList eventsAfterDotSetpoint =
+      controller.configuration().value(QStringLiteral("events")).toList();
+  const QVariantMap dotSetpointEvent = eventsAfterDotSetpoint.isEmpty()
+                                           ? QVariantMap{}
+                                           : eventsAfterDotSetpoint.first().toMap();
+  controller.updateCanvasEvent(loadStepEventIndex, QStringLiteral("value"),
+                                initialEventValue);
+  QCoreApplication::processEvents();
+  eventValueEditor = window ? findVisualItem(window->contentItem(),
+                                             QStringLiteral("canvasEventValue_0"))
+                            : nullptr;
+  const bool commaSetpointWasEntered =
+      loadStepEventIndex == 0 &&
+      editTextAndEnter(window, eventValueEditor, QStringLiteral("1234,5"));
+  const QVariantList eventsAfterSetpointEdit =
+      controller.configuration().value(QStringLiteral("events")).toList();
+  const QVariantMap loadStepAfterSetpointEdit =
+      eventsAfterSetpointEdit.isEmpty()
+          ? QVariantMap{}
+          : eventsAfterSetpointEdit.first().toMap();
+  const bool eventTimeSurvivesSetpointEdit =
+      pendingTimeWasEntered && dotSetpointWasEntered &&
+      pendingTimeDraftWasStored && commaSetpointWasEntered &&
+      std::abs(dotSetpointEvent.value(QStringLiteral("timeSeconds")).toDouble() -
+               0.6) < 1e-12 &&
+      std::abs(loadStepAfterSetpointEdit
+                   .value(QStringLiteral("timeSeconds"))
+                   .toDouble() -
+               0.6) < 1e-12 &&
+      std::abs(dotSetpointEvent.value(QStringLiteral("value")).toDouble() -
+               loadStepAfterSetpointEdit.value(QStringLiteral("value"))
+                   .toDouble()) < 1e-9 &&
+      std::abs(loadStepAfterSetpointEdit.value(QStringLiteral("value"))
+                   .toDouble() -
+               initialEventValue) > 1e-9;
+  controller.updateCanvasEvent(loadStepEventIndex, QStringLiteral("timeSeconds"),
+                                0.5);
+  controller.updateCanvasEvent(loadStepEventIndex, QStringLiteral("value"),
+                                initialEventValue);
+  controller.flushCanvasEventEdits();
+  QCoreApplication::processEvents();
+  eventTimeEditor = window ? findVisualItem(window->contentItem(),
+                                            QStringLiteral("canvasEventTime_0"))
+                           : nullptr;
+  eventValueEditor = window ? findVisualItem(window->contentItem(),
+                                             QStringLiteral("canvasEventValue_0"))
+                            : nullptr;
   const bool eventTimeWasEdited =
       loadStepEventIndex == 0 &&
       editTextAndEscape(window, eventTimeEditor, QStringLiteral("0.012"));
+  const QVariantMap pendingTimeAfterEscape =
+      scheduledEventsState
+          ? scheduledEventsState->property("pendingEventTimes").toMap()
+          : QVariantMap{};
+  const bool eventTimePendingWasCleared =
+      !pendingTimeAfterEscape.contains(QStringLiteral("0"));
   const bool eventValueWasEdited =
       loadStepEventIndex == 0 &&
       editTextAndEscape(window, eventValueEditor, QStringLiteral("1234"));
@@ -646,7 +750,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
                                            ? QVariantMap{}
                                            : eventsAfterCancel.first().toMap();
   const bool eventTimeEscapeCancels =
-      eventTimeEditor && eventTimeWasEdited &&
+      eventTimeEditor && eventTimeWasEdited && eventTimePendingWasCleared &&
       std::abs(
           restoredLoadStep.value(QStringLiteral("timeSeconds")).toDouble() -
           0.5) < 1e-15 &&
@@ -2142,6 +2246,7 @@ int verifyEmt3CanvasUi(GuiController &controller,
       configurationEscapeCancels && propertyEscapeCancels &&
       eventTimeEscapeCancels && eventValueEscapeCancels &&
       invalidEventTimesRejected && midRunEventTimeAccepted &&
+      commaEventTimeAccepted && eventTimeSurvivesSetpointEdit &&
       editableNetworkTimingControlsReady &&
       editableComponentParameterWriteback && editableNetworkCaseControlsReady &&
       blankEmtTimingControlsReady && eventsPopoverReady &&
@@ -2276,8 +2381,12 @@ int verifyEmt3CanvasUi(GuiController &controller,
       << eventValueEscapeCancels
       << " popovers/events/validation/appearance=" << eventsPopoverReady << "/"
       << settingsPopoverReady << "/" << invalidEventTimesRejected << "/"
-      << midRunEventTimeAccepted << "/" << invalidEmtCaseRejected << "/"
-      << canvasAppearanceApplied << "; core edits/persistence/network="
+      << midRunEventTimeAccepted << "/" << eventTimeSurvivesSetpointEdit
+      << "/pending-time=" << pendingTimeDraftWasStored
+      << "/escape-cleared=" << eventTimePendingWasCleared
+      << "/comma-time=" << commaEventTimeAccepted
+      << "/" << invalidEmtCaseRejected << "/" << canvasAppearanceApplied
+      << "; core edits/persistence/network="
       << editableComponentParameterWriteback << "/" << caseRoundTripPassed
       << "/" << networkLibraryDataReady << "/" << networkLibraryPersistenceReady
       << "; starter model detail buses="

@@ -42,7 +42,18 @@ QVariantMap editableTwoBusNetwork() {
 QVariantMap ieee9Network() {
   static const QVariantMap configuration = [] {
     QVariantMap result = editableTwoBusNetwork();
+    // The IEEE9 canvas and solver use layoutBuses/baseComponents as their
+    // authoritative topology. Drop the two-bus seed's placeholder topology
+    // so it does not appear alongside the IEEE9 buses and branches in views
+    // that inspect the complete configuration.
+    result.insert(QStringLiteral("buses"), QVariantList{});
+    result.insert(QStringLiteral("lines"), QVariantList{});
+    result.insert(QStringLiteral("sourceBus"), QStringLiteral("BUS1"));
     result.insert(QStringLiteral("simulationTimeSeconds"), 1.0);
+    // Keep the built-in canvas's normalized bus and component positions inside
+    // an explicit scene so the first view fit shows the complete nine-bus grid.
+    result.insert(QStringLiteral("diagramCanvasWidth"), 1600.0);
+    result.insert(QStringLiteral("diagramCanvasHeight"), 900.0);
     result.insert(
         QStringLiteral("layoutBuses"),
         QVariantList{

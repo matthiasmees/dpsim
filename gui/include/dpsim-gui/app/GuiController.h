@@ -305,6 +305,7 @@ public:
   Q_INVOKABLE bool canvasEventsSupported() const;
   Q_INVOKABLE bool updateCanvasEvent(int index, const QString &key,
                                      const QVariant &value);
+  Q_INVOKABLE void flushCanvasEventEdits();
   Q_INVOKABLE void removeCanvasEvent(int index);
   Q_INVOKABLE QVariantList canvasEventTargets(const QString &type) const;
 
@@ -389,4 +390,5 @@ private:
   GuiControllerLongOperationState m_longOperations;
   GuiEditHistoryState m_editHistory;
   GuiPlotWorkspaceState m_plotWorkspace;
+  bool m_canvasEventTimeRefreshPending = false;
 };

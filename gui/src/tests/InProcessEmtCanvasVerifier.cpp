@@ -105,6 +105,20 @@ int run(const QStringList &arguments) {
            {QStringLiteral("voltagePhases"), false},
            {QStringLiteral("currentRms"), false},
            {QStringLiteral("currentPhases"), false}});
+      const QVariantMap powerLoggingResult = runCase(
+          QStringLiteral("network-injection"), QStringLiteral("pq-load"),
+          false,
+          {{QStringLiteral("busVoltages"), false},
+           {QStringLiteral("componentCurrents"), false},
+           {QStringLiteral("power"), true},
+           {QStringLiteral("powerSetpoints"), true},
+           {QStringLiteral("powerMeasurements"), true},
+           {QStringLiteral("deviceState"), false},
+           {QStringLiteral("controllerStates"), false},
+           {QStringLiteral("voltageRms"), false},
+           {QStringLiteral("voltagePhases"), false},
+           {QStringLiteral("currentRms"), false},
+           {QStringLiteral("currentPhases"), false}});
       const QVariantMap rmsOnlyResult = runCase(
           QStringLiteral("network-injection"), QStringLiteral("pq-load"), false,
           {{QStringLiteral("busVoltages"), true},
@@ -200,6 +214,35 @@ int run(const QStringList &arguments) {
               "An installed-runner EMT case did not produce time-series data "
               "and finite PF initialization P/Q/V values.");
 
+      bool measuredActivePower = false;
+      bool measuredReactivePower = false;
+      bool activePowerSetpoint = false;
+      bool reactivePowerSetpoint = false;
+      for (const QVariant &entry :
+           powerLoggingResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QString name =
+            entry.toMap().value(QStringLiteral("name")).toString();
+        measuredActivePower =
+            measuredActivePower ||
+            name.startsWith(QStringLiteral("Measured active power · "));
+        measuredReactivePower =
+            measuredReactivePower ||
+            name.startsWith(QStringLiteral("Measured reactive power · "));
+        activePowerSetpoint =
+            activePowerSetpoint ||
+            (name.startsWith(QStringLiteral("Active power · ")) &&
+             name.contains(QStringLiteral("setpoint")));
+        reactivePowerSetpoint =
+            reactivePowerSetpoint ||
+            (name.startsWith(QStringLiteral("Reactive power · ")) &&
+             name.contains(QStringLiteral("setpoint")));
+      }
+      if (!measuredActivePower || !measuredReactivePower ||
+          !activePowerSetpoint || !reactivePowerSetpoint)
+        throw std::runtime_error(
+            "The self-created EMT canvas did not log active/reactive power "
+            "measurements and setpoints.");
+
       const QVariantList reducedLoggingSeries =
           noOptionalLoggingResult.value(QStringLiteral("plotSeries")).toList();
       QStringList reducedLoggingNames;
@@ -259,6 +302,27 @@ int run(const QStringList &arguments) {
                      name.contains(QStringLiteral(" · phase "));
             });
       };
+      const auto containsAllPhasesForPrefix =
+          [](const QVariantMap &result, const QString &prefix) {
+            const QVariantList series =
+                result.value(QStringLiteral("plotSeries")).toList();
+            for (const QString &phase : {QStringLiteral("A"),
+                                          QStringLiteral("B"),
+                                          QStringLiteral("C")}) {
+              const QString suffix =
+                  QStringLiteral(" · phase %1").arg(phase);
+              const bool found = std::any_of(
+                  series.cbegin(), series.cend(),
+                  [&prefix, &suffix](const QVariant &entry) {
+                    const QString name =
+                        entry.toMap().value(QStringLiteral("name")).toString();
+                    return name.startsWith(prefix) && name.endsWith(suffix);
+                  });
+              if (!found)
+                return false;
+            }
+            return true;
+          };
       const auto seriesNames = [](const QVariantMap &result) {
         QStringList names;
         for (const QVariant &entry :
@@ -272,7 +336,15 @@ int run(const QStringList &arguments) {
           containsPhase(rmsOnlyResult) ||
           countNamed(phaseOnlyResult, QStringLiteral("Voltage RMS ")) != 0 ||
           countNamed(phaseOnlyResult, QStringLiteral("Current RMS ")) != 0 ||
-          !containsPhase(phaseOnlyResult))
+          !containsPhase(phaseOnlyResult) ||
+          !containsAllPhasesForPrefix(phaseOnlyResult,
+                                      QStringLiteral("Voltage at Bus ")) ||
+          !containsAllPhasesForPrefix(phaseOnlyResult,
+                                      QStringLiteral("Voltage at Load ")) ||
+          !containsAllPhasesForPrefix(phaseOnlyResult,
+                                      QStringLiteral("Current in Load ")) ||
+          !containsAllPhasesForPrefix(phaseOnlyResult,
+                                      QStringLiteral("Current in Line ")))
         throw std::runtime_error(
             QStringLiteral(
                 "EMT RMS-only and phase-only logging settings were not honored "

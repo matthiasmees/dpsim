@@ -444,7 +444,8 @@ NetworkCsvResults read(const QString &path, const CaseSpec &spec,
       }
     }
     label = signalNames.humanReadableSignalName(displayName, magnitude);
-    if (!dcMode && !magnitude && name.startsWith(QStringLiteral("i_"))) {
+    if (!dcMode && spec.logCurrentPhases && !magnitude &&
+        name.startsWith(QStringLiteral("i_"))) {
       const auto scalarLoad =
           std::find_if(spec.loads.cbegin(), spec.loads.cend(),
                        [&name](const LoadSpec &load) {

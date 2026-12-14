@@ -22,6 +22,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
@@ -86,7 +87,10 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
           for (const QString &key :
                {QStringLiteral("busVoltages"), QStringLiteral("voltagePhases"),
                 QStringLiteral("componentCurrents"),
-                QStringLiteral("currentPhases")})
+                QStringLiteral("currentPhases"),
+                QStringLiteral("powerSetpoints"),
+                QStringLiteral("powerMeasurements"),
+                QStringLiteral("power")})
             controller.setLoggingOption(
                 key, originalOptions.value(key, true).toBool());
         }
@@ -101,6 +105,7 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
       if (mode == QStringLiteral("EMT") && checkPfInitializedDynamic) {
         controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
         controller.setLoggingOption(QStringLiteral("currentPhases"), true);
+        controller.setLoggingOption(QStringLiteral("power"), true);
       }
       if (mode == QStringLiteral("EMT")) {
         // The EMT waveform assertions below inspect balanced three-phase
@@ -110,6 +115,9 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
         controller.setLoggingOption(QStringLiteral("voltagePhases"), true);
         controller.setLoggingOption(QStringLiteral("componentCurrents"), true);
         controller.setLoggingOption(QStringLiteral("currentPhases"), true);
+        controller.setLoggingOption(QStringLiteral("power"), true);
+        controller.setLoggingOption(QStringLiteral("powerMeasurements"), true);
+        controller.setLoggingOption(QStringLiteral("powerSetpoints"), true);
       }
       if (verifyNetworkLibraryDemo) {
         const QString demoId = arguments.at(modeIndex + 1);
@@ -318,6 +326,135 @@ std::optional<int> verifyCimSimulation(GuiController &controller,
       if (!controller.errorTitle().isEmpty())
         throw std::runtime_error(controller.errorDetails().toStdString());
       const QVariantMap result = controller.results();
+      if (mode == QStringLiteral("EMT")) {
+        // Check the same categorized signal model used by the GUI pickers,
+        // not only the raw simulation result. This catches phase channels
+        // being present in a run but hidden from the selectable Currents
+        // section.
+        QObject *root = engine.rootObjects().isEmpty()
+                            ? nullptr
+                            : engine.rootObjects().first();
+        QObject *workspace =
+            root ? root->property("plotWorkspaceState").value<QObject *>()
+                 : nullptr;
+        if (!workspace)
+          throw std::runtime_error(
+              "The EMT plot workspace signal picker is unavailable.");
+        const QVariantList loggedSignals =
+            result.value(QStringLiteral("plotSeries")).toList();
+        const QString pickerScope = QStringLiteral("cim-phase-current-check");
+        const auto pickerModel = [&]() {
+          QVariant model;
+          if (!QMetaObject::invokeMethod(
+                  workspace, "signalPickerModel", Qt::DirectConnection,
+                  Q_RETURN_ARG(QVariant, model),
+                  Q_ARG(QVariant, QVariant::fromValue(loggedSignals)),
+                  Q_ARG(QVariant, QVariant{}),
+                  Q_ARG(QVariant, pickerScope),
+                  Q_ARG(QVariant, QStringLiteral("EMT"))))
+            throw std::runtime_error(
+                "Could not build the EMT plot signal picker model.");
+          return model.toList();
+        };
+        int pickerCurrentCount = 0;
+        for (const QVariant &entry : pickerModel()) {
+          const QVariantMap row = entry.toMap();
+          if (row.value(QStringLiteral("kind")).toString() ==
+                  QStringLiteral("category") &&
+              row.value(QStringLiteral("label")).toString() ==
+                  QStringLiteral("Currents"))
+            pickerCurrentCount = row.value(QStringLiteral("count")).toInt();
+        }
+        if (pickerCurrentCount == 0 ||
+            !QMetaObject::invokeMethod(
+                workspace, "toggleSignalCategory", Qt::DirectConnection,
+                Q_ARG(QVariant, pickerScope),
+                Q_ARG(QVariant, QStringLiteral("Currents"))))
+          throw std::runtime_error(
+              "The EMT plot picker has no expandable Currents section.");
+        QStringList selectableCurrentPhases;
+        for (const QVariant &entry : pickerModel()) {
+          const QVariantMap row = entry.toMap();
+          if (row.value(QStringLiteral("kind")).toString() ==
+                  QStringLiteral("signal") &&
+              row.value(QStringLiteral("label")).toString().contains(
+                  QStringLiteral("Current ")) &&
+              row.value(QStringLiteral("label")).toString().contains(
+                  QStringLiteral("phase ")))
+            selectableCurrentPhases.push_back(
+                row.value(QStringLiteral("label")).toString());
+        }
+        if (selectableCurrentPhases.size() < 3)
+          throw std::runtime_error(
+              "The EMT plot picker did not expose A/B/C current phase signals.");
+        const QStringList expectedPhases{QStringLiteral("phase A"),
+                                         QStringLiteral("phase B"),
+                                         QStringLiteral("phase C")};
+        QSet<QString> currentPrefixes;
+        for (const QString &name : selectableCurrentPhases) {
+          for (const QString &phase : expectedPhases) {
+            if (name.endsWith(phase)) {
+              currentPrefixes.insert(
+                  name.left(name.size() - phase.size()).trimmed());
+              break;
+            }
+          }
+        }
+        for (const QString &prefix : currentPrefixes) {
+          for (const QString &phase : expectedPhases) {
+            if (!selectableCurrentPhases.contains(prefix + QStringLiteral(" ") +
+                                                  phase))
+              throw std::runtime_error(
+                  ("The EMT plot picker omitted a current phase for " +
+                   prefix.toStdString())
+                      .c_str());
+          }
+        }
+        bool measuredActivePower = false;
+        bool measuredReactivePower = false;
+        bool activePowerSetpoint = false;
+        bool reactivePowerSetpoint = false;
+        for (const QVariant &entry : loggedSignals) {
+          const QString name = entry.toMap()
+                                   .value(QStringLiteral("name"))
+                                   .toString();
+          measuredActivePower =
+              measuredActivePower ||
+              name.startsWith(QStringLiteral("Measured active power · "));
+          measuredReactivePower =
+              measuredReactivePower ||
+              name.startsWith(QStringLiteral("Measured reactive power · "));
+          activePowerSetpoint =
+              activePowerSetpoint ||
+              (name.startsWith(QStringLiteral("Active power · ")) &&
+               name.contains(QStringLiteral("setpoint")));
+          reactivePowerSetpoint =
+              reactivePowerSetpoint ||
+              (name.startsWith(QStringLiteral("Reactive power · ")) &&
+               name.contains(QStringLiteral("setpoint")));
+        }
+        int pickerPowerCount = 0;
+        for (const QVariant &entry : pickerModel()) {
+          const QVariantMap row = entry.toMap();
+          if (row.value(QStringLiteral("kind")).toString() ==
+                  QStringLiteral("category") &&
+              row.value(QStringLiteral("label")).toString() ==
+                  QStringLiteral("Powers"))
+            pickerPowerCount = row.value(QStringLiteral("count")).toInt();
+        }
+        if (!measuredActivePower || !measuredReactivePower ||
+            !activePowerSetpoint || !reactivePowerSetpoint ||
+            pickerPowerCount == 0)
+          throw std::runtime_error(
+              "The imported EMT run did not expose active/reactive power "
+              "measurements and setpoints in the GUI picker.");
+        QTextStream(stdout)
+            << "EMT plot picker exposes " << selectableCurrentPhases.size()
+            << " selectable phase-current channels across "
+            << currentPrefixes.size()
+            << " component/source groups, plus active/reactive power "
+               "measurements and setpoints: passed\n";
+      }
       double maxInitialVoltagePuError = 0.0;
       double maxRelativePhaseAngleErrorDeg = 0.0;
       qsizetype checkedInitialVoltagePhases = 0;

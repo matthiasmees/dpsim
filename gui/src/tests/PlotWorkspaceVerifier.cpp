@@ -99,6 +99,9 @@ int verifyPlotWorkspace(GuiController &controller,
                      QStringLiteral("Current RMS · A · line10 · Bus 10")},
                     {QStringLiteral("unit"), QStringLiteral("A")}},
         QVariantMap{{QStringLiteral("name"),
+                     QStringLiteral("Current in Transformer Bus 1–Bus 4 · phase A")},
+                    {QStringLiteral("unit"), QStringLiteral("A")}},
+        QVariantMap{{QStringLiteral("name"),
                      QStringLiteral("Active power · generator2")},
                     {QStringLiteral("unit"), QStringLiteral("MW")}},
         QVariantMap{{QStringLiteral("name"),
@@ -107,7 +110,7 @@ int verifyPlotWorkspace(GuiController &controller,
         QVariantMap{
             {QStringLiteral("name"), QStringLiteral("Frequency · generator1")},
             {QStringLiteral("unit"), QStringLiteral("Hz")}}};
-    const QVariantList pickerSignalIndices{0, 1, 2, 3, 4, 5, 6};
+    const QVariantList pickerSignalIndices{0, 1, 2, 3, 4, 5, 6, 7};
     const auto pickerModel = [&]() {
       QVariant result;
       const bool invoked = QMetaObject::invokeMethod(
@@ -170,6 +173,26 @@ int verifyPlotWorkspace(GuiController &controller,
                         QStringLiteral("Bus 2"), QStringLiteral("Bus 10")})
       throw std::runtime_error(
           "Expanded voltage signals were not listed by numeric bus number.");
+    if (!QMetaObject::invokeMethod(
+            plotWorkspaceState, "toggleSignalCategory",
+            Q_ARG(QVariant, QStringLiteral("plot-workspace-verifier")),
+            Q_ARG(QVariant, QStringLiteral("Currents"))))
+      throw std::runtime_error("Could not expand the plot current category.");
+    const QVariantList expandedCurrentModel = pickerModel();
+    bool transformerPhaseKeepsFullTerminals = false;
+    for (const QVariant &entry : expandedCurrentModel) {
+      const QVariantMap row = entry.toMap();
+      transformerPhaseKeepsFullTerminals =
+          transformerPhaseKeepsFullTerminals ||
+          (row.value(QStringLiteral("kind")).toString() ==
+               QStringLiteral("signal") &&
+           row.value(QStringLiteral("label")).toString() ==
+               QStringLiteral(
+                   "Current in Transformer Bus 1–Bus 4 · phase A"));
+    }
+    if (!transformerPhaseKeepsFullTerminals)
+      throw std::runtime_error(
+          "Transformer phase-current labels did not retain both bus ends.");
     QCoreApplication::processEvents();
     const QVariantList recordedRuns = root->property("plotRuns").toList();
     if (first.value(QStringLiteral("plotSeries")).toList().isEmpty() ||

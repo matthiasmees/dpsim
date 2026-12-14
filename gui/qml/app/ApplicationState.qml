@@ -174,6 +174,7 @@ Item {
 
 	ScheduledEventsState {
 		id: scheduledEventsState
+		objectName: "scheduledEventsState"
 		controller: stateRoot.controller
 	}
 

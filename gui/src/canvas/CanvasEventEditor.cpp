@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 bool CanvasEventEditor::supportsTemplate(const QString &templateId) {
   static const QSet<QString> supportedTemplates{
@@ -393,13 +394,28 @@ bool CanvasEventEditor::update(QVariantMap &configuration, int index,
   QVariantMap event = events[index].toMap();
   const QVariant previousValue = event.value(key);
   if (key == QStringLiteral("timeSeconds")) {
-    const double time = value.toDouble();
+    double time = value.toDouble();
     const double duration =
         configuration.value(QStringLiteral("simulationTimeSeconds"), 1.0)
             .toDouble();
     if (!std::isfinite(time) || !std::isfinite(duration) || time <= 0.0 ||
         duration <= 0.0 || time >= duration)
       return false;
+    const double step =
+        configuration.value(QStringLiteral("timeStepSeconds"), 0.0).toDouble();
+    if (std::isfinite(step) && step > 0.0) {
+      const double stepRatio = time / step;
+      const double nearestStep = std::round(stepRatio);
+      const double tolerance = 32.0 * std::numeric_limits<double>::epsilon() *
+                               std::max(1.0, std::abs(stepRatio));
+      const double stepIndex =
+          std::abs(stepRatio - nearestStep) <= tolerance
+              ? nearestStep
+              : std::ceil(stepRatio);
+      time = stepIndex * step;
+      if (!std::isfinite(time) || time <= 0.0 || time >= duration)
+        return false;
+    }
     event.insert(key, time);
   } else if (key == QStringLiteral("value") &&
              event.value(QStringLiteral("type")).toString() !=

@@ -55,7 +55,7 @@ Preferences loadPreferences() {
       {QStringLiteral("currentRms"),
        settings.value(QStringLiteral("logging/currentRms"), true)},
       {QStringLiteral("currentPhases"),
-       settings.value(QStringLiteral("logging/currentPhases"), false)}};
+       settings.value(QStringLiteral("logging/currentPhases"), true)}};
 
   for (const auto &parentAndChildren :
        {qMakePair(QStringLiteral("busVoltages"),

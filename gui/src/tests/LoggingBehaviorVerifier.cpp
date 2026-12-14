@@ -10,10 +10,13 @@
 #include <QTextStream>
 #include <QVariant>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <stdexcept>
 
@@ -122,7 +125,8 @@ int verifyBuiltInLogging() {
   DpsimSimulationAdapter adapter;
   try {
     for (const QString &templateId :
-         {QStringLiteral("ieee39"), QStringLiteral("ieee118")}) {
+         {QStringLiteral("ieee9-pf"), QStringLiteral("ieee39"),
+          QStringLiteral("ieee118")}) {
       QVariantMap configuration;
       for (const QVariant &entry : adapter.templates()) {
         const QVariantMap map = entry.toMap();
@@ -166,7 +170,9 @@ int verifyBuiltInLogging() {
             templateId.toStdString() +
             " logged component currents with current logging disabled.");
       const int expectedBuses =
-          templateId == QStringLiteral("ieee39") ? 39 : 118;
+          templateId == QStringLiteral("ieee9-pf")
+              ? 9
+              : (templateId == QStringLiteral("ieee39") ? 39 : 118);
       if (busVoltageNames.size() < expectedBuses)
         throw std::runtime_error(
             QStringLiteral(
@@ -175,6 +181,121 @@ int verifyBuiltInLogging() {
                 .arg(busVoltageNames.size())
                 .arg(expectedBuses)
                 .append(QStringLiteral(": %1").arg(busVoltageNames.join(", ")))
+                .toStdString());
+
+      QVariantMap phaseOnly = configuration;
+      phaseOnly.insert(
+          QStringLiteral("guiLoggingOptions"),
+          QVariantMap{{QStringLiteral("busVoltages"), true},
+                      {QStringLiteral("componentCurrents"), true},
+                      {QStringLiteral("power"), false},
+                      {QStringLiteral("deviceState"), false},
+                      {QStringLiteral("voltageRms"), false},
+                      {QStringLiteral("voltagePhases"), true},
+                      {QStringLiteral("currentRms"), false},
+                      {QStringLiteral("currentPhases"), true}});
+      const QVariantMap phaseResult =
+          adapter.run(QStringLiteral("EMT"), templateId, phaseOnly,
+                      std::make_shared<std::atomic_bool>(false));
+      std::array<int, 3> voltagePhaseCounts{};
+      std::array<int, 3> currentPhaseCounts{};
+      std::array<int, 3> loadVoltagePhaseCounts{};
+      std::array<int, 3> loadCurrentPhaseCounts{};
+      std::map<QString, std::array<int, 3>> phaseCountsByCurrent;
+      bool unphasedCurrentPresent = false;
+      int expectedLoadCount =
+          configuration.value(QStringLiteral("loads")).toList().size() +
+          configuration.value(QStringLiteral("extraLoads")).toList().size();
+      for (const QVariant &component :
+           configuration.value(QStringLiteral("baseComponents")).toList())
+        expectedLoadCount +=
+            component.toMap().value(QStringLiteral("kind")).toString() ==
+            QStringLiteral("load");
+      for (const QVariant &series :
+           phaseResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QString name =
+            series.toMap().value(QStringLiteral("name")).toString();
+        const bool currentSignal =
+            name.startsWith(QStringLiteral("Current in ")) ||
+            name.startsWith(QStringLiteral("Current through ")) ||
+            name.startsWith(QStringLiteral("Current from "));
+        bool phaseMatched = false;
+        for (int phase = 0; phase < 3; ++phase) {
+          const QString suffix =
+              QStringLiteral(" · phase %1")
+                  .arg(QChar(QLatin1Char('A').unicode() + phase));
+          if (currentSignal && name.endsWith(suffix)) {
+            ++phaseCountsByCurrent[name.left(name.size() - suffix.size())]
+                                  [static_cast<std::size_t>(phase)];
+            phaseMatched = true;
+          }
+          if (name.startsWith(QStringLiteral("Voltage at Bus ")) &&
+              name.endsWith(suffix))
+            ++voltagePhaseCounts[static_cast<std::size_t>(phase)];
+          if ((name.startsWith(QStringLiteral("Current in ")) ||
+               name.startsWith(QStringLiteral("Current through "))) &&
+              name.endsWith(suffix))
+            ++currentPhaseCounts[static_cast<std::size_t>(phase)];
+          if (name.startsWith(QStringLiteral("Voltage at ")) &&
+              !name.startsWith(QStringLiteral("Voltage at Bus ")) &&
+              name.endsWith(suffix))
+            ++loadVoltagePhaseCounts[static_cast<std::size_t>(phase)];
+          if (name.startsWith(QStringLiteral("Current in Load")) &&
+              name.endsWith(suffix))
+            ++loadCurrentPhaseCounts[static_cast<std::size_t>(phase)];
+        }
+        if (currentSignal && !phaseMatched)
+          unphasedCurrentPresent = true;
+      }
+      const bool allBusPhasesPresent =
+          std::all_of(voltagePhaseCounts.cbegin(), voltagePhaseCounts.cend(),
+                      [expectedBuses](int count) {
+                        return count >= expectedBuses;
+                      });
+      const bool allCurrentPhasesPresent =
+          std::all_of(currentPhaseCounts.cbegin(), currentPhaseCounts.cend(),
+                      [](int count) { return count > 0; });
+      const bool allLoadPhasesPresent = expectedLoadCount == 0 ||
+          (std::all_of(loadVoltagePhaseCounts.cbegin(),
+                       loadVoltagePhaseCounts.cend(),
+                       [expectedLoadCount](int count) {
+                         return count >= expectedLoadCount;
+                       }) &&
+           std::all_of(loadCurrentPhaseCounts.cbegin(),
+                       loadCurrentPhaseCounts.cend(),
+                       [expectedLoadCount](int count) {
+                         return count >= expectedLoadCount;
+                       }));
+      const bool everyCurrentHasAllPhases =
+          !phaseCountsByCurrent.empty() && !unphasedCurrentPresent &&
+          std::all_of(phaseCountsByCurrent.cbegin(),
+                      phaseCountsByCurrent.cend(),
+                      [](const auto &component) {
+                        return std::all_of(
+                            component.second.cbegin(), component.second.cend(),
+                            [](int count) { return count > 0; });
+                      });
+      if (!allBusPhasesPresent || !allCurrentPhasesPresent ||
+          !allLoadPhasesPresent || !everyCurrentHasAllPhases)
+        throw std::runtime_error(
+            QStringLiteral("%1 EMT phase logging is incomplete: voltage A/B/C "
+                           "%2/%3/%4, current A/B/C %5/%6/%7, load voltage "
+                           "A/B/C %8/%9/%10, load current A/B/C %11/%12/%13 "
+                           "for %14 loads.")
+                .arg(templateId)
+                .arg(voltagePhaseCounts[0])
+                .arg(voltagePhaseCounts[1])
+                .arg(voltagePhaseCounts[2])
+                .arg(currentPhaseCounts[0])
+                .arg(currentPhaseCounts[1])
+                .arg(currentPhaseCounts[2])
+                .arg(loadVoltagePhaseCounts[0])
+                .arg(loadVoltagePhaseCounts[1])
+                .arg(loadVoltagePhaseCounts[2])
+                .arg(loadCurrentPhaseCounts[0])
+                .arg(loadCurrentPhaseCounts[1])
+                .arg(loadCurrentPhaseCounts[2])
+                .arg(expectedLoadCount)
                 .toStdString());
       QVariantMap selectedOnly = configuration;
       QString selectedBusName;
@@ -249,9 +370,62 @@ int verifyBuiltInLogging() {
                 .arg(phaseSeriesPresent)
                 .arg(expectedLines)
                 .toStdString());
+
+      QVariantMap powersEnabled = configuration;
+      powersEnabled.insert(
+          QStringLiteral("guiLoggingOptions"),
+          QVariantMap{{QStringLiteral("busVoltages"), false},
+                      {QStringLiteral("componentCurrents"), false},
+                      {QStringLiteral("power"), true},
+                      {QStringLiteral("powerSetpoints"), true},
+                      {QStringLiteral("powerMeasurements"), true},
+                      {QStringLiteral("deviceState"), false},
+                      {QStringLiteral("controllerStates"), false},
+                      {QStringLiteral("voltageRms"), false},
+                      {QStringLiteral("voltagePhases"), false},
+                      {QStringLiteral("currentRms"), false},
+                      {QStringLiteral("currentPhases"), false}});
+      const QVariantMap powerResult =
+          adapter.run(QStringLiteral("EMT"), templateId, powersEnabled,
+                      std::make_shared<std::atomic_bool>(false));
+      bool measuredActive = false;
+      bool measuredReactive = false;
+      bool setpointActive = false;
+      bool setpointReactive = false;
+      for (const QVariant &series :
+           powerResult.value(QStringLiteral("plotSeries")).toList()) {
+        const QString name =
+            series.toMap().value(QStringLiteral("name")).toString();
+        measuredActive = measuredActive ||
+                         name.startsWith(QStringLiteral("Measured active power"));
+        measuredReactive =
+            measuredReactive ||
+            name.startsWith(QStringLiteral("Measured reactive power"));
+        setpointActive =
+            setpointActive ||
+            (name.startsWith(QStringLiteral("Active power")) &&
+             name.contains(QStringLiteral("setpoint")));
+        setpointReactive =
+            setpointReactive ||
+            (name.startsWith(QStringLiteral("Reactive power")) &&
+             name.contains(QStringLiteral("setpoint")));
+      }
+      if (!measuredActive || !measuredReactive || !setpointActive ||
+          !setpointReactive)
+        throw std::runtime_error(
+            QStringLiteral(
+                "%1 EMT power logging omitted active/reactive measurement or "
+                "setpoint channels (measured P/Q=%2/%3, setpoint P/Q=%4/%5).")
+                .arg(templateId)
+                .arg(measuredActive)
+                .arg(measuredReactive)
+                .arg(setpointActive)
+                .arg(setpointReactive)
+                .toStdString());
       QTextStream(stdout)
           << templateId << " EMT logging: all " << expectedBuses
-          << " buses, category toggles, and RMS-only logging passed\n";
+          << " buses, A/B/C phase logging, category toggles, and RMS-only "
+             "logging plus active/reactive measurements and setpoints passed\n";
     }
     return EXIT_SUCCESS;
   } catch (const std::exception &error) {

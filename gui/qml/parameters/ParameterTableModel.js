@@ -222,6 +222,7 @@ function componentParameterAllowsNegative(key) {
 
 function buildRows(configuration, options) {
 	var config = configuration, rows = [], seen = ({}), keys = ["buses", "dcBuses", "extraBuses", "layoutBuses", "emt3Components", "baseComponents", "lines", "dcLines", "extraLines", "transformers", "extraTransformers", "loads", "extraLoads", "generators", "hvdcConverters", "shunts", "switches"];
+	var templateId = String(options.templateId || "");
 	var modelLabels = Object.create(null);
 	function modelLabel(kind) {
 		if (modelLabels[kind] === undefined)
@@ -241,6 +242,11 @@ function buildRows(configuration, options) {
 	}
 	for (var k = 0; k < keys.length; k++) {
 		var listKey = keys[k], items = config[listKey] || [];
+		// IEEE9 uses layoutBuses and baseComponents as its canonical network.
+		// Older saved projects can still contain the two-bus seed's `buses`
+		// and `lines` entries, so keep those placeholders out of the overview.
+		if (templateId === "ieee9-pf" && (listKey === "buses" || listKey === "lines"))
+			continue;
 		for (var i = 0; i < items.length; i++) {
 			var item = items[i] || {}, id = String(item.id || "");
 			if (listKey === "generators" && item.modelKind === "ssn-mmc") {
@@ -254,10 +260,16 @@ function buildRows(configuration, options) {
 				if (controls.pPccControl === "udc")
 					item.dcVoltageSetpointV = controls.targetUdcV;
 			}
-			if (!id || seen[id])
+			if (!id)
 				continue;
-			seen[id] = true;
 			var kind = parameterTableKind(item, listKey);
+			// A topology can expose the same component through both its model
+			// collection and its canvas collection. Treat IDs case-insensitively
+			// within a component kind so casing differences do not create extra rows.
+			var identity = kind.toLowerCase() + ":" + id.toLowerCase();
+			if (seen[identity])
+				continue;
+			seen[identity] = true;
 			// Component schemas have evolved over time: some keep model values at
 			// the top level, others under `parameters`, `modelParameters`, or
 			// `controls`. Merge these sources instead of choosing one and silently

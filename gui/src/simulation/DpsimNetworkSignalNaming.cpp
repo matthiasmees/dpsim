@@ -31,6 +31,20 @@ QString busDisplayName(const CaseSpec &spec, const QString &id) {
       .arg(shortId);
 }
 
+namespace {
+QString transformerSignalDisplayName(const CaseSpec &spec,
+                                    const TransformerSpec &transformer) {
+  const QString terminals = QStringLiteral("%1–%2")
+                                .arg(busDisplayName(spec, transformer.from),
+                                     busDisplayName(spec, transformer.to));
+  const QString name = transformer.name.trimmed();
+  if (name.isEmpty() || name.compare(QStringLiteral("Transformer"),
+                                      Qt::CaseInsensitive) == 0)
+    return QStringLiteral("Transformer %1").arg(terminals);
+  return QStringLiteral("%1 · %2").arg(name, terminals);
+}
+} // namespace
+
 QString componentDisplayName(const CaseSpec &spec, const QString &id) {
   if (id == spec.sourceId)
     return spec.sourceName.isEmpty() ? QStringLiteral("Network injection")
@@ -274,13 +288,13 @@ QString humanReadableSignalName(const QString &rawName, const CaseSpec &spec,
     if (name ==
         QStringLiteral("i_") + transformer.id + QStringLiteral("_secondary"))
       return QStringLiteral("Current at secondary of %1")
-          .arg(componentDisplayName(spec, transformer.id));
+          .arg(transformerSignalDisplayName(spec, transformer));
   for (const auto &transformer : spec.transformers)
     if (name == QStringLiteral("i_") + transformer.id ||
         name.startsWith(QStringLiteral("i_") + transformer.id +
                         QLatin1Char('_')))
       return QStringLiteral("Current in %1")
-          .arg(componentDisplayName(spec, transformer.id));
+          .arg(transformerSignalDisplayName(spec, transformer));
   for (const auto &passive : spec.passives)
     if (name == QStringLiteral("i_") + passive.id ||
         name.startsWith(QStringLiteral("i_") + passive.id + QLatin1Char('_')))
@@ -455,9 +469,8 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
   }
   for (std::size_t i = 0; i < spec.transformers.size(); ++i) {
     const auto &item = spec.transformers[i];
-    const QString terminal = QStringLiteral("Transformer %1–%2")
-                                 .arg(busName(item.from), busName(item.to));
-    addComponent(item.id, item.name.isEmpty() ? terminal : item.name);
+    const QString terminal = transformerSignalDisplayName(spec, item);
+    addComponent(item.id, terminal);
     addSignal(QStringLiteral("i_") + item.id,
               QStringLiteral("Current in %1").arg(componentName(item.id)));
     addSignal(QStringLiteral("i_") + item.id + QStringLiteral("_secondary"),
@@ -519,6 +532,10 @@ SignalNameIndex::SignalNameIndex(const CaseSpec &spec)
               QStringLiteral("Reactive power · %1").arg(display));
     addSignal(QStringLiteral("q_") + item.id + QStringLiteral("_inst"),
               QStringLiteral("Reactive power · %1").arg(display));
+    addSignal(QStringLiteral("p_") + item.id + QStringLiteral("_setpoint"),
+              QStringLiteral("Active power · %1 · setpoint").arg(display));
+    addSignal(QStringLiteral("q_") + item.id + QStringLiteral("_setpoint"),
+              QStringLiteral("Reactive power · %1 · setpoint").arg(display));
     addSignal(QStringLiteral("frequency_") + item.id,
               QStringLiteral("Frequency · %1").arg(display));
     addSignal(QStringLiteral("rotor_speed_pu_") + item.id,
